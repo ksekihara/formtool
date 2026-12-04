@@ -1,0 +1,6 @@
+{
+  "name": "関原賢樹　統計システム",
+  "description": "Cloudflare Workers & D1対応のアンケート収集・統計分析システム",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

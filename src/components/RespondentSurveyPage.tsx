@@ -1,0 +1,1417 @@
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type FormEvent,
+} from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Clock,
+  FileEdit,
+  FileText,
+  Heart,
+  Lock,
+  Send,
+  Star,
+  ThumbsUp,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { api, ApiError } from '../lib/api';
+import {
+  OTHER_OPTION_TOKEN,
+  resolveNextSectionId,
+  toCanonicalType,
+  validateQuestionAnswer,
+} from '../lib/surveyUtils';
+import type {
+  AllowedFileCategory,
+  AnswerValue,
+  OtherChoiceAnswer,
+  OtherMultiChoiceAnswer,
+  PublicSurveyAvailability,
+  Question,
+  UploadedFileItem,
+} from '../types/survey';
+import { RespondentSurveySkeleton } from './Skeletons';
+import { formatJaDateTime } from './StatusLabel';
+
+interface RespondentSurveyPageProps {
+  slug: string;
+}
+
+const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
+
+function buildAcceptString(cats?: AllowedFileCategory[]): string {
+  if (!cats || cats.includes('any')) return '*/*';
+  const parts: string[] = [];
+  if (cats.includes('image')) parts.push('image/*');
+  if (cats.includes('pdf')) parts.push('.pdf,application/pdf');
+  if (cats.includes('document')) parts.push('.doc,.docx,.txt,.rtf');
+  if (cats.includes('spreadsheet')) parts.push('.xls,.xlsx,.csv');
+  return parts.join(',') || '*/*';
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${Math.max(1, Math.ceil(bytes / 1024))} KB`;
+}
+
+export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
+  const [data, setData] = useState<PublicSurveyAvailability | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFoundError, setNotFoundError] = useState<string | null>(null);
+
+  const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submittedInfo, setSubmittedInfo] = useState<{ id: string; submittedAt: string } | null>(
+    null
+  );
+  const [dragOverQuestionId, setDragOverQuestionId] = useState<string | null>(null);
+
+  // Multi-section navigation stack
+  const [sectionHistory, setSectionHistory] = useState<string[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setNotFoundError(null);
+    setSubmittedInfo(null);
+    setAnswers({});
+    setFieldErrors({});
+    setSubmitError(null);
+
+    api
+      .getPublicSurvey(slug)
+      .then((res) => {
+        if (!active) return;
+        setData(res);
+        const firstSec = res.survey.sections?.[0]?.id ?? 'sec_1';
+        setSectionHistory([firstSec]);
+      })
+      .catch((err) => {
+        if (active) {
+          setData(null);
+          setNotFoundError(
+            err instanceof Error ? err.message : 'アンケートを取得できませんでした。'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [slug]);
+
+  const sections = useMemo(() => {
+    if (!data?.survey) return [];
+    return data.survey.sections?.length
+      ? data.survey.sections
+      : [{ id: 'sec_1', title: 'セクション 1' }];
+  }, [data?.survey]);
+
+  const currentSectionId = sectionHistory[sectionHistory.length - 1] ?? sections[0]?.id ?? 'sec_1';
+  const currentSectionIdx = Math.max(
+    0,
+    sections.findIndex((s) => s.id === currentSectionId)
+  );
+  const currentSection = sections[currentSectionIdx];
+
+  const visibleQuestions = useMemo(() => {
+    if (!data?.survey?.questions) return [];
+    if (sections.length <= 1) return data.survey.questions;
+    return data.survey.questions.filter(
+      (q) => (q.sectionId || sections[0].id) === currentSectionId
+    );
+  }, [data?.survey?.questions, sections, currentSectionId]);
+
+  const clearError = (questionId: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[questionId]) return prev;
+      const copy = { ...prev };
+      delete copy[questionId];
+      return copy;
+    });
+  };
+
+  const setAnswer = (questionId: string, value: AnswerValue) => {
+    setAnswers((prev) => ({ ...prev, [questionId]: value }));
+    clearError(questionId);
+  };
+
+  const handleRadioOther = (questionId: string, selected: string, otherText?: string) => {
+    if (selected === OTHER_OPTION_TOKEN) {
+      setAnswer(questionId, { selected: OTHER_OPTION_TOKEN, otherText: otherText ?? '' });
+    } else {
+      setAnswer(questionId, selected);
+    }
+  };
+
+  const toggleCheckboxOption = (q: Question, option: string) => {
+    setAnswers((prev) => {
+      const currentRaw = prev[q.id];
+      let selected: string[] = [];
+      let otherText = '';
+      if (Array.isArray(currentRaw)) {
+        selected = currentRaw as string[];
+      } else if (currentRaw && typeof currentRaw === 'object' && 'selected' in currentRaw) {
+        const obj = currentRaw as OtherMultiChoiceAnswer;
+        selected = obj.selected ?? [];
+        otherText = obj.otherText ?? '';
+      }
+
+      const exists = selected.includes(option);
+      const nextSelected = exists ? selected.filter((v) => v !== option) : [...selected, option];
+
+      if (q.allowOther && nextSelected.includes(OTHER_OPTION_TOKEN)) {
+        return { ...prev, [q.id]: { selected: nextSelected, otherText } };
+      }
+      return { ...prev, [q.id]: nextSelected };
+    });
+    clearError(q.id);
+  };
+
+  const setCheckboxOtherText = (questionId: string, otherText: string) => {
+    setAnswers((prev) => {
+      const currentRaw = prev[questionId];
+      let selected: string[] = [];
+      if (Array.isArray(currentRaw)) selected = currentRaw as string[];
+      else if (currentRaw && typeof currentRaw === 'object' && 'selected' in currentRaw) {
+        selected = (currentRaw as OtherMultiChoiceAnswer).selected ?? [];
+      }
+      if (!selected.includes(OTHER_OPTION_TOKEN)) {
+        selected = [...selected, OTHER_OPTION_TOKEN];
+      }
+      return { ...prev, [questionId]: { selected, otherText } };
+    });
+    clearError(questionId);
+  };
+
+  const setChoiceGridCell = (q: Question, rowLabel: string, colLabel: string) => {
+    setAnswers((prev) => {
+      const current =
+        prev[q.id] && typeof prev[q.id] === 'object' && !Array.isArray(prev[q.id])
+          ? { ...(prev[q.id] as Record<string, string>) }
+          : {};
+      if (q.limitOnePerColumn) {
+        for (const [k, v] of Object.entries(current)) {
+          if (v === colLabel && k !== rowLabel) {
+            delete current[k];
+          }
+        }
+      }
+      current[rowLabel] = colLabel;
+      return { ...prev, [q.id]: current };
+    });
+    clearError(q.id);
+  };
+
+  const toggleCheckboxGridCell = (questionId: string, rowLabel: string, colLabel: string) => {
+    setAnswers((prev) => {
+      const current =
+        prev[questionId] && typeof prev[questionId] === 'object' && !Array.isArray(prev[questionId])
+          ? { ...(prev[questionId] as Record<string, string[]>) }
+          : {};
+      const rowCols = Array.isArray(current[rowLabel]) ? [...current[rowLabel]] : [];
+      const idx = rowCols.indexOf(colLabel);
+      if (idx >= 0) rowCols.splice(idx, 1);
+      else rowCols.push(colLabel);
+      current[rowLabel] = rowCols;
+      return { ...prev, [questionId]: current };
+    });
+    clearError(questionId);
+  };
+
+  const processSelectedFiles = async (q: Question, filesInput: FileList | File[]) => {
+    const fileArray = Array.from(filesInput);
+    if (fileArray.length === 0) return;
+
+    const maxFiles = q.maxFiles ?? 1;
+    const maxMb = Math.min(25, Math.max(1, q.maxFileSizeMb ?? 25));
+    const maxBytes = maxMb * 1024 * 1024;
+    const existing = Array.isArray(answers[q.id]) ? (answers[q.id] as UploadedFileItem[]) : [];
+    const nextFiles: UploadedFileItem[] = [...existing];
+    let errorMsg: string | null = null;
+
+    for (const file of fileArray) {
+      if (nextFiles.length >= maxFiles) {
+        errorMsg = `最大 ${maxFiles} ファイルまでアップロードできます。`;
+        break;
+      }
+      if (file.size > maxBytes) {
+        errorMsg = `「${file.name}」が上限サイズ（${maxMb}MB）を超えています。`;
+        continue;
+      }
+      try {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('ファイル読込エラー'));
+          reader.readAsDataURL(file);
+        });
+        nextFiles.push({
+          name: file.name,
+          type: file.type || 'application/octet-stream',
+          size: file.size,
+          dataUrl,
+        });
+      } catch {
+        errorMsg = `「${file.name}」の読み込みに失敗しました。`;
+      }
+    }
+
+    setAnswer(q.id, nextFiles);
+    if (errorMsg) {
+      setFieldErrors((prev) => ({ ...prev, [q.id]: errorMsg! }));
+    }
+  };
+
+  const handleFileChange = async (q: Question, e: ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files) {
+      await processSelectedFiles(q, e.target.files);
+    }
+    e.target.value = '';
+  };
+
+  const handleFileDrop = async (q: Question, e: DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    setDragOverQuestionId(null);
+    if (e.dataTransfer.files) {
+      await processSelectedFiles(q, e.dataTransfer.files);
+    }
+  };
+
+  const removeUploadedFile = (questionId: string, index: number) => {
+    setAnswers((prev) => {
+      const existing = Array.isArray(prev[questionId]) ? (prev[questionId] as UploadedFileItem[]) : [];
+      return { ...prev, [questionId]: existing.filter((_, idx) => idx !== index) };
+    });
+    clearError(questionId);
+  };
+
+  const validateSectionQuestions = (questionsToCheck: Question[]): string | null => {
+    const errors: Record<string, string> = {};
+    let firstInvalidId: string | null = null;
+    for (const q of questionsToCheck) {
+      const check = validateQuestionAnswer(q, answers[q.id]);
+      if (check.error) {
+        errors[q.id] = check.error;
+        if (!firstInvalidId) firstInvalidId = q.id;
+      }
+    }
+    setFieldErrors((prev) => ({ ...prev, ...errors }));
+    return firstInvalidId;
+  };
+
+  const nextTarget = useMemo(() => {
+    if (!currentSection) return '__submit__';
+    return resolveNextSectionId(
+      currentSection,
+      currentSectionIdx,
+      sections,
+      visibleQuestions,
+      answers
+    );
+  }, [currentSection, currentSectionIdx, sections, visibleQuestions, answers]);
+
+  const isLastStep = nextTarget === '__submit__';
+
+  const handleNextOrSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!data?.survey) return;
+    setSubmitError(null);
+
+    const firstInvalidId = validateSectionQuestions(visibleQuestions);
+    if (firstInvalidId) {
+      setSubmitError('入力が必要な項目があります。赤枠で表示された質問をご確認ください。');
+      document.getElementById(`question-card-${firstInvalidId}`)?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+      return;
+    }
+
+    if (!isLastStep) {
+      setSectionHistory((prev) => [...prev, nextTarget]);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await api.submitSurveyResponse(slug, answers);
+      setSubmittedInfo({ id: res.id, submittedAt: res.submittedAt });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.fieldErrors) setFieldErrors(err.fieldErrors);
+        setSubmitError(err.message);
+      } else {
+        setSubmitError('送信中にエラーが発生しました。ネットワークをご確認のうえ再度お試しください。');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleBackSection = () => {
+    if (sectionHistory.length <= 1) return;
+    setSubmitError(null);
+    setSectionHistory((prev) => prev.slice(0, -1));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  if (loading) {
+    return <RespondentSurveySkeleton />;
+  }
+
+  if (notFoundError || !data) {
+    return (
+      <main className="max-w-lg mx-auto px-4 sm:px-6 py-16">
+        <motion.div
+          initial={{ opacity: 0, y: 14, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.35, ease: EASE_OUT_EXPO }}
+          className="glass-card rounded-3xl p-7 sm:p-9 text-center space-y-3"
+        >
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center mx-auto text-slate-700">
+            <AlertCircle className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <h1 className="text-xl font-bold text-slate-900">アンケートが見つかりません</h1>
+          <p className="text-[15px] text-slate-700 leading-relaxed">
+            {notFoundError || 'URLが変更されたか、公開が終了した可能性があります。案内元のURLをもう一度ご確認ください。'}
+          </p>
+        </motion.div>
+      </main>
+    );
+  }
+
+  if (!data.available) {
+    const icon =
+      data.reason === 'draft' ? (
+        <FileEdit className="w-6 h-6 text-amber-700" aria-hidden="true" />
+      ) : data.reason === 'expired' ? (
+        <Clock className="w-6 h-6 text-amber-700" aria-hidden="true" />
+      ) : (
+        <Lock className="w-6 h-6 text-slate-700" aria-hidden="true" />
+      );
+
+    const statusHeading =
+      data.reason === 'draft'
+        ? 'このアンケートは現在準備中です'
+        : data.reason === 'expired'
+          ? '回答受付期限が終了しました'
+          : 'このアンケートは回答受付を終了しました';
+
+    const statusMessage =
+      data.reason === 'draft'
+        ? '公開準備が完了するまで回答はできません。しばらくお待ちください。'
+        : data.reason === 'expired' && data.survey.closesAt
+          ? `回答期限（${formatJaDateTime(data.survey.closesAt)}）を過ぎたため、受付を締め切りました。`
+          : '現在、新しい回答は受け付けていません。';
+
+    return (
+      <main className="max-w-lg mx-auto px-4 sm:px-6 py-16">
+        <motion.div
+          initial={{ opacity: 0, y: 14, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.35, ease: EASE_OUT_EXPO }}
+          className="glass-card rounded-3xl p-7 sm:p-9 text-center space-y-3"
+        >
+          <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 flex items-center justify-center mx-auto">
+            {icon}
+          </div>
+          <h1 className="text-xl font-bold text-slate-900">{data.survey.title}</h1>
+          <p className="text-base font-bold text-slate-900 pt-2">{statusHeading}</p>
+          <p className="text-[15px] text-slate-700 leading-relaxed">{statusMessage}</p>
+        </motion.div>
+      </main>
+    );
+  }
+
+  if (submittedInfo) {
+    return (
+      <main className="max-w-lg mx-auto px-4 sm:px-6 py-16">
+        <motion.div
+          initial={{ opacity: 0, y: 16, scale: 0.97 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.4, ease: EASE_OUT_EXPO }}
+          className="glass-card rounded-3xl p-7 sm:p-9 text-center"
+        >
+          <motion.div
+            initial={{ scale: 0.7, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ type: 'spring', stiffness: 280, damping: 20, delay: 0.08 }}
+            className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center mx-auto text-emerald-700"
+          >
+            <svg viewBox="0 0 24 24" className="w-7 h-7" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <motion.path
+                d="M5 13l4 4L19 7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                initial={{ pathLength: 0 }}
+                animate={{ pathLength: 1 }}
+                transition={{ duration: 0.45, delay: 0.18, ease: EASE_OUT_EXPO }}
+              />
+            </svg>
+          </motion.div>
+          <h1 className="mt-5 text-2xl font-bold text-slate-900">回答を送信しました</h1>
+          <p className="mt-2 text-[15px] text-slate-700 leading-relaxed">
+            「{data.survey.title}」へのご協力ありがとうございました。このままブラウザを閉じて問題ありません。
+          </p>
+          <div className="mt-6 pt-5 border-t border-slate-200 text-sm text-slate-700 tabular-nums space-y-1.5">
+            <div>受付日時: {formatJaDateTime(submittedInfo.submittedAt)}</div>
+            <div className="text-[13px] font-mono text-slate-600">受付番号: {submittedInfo.id}</div>
+          </div>
+        </motion.div>
+      </main>
+    );
+  }
+
+  const { survey } = data;
+  const totalQuestions = survey.questions.length;
+
+  return (
+    <main className="max-w-3xl mx-auto px-4 sm:px-6 pt-5 pb-32 sm:py-10">
+      <motion.div
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35, ease: EASE_OUT_EXPO }}
+        className="glass-card rounded-3xl p-5 sm:p-8"
+      >
+        <header className="pb-6 border-b border-slate-200">
+          <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-700 tabular-nums">
+            <span>全 {totalQuestions} 問</span>
+            {sections.length > 1 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>
+                  ステップ {currentSectionIdx + 1} / {sections.length}
+                </span>
+              </>
+            )}
+            {survey.closesAt && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>回答期限: {formatJaDateTime(survey.closesAt)}</span>
+              </>
+            )}
+          </div>
+
+          <h1 className="mt-3 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
+            {survey.title}
+          </h1>
+          {survey.description && (
+            <p className="mt-3 text-[15px] sm:text-base text-slate-700 leading-relaxed whitespace-pre-line">
+              {survey.description}
+            </p>
+          )}
+
+          {sections.length > 1 && currentSection && (
+            <div className="mt-4 pt-4 border-t border-slate-200">
+              <div className="text-base font-bold text-slate-900">{currentSection.title}</div>
+              {currentSection.description && (
+                <p className="mt-1 text-sm text-slate-700">{currentSection.description}</p>
+              )}
+            </div>
+          )}
+        </header>
+
+        {totalQuestions === 0 ? (
+          <div className="mt-6 rounded-2xl border border-slate-200 bg-white/85 p-6 text-center space-y-2">
+            <p className="text-base font-bold text-slate-900">このアンケートにはまだ設問がありません</p>
+            <p className="text-sm text-slate-700">設問が登録されるまでしばらくお待ちください。</p>
+          </div>
+        ) : (
+        <form
+          id="respondent-survey-form"
+          onSubmit={handleNextOrSubmit}
+          noValidate
+          className="mt-6 space-y-6"
+        >
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={currentSectionId}
+              initial={{ opacity: 0, x: 12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -12 }}
+              transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
+              className="space-y-6"
+            >
+              {visibleQuestions.map((q, index) => {
+                const cType = toCanonicalType(q.type);
+                const error = fieldErrors[q.id];
+                const min = q.minRating ?? 1;
+                const max = q.maxRating ?? 5;
+                const ratingValues = Array.from({ length: max - min + 1 }, (_, i) => min + i);
+                const checkStatus = validateQuestionAnswer(q, answers[q.id]);
+                const isDone = checkStatus.provided && !checkStatus.error;
+
+                return (
+                  <motion.fieldset
+                    key={q.id}
+                    id={`question-card-${q.id}`}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: 0.24,
+                      delay: Math.min(index * 0.03, 0.18),
+                      ease: EASE_OUT_EXPO,
+                    }}
+                    className={`glass-subcard rounded-2xl p-5 sm:p-6 space-y-3.5 transition-colors ${
+                      error
+                        ? 'border-red-500 ring-2 ring-red-200 bg-red-50/30'
+                        : isDone
+                          ? 'border-emerald-300/90'
+                          : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[13px] tabular-nums">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-700">質問 {index + 1}</span>
+                        <span aria-hidden="true" className="text-slate-400">
+                          ·
+                        </span>
+                        {q.required ? (
+                          <span className="font-bold text-red-700">入力必須</span>
+                        ) : (
+                          <span className="font-medium text-slate-700">任意回答</span>
+                        )}
+                      </div>
+                      {isDone && (
+                        <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                          <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                          <span>入力済み</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <legend className="text-base sm:text-lg font-bold text-slate-900 leading-snug pt-0.5">
+                      {q.label}
+                    </legend>
+
+                    {q.description && (
+                      <p className="text-sm text-slate-700 leading-relaxed">{q.description}</p>
+                    )}
+
+                    {/* 1. Short Text */}
+                    {cType === 'short_text' && (
+                      <div className="pt-1 space-y-2">
+                        <input
+                          type={
+                            q.textFormat === 'email'
+                              ? 'email'
+                              : q.textFormat === 'number'
+                                ? 'number'
+                                : q.textFormat === 'url'
+                                  ? 'url'
+                                  : 'text'
+                          }
+                          value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
+                          onChange={(e) => setAnswer(q.id, e.target.value)}
+                          placeholder={q.placeholder || 'ここに入力してください'}
+                          className="glass-input w-full h-12 px-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
+                        />
+                        {(q.minLength || q.maxLength || (q.textFormat && q.textFormat !== 'any')) && (
+                          <div className="text-[13px] text-slate-700 tabular-nums">
+                            {q.textFormat === 'email' && '入力形式: メールアドレス '}
+                            {q.textFormat === 'number' && '入力形式: 半角数値 '}
+                            {q.textFormat === 'url' && '入力形式: URL（http/https） '}
+                            {q.minLength ? `· ${q.minLength}文字以上 ` : ''}
+                            {q.maxLength ? `· ${q.maxLength}文字以内` : ''}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 2. Paragraph */}
+                    {cType === 'paragraph' && (
+                      <div className="pt-1 space-y-2">
+                        <textarea
+                          rows={4}
+                          value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
+                          onChange={(e) => setAnswer(q.id, e.target.value)}
+                          placeholder={q.placeholder || '自由にご記入ください'}
+                          className="glass-input w-full rounded-xl px-4 py-3 text-[15px] text-slate-900 placeholder:text-slate-500 leading-relaxed"
+                        />
+                        <div className="flex justify-between text-[13px] text-slate-700 tabular-nums">
+                          <span>
+                            {q.minLength ? `${q.minLength}文字以上` : ''}
+                            {q.minLength && q.maxLength ? ' · ' : ''}
+                            {q.maxLength ? `${q.maxLength}文字以内` : ''}
+                          </span>
+                          <span className="font-medium">
+                            現在 {typeof answers[q.id] === 'string' ? (answers[q.id] as string).length : 0} 文字
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 3. Radio */}
+                    {cType === 'radio' && (
+                      <div className="space-y-2.5 pt-1">
+                        {(q.options ?? []).map((opt) => {
+                          const currentVal = answers[q.id];
+                          const checked =
+                            currentVal === opt ||
+                            (typeof currentVal === 'object' &&
+                              !Array.isArray(currentVal) &&
+                              'selected' in currentVal &&
+                              (currentVal as OtherChoiceAnswer).selected === opt);
+                          return (
+                            <motion.label
+                              key={opt}
+                              whileTap={{ scale: 0.99 }}
+                              className={`flex items-center gap-3.5 min-h-[52px] px-4 py-3 rounded-xl border text-[15px] cursor-pointer transition-colors ${
+                                checked
+                                  ? 'border-blue-600 ring-2 ring-blue-100 bg-blue-50/90 text-slate-900 font-bold'
+                                  : 'border-slate-300 bg-white text-slate-800 hover:border-slate-400 hover:bg-slate-50/60'
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name={q.id}
+                                value={opt}
+                                checked={checked}
+                                onChange={() => handleRadioOther(q.id, opt)}
+                                className="sr-only"
+                              />
+                              <span
+                                className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                                  checked
+                                    ? 'border-blue-600 bg-blue-600'
+                                    : 'border-slate-400 bg-white'
+                                }`}
+                                aria-hidden="true"
+                              >
+                                {checked && <span className="w-2 h-2 rounded-full bg-white" />}
+                              </span>
+                              <span className="leading-snug">{opt}</span>
+                            </motion.label>
+                          );
+                        })}
+
+                        {q.allowOther && (() => {
+                          const currentVal = answers[q.id];
+                          const isOther =
+                            typeof currentVal === 'object' &&
+                            !Array.isArray(currentVal) &&
+                            'selected' in currentVal &&
+                            (currentVal as OtherChoiceAnswer).selected === OTHER_OPTION_TOKEN;
+                          const otherText = isOther
+                            ? (currentVal as OtherChoiceAnswer).otherText ?? ''
+                            : '';
+
+                          return (
+                            <div
+                              className={`rounded-xl border p-3.5 transition-colors ${
+                                isOther
+                                  ? 'border-blue-600 ring-2 ring-blue-100 bg-blue-50/90'
+                                  : 'border-slate-300 bg-white'
+                              }`}
+                            >
+                              <label className="flex items-center gap-3.5 min-h-[40px] text-[15px] cursor-pointer">
+                                <input
+                                  type="radio"
+                                  name={q.id}
+                                  value={OTHER_OPTION_TOKEN}
+                                  checked={isOther}
+                                  onChange={() =>
+                                    handleRadioOther(q.id, OTHER_OPTION_TOKEN, otherText)
+                                  }
+                                  className="sr-only"
+                                />
+                                <span
+                                  className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                                    isOther
+                                      ? 'border-blue-600 bg-blue-600'
+                                      : 'border-slate-400 bg-white'
+                                  }`}
+                                >
+                                  {isOther && <span className="w-2 h-2 rounded-full bg-white" />}
+                                </span>
+                                <span className="font-semibold text-slate-900">その他</span>
+                              </label>
+                              {isOther && (
+                                <input
+                                  type="text"
+                                  value={otherText}
+                                  onChange={(e) =>
+                                    handleRadioOther(q.id, OTHER_OPTION_TOKEN, e.target.value)
+                                  }
+                                  placeholder="具体的な内容をご入力ください"
+                                  className="glass-input mt-2.5 w-full h-11 px-3.5 rounded-lg text-[15px] text-slate-900 placeholder:text-slate-500"
+                                />
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
+
+                    {/* 4. Checkbox */}
+                    {cType === 'checkbox' && (() => {
+                      const raw = answers[q.id];
+                      const selectedList = Array.isArray(raw)
+                        ? (raw as string[])
+                        : raw && typeof raw === 'object' && 'selected' in raw
+                          ? (raw as OtherMultiChoiceAnswer).selected
+                          : [];
+                      const otherText =
+                        raw && typeof raw === 'object' && !Array.isArray(raw) && 'otherText' in raw
+                          ? (raw as OtherMultiChoiceAnswer).otherText ?? ''
+                          : '';
+
+                      return (
+                        <div className="space-y-2.5 pt-1">
+                          <div className="text-[13px] font-medium text-slate-700 tabular-nums">
+                            複数選択できます
+                            {q.minSelect ? ` · ${q.minSelect}個以上` : ''}
+                            {q.maxSelect ? ` · 最大${q.maxSelect}個まで` : ''}
+                          </div>
+                          {(q.options ?? []).map((opt) => {
+                            const checked = selectedList.includes(opt);
+                            return (
+                              <motion.label
+                                key={opt}
+                                whileTap={{ scale: 0.99 }}
+                                className={`flex items-center gap-3.5 min-h-[52px] px-4 py-3 rounded-xl border text-[15px] cursor-pointer transition-colors ${
+                                  checked
+                                    ? 'border-blue-600 ring-2 ring-blue-100 bg-blue-50/90 text-slate-900 font-bold'
+                                    : 'border-slate-300 bg-white text-slate-800 hover:border-slate-400 hover:bg-slate-50/60'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  value={opt}
+                                  checked={checked}
+                                  onChange={() => toggleCheckboxOption(q, opt)}
+                                  className="sr-only"
+                                />
+                                <span
+                                  className={`w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition-colors ${
+                                    checked
+                                      ? 'border-blue-600 bg-blue-600 text-white'
+                                      : 'border-slate-400 bg-white'
+                                  }`}
+                                  aria-hidden="true"
+                                >
+                                  {checked && <Check className="w-3.5 h-3.5 stroke-[2.8]" />}
+                                </span>
+                                <span className="leading-snug">{opt}</span>
+                              </motion.label>
+                            );
+                          })}
+
+                          {q.allowOther && (() => {
+                            const hasOther = selectedList.includes(OTHER_OPTION_TOKEN);
+                            return (
+                              <div
+                                className={`rounded-xl border p-3.5 transition-colors ${
+                                  hasOther
+                                    ? 'border-blue-600 ring-2 ring-blue-100 bg-blue-50/90'
+                                    : 'border-slate-300 bg-white'
+                                }`}
+                              >
+                                <label className="flex items-center gap-3.5 min-h-[40px] text-[15px] cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={hasOther}
+                                    onChange={() => toggleCheckboxOption(q, OTHER_OPTION_TOKEN)}
+                                    className="sr-only"
+                                  />
+                                  <span
+                                    className={`w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 ${
+                                      hasOther
+                                        ? 'border-blue-600 bg-blue-600 text-white'
+                                        : 'border-slate-400 bg-white'
+                                    }`}
+                                  >
+                                    {hasOther && <Check className="w-3.5 h-3.5 stroke-[2.8]" />}
+                                  </span>
+                                  <span className="font-semibold text-slate-900">その他</span>
+                                </label>
+                                {hasOther && (
+                                  <input
+                                    type="text"
+                                    value={otherText}
+                                    onChange={(e) => setCheckboxOtherText(q.id, e.target.value)}
+                                    placeholder="具体的な内容をご入力ください"
+                                    className="glass-input mt-2.5 w-full h-11 px-3.5 rounded-lg text-[15px] text-slate-900 placeholder:text-slate-500"
+                                  />
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </div>
+                      );
+                    })()}
+
+                    {/* 5. Dropdown */}
+                    {cType === 'dropdown' && (
+                      <div className="pt-1">
+                        <select
+                          value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
+                          onChange={(e) => setAnswer(q.id, e.target.value)}
+                          className="glass-input w-full h-12 px-4 rounded-xl text-[15px] text-slate-900 cursor-pointer"
+                        >
+                          <option value="">一覧から1つ選択してください</option>
+                          {(q.options ?? []).map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    {/* 6. Linear Scale */}
+                    {cType === 'linear_scale' && (
+                      <div className="pt-1 space-y-2.5">
+                        <div className="flex flex-wrap gap-2">
+                          {ratingValues.map((val) => {
+                            const selected = answers[q.id] === val;
+                            return (
+                              <motion.button
+                                key={val}
+                                type="button"
+                                whileTap={{ scale: 0.94 }}
+                                onClick={() => setAnswer(q.id, val)}
+                                aria-pressed={selected}
+                                className={`flex-1 sm:flex-none sm:min-w-[52px] min-h-[50px] px-3 rounded-xl border text-base font-bold tabular-nums transition-colors cursor-pointer ${
+                                  selected
+                                    ? 'border-blue-600 bg-blue-600 text-white shadow-sm ring-2 ring-blue-100'
+                                    : 'border-slate-300 bg-white text-slate-800 hover:border-slate-400 hover:bg-slate-50'
+                                }`}
+                              >
+                                {val}
+                              </motion.button>
+                            );
+                          })}
+                        </div>
+                        {(q.minLabel || q.maxLabel) && (
+                          <div className="flex items-center justify-between text-[13px] font-medium text-slate-700">
+                            <span>
+                              {min}: {q.minLabel || ''}
+                            </span>
+                            <span>
+                              {max}: {q.maxLabel || ''}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 7. Icon Rating (Star / Heart / Thumb) */}
+                    {cType === 'icon_rating' && (() => {
+                      const currentScore =
+                        typeof answers[q.id] === 'number' ? (answers[q.id] as number) : 0;
+                      const iconType = q.ratingIcon ?? 'star';
+                      return (
+                        <div className="pt-1 space-y-2.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {ratingValues.map((val) => {
+                              const filled = val <= currentScore;
+                              const activeColor =
+                                iconType === 'heart'
+                                  ? 'text-rose-600 border-rose-400 bg-rose-50 ring-2 ring-rose-100'
+                                  : iconType === 'thumb'
+                                    ? 'text-blue-700 border-blue-500 bg-blue-50 ring-2 ring-blue-100'
+                                    : 'text-amber-600 border-amber-400 bg-amber-50 ring-2 ring-amber-100';
+                              return (
+                                <motion.button
+                                  key={val}
+                                  type="button"
+                                  whileTap={{ scale: 0.92 }}
+                                  onClick={() => setAnswer(q.id, val)}
+                                  aria-label={`${val}点`}
+                                  aria-pressed={currentScore === val}
+                                  className={`min-w-[48px] min-h-[54px] px-3 rounded-xl border flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                                    filled
+                                      ? activeColor
+                                      : 'border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:text-slate-900'
+                                  }`}
+                                >
+                                  {iconType === 'heart' ? (
+                                    <Heart className={`w-5 h-5 ${filled ? 'fill-current' : ''}`} />
+                                  ) : iconType === 'thumb' ? (
+                                    <ThumbsUp className={`w-5 h-5 ${filled ? 'fill-current' : ''}`} />
+                                  ) : (
+                                    <Star className={`w-5 h-5 ${filled ? 'fill-current' : ''}`} />
+                                  )}
+                                  <span className="text-[13px] font-bold tabular-nums">{val}</span>
+                                </motion.button>
+                              );
+                            })}
+                          </div>
+                          {(q.minLabel || q.maxLabel || currentScore > 0) && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] font-medium text-slate-700">
+                              <span>
+                                {q.minLabel ? `${min}: ${q.minLabel}` : ''}
+                                {q.minLabel && q.maxLabel ? ' ／ ' : ''}
+                                {q.maxLabel ? `${max}: ${q.maxLabel}` : ''}
+                              </span>
+                              {currentScore > 0 && (
+                                <span className="font-bold text-slate-900 tabular-nums">
+                                  選択中: {currentScore} / {max}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* 8. Choice Grid */}
+                    {cType === 'choice_grid' && (() => {
+                      const rows = q.rows ?? [];
+                      const cols = q.columns ?? [];
+                      const gridVal =
+                        answers[q.id] && typeof answers[q.id] === 'object' && !Array.isArray(answers[q.id])
+                          ? (answers[q.id] as Record<string, string>)
+                          : {};
+                      return (
+                        <div className="pt-1 space-y-3">
+                          {q.limitOnePerColumn && (
+                            <div className="text-[13px] font-medium text-slate-700">
+                              ※ 各列につき1つの行のみ選択できます
+                            </div>
+                          )}
+
+                          {/* Mobile stacked row cards */}
+                          <div className="space-y-3 sm:hidden">
+                            {rows.map((rowLabel) => (
+                              <div
+                                key={rowLabel}
+                                className="rounded-xl border border-slate-300 bg-white p-3.5 space-y-2.5"
+                              >
+                                <div className="text-sm font-bold text-slate-900">{rowLabel}</div>
+                                <div className="flex flex-wrap gap-2">
+                                  {cols.map((colLabel) => {
+                                    const selected = gridVal[rowLabel] === colLabel;
+                                    return (
+                                      <button
+                                        key={colLabel}
+                                        type="button"
+                                        onClick={() => setChoiceGridCell(q, rowLabel, colLabel)}
+                                        className={`min-h-[44px] px-3.5 rounded-xl border text-sm font-semibold transition-colors cursor-pointer ${
+                                          selected
+                                            ? 'border-blue-600 bg-blue-600 text-white'
+                                            : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                                        }`}
+                                      >
+                                        {colLabel}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Desktop matrix table */}
+                          <div className="hidden sm:block overflow-x-auto">
+                            <table className="w-full text-sm border-collapse">
+                              <thead>
+                                <tr className="border-b border-slate-300">
+                                  <th className="py-3 pr-4 text-left font-semibold text-slate-700">
+                                    項目
+                                  </th>
+                                  {cols.map((colLabel) => (
+                                    <th
+                                      key={colLabel}
+                                      className="py-3 px-2 text-center font-bold text-slate-800"
+                                    >
+                                      {colLabel}
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-200">
+                                {rows.map((rowLabel) => (
+                                  <tr key={rowLabel} className="hover:bg-slate-50/70">
+                                    <td className="py-3 pr-4 font-semibold text-slate-900">
+                                      {rowLabel}
+                                    </td>
+                                    {cols.map((colLabel) => {
+                                      const selected = gridVal[rowLabel] === colLabel;
+                                      return (
+                                        <td key={colLabel} className="py-2 px-2 text-center">
+                                          <button
+                                            type="button"
+                                            onClick={() => setChoiceGridCell(q, rowLabel, colLabel)}
+                                            aria-label={`${rowLabel}: ${colLabel}`}
+                                            aria-pressed={selected}
+                                            className="w-11 h-11 inline-flex items-center justify-center rounded-full hover:bg-blue-50 cursor-pointer"
+                                          >
+                                            <span
+                                              className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                                                selected
+                                                  ? 'border-blue-600 bg-blue-600'
+                                                  : 'border-slate-400 bg-white'
+                                              }`}
+                                            >
+                                              {selected && (
+                                                <span className="w-2 h-2 rounded-full bg-white" />
+                                              )}
+                                            </span>
+                                          </button>
+                                        </td>
+                                      );
+                                    })}
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* 9. Checkbox Grid */}
+                    {cType === 'checkbox_grid' && (() => {
+                      const rows = q.rows ?? [];
+                      const cols = q.columns ?? [];
+                      const gridVal =
+                        answers[q.id] && typeof answers[q.id] === 'object' && !Array.isArray(answers[q.id])
+                          ? (answers[q.id] as Record<string, string[]>)
+                          : {};
+                      return (
+                        <div className="pt-1">
+                          <div className="space-y-3 sm:hidden">
+                            {rows.map((rowLabel) => {
+                              const rowCols = Array.isArray(gridVal[rowLabel]) ? gridVal[rowLabel] : [];
+                              return (
+                                <div
+                                  key={rowLabel}
+                                  className="rounded-xl border border-slate-300 bg-white p-3.5 space-y-2.5"
+                                >
+                                  <div className="text-sm font-bold text-slate-900">{rowLabel}</div>
+                                  <div className="flex flex-wrap gap-2">
+                                    {cols.map((colLabel) => {
+                                      const selected = rowCols.includes(colLabel);
+                                      return (
+                                        <button
+                                          key={colLabel}
+                                          type="button"
+                                          onClick={() => toggleCheckboxGridCell(q.id, rowLabel, colLabel)}
+                                          className={`min-h-[44px] px-3.5 rounded-xl border text-sm font-semibold transition-colors cursor-pointer ${
+                                            selected
+                                              ? 'border-blue-600 bg-blue-600 text-white'
+                                              : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                                          }`}
+                                        >
+                                          {colLabel}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          <div className="hidden sm:block overflow-x-auto">
+                            <table className="w-full text-sm border-collapse">
+                              <thead>
+                                <tr className="border-b border-slate-300">
+                                  <th className="py-3 pr-4 text-left font-semibold text-slate-700">
+                                    項目
+                                  </th>
+                                  {cols.map((colLabel) => (
+                                    <th
+                                      key={colLabel}
+                                      className="py-3 px-2 text-center font-bold text-slate-800"
+                                    >
+                                      {colLabel}
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-200">
+                                {rows.map((rowLabel) => {
+                                  const rowCols = Array.isArray(gridVal[rowLabel])
+                                    ? gridVal[rowLabel]
+                                    : [];
+                                  return (
+                                    <tr key={rowLabel} className="hover:bg-slate-50/70">
+                                      <td className="py-3 pr-4 font-semibold text-slate-900">
+                                        {rowLabel}
+                                      </td>
+                                      {cols.map((colLabel) => {
+                                        const selected = rowCols.includes(colLabel);
+                                        return (
+                                          <td key={colLabel} className="py-2 px-2 text-center">
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                toggleCheckboxGridCell(q.id, rowLabel, colLabel)
+                                              }
+                                              aria-label={`${rowLabel}: ${colLabel}`}
+                                              aria-pressed={selected}
+                                              className="w-11 h-11 inline-flex items-center justify-center rounded-lg hover:bg-blue-50 cursor-pointer"
+                                            >
+                                              <span
+                                                className={`w-5 h-5 rounded-md border-2 flex items-center justify-center ${
+                                                  selected
+                                                    ? 'border-blue-600 bg-blue-600 text-white'
+                                                    : 'border-slate-400 bg-white'
+                                                }`}
+                                              >
+                                                {selected && (
+                                                  <Check className="w-3.5 h-3.5 stroke-[2.8]" />
+                                                )}
+                                              </span>
+                                            </button>
+                                          </td>
+                                        );
+                                      })}
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* 10. Date */}
+                    {cType === 'date' && (
+                      <div className="pt-1">
+                        {q.includeYear === false ? (
+                          <input
+                            type="text"
+                            value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
+                            onChange={(e) => setAnswer(q.id, e.target.value)}
+                            placeholder={q.includeTime ? '04-15 14:30' : '04-15（月-日）'}
+                            className="glass-input w-full sm:w-64 h-12 px-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
+                          />
+                        ) : (
+                          <input
+                            type={q.includeTime ? 'datetime-local' : 'date'}
+                            value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
+                            onChange={(e) => setAnswer(q.id, e.target.value)}
+                            className="glass-input w-full sm:w-72 h-12 px-4 rounded-xl text-[15px] text-slate-900"
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    {/* 11. Time */}
+                    {cType === 'time' && (
+                      <div className="pt-1">
+                        {q.timeMode === 'duration' ? (
+                          <input
+                            type="text"
+                            value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
+                            onChange={(e) => setAnswer(q.id, e.target.value)}
+                            placeholder="00:15:30（時間:分:秒）"
+                            className="glass-input w-full sm:w-64 h-12 px-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
+                          />
+                        ) : (
+                          <input
+                            type="time"
+                            value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
+                            onChange={(e) => setAnswer(q.id, e.target.value)}
+                            className="glass-input w-full sm:w-56 h-12 px-4 rounded-xl text-[15px] text-slate-900"
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    {/* 12. File Upload (Up to 25MB) */}
+                    {cType === 'file_upload' && (() => {
+                      const files = Array.isArray(answers[q.id])
+                        ? (answers[q.id] as UploadedFileItem[])
+                        : [];
+                      const maxFiles = q.maxFiles ?? 1;
+                      const maxMb = Math.min(25, Math.max(1, q.maxFileSizeMb ?? 25));
+                      const isDragOver = dragOverQuestionId === q.id;
+                      return (
+                        <div className="pt-1 space-y-3">
+                          <label
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              setDragOverQuestionId(q.id);
+                            }}
+                            onDragLeave={() => setDragOverQuestionId(null)}
+                            onDrop={(e) => handleFileDrop(q, e)}
+                            className={`flex flex-col items-center justify-center min-h-[136px] px-4 py-6 rounded-2xl border-2 border-dashed transition-all cursor-pointer text-center ${
+                              isDragOver
+                                ? 'border-blue-600 bg-blue-50/90 scale-[1.01]'
+                                : 'border-slate-300 bg-white/85 hover:border-blue-500 hover:bg-white'
+                            }`}
+                          >
+                            <span className="w-11 h-11 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700 mb-3">
+                              <Upload className="w-5 h-5" aria-hidden="true" />
+                            </span>
+                            <span className="inline-flex items-center px-4 py-2 rounded-xl bg-white border border-slate-300 shadow-xs text-sm font-bold text-slate-900">
+                              ファイルを選択 / ドロップ
+                            </span>
+                            <span className="mt-2 text-[13px] font-medium text-slate-700 tabular-nums">
+                              最大 {maxFiles} ファイル · 1ファイル最大 {maxMb}MB まで
+                            </span>
+                            <input
+                              type="file"
+                              accept={buildAcceptString(q.allowedFileTypes)}
+                              multiple={maxFiles > 1}
+                              onChange={(e) => handleFileChange(q, e)}
+                              className="sr-only"
+                            />
+                          </label>
+
+                          {files.length > 0 && (
+                            <div className="space-y-2">
+                              {files.map((f, fIdx) => (
+                                <div
+                                  key={`${f.name}-${fIdx}`}
+                                  className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-white border border-slate-300 text-sm"
+                                >
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    {f.type.startsWith('image/') ? (
+                                      <img
+                                        src={f.dataUrl}
+                                        alt={f.name}
+                                        className="w-10 h-10 rounded-lg object-cover shrink-0 border border-slate-200"
+                                      />
+                                    ) : (
+                                      <FileText className="w-5 h-5 text-blue-700 shrink-0" aria-hidden="true" />
+                                    )}
+                                    <div className="min-w-0">
+                                      <div className="font-semibold text-slate-900 truncate">
+                                        {f.name}
+                                      </div>
+                                      <div className="text-[13px] text-slate-700 tabular-nums">
+                                        {formatFileSize(f.size)}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeUploadedFile(q.id, fIdx)}
+                                    className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-600 hover:text-red-700 cursor-pointer"
+                                    title="ファイルを削除"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    <AnimatePresence initial={false}>
+                      {error && (
+                        <motion.p
+                          initial={{ opacity: 0, y: -4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={{ duration: 0.18 }}
+                          className="text-sm font-bold text-red-700 flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5"
+                        >
+                          <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>{error}</span>
+                        </motion.p>
+                      )}
+                    </AnimatePresence>
+                  </motion.fieldset>
+                );
+              })}
+            </motion.div>
+          </AnimatePresence>
+
+          <AnimatePresence>
+            {submitError && (
+              <motion.div
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2 }}
+                className="p-4 rounded-2xl border border-red-300 bg-red-50 text-sm font-bold text-red-800 flex items-center gap-2"
+              >
+                <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
+                <span>{submitError}</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Desktop inline navigation / submit row */}
+          <div className="hidden sm:flex pt-6 border-t border-slate-200 items-center justify-between gap-4">
+            <div>
+              {sectionHistory.length > 1 && (
+                <button
+                  type="button"
+                  onClick={handleBackSection}
+                  className="h-12 px-5 inline-flex items-center gap-2 text-[15px] font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                  <span>前のページへ戻る</span>
+                </button>
+              )}
+            </div>
+            <motion.button
+              type="submit"
+              disabled={submitting}
+              whileTap={{ scale: 0.98 }}
+              className="h-12 px-7 inline-flex items-center gap-2 text-[15px] font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-md shadow-blue-600/20"
+            >
+              {isLastStep && <Send className="w-4 h-4" aria-hidden="true" />}
+              <span>
+                {submitting ? '送信中...' : isLastStep ? '回答を送信する' : '次へ進む'}
+              </span>
+              {!isLastStep && <ArrowRight className="w-4 h-4" aria-hidden="true" />}
+            </motion.button>
+          </div>
+        </form>
+        )}
+      </motion.div>
+
+      {/* Mobile Sticky Bottom Thumb-Zone CTA */}
+      {totalQuestions > 0 && (
+      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-30 glass-sticky-bar px-4 pt-2.5 pb-safe">
+        <div className="flex items-center gap-2.5">
+          {sectionHistory.length > 1 && (
+            <button
+              type="button"
+              onClick={handleBackSection}
+              aria-label="前のページへ戻る"
+              className="h-12 px-4 inline-flex items-center justify-center gap-1 text-sm font-semibold text-slate-800 glass-subcard rounded-2xl shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <span>戻る</span>
+            </button>
+          )}
+          <motion.button
+            type="submit"
+            form="respondent-survey-form"
+            disabled={submitting}
+            whileTap={{ scale: 0.98 }}
+            className="flex-1 h-12 rounded-2xl bg-blue-600 text-white font-bold text-[15px] flex items-center justify-center gap-2 shadow-md shadow-blue-600/20 disabled:opacity-60 cursor-pointer"
+          >
+            {isLastStep && <Send className="w-4 h-4" aria-hidden="true" />}
+            <span>{submitting ? '送信中...' : isLastStep ? '回答を送信する' : '次へ進む'}</span>
+            {!isLastStep && <ArrowRight className="w-4 h-4" aria-hidden="true" />}
+          </motion.button>
+        </div>
+      </div>
+      )}
+    </main>
+  );
+}

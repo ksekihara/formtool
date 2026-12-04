@@ -1,0 +1,1444 @@
+import { connect } from 'cloudflare:sockets';
+import {
+  buildDailyTrend,
+  buildPlainTextNotificationEmail,
+  buildSurveyAnalytics,
+  buildSurveyCsv,
+  deserializeSurveyPayload,
+  generateRandomSlug,
+  isSurveyExpired,
+  parseRecipientEmailList,
+  sanitizeHeaderLine,
+  serializeSurveyPayload,
+  STRICT_EMAIL_RE,
+  validateSlugFormat,
+  validateSubmittedAnswers,
+  validateSurveyNotification,
+  validateSurveyQuestions,
+  validateSurveySections,
+} from '../src/lib/surveyUtils';
+import { buildSurveyXlsx } from '../src/lib/xlsxExport';
+import type {
+  AnswerValue,
+  SmtpSecurityMode,
+  SmtpSettingsView,
+  Survey,
+  SurveyResponseRecord,
+  SurveyStatus,
+} from '../src/types/survey';
+
+// Minimal Cloudflare Workers / D1 runtime type declarations so tsc --noEmit passes cleanly
+export interface D1PreparedStatement {
+  bind(...values: unknown[]): D1PreparedStatement;
+  first<T = Record<string, unknown>>(colName?: string): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
+  run(): Promise<{ success: boolean; meta: { changes?: number } }>;
+}
+
+export interface D1Database {
+  prepare(query: string): D1PreparedStatement;
+  batch<T = unknown>(statements: D1PreparedStatement[]): Promise<T[]>;
+}
+
+let schemaReadyPromise: Promise<void> | null = null;
+
+async function ensureD1Schema(db: D1Database): Promise<void> {
+  if (!schemaReadyPromise) {
+    schemaReadyPromise = db
+      .batch([
+        db.prepare(
+          `CREATE TABLE IF NOT EXISTS surveys (
+            id TEXT PRIMARY KEY,
+            slug TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            questions_json TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft', 'published', 'closed')),
+            closes_at TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          )`
+        ),
+        db.prepare('CREATE INDEX IF NOT EXISTS idx_surveys_slug ON surveys(slug)'),
+        db.prepare(
+          'CREATE INDEX IF NOT EXISTS idx_surveys_status_updated ON surveys(status, updated_at DESC)'
+        ),
+        db.prepare(
+          `CREATE TABLE IF NOT EXISTS responses (
+            id TEXT PRIMARY KEY,
+            survey_id TEXT NOT NULL,
+            answers_json TEXT NOT NULL,
+            submitted_at TEXT NOT NULL,
+            user_agent_or_meta TEXT,
+            FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE CASCADE
+          )`
+        ),
+        db.prepare(
+          'CREATE INDEX IF NOT EXISTS idx_responses_survey_submitted ON responses(survey_id, submitted_at DESC)'
+        ),
+        db.prepare(
+          `CREATE TABLE IF NOT EXISTS admin_config (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          )`
+        ),
+      ])
+      .then(() => undefined)
+      .catch((err) => {
+        schemaReadyPromise = null;
+        throw err;
+      });
+  }
+  return schemaReadyPromise;
+}
+
+export interface AssetsFetcher {
+  fetch(request: Request): Promise<Response>;
+}
+
+export interface Env {
+  DB: D1Database;
+  ASSETS?: AssetsFetcher;
+  ADMIN_PASSCODE?: string;
+  SESSION_SECRET?: string;
+  SMTP_ENCRYPTION_KEY?: string;
+  CF_ACCESS_REQUIRED?: string;
+  APP_NAME?: string;
+}
+
+export interface ExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
+  passThroughOnException(): void;
+}
+
+interface SurveyRow {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  questions_json: string;
+  status: SurveyStatus;
+  closes_at: string | null;
+  created_at: string;
+  updated_at: string;
+  response_count?: number;
+}
+
+interface ResponseRow {
+  id: string;
+  survey_id: string;
+  answers_json: string;
+  submitted_at: string;
+  user_agent_or_meta: string | null;
+}
+
+const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
+const encoder = new TextEncoder();
+
+function json(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...extraHeaders,
+    },
+  });
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function fromBase64Url(str: string): Uint8Array {
+  const padded = str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function timingSafeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
+async function hashPasswordPbkdf2(password: string, saltHex?: string): Promise<string> {
+  const saltBytes = saltHex
+    ? new Uint8Array(saltHex.match(/.{1,2}/g)!.map((h) => parseInt(h, 16)))
+    : crypto.getRandomValues(new Uint8Array(16));
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: saltBytes, iterations: 100_000, hash: 'SHA-256' },
+    keyMaterial,
+    256
+  );
+  const hashBytes = new Uint8Array(bits);
+  const saltOut = Array.from(saltBytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  const hashOut = Array.from(hashBytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `pbkdf2$${saltOut}$${hashOut}`;
+}
+
+async function verifyPasswordPbkdf2(password: string, stored: string): Promise<boolean> {
+  const parts = stored.split('$');
+  if (parts.length !== 3 || parts[0] !== 'pbkdf2') return false;
+  const candidate = await hashPasswordPbkdf2(password, parts[1]);
+  return timingSafeEqualBytes(encoder.encode(candidate), encoder.encode(stored));
+}
+
+async function getSessionSecret(env: Env): Promise<string> {
+  if (env.SESSION_SECRET && env.SESSION_SECRET.trim().length >= 16) {
+    return env.SESSION_SECRET.trim();
+  }
+  const existing = await env.DB.prepare('SELECT value FROM admin_config WHERE key = ?')
+    .bind('session_secret')
+    .first<{ value: string }>();
+  if (existing?.value) {
+    return existing.value;
+  }
+  const generated = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+  await env.DB.prepare(
+    'INSERT OR IGNORE INTO admin_config (key, value, updated_at) VALUES (?, ?, ?)'
+  )
+    .bind('session_secret', generated, new Date().toISOString())
+    .run();
+  const row = await env.DB.prepare('SELECT value FROM admin_config WHERE key = ?')
+    .bind('session_secret')
+    .first<{ value: string }>();
+  return row?.value ?? generated;
+}
+
+async function signAdminToken(secret: string): Promise<string> {
+  const payload = JSON.stringify({
+    role: 'admin',
+    iat: Date.now(),
+    exp: Date.now() + TOKEN_TTL_MS,
+  });
+  const payloadB64 = toBase64Url(encoder.encode(payload));
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(payloadB64));
+  return `${payloadB64}.${toBase64Url(new Uint8Array(sig))}`;
+}
+
+async function verifyAdminToken(token: string, secret: string): Promise<boolean> {
+  const dot = token.indexOf('.');
+  if (dot <= 0) return false;
+  const payloadB64 = token.slice(0, dot);
+  const sigB64 = token.slice(dot + 1);
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const expectedSig = new Uint8Array(
+    await crypto.subtle.sign('HMAC', key, encoder.encode(payloadB64))
+  );
+  let actualSig: Uint8Array;
+  try {
+    actualSig = fromBase64Url(sigB64);
+  } catch {
+    return false;
+  }
+  if (!timingSafeEqualBytes(actualSig, expectedSig)) return false;
+  try {
+    const decoded = JSON.parse(new TextDecoder().decode(fromBase64Url(payloadB64))) as {
+      role?: string;
+      exp?: number;
+    };
+    return decoded.role === 'admin' && typeof decoded.exp === 'number' && decoded.exp > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+async function getAuthContext(request: Request, env: Env) {
+  const cfEmail = request.headers.get('Cf-Access-Authenticated-User-Email');
+  const envPass = env.ADMIN_PASSCODE?.trim();
+  const claimedRow = await env.DB.prepare('SELECT value FROM admin_config WHERE key = ?')
+    .bind('admin_password_hash')
+    .first<{ value: string }>();
+
+  const authMode: 'env' | 'claimed' | 'cf-access' | 'unclaimed' = cfEmail
+    ? 'cf-access'
+    : envPass
+      ? 'env'
+      : claimedRow?.value
+        ? 'claimed'
+        : 'unclaimed';
+
+  let authenticated = false;
+  if (cfEmail) {
+    authenticated = true;
+  } else {
+    const authHeader = request.headers.get('Authorization') ?? '';
+    if (authHeader.startsWith('Bearer ')) {
+      const token = authHeader.slice(7).trim();
+      if (token) {
+        const secret = await getSessionSecret(env);
+        authenticated = await verifyAdminToken(token, secret);
+      }
+    }
+  }
+
+  return {
+    configured: authMode !== 'unclaimed',
+    authenticated,
+    authMode,
+    userEmail: cfEmail ?? undefined,
+    claimedHash: claimedRow?.value ?? null,
+    envPass: envPass ?? null,
+  };
+}
+
+interface StoredSmtpConfig {
+  enabled: boolean;
+  host: string;
+  port: number;
+  security: SmtpSecurityMode;
+  username: string;
+  passwordEnc: string | null;
+  fromEmail: string;
+  fromName: string;
+  defaultRecipients: string[];
+  updatedAt: string | null;
+}
+
+const DEFAULT_SMTP_CONFIG: StoredSmtpConfig = {
+  enabled: false,
+  host: '',
+  port: 587,
+  security: 'starttls',
+  username: '',
+  passwordEnc: null,
+  fromEmail: '',
+  fromName: '関原賢樹　統計システム',
+  defaultRecipients: [],
+  updatedAt: null,
+};
+
+async function deriveWebSmtpAesKey(env: Env): Promise<CryptoKey> {
+  const master = env.SMTP_ENCRYPTION_KEY?.trim() || (await getSessionSecret(env));
+  const baseKey = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(master),
+    'HKDF',
+    false,
+    ['deriveKey']
+  );
+  return crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: encoder.encode('kikuform-smtp-salt-v1'),
+      info: encoder.encode('aes-256-gcm-v1'),
+    },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+async function encryptWebSecretAesGcm(env: Env, plaintext: string): Promise<string> {
+  const key = await deriveWebSmtpAesKey(env);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipherBuf = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, tagLength: 128 },
+    key,
+    encoder.encode(plaintext)
+  );
+  const full = new Uint8Array(cipherBuf);
+  const ciphertext = full.slice(0, full.length - 16);
+  const tag = full.slice(full.length - 16);
+  return `aes256gcm$${toBase64Url(iv)}$${toBase64Url(tag)}$${toBase64Url(ciphertext)}`;
+}
+
+async function decryptWebSecretResult(
+  env: Env,
+  stored: string | null | undefined
+): Promise<{ ok: boolean; value: string; reason?: string }> {
+  if (!stored) return { ok: true, value: '' };
+  const parts = stored.split('$');
+  if (parts.length !== 4 || parts[0] !== 'aes256gcm') {
+    return { ok: false, value: '', reason: 'invalid_format' };
+  }
+  try {
+    const key = await deriveWebSmtpAesKey(env);
+    const iv = fromBase64Url(parts[1]);
+    const tag = fromBase64Url(parts[2]);
+    const ciphertext = fromBase64Url(parts[3]);
+    const combined = new Uint8Array(ciphertext.length + tag.length);
+    combined.set(ciphertext, 0);
+    combined.set(tag, ciphertext.length);
+    const plainBuf = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: iv as BufferSource, tagLength: 128 },
+      key,
+      combined as BufferSource
+    );
+    return { ok: true, value: new TextDecoder().decode(plainBuf) };
+  } catch {
+    return { ok: false, value: '', reason: 'decryption_failed' };
+  }
+}
+
+function toUtf8Base64(text: string): string {
+  const bytes = encoder.encode(text);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function formatWorkerSmtpError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err || 'SMTP接続に失敗しました。');
+  if (/wrong version number|tls|ssl|handshake/i.test(raw)) {
+    return 'TLS暗号化方式とポート番号の組み合わせが一致しません（ポート587・2525は「STARTTLS」、ポート465は「SSL / TLS」をご選択ください）。';
+  }
+  if (/535|Authentication failed|Invalid login|Username and Password not accepted/i.test(raw)) {
+    return 'SMTP認証に失敗しました (535 Authentication failed)。ユーザー名・パスワード（Mailgun等の場合はSMTP専用クレデンシャル、Gmailの場合はアプリパスワード）をご確認のうえ再保存してください。';
+  }
+  return raw;
+}
+
+async function loadD1SmtpLastError(
+  db: D1Database
+): Promise<{ message: string; occurredAt: string } | null> {
+  const row = await db
+    .prepare('SELECT value, updated_at FROM admin_config WHERE key = ?')
+    .bind('smtp_last_error')
+    .first<{ value: string; updated_at: string }>();
+  if (!row?.value) return null;
+  try {
+    const parsed = JSON.parse(row.value) as { message?: string; occurredAt?: string };
+    if (typeof parsed.message === 'string' && parsed.message) {
+      return {
+        message: parsed.message,
+        occurredAt: typeof parsed.occurredAt === 'string' ? parsed.occurredAt : row.updated_at,
+      };
+    }
+  } catch {
+    // ignore malformed error record
+  }
+  return null;
+}
+
+async function saveD1SmtpLastError(db: D1Database, message: string): Promise<void> {
+  const now = new Date().toISOString();
+  await db
+    .prepare(
+      `INSERT INTO admin_config (key, value, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+    )
+    .bind('smtp_last_error', JSON.stringify({ message, occurredAt: now }), now)
+    .run();
+}
+
+async function clearD1SmtpLastError(db: D1Database): Promise<void> {
+  await db.prepare('DELETE FROM admin_config WHERE key = ?').bind('smtp_last_error').run();
+}
+
+async function loadD1SmtpConfig(db: D1Database): Promise<StoredSmtpConfig> {
+  const row = await db
+    .prepare('SELECT value, updated_at FROM admin_config WHERE key = ?')
+    .bind('smtp_config')
+    .first<{ value: string; updated_at: string }>();
+  if (!row?.value) return { ...DEFAULT_SMTP_CONFIG };
+  try {
+    const parsed = JSON.parse(row.value) as Partial<StoredSmtpConfig>;
+    return {
+      enabled: Boolean(parsed.enabled),
+      host: typeof parsed.host === 'string' ? parsed.host : '',
+      port: typeof parsed.port === 'number' && parsed.port >= 1 && parsed.port <= 65535 ? parsed.port : 587,
+      security:
+        parsed.security === 'tls' || parsed.security === 'starttls' || parsed.security === 'none'
+          ? parsed.security
+          : 'starttls',
+      username: typeof parsed.username === 'string' ? parsed.username : '',
+      passwordEnc: typeof parsed.passwordEnc === 'string' ? parsed.passwordEnc : null,
+      fromEmail: typeof parsed.fromEmail === 'string' ? parsed.fromEmail : '',
+      fromName: typeof parsed.fromName === 'string' && parsed.fromName ? parsed.fromName : '関原賢樹　統計システム',
+      defaultRecipients: Array.isArray(parsed.defaultRecipients)
+        ? parsed.defaultRecipients.filter((e): e is string => typeof e === 'string')
+        : [],
+      updatedAt: row.updated_at || parsed.updatedAt || null,
+    };
+  } catch {
+    return { ...DEFAULT_SMTP_CONFIG };
+  }
+}
+
+async function toSmtpSettingsView(env: Env, cfg: StoredSmtpConfig): Promise<SmtpSettingsView> {
+  const dec = await decryptWebSecretResult(env, cfg.passwordEnc);
+  return {
+    enabled: cfg.enabled,
+    host: cfg.host,
+    port: cfg.port,
+    security: cfg.security,
+    username: cfg.username,
+    hasPassword: Boolean(cfg.passwordEnc),
+    passwordUnreadable: Boolean(cfg.passwordEnc && !dec.ok),
+    fromEmail: cfg.fromEmail,
+    fromName: cfg.fromName,
+    defaultRecipients: cfg.defaultRecipients,
+    updatedAt: cfg.updatedAt,
+    lastDeliveryError: await loadD1SmtpLastError(env.DB),
+  };
+}
+
+const SMTP_HOST_RE = /^[a-zA-Z0-9.-]{1,253}$/;
+const BLOCKED_SMTP_HOSTS = new Set(['169.254.169.254', 'metadata.google.internal', 'metadata']);
+
+async function validateD1SmtpPayload(
+  env: Env,
+  rawBody: Record<string, unknown>,
+  existing: StoredSmtpConfig,
+  requireEnabledFields: boolean
+): Promise<{ valid: boolean; config?: StoredSmtpConfig; error?: string }> {
+  const enabled = Boolean(rawBody.enabled);
+  const host = typeof rawBody.host === 'string' ? rawBody.host.trim().toLowerCase() : '';
+  const portRaw = typeof rawBody.port === 'number' ? Math.trunc(rawBody.port) : Number(rawBody.port);
+  const rawSecurity: SmtpSecurityMode =
+    rawBody.security === 'tls' || rawBody.security === 'starttls' || rawBody.security === 'none'
+      ? rawBody.security
+      : 'starttls';
+  const port = Number.isInteger(portRaw) && portRaw >= 1 && portRaw <= 65535
+    ? portRaw
+    : rawSecurity === 'tls'
+      ? 465
+      : 587;
+  const security: SmtpSecurityMode =
+    rawSecurity === 'tls' && (port === 587 || port === 2525 || port === 25)
+      ? 'starttls'
+      : rawSecurity === 'starttls' && port === 465
+        ? 'tls'
+        : rawSecurity;
+  const username = typeof rawBody.username === 'string' ? sanitizeHeaderLine(rawBody.username) : '';
+  const fromEmail = typeof rawBody.fromEmail === 'string' ? rawBody.fromEmail.trim().toLowerCase() : '';
+  const fromName =
+    typeof rawBody.fromName === 'string' && sanitizeHeaderLine(rawBody.fromName)
+      ? sanitizeHeaderLine(rawBody.fromName).slice(0, 120)
+      : '関原賢樹　統計システム';
+
+  const recParsed = parseRecipientEmailList(rawBody.defaultRecipients);
+  if (recParsed.invalid.length > 0) {
+    return { valid: false, error: `送信先メールアドレスの形式が不正です: ${recParsed.invalid[0]}` };
+  }
+  if (host && (!SMTP_HOST_RE.test(host) || BLOCKED_SMTP_HOSTS.has(host))) {
+    return { valid: false, error: '有効なSMTPホスト名を入力してください。' };
+  }
+  if (fromEmail && !STRICT_EMAIL_RE.test(fromEmail)) {
+    return { valid: false, error: '送信元メールアドレスの形式が不正です。' };
+  }
+  if (enabled || requireEnabledFields) {
+    if (!host) return { valid: false, error: 'SMTPサーバーホストを入力してください。' };
+    if (!fromEmail) return { valid: false, error: '送信元メールアドレスを入力してください。' };
+  }
+
+  let nextPasswordEnc = existing.passwordEnc;
+  if (rawBody.clearPassword === true) {
+    nextPasswordEnc = null;
+  } else if (typeof rawBody.password === 'string' && rawBody.password.length > 0) {
+    nextPasswordEnc = await encryptWebSecretAesGcm(env, rawBody.password);
+  }
+
+  return {
+    valid: true,
+    config: {
+      enabled,
+      host,
+      port,
+      security,
+      username,
+      passwordEnc: nextPasswordEnc,
+      fromEmail,
+      fromName,
+      defaultRecipients: recParsed.emails,
+      updatedAt: new Date().toISOString(),
+    },
+  };
+}
+
+function encodeMimeUtf8Base64(text: string): string {
+  const bytes = encoder.encode(text);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return `=?UTF-8?B?${btoa(bin)}?=`;
+}
+
+function wrapBase6476(b64: string): string {
+  const lines: string[] = [];
+  for (let i = 0; i < b64.length; i += 76) {
+    lines.push(b64.slice(i, i + 76));
+  }
+  return lines.join('\r\n');
+}
+
+function buildRawMimeMessage(params: {
+  fromEmail: string;
+  fromName: string;
+  recipients: string[];
+  subject: string;
+  text: string;
+  attachments: { filename: string; contentType: string; base64Content: string }[];
+}): string {
+  const fromHeader = params.fromName
+    ? `${encodeMimeUtf8Base64(sanitizeHeaderLine(params.fromName))} <${params.fromEmail}>`
+    : `<${params.fromEmail}>`;
+  const textBytes = encoder.encode(params.text);
+  let textBin = '';
+  for (let i = 0; i < textBytes.length; i++) textBin += String.fromCharCode(textBytes[i]);
+  const textB64 = wrapBase6476(btoa(textBin));
+
+  const commonHeaders = [
+    `From: ${fromHeader}`,
+    `To: ${params.recipients.join(', ')}`,
+    `Subject: ${encodeMimeUtf8Base64(params.subject)}`,
+    `Date: ${new Date().toUTCString()}`,
+    `MIME-Version: 1.0`,
+  ];
+
+  if (params.attachments.length === 0) {
+    return [
+      ...commonHeaders,
+      'Content-Type: text/plain; charset="utf-8"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      textB64,
+      '',
+    ].join('\r\n');
+  }
+
+  const boundary = `----=_Part_${crypto.randomUUID().replace(/-/g, '')}`;
+  const parts: string[] = [
+    ...commonHeaders,
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+    '',
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="utf-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    textB64,
+  ];
+
+  for (const att of params.attachments) {
+    const encodedName = encodeMimeUtf8Base64(att.filename);
+    parts.push(
+      `--${boundary}`,
+      `Content-Type: ${att.contentType}; name="${encodedName}"`,
+      `Content-Disposition: attachment; filename="${encodedName}"`,
+      'Content-Transfer-Encoding: base64',
+      '',
+      wrapBase6476(att.base64Content)
+    );
+  }
+  parts.push(`--${boundary}--`, '');
+  return parts.join('\r\n');
+}
+
+async function sendSmtpViaWorkerSocket(
+  cfg: StoredSmtpConfig,
+  password: string,
+  recipients: string[],
+  subject: string,
+  text: string,
+  attachments: { filename: string; contentType: string; base64Content: string }[]
+): Promise<void> {
+  const socketMode =
+    cfg.security === 'tls' ? 'on' : cfg.security === 'starttls' ? 'starttls' : 'off';
+  let sock = connect({ hostname: cfg.host, port: cfg.port }, { secureTransport: socketMode });
+  let reader = sock.readable.getReader();
+  let writer = sock.writable.getWriter();
+  let buffered = '';
+
+  const readReply = async (): Promise<{ code: number; text: string }> => {
+    while (true) {
+      const lines = buffered.split('\r\n');
+      for (let i = 0; i < lines.length - 1; i++) {
+        const line = lines[i];
+        if (/^\d{3} /.test(line)) {
+          const replyText = lines.slice(0, i + 1).join('\r\n');
+          buffered = lines.slice(i + 1).join('\r\n');
+          return { code: Number(line.slice(0, 3)), text: replyText };
+        }
+      }
+      const { value, done } = await reader.read();
+      if (done) throw new Error('SMTP connection closed unexpectedly');
+      buffered += new TextDecoder().decode(value);
+    }
+  };
+
+  const sendCmd = async (cmd: string, expectedCodes: number[]) => {
+    await writer.write(encoder.encode(`${cmd}\r\n`));
+    const res = await readReply();
+    if (!expectedCodes.includes(res.code)) {
+      throw new Error(`SMTP error (${res.code}): ${res.text.trim()}`);
+    }
+    return res;
+  };
+
+  try {
+    const greet = await readReply();
+    if (greet.code !== 220) throw new Error(`SMTP greeting failed (${greet.code})`);
+    await sendCmd(`EHLO localhost`, [250]);
+
+    if (cfg.security === 'starttls') {
+      await sendCmd('STARTTLS', [220]);
+      reader.releaseLock();
+      writer.releaseLock();
+      sock = sock.startTls();
+      reader = sock.readable.getReader();
+      writer = sock.writable.getWriter();
+      buffered = '';
+      await sendCmd(`EHLO localhost`, [250]);
+    }
+
+    if (cfg.username) {
+      await sendCmd('AUTH LOGIN', [334]);
+      await sendCmd(toUtf8Base64(cfg.username), [334]);
+      await sendCmd(toUtf8Base64(password), [235]);
+    }
+
+    await sendCmd(`MAIL FROM:<${cfg.fromEmail}>`, [250]);
+    for (const rcpt of recipients) {
+      await sendCmd(`RCPT TO:<${rcpt}>`, [250, 251]);
+    }
+    await sendCmd('DATA', [354]);
+
+    const rawMime = buildRawMimeMessage({
+      fromEmail: cfg.fromEmail,
+      fromName: cfg.fromName,
+      recipients,
+      subject,
+      text,
+      attachments,
+    });
+    const dotStuffed = rawMime.replace(/^\./gm, '..');
+    await writer.write(encoder.encode(`${dotStuffed}\r\n.\r\n`));
+    const dataRes = await readReply();
+    if (dataRes.code !== 250) throw new Error(`SMTP DATA failed (${dataRes.code})`);
+    await sendCmd('QUIT', [221]).catch(() => undefined);
+  } finally {
+    await sock.close().catch(() => undefined);
+  }
+}
+
+async function dispatchWorkerSurveyEmail(
+  env: Env,
+  survey: Survey,
+  responseId: string,
+  submittedAt: string,
+  answers: Record<string, AnswerValue>
+): Promise<void> {
+  const cfg = await loadD1SmtpConfig(env.DB);
+  if (!cfg.enabled || !cfg.host || !cfg.fromEmail) return;
+  if (survey.notification && survey.notification.enabled === false) return;
+  const recipients =
+    survey.notification?.recipientEmails && survey.notification.recipientEmails.length > 0
+      ? survey.notification.recipientEmails
+      : cfg.defaultRecipients;
+  if (recipients.length === 0) return;
+
+  const dec = await decryptWebSecretResult(env, cfg.passwordEnc);
+  if (!dec.ok) {
+    throw new Error('保存済みSMTPパスワードを復号できませんでした。SMTP設定画面からパスワードを再入力してください。');
+  }
+  if (cfg.username && !dec.value) {
+    throw new Error('SMTPユーザー名が指定されていますがパスワードが未設定です。SMTP設定画面からパスワードを入力してください。');
+  }
+  const { subject, text, attachments } = buildPlainTextNotificationEmail(
+    survey,
+    responseId,
+    submittedAt,
+    answers
+  );
+  await sendSmtpViaWorkerSocket(cfg, dec.value, recipients, subject, text, attachments);
+  await clearD1SmtpLastError(env.DB);
+}
+
+function mapSurveyRow(row: SurveyRow): Survey {
+  const { sections, questions, notification } = deserializeSurveyPayload(row.questions_json);
+  return {
+    id: row.id,
+    slug: row.slug,
+    title: row.title,
+    description: row.description ?? '',
+    sections,
+    questions,
+    notification,
+    status: row.status,
+    closesAt: row.closes_at ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    responseCount: typeof row.response_count === 'number' ? row.response_count : undefined,
+  };
+}
+
+function mapResponseRow(row: ResponseRow): SurveyResponseRecord {
+  let answers: Record<string, AnswerValue> = {};
+  try {
+    answers = JSON.parse(row.answers_json) as Record<string, AnswerValue>;
+  } catch {
+    answers = {};
+  }
+  return {
+    id: row.id,
+    surveyId: row.survey_id,
+    answers,
+    submittedAt: row.submitted_at,
+    userAgentOrMeta: row.user_agent_or_meta ?? null,
+  };
+}
+
+async function allocateUniqueSlug(db: D1Database, requested?: string): Promise<string> {
+  if (requested && requested.trim()) {
+    return requested.trim().toLowerCase();
+  }
+  for (let i = 0; i < 10; i++) {
+    const candidate = generateRandomSlug(8);
+    const exists = await db
+      .prepare('SELECT id FROM surveys WHERE slug = ?')
+      .bind(candidate)
+      .first<{ id: string }>();
+    if (!exists) return candidate;
+  }
+  return `${generateRandomSlug(6)}-${Date.now().toString(36).slice(-4)}`;
+}
+
+async function parseJsonBody(request: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const body = await request.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+    return body as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    const { pathname } = url;
+
+    if (!pathname.startsWith('/api/')) {
+      if (env.ASSETS) {
+        return env.ASSETS.fetch(request);
+      }
+      return new Response('Not Found', { status: 404 });
+    }
+
+    try {
+      await ensureD1Schema(env.DB);
+      // -----------------------------------------------------------------------
+      // Auth Routes
+      // -----------------------------------------------------------------------
+      if (pathname === '/api/auth/status' && request.method === 'GET') {
+        const ctx = await getAuthContext(request, env);
+        return json({
+          configured: ctx.configured,
+          authenticated: ctx.authenticated,
+          authMode: ctx.authMode,
+          userEmail: ctx.userEmail,
+        });
+      }
+
+      if (pathname === '/api/auth/setup' && request.method === 'POST') {
+        const ctx = await getAuthContext(request, env);
+        if (ctx.configured) {
+          return json({ error: '管理者パスワードは既に設定済みです。' }, 409);
+        }
+        const body = await parseJsonBody(request);
+        const password = typeof body?.password === 'string' ? body.password : '';
+        if (password.length < 8 || password.length > 128) {
+          return json({ error: 'パスワードは8〜128文字で入力してください。' }, 400);
+        }
+        const hashed = await hashPasswordPbkdf2(password);
+        const now = new Date().toISOString();
+        const result = await env.DB.prepare(
+          'INSERT OR IGNORE INTO admin_config (key, value, updated_at) VALUES (?, ?, ?)'
+        )
+          .bind('admin_password_hash', hashed, now)
+          .run();
+        if (!result.meta.changes) {
+          return json({ error: '管理者パスワードは既に設定済みです。' }, 409);
+        }
+        const secret = await getSessionSecret(env);
+        const token = await signAdminToken(secret);
+        return json({ token, authMode: 'claimed' }, 201);
+      }
+
+      if (pathname === '/api/auth/login' && request.method === 'POST') {
+        const ctx = await getAuthContext(request, env);
+        if (!ctx.configured) {
+          return json({ error: '先に管理者パスワードを初期設定してください。' }, 400);
+        }
+        if (ctx.authMode === 'cf-access') {
+          const secret = await getSessionSecret(env);
+          const token = await signAdminToken(secret);
+          return json({ token, authMode: 'cf-access' });
+        }
+        const body = await parseJsonBody(request);
+        const password = typeof body?.password === 'string' ? body.password : '';
+        if (!password) {
+          return json({ error: 'パスワードを入力してください。' }, 400);
+        }
+        let valid = false;
+        if (ctx.envPass) {
+          valid = timingSafeEqualBytes(encoder.encode(password), encoder.encode(ctx.envPass));
+        } else if (ctx.claimedHash) {
+          valid = await verifyPasswordPbkdf2(password, ctx.claimedHash);
+        }
+        if (!valid) {
+          return json({ error: 'パスワードが正しくありません。' }, 401);
+        }
+        const secret = await getSessionSecret(env);
+        const token = await signAdminToken(secret);
+        return json({ token, authMode: ctx.authMode });
+      }
+
+      // -----------------------------------------------------------------------
+      // Public Respondent Routes (permalink-only)
+      // -----------------------------------------------------------------------
+      const publicSurveyMatch = pathname.match(/^\/api\/s\/([a-z0-9-]+)$/);
+      if (publicSurveyMatch && request.method === 'GET') {
+        const slug = publicSurveyMatch[1];
+        const row = await env.DB.prepare(
+          `SELECT id, slug, title, description, questions_json, status, closes_at, created_at, updated_at
+           FROM surveys WHERE slug = ?`
+        )
+          .bind(slug)
+          .first<SurveyRow>();
+
+        if (!row) {
+          return json({ error: '指定されたアンケートが見つかりませんでした。' }, 404);
+        }
+
+        const mapped = mapSurveyRow(row);
+        const expired = isSurveyExpired(mapped.closesAt);
+        let reason: 'ok' | 'draft' | 'closed' | 'expired' = 'ok';
+        if (mapped.status === 'draft') reason = 'draft';
+        else if (mapped.status === 'closed') reason = 'closed';
+        else if (expired) reason = 'expired';
+
+        return json({
+          available: reason === 'ok',
+          reason,
+          survey: {
+            id: mapped.id,
+            slug: mapped.slug,
+            title: mapped.title,
+            description: mapped.description,
+            status: mapped.status,
+            closesAt: mapped.closesAt,
+            sections: reason === 'ok' ? mapped.sections ?? [] : [],
+            questions: reason === 'ok' ? mapped.questions : [],
+          },
+        });
+      }
+
+      const submitMatch = pathname.match(/^\/api\/s\/([a-z0-9-]+)\/responses$/);
+      if (submitMatch && request.method === 'POST') {
+        const slug = submitMatch[1];
+        const row = await env.DB.prepare(
+          `SELECT id, slug, title, description, questions_json, status, closes_at, created_at, updated_at
+           FROM surveys WHERE slug = ?`
+        )
+          .bind(slug)
+          .first<SurveyRow>();
+
+        if (!row) {
+          return json({ error: 'アンケートが見つかりませんでした。' }, 404);
+        }
+
+        const survey = mapSurveyRow(row);
+        if (survey.status !== 'published') {
+          return json({ error: 'このアンケートは現在回答を受け付けていません。' }, 403);
+        }
+        if (isSurveyExpired(survey.closesAt)) {
+          return json({ error: 'このアンケートの回答期限は終了しました。' }, 403);
+        }
+
+        const body = await parseJsonBody(request);
+        if (!body) {
+          return json({ error: 'リクエスト形式が不正です。' }, 400);
+        }
+
+        const validation = validateSubmittedAnswers(survey.questions, body.answers, survey.sections);
+        if (!validation.valid) {
+          return json(
+            { error: '未入力の必須項目、または不正な回答があります。', fieldErrors: validation.fieldErrors },
+            400
+          );
+        }
+
+        const responseId = crypto.randomUUID();
+        const submittedAt = new Date().toISOString();
+        const ua = (request.headers.get('User-Agent') ?? '').slice(0, 240);
+        const cfCountry = request.headers.get('CF-IPCountry') ?? '';
+        const meta = cfCountry ? `${cfCountry} | ${ua}` : ua;
+
+        await env.DB.prepare(
+          `INSERT INTO responses (id, survey_id, answers_json, submitted_at, user_agent_or_meta)
+           VALUES (?, ?, ?, ?, ?)`
+        )
+          .bind(responseId, survey.id, JSON.stringify(validation.answers), submittedAt, meta || null)
+          .run();
+
+        const emailTask = dispatchWorkerSurveyEmail(
+          env,
+          survey,
+          responseId,
+          submittedAt,
+          validation.answers
+        ).catch(async (err) => {
+          const msg = formatWorkerSmtpError(err);
+          await saveD1SmtpLastError(env.DB, msg).catch(() => undefined);
+          console.warn(`Survey email notification deferred/failed for ${survey.id}: ${msg}`);
+        });
+        if (ctx?.waitUntil) ctx.waitUntil(emailTask);
+        else void emailTask;
+
+        return json({ id: responseId, surveyId: survey.id, submittedAt }, 201);
+      }
+
+      // -----------------------------------------------------------------------
+      // Protected Admin Routes
+      // -----------------------------------------------------------------------
+      if (pathname.startsWith('/api/admin/')) {
+        const auth = await getAuthContext(request, env);
+        if (!auth.authenticated) {
+          return json({ error: '管理者認証が必要です。' }, 401);
+        }
+
+        if (pathname === '/api/admin/smtp' && request.method === 'GET') {
+          const cfg = await loadD1SmtpConfig(env.DB);
+          return json({ settings: await toSmtpSettingsView(env, cfg) });
+        }
+
+        if (pathname === '/api/admin/smtp' && request.method === 'PUT') {
+          const body = await parseJsonBody(request);
+          if (!body) return json({ error: 'JSONボディが不正です。' }, 400);
+          const existing = await loadD1SmtpConfig(env.DB);
+          const check = await validateD1SmtpPayload(env, body, existing, false);
+          if (!check.valid || !check.config) {
+            return json({ error: check.error || 'SMTP設定が不正です。' }, 400);
+          }
+          const now = check.config.updatedAt || new Date().toISOString();
+          await env.DB.prepare(
+            `INSERT INTO admin_config (key, value, updated_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+          )
+            .bind('smtp_config', JSON.stringify(check.config), now)
+            .run();
+          await clearD1SmtpLastError(env.DB);
+          return json({ settings: await toSmtpSettingsView(env, check.config) });
+        }
+
+        if (pathname === '/api/admin/smtp/test' && request.method === 'POST') {
+          const body = await parseJsonBody(request);
+          if (!body) return json({ error: 'JSONボディが不正です。' }, 400);
+          const testRecipient =
+            typeof body.testRecipient === 'string' ? body.testRecipient.trim().toLowerCase() : '';
+          if (!testRecipient || !STRICT_EMAIL_RE.test(testRecipient)) {
+            return json({ error: '有効なテスト送信先メールアドレスを入力してください。' }, 400);
+          }
+          const existing = await loadD1SmtpConfig(env.DB);
+          const check = await validateD1SmtpPayload(env, body, existing, true);
+          if (!check.valid || !check.config) {
+            return json({ error: check.error || 'SMTP設定が不正です。' }, 400);
+          }
+          try {
+            const dec = await decryptWebSecretResult(env, check.config.passwordEnc);
+            if (!dec.ok) {
+              return json({ error: '保存済みSMTPパスワードを復号できませんでした。再度パスワードを入力してください。' }, 400);
+            }
+            if (check.config.username && !dec.value) {
+              return json({ error: 'SMTPユーザー名に対するパスワードを入力してください。' }, 400);
+            }
+            const nowJa = new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', hour12: false });
+            await sendSmtpViaWorkerSocket(
+              check.config,
+              dec.value,
+              [testRecipient],
+              '【テスト送信】関原賢樹　統計システム SMTP連携確認',
+              [
+                'このメールは「関原賢樹　統計システム」のSMTP設定テスト送信です。',
+                '',
+                `送信日時: ${nowJa}`,
+                `SMTPホスト: ${check.config.host}:${check.config.port}`,
+                `暗号化方式: ${check.config.security.toUpperCase()}`,
+                '',
+                '回答受信時にはこの形式でプレーンテキスト本文と添付ファイルが送信されます。',
+              ].join('\r\n'),
+              []
+            );
+            await clearD1SmtpLastError(env.DB);
+            return json({ sent: true, recipient: testRecipient });
+          } catch (err) {
+            const msg = formatWorkerSmtpError(err);
+            return json({ error: `SMTPテスト送信に失敗しました: ${msg}` }, 502);
+          }
+        }
+
+        if (pathname === '/api/admin/surveys/check-slug' && request.method === 'GET') {
+          const rawSlug = url.searchParams.get('slug') ?? '';
+          const excludeId = url.searchParams.get('excludeId') ?? '';
+          const fmt = validateSlugFormat(rawSlug);
+          if (!fmt.valid) {
+            return json({
+              valid: false,
+              available: false,
+              normalized: fmt.normalized,
+              reason: fmt.reason,
+            });
+          }
+          const existing = await env.DB.prepare('SELECT id FROM surveys WHERE slug = ?')
+            .bind(fmt.normalized)
+            .first<{ id: string }>();
+          const available = !existing || (excludeId !== '' && existing.id === excludeId);
+          return json({
+            valid: true,
+            available,
+            normalized: fmt.normalized,
+            reason: available ? undefined : 'このパーマリンクは別のアンケートで既に使用されています。',
+          });
+        }
+
+        if (pathname === '/api/admin/surveys' && request.method === 'GET') {
+          const { results } = await env.DB.prepare(
+            `SELECT s.*, COUNT(r.id) AS response_count
+             FROM surveys s
+             LEFT JOIN responses r ON r.survey_id = s.id
+             GROUP BY s.id
+             ORDER BY s.updated_at DESC`
+          ).all<SurveyRow>();
+          return json({ surveys: results.map(mapSurveyRow) });
+        }
+
+        if (pathname === '/api/admin/surveys' && request.method === 'POST') {
+          const body = await parseJsonBody(request);
+          if (!body) return json({ error: 'JSONボディが不正です。' }, 400);
+
+          const title = typeof body.title === 'string' ? body.title.trim() : '';
+          if (!title) return json({ error: 'アンケートタイトルを入力してください。' }, 400);
+          const description = typeof body.description === 'string' ? body.description.trim() : '';
+
+          const status: SurveyStatus =
+            body.status === 'draft' || body.status === 'closed' ? body.status : 'published';
+          let closesAt: string | null = null;
+          if (typeof body.closesAt === 'string' && body.closesAt.trim()) {
+            const parsedClose = new Date(body.closesAt);
+            if (Number.isNaN(parsedClose.getTime())) {
+              return json({ error: '回答締め切り日時の形式が正しくありません。' }, 400);
+            }
+            closesAt = parsedClose.toISOString();
+          }
+
+          const sections = validateSurveySections(body.sections);
+          const qCheck = validateSurveyQuestions(body.questions, sections);
+          if (!qCheck.valid) return json({ error: qCheck.error }, 400);
+          const notifCheck = validateSurveyNotification(body.notification);
+          if (!notifCheck.valid) return json({ error: notifCheck.error }, 400);
+
+          let slug: string;
+          if (typeof body.slug === 'string' && body.slug.trim()) {
+            const fmt = validateSlugFormat(body.slug);
+            if (!fmt.valid) return json({ error: fmt.reason }, 400);
+            const dup = await env.DB.prepare('SELECT id FROM surveys WHERE slug = ?')
+              .bind(fmt.normalized)
+              .first<{ id: string }>();
+            if (dup) return json({ error: 'このパーマリンクは既に使用されています。' }, 409);
+            slug = fmt.normalized;
+          } else {
+            slug = await allocateUniqueSlug(env.DB);
+          }
+
+          const id = crypto.randomUUID();
+          const now = new Date().toISOString();
+          const insertRes = await env.DB.prepare(
+            `INSERT INTO surveys (id, slug, title, description, questions_json, status, closes_at, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+            .bind(
+              id,
+              slug,
+              title,
+              description,
+              serializeSurveyPayload(qCheck.sanitized, sections, notifCheck.notification),
+              status,
+              closesAt,
+              now,
+              now
+            )
+            .run();
+
+          if (!insertRes.success) {
+            return json({ error: 'D1データベースへの保存に失敗しました。' }, 500);
+          }
+
+          const created = await env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
+            .bind(id)
+            .first<SurveyRow>();
+          return json(
+            {
+              survey: created
+                ? mapSurveyRow({ ...created, response_count: 0 })
+                : {
+                    id,
+                    slug,
+                    title,
+                    description,
+                    sections,
+                    questions: qCheck.sanitized,
+                    notification: notifCheck.notification,
+                    status,
+                    closesAt,
+                    createdAt: now,
+                    updatedAt: now,
+                    responseCount: 0,
+                  },
+            },
+            201
+          );
+        }
+
+        const singleMatch = pathname.match(/^\/api\/admin\/surveys\/([^/]+)$/);
+        if (singleMatch) {
+          const surveyId = singleMatch[1];
+
+          if (request.method === 'GET') {
+            const row = await env.DB.prepare(
+              `SELECT s.*, COUNT(r.id) AS response_count
+               FROM surveys s
+               LEFT JOIN responses r ON r.survey_id = s.id
+               WHERE s.id = ?
+               GROUP BY s.id`
+            )
+              .bind(surveyId)
+              .first<SurveyRow>();
+            if (!row) return json({ error: 'アンケートが見つかりませんでした。' }, 404);
+            return json({ survey: mapSurveyRow(row) });
+          }
+
+          if (request.method === 'PUT') {
+            const existing = await env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
+              .bind(surveyId)
+              .first<SurveyRow>();
+            if (!existing) return json({ error: 'アンケートが見つかりませんでした。' }, 404);
+
+            const body = await parseJsonBody(request);
+            if (!body) return json({ error: 'JSONボディが不正です。' }, 400);
+
+            const title = typeof body.title === 'string' ? body.title.trim() : '';
+            if (!title) return json({ error: 'アンケートタイトルを入力してください。' }, 400);
+            const description = typeof body.description === 'string' ? body.description.trim() : '';
+            const status: SurveyStatus =
+              body.status === 'published' || body.status === 'closed' || body.status === 'draft'
+                ? body.status
+                : existing.status;
+            let closesAt: string | null = null;
+            if (typeof body.closesAt === 'string' && body.closesAt.trim()) {
+              const parsedClose = new Date(body.closesAt);
+              if (Number.isNaN(parsedClose.getTime())) {
+                return json({ error: '回答締め切り日時の形式が正しくありません。' }, 400);
+              }
+              closesAt = parsedClose.toISOString();
+            }
+
+            const sections = validateSurveySections(body.sections);
+            const qCheck = validateSurveyQuestions(body.questions, sections);
+            if (!qCheck.valid) return json({ error: qCheck.error }, 400);
+            const notifCheck = validateSurveyNotification(body.notification);
+            if (!notifCheck.valid) return json({ error: notifCheck.error }, 400);
+
+            let nextSlug = existing.slug;
+            if (typeof body.slug === 'string') {
+              const fmt = validateSlugFormat(body.slug);
+              if (!fmt.valid) return json({ error: fmt.reason }, 400);
+              if (fmt.normalized !== existing.slug) {
+                const dup = await env.DB.prepare('SELECT id FROM surveys WHERE slug = ? AND id != ?')
+                  .bind(fmt.normalized, surveyId)
+                  .first<{ id: string }>();
+                if (dup) return json({ error: 'このパーマリンクは既に使用されています。' }, 409);
+                nextSlug = fmt.normalized;
+              }
+            }
+
+            const now = new Date().toISOString();
+            await env.DB.prepare(
+              `UPDATE surveys
+               SET slug = ?, title = ?, description = ?, questions_json = ?, status = ?, closes_at = ?, updated_at = ?
+               WHERE id = ?`
+            )
+              .bind(
+                nextSlug,
+                title,
+                description,
+                serializeSurveyPayload(qCheck.sanitized, sections, notifCheck.notification),
+                status,
+                closesAt,
+                now,
+                surveyId
+              )
+              .run();
+
+            const updated = await env.DB.prepare(
+              `SELECT s.*, COUNT(r.id) AS response_count
+               FROM surveys s LEFT JOIN responses r ON r.survey_id = s.id
+               WHERE s.id = ? GROUP BY s.id`
+            )
+              .bind(surveyId)
+              .first<SurveyRow>();
+            return json({ survey: updated ? mapSurveyRow(updated) : null });
+          }
+
+          if (request.method === 'DELETE') {
+            const res = await env.DB.prepare('DELETE FROM surveys WHERE id = ?')
+              .bind(surveyId)
+              .run();
+            if (!res.meta.changes) {
+              return json({ error: 'アンケートが見つかりませんでした。' }, 404);
+            }
+            return json({ deleted: true });
+          }
+        }
+
+        const statusMatch = pathname.match(/^\/api\/admin\/surveys\/([^/]+)\/status$/);
+        if (statusMatch && request.method === 'PATCH') {
+          const surveyId = statusMatch[1];
+          const body = await parseJsonBody(request);
+          const status = body?.status;
+          if (status !== 'draft' && status !== 'published' && status !== 'closed') {
+            return json({ error: 'ステータス値が不正です。' }, 400);
+          }
+          const now = new Date().toISOString();
+          const res = await env.DB.prepare(
+            'UPDATE surveys SET status = ?, updated_at = ? WHERE id = ?'
+          )
+            .bind(status, now, surveyId)
+            .run();
+          if (!res.meta.changes) return json({ error: 'アンケートが見つかりませんでした。' }, 404);
+          return json({ id: surveyId, status, updatedAt: now });
+        }
+
+        const responsesMatch = pathname.match(/^\/api\/admin\/surveys\/([^/]+)\/responses$/);
+        if (responsesMatch && request.method === 'GET') {
+          const surveyId = responsesMatch[1];
+          const surveyRow = await env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
+            .bind(surveyId)
+            .first<SurveyRow>();
+          if (!surveyRow) return json({ error: 'アンケートが見つかりませんでした。' }, 404);
+
+          const { results } = await env.DB.prepare(
+            'SELECT * FROM responses WHERE survey_id = ? ORDER BY submitted_at DESC'
+          )
+            .bind(surveyId)
+            .all<ResponseRow>();
+
+          const survey = mapSurveyRow({ ...surveyRow, response_count: results.length });
+          const responses = results.map(mapResponseRow);
+          const questions = buildSurveyAnalytics(survey, responses);
+          const dailyTrend = buildDailyTrend(responses);
+
+          return json({
+            survey,
+            totalResponses: responses.length,
+            lastSubmittedAt: responses[0]?.submittedAt ?? null,
+            dailyTrend,
+            questions,
+            responses,
+          });
+        }
+
+        const csvMatch = pathname.match(/^\/api\/admin\/surveys\/([^/]+)\/export\.csv$/);
+        if (csvMatch && request.method === 'GET') {
+          const surveyId = csvMatch[1];
+          const surveyRow = await env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
+            .bind(surveyId)
+            .first<SurveyRow>();
+          if (!surveyRow) return json({ error: 'アンケートが見つかりませんでした。' }, 404);
+
+          const { results } = await env.DB.prepare(
+            'SELECT * FROM responses WHERE survey_id = ? ORDER BY submitted_at DESC'
+          )
+            .bind(surveyId)
+            .all<ResponseRow>();
+
+          const survey = mapSurveyRow(surveyRow);
+          const responses = results.map(mapResponseRow);
+          const csv = buildSurveyCsv(survey, responses);
+          const safeFilename = survey.slug.replace(/[^a-z0-9-_]/gi, '_') || 'survey';
+
+          return new Response(csv, {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/csv; charset=utf-8',
+              'Content-Disposition': `attachment; filename="${safeFilename}-responses.csv"`,
+              'Cache-Control': 'no-store',
+            },
+          });
+        }
+
+        const xlsxMatch = pathname.match(/^\/api\/admin\/surveys\/([^/]+)\/export\.xlsx$/);
+        if (xlsxMatch && request.method === 'GET') {
+          const surveyId = xlsxMatch[1];
+          const surveyRow = await env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
+            .bind(surveyId)
+            .first<SurveyRow>();
+          if (!surveyRow) return json({ error: 'アンケートが見つかりませんでした。' }, 404);
+
+          const { results } = await env.DB.prepare(
+            'SELECT * FROM responses WHERE survey_id = ? ORDER BY submitted_at DESC'
+          )
+            .bind(surveyId)
+            .all<ResponseRow>();
+
+          const survey = mapSurveyRow(surveyRow);
+          const responses = results.map(mapResponseRow);
+          const xlsxBytes = buildSurveyXlsx(survey, responses);
+          const safeFilename = survey.slug.replace(/[^a-z0-9-_]/gi, '_') || 'survey';
+
+          return new Response(xlsxBytes as unknown as BodyInit, {
+            status: 200,
+            headers: {
+              'Content-Type':
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              'Content-Disposition': `attachment; filename="${safeFilename}-report.xlsx"`,
+              'Cache-Control': 'no-store',
+            },
+          });
+        }
+      }
+
+      return json({ error: 'エンドポイントが見つかりません。' }, 404);
+    } catch (error) {
+      console.error('Worker API error:', error);
+      return json({ error: 'サーバー内部エラーが発生しました。' }, 500);
+    }
+  },
+};

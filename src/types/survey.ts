@@ -1,0 +1,274 @@
+export type QuestionType =
+  | 'short_text'
+  | 'paragraph'
+  | 'radio'
+  | 'checkbox'
+  | 'dropdown'
+  | 'linear_scale'
+  | 'icon_rating'
+  | 'choice_grid'
+  | 'checkbox_grid'
+  | 'date'
+  | 'time'
+  | 'file_upload'
+  // Legacy aliases kept for seamless backward compatibility
+  | 'single_choice'
+  | 'multiple_choice'
+  | 'rating'
+  | 'text';
+
+export type CanonicalQuestionType =
+  | 'short_text'
+  | 'paragraph'
+  | 'radio'
+  | 'checkbox'
+  | 'dropdown'
+  | 'linear_scale'
+  | 'icon_rating'
+  | 'choice_grid'
+  | 'checkbox_grid'
+  | 'date'
+  | 'time'
+  | 'file_upload';
+
+export type SurveyStatus = 'draft' | 'published' | 'closed';
+
+export type TextFormatRule = 'any' | 'email' | 'number' | 'url';
+export type RatingIconType = 'star' | 'heart' | 'thumb';
+export type TimeMode = 'time' | 'duration';
+export type AllowedFileCategory = 'image' | 'pdf' | 'document' | 'spreadsheet' | 'any';
+
+export interface SurveySection {
+  id: string;
+  title: string;
+  description?: string;
+  nextSectionId?: string; // '__next__' | '__submit__' | sectionId
+}
+
+export interface Question {
+  id: string;
+  sectionId?: string;
+  type: QuestionType;
+  label: string;
+  description?: string;
+  required: boolean;
+
+  // Text rules
+  placeholder?: string;
+  textFormat?: TextFormatRule;
+  minLength?: number;
+  maxLength?: number;
+  minNumber?: number;
+  maxNumber?: number;
+
+  // Choice options
+  options?: string[];
+  allowOther?: boolean;
+  minSelect?: number;
+  maxSelect?: number;
+  nextSectionMap?: Record<string, string>; // option label -> sectionId or '__submit__'
+
+  // Scale / Icon rating
+  minRating?: number;
+  maxRating?: number;
+  minLabel?: string;
+  maxLabel?: string;
+  ratingIcon?: RatingIconType;
+
+  // Grids
+  rows?: string[];
+  columns?: string[];
+  limitOnePerColumn?: boolean;
+
+  // Date & Time
+  includeYear?: boolean;
+  includeTime?: boolean;
+  timeMode?: TimeMode;
+
+  // File upload
+  allowedFileTypes?: AllowedFileCategory[];
+  maxFiles?: number;
+  maxFileSizeMb?: number;
+}
+
+export interface SurveyNotificationConfig {
+  enabled: boolean;
+  recipientEmails: string[];
+}
+
+export interface Survey {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  sections?: SurveySection[];
+  questions: Question[];
+  notification?: SurveyNotificationConfig;
+  status: SurveyStatus;
+  closesAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  responseCount?: number;
+}
+
+export interface OtherChoiceAnswer {
+  selected: string;
+  otherText?: string;
+}
+
+export interface OtherMultiChoiceAnswer {
+  selected: string[];
+  otherText?: string;
+}
+
+export interface UploadedFileItem {
+  name: string;
+  type: string;
+  size: number;
+  dataUrl: string;
+}
+
+export type AnswerValue =
+  | string
+  | string[]
+  | number
+  | OtherChoiceAnswer
+  | OtherMultiChoiceAnswer
+  | Record<string, string>
+  | Record<string, string[]>
+  | UploadedFileItem[];
+
+export interface SurveyResponseRecord {
+  id: string;
+  surveyId: string;
+  answers: Record<string, AnswerValue>;
+  submittedAt: string;
+  userAgentOrMeta: string | null;
+}
+
+export interface ChoiceCount {
+  label: string;
+  count: number;
+  percentage: number;
+}
+
+export interface RatingDistributionItem {
+  value: number;
+  count: number;
+  percentage: number;
+}
+
+export interface TextAnswerItem {
+  responseId: string;
+  submittedAt: string;
+  value: string;
+}
+
+export interface GridRowStat {
+  rowLabel: string;
+  total: number;
+  cells: {
+    columnLabel: string;
+    count: number;
+    percentage: number;
+  }[];
+}
+
+export interface FileAnswerItem {
+  responseId: string;
+  submittedAt: string;
+  files: UploadedFileItem[];
+}
+
+export interface QuestionAnalytics {
+  questionId: string;
+  label: string;
+  type: CanonicalQuestionType;
+  answeredCount: number;
+  choiceCounts?: ChoiceCount[];
+  otherTexts?: TextAnswerItem[];
+  ratingAverage?: number | null;
+  ratingMedian?: number | null;
+  ratingStdDev?: number | null;
+  topTwoBoxPct?: number | null;
+  ratingDistribution?: RatingDistributionItem[];
+  gridStats?: GridRowStat[];
+  textAnswers?: TextAnswerItem[];
+  fileAnswers?: FileAnswerItem[];
+}
+
+export interface DailyTrendPoint {
+  date: string;
+  count: number;
+}
+
+export interface SurveyAnalyticsPayload {
+  survey: Survey;
+  totalResponses: number;
+  lastSubmittedAt: string | null;
+  dailyTrend: DailyTrendPoint[];
+  questions: QuestionAnalytics[];
+  responses: SurveyResponseRecord[];
+}
+
+export interface AuthStatus {
+  configured: boolean;
+  authenticated: boolean;
+  authMode: 'env' | 'claimed' | 'cf-access' | 'unclaimed';
+  userEmail?: string;
+}
+
+export interface SlugCheckResult {
+  valid: boolean;
+  available: boolean;
+  normalized: string;
+  reason?: string;
+}
+
+export interface PublicSurveyAvailability {
+  available: boolean;
+  reason: 'ok' | 'draft' | 'closed' | 'expired';
+  survey: {
+    id: string;
+    slug: string;
+    title: string;
+    description: string;
+    status: SurveyStatus;
+    closesAt: string | null;
+    sections: SurveySection[];
+    questions: Question[];
+  };
+}
+
+export type SmtpSecurityMode = 'tls' | 'starttls' | 'none';
+
+export interface SmtpSettingsView {
+  enabled: boolean;
+  host: string;
+  port: number;
+  security: SmtpSecurityMode;
+  username: string;
+  hasPassword: boolean;
+  passwordUnreadable?: boolean;
+  fromEmail: string;
+  fromName: string;
+  defaultRecipients: string[];
+  updatedAt: string | null;
+  lastDeliveryError?: {
+    message: string;
+    occurredAt: string;
+  } | null;
+}
+
+export interface SmtpSettingsUpdatePayload {
+  enabled: boolean;
+  host: string;
+  port: number;
+  security: SmtpSecurityMode;
+  username: string;
+  password?: string;
+  clearPassword?: boolean;
+  fromEmail: string;
+  fromName: string;
+  defaultRecipients: string[];
+}

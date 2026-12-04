@@ -1,0 +1,1464 @@
+import type {
+  AllowedFileCategory,
+  AnswerValue,
+  CanonicalQuestionType,
+  DailyTrendPoint,
+  OtherChoiceAnswer,
+  OtherMultiChoiceAnswer,
+  Question,
+  QuestionAnalytics,
+  QuestionType,
+  Survey,
+  SurveyNotificationConfig,
+  SurveyResponseRecord,
+  SurveySection,
+  UploadedFileItem,
+} from '../types/survey';
+
+export const RESERVED_SLUGS = new Set([
+  'admin',
+  'api',
+  's',
+  'new',
+  'edit',
+  'login',
+  'logout',
+  'assets',
+  'health',
+  'favicon.ico',
+]);
+
+export const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])?$/;
+
+export const OTHER_OPTION_TOKEN = '__other__';
+
+export const QUESTION_TYPE_LABELS: Record<CanonicalQuestionType, string> = {
+  short_text: '記述式',
+  paragraph: '段落',
+  radio: 'ラジオボタン',
+  checkbox: 'チェックボックス',
+  dropdown: 'プルダウン',
+  linear_scale: '均等目盛',
+  icon_rating: '評価',
+  choice_grid: '選択式（グリッド）',
+  checkbox_grid: 'チェックボックス（グリッド）',
+  date: '日付',
+  time: '時刻',
+  file_upload: 'ファイルのアップロード',
+};
+
+export function toCanonicalType(type: QuestionType): CanonicalQuestionType {
+  if (type === 'single_choice') return 'radio';
+  if (type === 'multiple_choice') return 'checkbox';
+  if (type === 'rating') return 'linear_scale';
+  if (type === 'text') return 'paragraph';
+  return type;
+}
+
+export function normalizeSlug(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+export function validateSlugFormat(raw: string): { valid: boolean; normalized: string; reason?: string } {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) {
+    return { valid: false, normalized: '', reason: 'パーマリンクを入力してください。' };
+  }
+  if (trimmed.length < 3 || trimmed.length > 64) {
+    return {
+      valid: false,
+      normalized: trimmed,
+      reason: '3〜64文字の半角英小文字・数字・ハイフンで入力してください。',
+    };
+  }
+  if (!SLUG_PATTERN.test(trimmed)) {
+    return {
+      valid: false,
+      normalized: trimmed,
+      reason: '半角英小文字・数字・ハイフンのみ使用できます（先頭・末尾のハイフン不可）。',
+    };
+  }
+  if (RESERVED_SLUGS.has(trimmed)) {
+    return {
+      valid: false,
+      normalized: trimmed,
+      reason: 'この文字列はシステム予約語のため使用できません。',
+    };
+  }
+  return { valid: true, normalized: trimmed };
+}
+
+export function generateRandomSlug(length = 8): string {
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = new Uint8Array(length);
+  if (typeof globalThis.crypto !== 'undefined' && globalThis.crypto.getRandomValues) {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += alphabet[bytes[i] % alphabet.length];
+  }
+  return out;
+}
+
+export function isSurveyExpired(closesAt: string | null | undefined, now = new Date()): boolean {
+  if (!closesAt) return false;
+  const parsed = new Date(closesAt);
+  if (Number.isNaN(parsed.getTime())) return false;
+  return parsed.getTime() <= now.getTime();
+}
+
+// Pack sections, questions & optional notification settings inside questions_json cleanly without breaking D1 schema
+export function serializeSurveyPayload(
+  questions: Question[],
+  sections?: SurveySection[],
+  notification?: SurveyNotificationConfig
+): string {
+  if ((sections && sections.length > 0) || notification) {
+    return JSON.stringify({
+      sections: sections && sections.length > 0 ? sections : [{ id: 'sec_1', title: 'セクション 1' }],
+      questions,
+      ...(notification ? { notification } : {}),
+    });
+  }
+  return JSON.stringify(questions);
+}
+
+export function deserializeSurveyPayload(questionsJson: string): {
+  sections: SurveySection[];
+  questions: Question[];
+  notification?: SurveyNotificationConfig;
+} {
+  try {
+    const parsed = JSON.parse(questionsJson) as
+      | Question[]
+      | {
+          sections?: SurveySection[];
+          questions?: Question[];
+          notification?: SurveyNotificationConfig;
+        };
+    if (Array.isArray(parsed)) {
+      return {
+        sections: [{ id: 'sec_1', title: 'セクション 1' }],
+        questions: parsed.map((q) => ({ ...q, sectionId: q.sectionId || 'sec_1' })),
+      };
+    }
+    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.questions)) {
+      const secs =
+        Array.isArray(parsed.sections) && parsed.sections.length > 0
+          ? parsed.sections
+          : [{ id: 'sec_1', title: 'セクション 1' }];
+      const fallbackSecId = secs[0].id;
+      let notification: SurveyNotificationConfig | undefined;
+      if (parsed.notification && typeof parsed.notification === 'object') {
+        notification = {
+          enabled: parsed.notification.enabled !== false,
+          recipientEmails: Array.isArray(parsed.notification.recipientEmails)
+            ? parsed.notification.recipientEmails.filter((e): e is string => typeof e === 'string')
+            : [],
+        };
+      }
+      return {
+        sections: secs,
+        questions: parsed.questions.map((q) => ({
+          ...q,
+          sectionId: q.sectionId || fallbackSecId,
+        })),
+        notification,
+      };
+    }
+  } catch {
+    // ignore malformed json
+  }
+  return {
+    sections: [{ id: 'sec_1', title: 'セクション 1' }],
+    questions: [],
+  };
+}
+
+export function validateSurveySections(sections: unknown): SurveySection[] {
+  if (!Array.isArray(sections) || sections.length === 0) {
+    return [{ id: 'sec_1', title: 'セクション 1' }];
+  }
+  const seen = new Set<string>();
+  const out: SurveySection[] = [];
+  for (let i = 0; i < sections.length; i++) {
+    const raw = sections[i] as Record<string, unknown>;
+    if (!raw || typeof raw !== 'object') continue;
+    const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `sec_${i + 1}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const title =
+      typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : `セクション ${i + 1}`;
+    const description =
+      typeof raw.description === 'string' && raw.description.trim()
+        ? raw.description.trim()
+        : undefined;
+    const nextSectionId =
+      typeof raw.nextSectionId === 'string' && raw.nextSectionId.trim()
+        ? raw.nextSectionId.trim()
+        : undefined;
+    out.push({ id, title, description, nextSectionId });
+  }
+  return out.length > 0 ? out : [{ id: 'sec_1', title: 'セクション 1' }];
+}
+
+const VALID_TYPES = new Set<string>([
+  'short_text',
+  'paragraph',
+  'radio',
+  'checkbox',
+  'dropdown',
+  'linear_scale',
+  'icon_rating',
+  'choice_grid',
+  'checkbox_grid',
+  'date',
+  'time',
+  'file_upload',
+  'single_choice',
+  'multiple_choice',
+  'rating',
+  'text',
+]);
+
+export function validateSurveyQuestions(
+  questions: unknown,
+  sections?: SurveySection[]
+): {
+  valid: boolean;
+  sanitized: Question[];
+  error?: string;
+} {
+  if (!Array.isArray(questions)) {
+    return { valid: false, sanitized: [], error: '質問リストの形式が不正です。' };
+  }
+  if (questions.length === 0) {
+    return { valid: true, sanitized: [] };
+  }
+  const sanitized: Question[] = [];
+  const seenIds = new Set<string>();
+  const validSectionIds = new Set((sections ?? []).map((s) => s.id));
+  const defaultSectionId = sections?.[0]?.id ?? 'sec_1';
+
+  for (let i = 0; i < questions.length; i++) {
+    const item = questions[i] as Record<string, unknown>;
+    if (!item || typeof item !== 'object') {
+      return { valid: false, sanitized: [], error: `質問 ${i + 1} の形式が不正です。` };
+    }
+    const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `q_${i + 1}`;
+    if (seenIds.has(id)) {
+      return { valid: false, sanitized: [], error: `質問ID「${id}」が重複しています。` };
+    }
+    seenIds.add(id);
+
+    const rawType = typeof item.type === 'string' ? item.type : '';
+    if (!VALID_TYPES.has(rawType)) {
+      return { valid: false, sanitized: [], error: `質問 ${i + 1} の種別が不正です。` };
+    }
+    const type = toCanonicalType(rawType as QuestionType);
+
+    const label = typeof item.label === 'string' ? item.label.trim() : '';
+    if (!label) {
+      return { valid: false, sanitized: [], error: `質問 ${i + 1} の質問文を入力してください。` };
+    }
+
+    const required = Boolean(item.required);
+    const description =
+      typeof item.description === 'string' && item.description.trim()
+        ? item.description.trim()
+        : undefined;
+    const sectionId =
+      typeof item.sectionId === 'string' && validSectionIds.has(item.sectionId)
+        ? item.sectionId
+        : defaultSectionId;
+
+    if (type === 'short_text' || type === 'paragraph') {
+      const textFormat =
+        item.textFormat === 'email' || item.textFormat === 'number' || item.textFormat === 'url'
+          ? item.textFormat
+          : 'any';
+      const minLength =
+        typeof item.minLength === 'number' && item.minLength > 0
+          ? Math.trunc(item.minLength)
+          : undefined;
+      const maxLength =
+        typeof item.maxLength === 'number' && item.maxLength > 0
+          ? Math.trunc(item.maxLength)
+          : undefined;
+      const minNumber = typeof item.minNumber === 'number' && !Number.isNaN(item.minNumber) ? item.minNumber : undefined;
+      const maxNumber = typeof item.maxNumber === 'number' && !Number.isNaN(item.maxNumber) ? item.maxNumber : undefined;
+
+      sanitized.push({
+        id,
+        sectionId,
+        type,
+        label,
+        description,
+        required,
+        placeholder: typeof item.placeholder === 'string' ? item.placeholder.trim() : undefined,
+        textFormat,
+        minLength,
+        maxLength,
+        minNumber,
+        maxNumber,
+      });
+    } else if (type === 'radio' || type === 'checkbox' || type === 'dropdown') {
+      const rawOptions = Array.isArray(item.options) ? item.options : [];
+      const options = Array.from(
+        new Set(
+          rawOptions
+            .map((opt) => (typeof opt === 'string' ? opt.trim() : ''))
+            .filter((opt) => opt.length > 0)
+        )
+      );
+      if (options.length < 1) {
+        return {
+          valid: false,
+          sanitized: [],
+          error: `質問「${label}」には1つ以上の選択肢を設定してください。`,
+        };
+      }
+      const allowOther = type !== 'dropdown' ? Boolean(item.allowOther) : false;
+      const minSelect =
+        type === 'checkbox' && typeof item.minSelect === 'number' && item.minSelect > 0
+          ? Math.trunc(item.minSelect)
+          : undefined;
+      const maxSelect =
+        type === 'checkbox' && typeof item.maxSelect === 'number' && item.maxSelect > 0
+          ? Math.trunc(item.maxSelect)
+          : undefined;
+
+      let nextSectionMap: Record<string, string> | undefined;
+      if (
+        (type === 'radio' || type === 'dropdown') &&
+        item.nextSectionMap &&
+        typeof item.nextSectionMap === 'object' &&
+        !Array.isArray(item.nextSectionMap)
+      ) {
+        const cleanMap: Record<string, string> = {};
+        for (const [k, v] of Object.entries(item.nextSectionMap as Record<string, unknown>)) {
+          if (typeof v === 'string' && v.trim()) {
+            cleanMap[k] = v.trim();
+          }
+        }
+        if (Object.keys(cleanMap).length > 0) nextSectionMap = cleanMap;
+      }
+
+      sanitized.push({
+        id,
+        sectionId,
+        type,
+        label,
+        description,
+        required,
+        options,
+        allowOther,
+        minSelect,
+        maxSelect,
+        nextSectionMap,
+      });
+    } else if (type === 'linear_scale' || type === 'icon_rating') {
+      const minRating =
+        type === 'linear_scale' && (item.minRating === 0 || item.minRating === 1)
+          ? item.minRating
+          : 1;
+      const maxDefault = 5;
+      const maxRaw = typeof item.maxRating === 'number' ? Math.trunc(item.maxRating) : maxDefault;
+      const minAllowedMax = type === 'icon_rating' ? 3 : 2;
+      const maxRating = Math.min(10, Math.max(minAllowedMax, maxRaw));
+      const ratingIcon =
+        item.ratingIcon === 'heart' || item.ratingIcon === 'thumb' ? item.ratingIcon : 'star';
+
+      sanitized.push({
+        id,
+        sectionId,
+        type,
+        label,
+        description,
+        required,
+        minRating,
+        maxRating,
+        minLabel: typeof item.minLabel === 'string' ? item.minLabel.trim() : undefined,
+        maxLabel: typeof item.maxLabel === 'string' ? item.maxLabel.trim() : undefined,
+        ratingIcon: type === 'icon_rating' ? ratingIcon : undefined,
+      });
+    } else if (type === 'choice_grid' || type === 'checkbox_grid') {
+      const rows = Array.from(
+        new Set(
+          (Array.isArray(item.rows) ? item.rows : [])
+            .map((r) => (typeof r === 'string' ? r.trim() : ''))
+            .filter(Boolean)
+        )
+      );
+      const columns = Array.from(
+        new Set(
+          (Array.isArray(item.columns) ? item.columns : [])
+            .map((c) => (typeof c === 'string' ? c.trim() : ''))
+            .filter(Boolean)
+        )
+      );
+      if (rows.length === 0 || columns.length === 0) {
+        return {
+          valid: false,
+          sanitized: [],
+          error: `グリッド質問「${label}」には1つ以上の行と列を設定してください。`,
+        };
+      }
+      sanitized.push({
+        id,
+        sectionId,
+        type,
+        label,
+        description,
+        required,
+        rows,
+        columns,
+        limitOnePerColumn: type === 'choice_grid' ? Boolean(item.limitOnePerColumn) : undefined,
+      });
+    } else if (type === 'date') {
+      sanitized.push({
+        id,
+        sectionId,
+        type,
+        label,
+        description,
+        required,
+        includeYear: item.includeYear === undefined ? true : Boolean(item.includeYear),
+        includeTime: Boolean(item.includeTime),
+      });
+    } else if (type === 'time') {
+      sanitized.push({
+        id,
+        sectionId,
+        type,
+        label,
+        description,
+        required,
+        timeMode: item.timeMode === 'duration' ? 'duration' : 'time',
+      });
+    } else if (type === 'file_upload') {
+      const allowedRaw = Array.isArray(item.allowedFileTypes) ? item.allowedFileTypes : ['any'];
+      const validCats: AllowedFileCategory[] = ['image', 'pdf', 'document', 'spreadsheet', 'any'];
+      const allowedFileTypes = allowedRaw.filter((c): c is AllowedFileCategory =>
+        validCats.includes(c as AllowedFileCategory)
+      );
+      const maxFiles =
+        typeof item.maxFiles === 'number' ? Math.min(5, Math.max(1, Math.trunc(item.maxFiles))) : 1;
+      const maxFileSizeMb =
+        typeof item.maxFileSizeMb === 'number'
+          ? Math.min(25, Math.max(1, Math.trunc(item.maxFileSizeMb)))
+          : 25;
+      sanitized.push({
+        id,
+        sectionId,
+        type,
+        label,
+        description,
+        required,
+        allowedFileTypes: allowedFileTypes.length > 0 ? allowedFileTypes : ['any'],
+        maxFiles,
+        maxFileSizeMb,
+      });
+    }
+  }
+
+  return { valid: true, sanitized };
+}
+
+export function resolveNextSectionId(
+  currentSection: SurveySection,
+  sectionIndex: number,
+  sections: SurveySection[],
+  sectionQuestions: Question[],
+  answers: Record<string, AnswerValue>
+): string | '__submit__' {
+  // Check question-level branching first (radio or dropdown)
+  for (const q of sectionQuestions) {
+    const cType = toCanonicalType(q.type);
+    if ((cType === 'radio' || cType === 'dropdown') && q.nextSectionMap) {
+      const val = answers[q.id];
+      let chosen = '';
+      if (typeof val === 'string') chosen = val;
+      else if (val && typeof val === 'object' && !Array.isArray(val) && 'selected' in val) {
+        chosen = String((val as OtherChoiceAnswer).selected);
+      }
+      if (chosen && q.nextSectionMap[chosen]) {
+        return q.nextSectionMap[chosen];
+      }
+    }
+  }
+  if (currentSection.nextSectionId && currentSection.nextSectionId !== '__next__') {
+    return currentSection.nextSectionId;
+  }
+  if (sectionIndex + 1 < sections.length) {
+    return sections[sectionIndex + 1].id;
+  }
+  return '__submit__';
+}
+
+export function computeVisitedSectionIds(
+  sections: SurveySection[],
+  questions: Question[],
+  answers: Record<string, AnswerValue>
+): Set<string> {
+  if (!sections.length) return new Set();
+  const visited = new Set<string>();
+  let idx = 0;
+  let guard = 0;
+  while (idx >= 0 && idx < sections.length && guard < sections.length + 2) {
+    guard++;
+    const sec = sections[idx];
+    if (visited.has(sec.id)) break;
+    visited.add(sec.id);
+    const secQs = questions.filter((q) => (q.sectionId || sections[0].id) === sec.id);
+    const next = resolveNextSectionId(sec, idx, sections, secQs, answers);
+    if (next === '__submit__') break;
+    const nextIdx = sections.findIndex((s) => s.id === next);
+    if (nextIdx === -1) break;
+    idx = nextIdx;
+  }
+  return visited;
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function validateQuestionAnswer(q: Question, raw: unknown): {
+  provided: boolean;
+  value?: AnswerValue;
+  error?: string;
+} {
+  const cType = toCanonicalType(q.type);
+
+  if (cType === 'short_text' || cType === 'paragraph') {
+    const text = typeof raw === 'string' ? raw.trim() : '';
+    if (!text) {
+      return q.required
+        ? { provided: false, error: '回答を入力してください。' }
+        : { provided: false };
+    }
+    const maxLen = q.maxLength ?? (cType === 'short_text' ? 500 : 10000);
+    if (q.minLength && text.length < q.minLength) {
+      return { provided: true, error: `${q.minLength}文字以上で入力してください。` };
+    }
+    if (text.length > maxLen) {
+      return { provided: true, error: `${maxLen}文字以内で入力してください。` };
+    }
+    if (cType === 'short_text') {
+      if (q.textFormat === 'email' && !EMAIL_RE.test(text)) {
+        return { provided: true, error: '有効なメールアドレス形式で入力してください。' };
+      }
+      if (q.textFormat === 'url') {
+        try {
+          const parsed = new URL(text);
+          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            return { provided: true, error: 'http:// または https:// で始まるURLを入力してください。' };
+          }
+        } catch {
+          return { provided: true, error: '有効なURL形式で入力してください。' };
+        }
+      }
+      if (q.textFormat === 'number') {
+        const num = Number(text);
+        if (Number.isNaN(num)) {
+          return { provided: true, error: '半角数値で入力してください。' };
+        }
+        if (q.minNumber !== undefined && num < q.minNumber) {
+          return { provided: true, error: `${q.minNumber}以上の数値を入力してください。` };
+        }
+        if (q.maxNumber !== undefined && num > q.maxNumber) {
+          return { provided: true, error: `${q.maxNumber}以下の数値を入力してください。` };
+        }
+      }
+    }
+    return { provided: true, value: text };
+  }
+
+  if (cType === 'radio' || cType === 'dropdown') {
+    if (raw && typeof raw === 'object' && !Array.isArray(raw) && 'selected' in raw) {
+      const obj = raw as OtherChoiceAnswer;
+      if (obj.selected === OTHER_OPTION_TOKEN) {
+        if (!q.allowOther) return { provided: true, error: '有効な選択肢を選んでください。' };
+        const otherText = typeof obj.otherText === 'string' ? obj.otherText.trim() : '';
+        if (!otherText) {
+          return { provided: true, error: '「その他」の内容を入力してください。' };
+        }
+        return { provided: true, value: { selected: OTHER_OPTION_TOKEN, otherText } };
+      }
+      const val = typeof obj.selected === 'string' ? obj.selected.trim() : '';
+      if (!val) {
+        return q.required ? { provided: false, error: 'いずれか1つを選択してください。' } : { provided: false };
+      }
+      if (!q.options?.includes(val)) {
+        return { provided: true, error: '有効な選択肢を選んでください。' };
+      }
+      return { provided: true, value: val };
+    }
+
+    const value = typeof raw === 'string' ? raw.trim() : '';
+    if (!value) {
+      return q.required ? { provided: false, error: 'いずれか1つを選択してください。' } : { provided: false };
+    }
+    if (!q.options?.includes(value)) {
+      return { provided: true, error: '有効な選択肢を選んでください。' };
+    }
+    return { provided: true, value };
+  }
+
+  if (cType === 'checkbox') {
+    let selected: string[] = [];
+    let otherText = '';
+    if (Array.isArray(raw)) {
+      selected = Array.from(
+        new Set(raw.filter((v): v is string => typeof v === 'string' && v.trim().length > 0))
+      );
+    } else if (raw && typeof raw === 'object' && 'selected' in raw) {
+      const obj = raw as OtherMultiChoiceAnswer;
+      selected = Array.isArray(obj.selected)
+        ? Array.from(
+            new Set(obj.selected.filter((v): v is string => typeof v === 'string' && v.trim().length > 0))
+          )
+        : [];
+      otherText = typeof obj.otherText === 'string' ? obj.otherText.trim() : '';
+    }
+
+    if (selected.length === 0) {
+      return q.required ? { provided: false, error: '1つ以上選択してください。' } : { provided: false };
+    }
+    const hasOther = selected.includes(OTHER_OPTION_TOKEN);
+    if (hasOther && !q.allowOther) {
+      return { provided: true, error: '有効な選択肢を選んでください。' };
+    }
+    if (hasOther && !otherText) {
+      return { provided: true, error: '「その他」の内容を入力してください。' };
+    }
+    if (selected.some((v) => v !== OTHER_OPTION_TOKEN && !q.options?.includes(v))) {
+      return { provided: true, error: '有効な選択肢を選んでください。' };
+    }
+    if (q.minSelect && selected.length < q.minSelect) {
+      return { provided: true, error: `${q.minSelect}個以上選択してください。` };
+    }
+    if (q.maxSelect && selected.length > q.maxSelect) {
+      return { provided: true, error: `${q.maxSelect}個以内で選択してください。` };
+    }
+    if (hasOther) {
+      return { provided: true, value: { selected, otherText } };
+    }
+    return { provided: true, value: selected };
+  }
+
+  if (cType === 'linear_scale' || cType === 'icon_rating') {
+    const min = q.minRating ?? 1;
+    const max = q.maxRating ?? 5;
+    const num =
+      typeof raw === 'number'
+        ? raw
+        : typeof raw === 'string' && raw.trim() !== ''
+          ? Number(raw)
+          : NaN;
+    if (Number.isNaN(num)) {
+      return q.required ? { provided: false, error: '評価を選択してください。' } : { provided: false };
+    }
+    if (!Number.isInteger(num) || num < min || num > max) {
+      return { provided: true, error: `${min}〜${max}の範囲で選択してください。` };
+    }
+    return { provided: true, value: num };
+  }
+
+  if (cType === 'choice_grid') {
+    const rows = q.rows ?? [];
+    const cols = q.columns ?? [];
+    const map =
+      raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+    const cleaned: Record<string, string> = {};
+    const usedCols = new Set<string>();
+    for (const r of rows) {
+      const val = typeof map[r] === 'string' ? map[r].trim() : '';
+      if (val) {
+        if (!cols.includes(val)) {
+          return { provided: true, error: '有効な列を選択してください。' };
+        }
+        if (q.limitOnePerColumn && usedCols.has(val)) {
+          return { provided: true, error: '各列につき1つまでしか選択できません。' };
+        }
+        usedCols.add(val);
+        cleaned[r] = val;
+      }
+    }
+    if (Object.keys(cleaned).length === 0) {
+      return q.required
+        ? { provided: false, error: 'すべての行について選択してください。' }
+        : { provided: false };
+    }
+    if (q.required && Object.keys(cleaned).length < rows.length) {
+      return { provided: true, error: '未選択の行があります。各行で1つ選択してください。' };
+    }
+    return { provided: true, value: cleaned };
+  }
+
+  if (cType === 'checkbox_grid') {
+    const rows = q.rows ?? [];
+    const cols = q.columns ?? [];
+    const map =
+      raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+    const cleaned: Record<string, string[]> = {};
+    for (const r of rows) {
+      const arr = Array.isArray(map[r])
+        ? Array.from(
+            new Set(
+              (map[r] as unknown[]).filter(
+                (v): v is string => typeof v === 'string' && cols.includes(v)
+              )
+            )
+          )
+        : [];
+      if (arr.length > 0) cleaned[r] = arr;
+    }
+    if (Object.keys(cleaned).length === 0) {
+      return q.required
+        ? { provided: false, error: 'すべての行で1つ以上選択してください。' }
+        : { provided: false };
+    }
+    if (q.required && Object.keys(cleaned).length < rows.length) {
+      return { provided: true, error: '未選択の行があります。各行で1つ以上選択してください。' };
+    }
+    return { provided: true, value: cleaned };
+  }
+
+  if (cType === 'date') {
+    const val = typeof raw === 'string' ? raw.trim() : '';
+    if (!val) {
+      return q.required ? { provided: false, error: '日付を入力してください。' } : { provided: false };
+    }
+    return { provided: true, value: val };
+  }
+
+  if (cType === 'time') {
+    const val = typeof raw === 'string' ? raw.trim() : '';
+    if (!val) {
+      return q.required ? { provided: false, error: '時刻を入力してください。' } : { provided: false };
+    }
+    if (q.timeMode === 'duration') {
+      if (!/^\d{1,3}:[0-5]\d:[0-5]\d$/.test(val)) {
+        return { provided: true, error: '経過時間は HH:MM:SS 形式で入力してください。' };
+      }
+    } else if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(val)) {
+      return { provided: true, error: '時刻は HH:MM 形式で入力してください。' };
+    }
+    return { provided: true, value: val };
+  }
+
+  if (cType === 'file_upload') {
+    const files = Array.isArray(raw) ? (raw as UploadedFileItem[]) : [];
+    if (files.length === 0) {
+      return q.required
+        ? { provided: false, error: 'ファイルをアップロードしてください。' }
+        : { provided: false };
+    }
+    const maxFiles = q.maxFiles ?? 1;
+    const maxMb = Math.min(25, Math.max(1, q.maxFileSizeMb ?? 25));
+    const maxBytes = maxMb * 1024 * 1024;
+    if (files.length > maxFiles) {
+      return { provided: true, error: `アップロード可能数は最大 ${maxFiles} ファイルです。` };
+    }
+    const sanitizedFiles: UploadedFileItem[] = [];
+    for (const f of files) {
+      if (
+        !f ||
+        typeof f !== 'object' ||
+        typeof f.name !== 'string' ||
+        typeof f.dataUrl !== 'string' ||
+        typeof f.size !== 'number'
+      ) {
+        return { provided: true, error: 'ファイル形式が不正です。' };
+      }
+      if (f.size > maxBytes) {
+        return {
+          provided: true,
+          error: `ファイル「${f.name}」が上限サイズ（${maxMb}MB）を超えています。`,
+        };
+      }
+      if (!f.dataUrl.startsWith('data:')) {
+        return { provided: true, error: '無効なファイルデータです。' };
+      }
+      sanitizedFiles.push({
+        name: f.name.slice(0, 160),
+        type: typeof f.type === 'string' ? f.type.slice(0, 120) : 'application/octet-stream',
+        size: f.size,
+        dataUrl: f.dataUrl,
+      });
+    }
+    return { provided: true, value: sanitizedFiles };
+  }
+
+  return { provided: false };
+}
+
+export function validateSubmittedAnswers(
+  questions: Question[],
+  rawAnswers: unknown,
+  sections?: SurveySection[]
+): {
+  valid: boolean;
+  answers: Record<string, AnswerValue>;
+  fieldErrors: Record<string, string>;
+} {
+  const input =
+    rawAnswers && typeof rawAnswers === 'object' && !Array.isArray(rawAnswers)
+      ? (rawAnswers as Record<string, unknown>)
+      : {};
+  const answers: Record<string, AnswerValue> = {};
+  const fieldErrors: Record<string, string> = {};
+
+  // First extract preliminary valid answers to compute visited sections when branching exists
+  for (const q of questions) {
+    const check = validateQuestionAnswer(q, input[q.id]);
+    if (check.provided && check.value !== undefined) {
+      answers[q.id] = check.value;
+    }
+  }
+
+  const visited =
+    sections && sections.length > 1
+      ? computeVisitedSectionIds(sections, questions, answers)
+      : null;
+
+  for (const q of questions) {
+    if (visited && q.sectionId && !visited.has(q.sectionId)) {
+      delete answers[q.id];
+      continue;
+    }
+    const check = validateQuestionAnswer(q, input[q.id]);
+    if (check.error) {
+      fieldErrors[q.id] = check.error;
+    } else if (check.provided && check.value !== undefined) {
+      answers[q.id] = check.value;
+    }
+  }
+
+  return {
+    valid: Object.keys(fieldErrors).length === 0,
+    answers,
+    fieldErrors,
+  };
+}
+
+export function formatAnswerDisplay(q: Question, val: AnswerValue | undefined): string {
+  if (val === undefined || val === null) return '';
+  const cType = toCanonicalType(q.type);
+
+  if (cType === 'radio' || cType === 'dropdown') {
+    if (typeof val === 'string') return val;
+    if (typeof val === 'object' && !Array.isArray(val) && 'selected' in val) {
+      const obj = val as OtherChoiceAnswer;
+      return obj.selected === OTHER_OPTION_TOKEN ? `その他: ${obj.otherText ?? ''}` : obj.selected;
+    }
+  }
+
+  if (cType === 'checkbox') {
+    if (Array.isArray(val)) return (val as string[]).join(' | ');
+    if (typeof val === 'object' && !Array.isArray(val) && 'selected' in val) {
+      const obj = val as OtherMultiChoiceAnswer;
+      return obj.selected
+        .map((item) => (item === OTHER_OPTION_TOKEN ? `その他: ${obj.otherText ?? ''}` : item))
+        .join(' | ');
+    }
+  }
+
+  if (cType === 'choice_grid') {
+    const map = val as Record<string, string>;
+    return Object.entries(map)
+      .map(([row, col]) => `${row}: ${col}`)
+      .join(' / ');
+  }
+
+  if (cType === 'checkbox_grid') {
+    const map = val as Record<string, string[]>;
+    return Object.entries(map)
+      .map(([row, cols]) => `${row}: ${cols.join(', ')}`)
+      .join(' / ');
+  }
+
+  if (cType === 'file_upload') {
+    const files = Array.isArray(val) ? (val as UploadedFileItem[]) : [];
+    return files
+      .map((f) => {
+        const sizeLabel =
+          f.size >= 1024 * 1024
+            ? `${(f.size / (1024 * 1024)).toFixed(1)}MB`
+            : `${Math.ceil(f.size / 1024)}KB`;
+        return `${f.name} (${sizeLabel})`;
+      })
+      .join(', ');
+  }
+
+  return String(val);
+}
+
+export function buildDailyTrend(responses: SurveyResponseRecord[]): DailyTrendPoint[] {
+  const map = new Map<string, number>();
+  for (const res of responses) {
+    const day = res.submittedAt.slice(0, 10);
+    if (day) map.set(day, (map.get(day) ?? 0) + 1);
+  }
+  return Array.from(map.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, count]) => ({ date, count }));
+}
+
+export function buildSurveyAnalytics(
+  survey: Survey,
+  responses: SurveyResponseRecord[]
+): QuestionAnalytics[] {
+  return survey.questions.map((rawQ) => {
+    const type = toCanonicalType(rawQ.type);
+
+    if (type === 'radio' || type === 'checkbox' || type === 'dropdown') {
+      const counts = new Map<string, number>();
+      for (const opt of rawQ.options ?? []) {
+        counts.set(opt, 0);
+      }
+      if (rawQ.allowOther) {
+        counts.set('その他', 0);
+      }
+      const otherTexts: { responseId: string; submittedAt: string; value: string }[] = [];
+      let answeredCount = 0;
+
+      for (const res of responses) {
+        const val = res.answers[rawQ.id];
+        if (!val) continue;
+
+        if (type === 'radio' || type === 'dropdown') {
+          if (typeof val === 'string' && val) {
+            answeredCount++;
+            counts.set(val, (counts.get(val) ?? 0) + 1);
+          } else if (typeof val === 'object' && !Array.isArray(val) && 'selected' in val) {
+            const obj = val as OtherChoiceAnswer;
+            answeredCount++;
+            if (obj.selected === OTHER_OPTION_TOKEN) {
+              counts.set('その他', (counts.get('その他') ?? 0) + 1);
+              if (obj.otherText) {
+                otherTexts.push({
+                  responseId: res.id,
+                  submittedAt: res.submittedAt,
+                  value: obj.otherText,
+                });
+              }
+            } else if (obj.selected) {
+              counts.set(obj.selected, (counts.get(obj.selected) ?? 0) + 1);
+            }
+          }
+        } else {
+          let selected: string[] = [];
+          let otherText = '';
+          if (Array.isArray(val)) {
+            selected = val as string[];
+          } else if (typeof val === 'object' && 'selected' in val) {
+            const obj = val as OtherMultiChoiceAnswer;
+            selected = obj.selected ?? [];
+            otherText = obj.otherText ?? '';
+          }
+          if (selected.length > 0) {
+            answeredCount++;
+            for (const item of selected) {
+              if (item === OTHER_OPTION_TOKEN) {
+                counts.set('その他', (counts.get('その他') ?? 0) + 1);
+                if (otherText) {
+                  otherTexts.push({
+                    responseId: res.id,
+                    submittedAt: res.submittedAt,
+                    value: otherText,
+                  });
+                }
+              } else {
+                counts.set(item, (counts.get(item) ?? 0) + 1);
+              }
+            }
+          }
+        }
+      }
+
+      const denom = answeredCount > 0 ? answeredCount : 1;
+      const choiceCounts = Array.from(counts.entries()).map(([label, count]) => ({
+        label,
+        count,
+        percentage: answeredCount > 0 ? Math.round((count / denom) * 1000) / 10 : 0,
+      }));
+
+      return {
+        questionId: rawQ.id,
+        label: rawQ.label,
+        type,
+        answeredCount,
+        choiceCounts,
+        otherTexts: otherTexts.length > 0 ? otherTexts : undefined,
+      };
+    }
+
+    if (type === 'linear_scale' || type === 'icon_rating') {
+      const min = rawQ.minRating ?? 1;
+      const max = rawQ.maxRating ?? 5;
+      const dist = new Map<number, number>();
+      for (let v = min; v <= max; v++) dist.set(v, 0);
+
+      const values: number[] = [];
+      for (const res of responses) {
+        const val = res.answers[rawQ.id];
+        if (typeof val === 'number' && !Number.isNaN(val)) {
+          values.push(val);
+          dist.set(val, (dist.get(val) ?? 0) + 1);
+        }
+      }
+
+      const answeredCount = values.length;
+      let ratingAverage: number | null = null;
+      let ratingMedian: number | null = null;
+      let ratingStdDev: number | null = null;
+      let topTwoBoxPct: number | null = null;
+
+      if (answeredCount > 0) {
+        const sum = values.reduce((a, b) => a + b, 0);
+        const mean = sum / answeredCount;
+        ratingAverage = Math.round(mean * 100) / 100;
+
+        const sorted = [...values].sort((a, b) => a - b);
+        const mid = Math.floor(sorted.length / 2);
+        const median =
+          sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+        ratingMedian = Math.round(median * 100) / 100;
+
+        const variance =
+          values.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / answeredCount;
+        ratingStdDev = Math.round(Math.sqrt(variance) * 100) / 100;
+
+        const topThreshold = max - 1;
+        const topCount = values.filter((v) => v >= topThreshold).length;
+        topTwoBoxPct = Math.round((topCount / answeredCount) * 1000) / 10;
+      }
+
+      const ratingDistribution = Array.from(dist.entries()).map(([value, count]) => ({
+        value,
+        count,
+        percentage: answeredCount > 0 ? Math.round((count / answeredCount) * 1000) / 10 : 0,
+      }));
+
+      return {
+        questionId: rawQ.id,
+        label: rawQ.label,
+        type,
+        answeredCount,
+        ratingAverage,
+        ratingMedian,
+        ratingStdDev,
+        topTwoBoxPct,
+        ratingDistribution,
+      };
+    }
+
+    if (type === 'choice_grid' || type === 'checkbox_grid') {
+      const rows = rawQ.rows ?? [];
+      const columns = rawQ.columns ?? [];
+      let answeredCount = 0;
+
+      const rowBuckets = rows.map((rowLabel) => {
+        const colCounts = new Map<string, number>();
+        for (const c of columns) colCounts.set(c, 0);
+        return { rowLabel, total: 0, colCounts };
+      });
+
+      for (const res of responses) {
+        const val = res.answers[rawQ.id];
+        if (!val || typeof val !== 'object' || Array.isArray(val)) continue;
+        const map = val as Record<string, unknown>;
+        let rowHasAny = false;
+        for (const bucket of rowBuckets) {
+          const cellVal = map[bucket.rowLabel];
+          if (type === 'choice_grid' && typeof cellVal === 'string' && columns.includes(cellVal)) {
+            rowHasAny = true;
+            bucket.total++;
+            bucket.colCounts.set(cellVal, (bucket.colCounts.get(cellVal) ?? 0) + 1);
+          } else if (type === 'checkbox_grid' && Array.isArray(cellVal) && cellVal.length > 0) {
+            rowHasAny = true;
+            bucket.total++;
+            for (const c of cellVal) {
+              if (typeof c === 'string' && columns.includes(c)) {
+                bucket.colCounts.set(c, (bucket.colCounts.get(c) ?? 0) + 1);
+              }
+            }
+          }
+        }
+        if (rowHasAny) answeredCount++;
+      }
+
+      const gridStats = rowBuckets.map((b) => {
+        const denom = b.total > 0 ? b.total : 1;
+        return {
+          rowLabel: b.rowLabel,
+          total: b.total,
+          cells: columns.map((columnLabel) => {
+            const count = b.colCounts.get(columnLabel) ?? 0;
+            return {
+              columnLabel,
+              count,
+              percentage: b.total > 0 ? Math.round((count / denom) * 1000) / 10 : 0,
+            };
+          }),
+        };
+      });
+
+      return {
+        questionId: rawQ.id,
+        label: rawQ.label,
+        type,
+        answeredCount,
+        gridStats,
+      };
+    }
+
+    if (type === 'file_upload') {
+      const fileAnswers = responses
+        .map((res) => {
+          const val = res.answers[rawQ.id];
+          if (Array.isArray(val) && val.length > 0) {
+            return {
+              responseId: res.id,
+              submittedAt: res.submittedAt,
+              files: val as UploadedFileItem[],
+            };
+          }
+          return null;
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null);
+
+      return {
+        questionId: rawQ.id,
+        label: rawQ.label,
+        type,
+        answeredCount: fileAnswers.length,
+        fileAnswers,
+      };
+    }
+
+    // short_text, paragraph, date, time
+    const textAnswers = responses
+      .map((res) => {
+        const val = res.answers[rawQ.id];
+        if (typeof val === 'string' && val.trim()) {
+          return {
+            responseId: res.id,
+            submittedAt: res.submittedAt,
+            value: val.trim(),
+          };
+        }
+        return null;
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+
+    return {
+      questionId: rawQ.id,
+      label: rawQ.label,
+      type,
+      answeredCount: textAnswers.length,
+      textAnswers,
+    };
+  });
+}
+
+export function extractCategoricalLabels(q: Question, val: AnswerValue | undefined): string[] {
+  if (val === undefined || val === null) return [];
+  const cType = toCanonicalType(q.type);
+  if (cType === 'linear_scale' || cType === 'icon_rating') {
+    return typeof val === 'number' ? [String(val)] : [];
+  }
+  if (cType === 'radio' || cType === 'dropdown') {
+    if (typeof val === 'string' && val) return [val];
+    if (typeof val === 'object' && !Array.isArray(val) && 'selected' in val) {
+      const sel = (val as OtherChoiceAnswer).selected;
+      return sel === OTHER_OPTION_TOKEN ? ['その他'] : sel ? [sel] : [];
+    }
+  }
+  if (cType === 'checkbox') {
+    if (Array.isArray(val)) return val as string[];
+    if (typeof val === 'object' && !Array.isArray(val) && 'selected' in val) {
+      return (val as OtherMultiChoiceAnswer).selected.map((s) =>
+        s === OTHER_OPTION_TOKEN ? 'その他' : s
+      );
+    }
+  }
+  return [];
+}
+
+export function buildCrossTabulation(
+  rowQ: Question,
+  colQ: Question,
+  responses: SurveyResponseRecord[]
+): {
+  rowLabels: string[];
+  colLabels: string[];
+  matrix: number[][];
+  rowTotals: number[];
+  colTotals: number[];
+  grandTotal: number;
+} {
+  const getCategoryList = (q: Question): string[] => {
+    const cType = toCanonicalType(q.type);
+    if (cType === 'linear_scale' || cType === 'icon_rating') {
+      const min = q.minRating ?? 1;
+      const max = q.maxRating ?? 5;
+      return Array.from({ length: max - min + 1 }, (_, i) => String(min + i));
+    }
+    const base = [...(q.options ?? [])];
+    if (q.allowOther) base.push('その他');
+    return base;
+  };
+
+  const rowLabels = getCategoryList(rowQ);
+  const colLabels = getCategoryList(colQ);
+  const rowIndex = new Map(rowLabels.map((l, i) => [l, i]));
+  const colIndex = new Map(colLabels.map((l, i) => [l, i]));
+
+  const matrix = rowLabels.map(() => colLabels.map(() => 0));
+  const rowTotals = rowLabels.map(() => 0);
+  const colTotals = colLabels.map(() => 0);
+  let grandTotal = 0;
+
+  for (const res of responses) {
+    const rVals = extractCategoricalLabels(rowQ, res.answers[rowQ.id]);
+    const cVals = extractCategoricalLabels(colQ, res.answers[colQ.id]);
+    for (const r of rVals) {
+      const ri = rowIndex.get(r);
+      if (ri === undefined) continue;
+      for (const c of cVals) {
+        const ci = colIndex.get(c);
+        if (ci === undefined) continue;
+        matrix[ri][ci]++;
+        rowTotals[ri]++;
+        colTotals[ci]++;
+        grandTotal++;
+      }
+    }
+  }
+
+  return { rowLabels, colLabels, matrix, rowTotals, colTotals, grandTotal };
+}
+
+export function escapeCsvCell(raw: unknown): string {
+  let text = raw === null || raw === undefined ? '' : String(raw);
+  if (/^[=+\-@\t\r]/.test(text)) {
+    text = `'${text}`;
+  }
+  if (/[",\r\n]/.test(text)) {
+    text = `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+export function buildSurveyCsv(survey: Survey, responses: SurveyResponseRecord[]): string {
+  const headers = [
+    'response_id',
+    'submitted_at',
+    ...survey.questions.map((q) => q.label),
+    'user_agent_or_meta',
+  ];
+  const rows: string[] = [headers.map(escapeCsvCell).join(',')];
+
+  for (const res of responses) {
+    const cols: unknown[] = [res.id, res.submittedAt];
+    for (const q of survey.questions) {
+      cols.push(formatAnswerDisplay(q, res.answers[q.id]));
+    }
+    cols.push(res.userAgentOrMeta ?? '');
+    rows.push(cols.map(escapeCsvCell).join(','));
+  }
+
+  return '\uFEFF' + rows.join('\r\n');
+}
+
+export const STRICT_EMAIL_RE = /^[^\s@<>()[\]\\,;:\x00-\x1f\x7f]+@[^\s@<>()[\]\\,;:\x00-\x1f\x7f]+\.[^\s@<>()[\]\\,;:\x00-\x1f\x7f]{2,}$/;
+
+export function sanitizeHeaderLine(raw: string): string {
+  return raw.replace(/[\r\n\x00-\x1f\x7f]+/g, ' ').trim();
+}
+
+export function sanitizeAttachmentFilename(raw: string, fallback = 'attachment'): string {
+  const base = raw
+    .replace(/[\r\n\x00-\x1f\x7f"/\\:*?<>|]+/g, '_')
+    .replace(/^\.+/, '')
+    .trim()
+    .slice(0, 140);
+  return base || fallback;
+}
+
+export function parseRecipientEmailList(raw: unknown): {
+  emails: string[];
+  invalid: string[];
+} {
+  const items: string[] = Array.isArray(raw)
+    ? raw.map((item) => (typeof item === 'string' ? item : ''))
+    : typeof raw === 'string'
+      ? raw.split(/[,;\n\r\s]+/)
+      : [];
+
+  const emails: string[] = [];
+  const invalid: string[] = [];
+  const seen = new Set<string>();
+
+  for (const part of items) {
+    const cleaned = part.trim().toLowerCase();
+    if (!cleaned) continue;
+    if (!STRICT_EMAIL_RE.test(cleaned)) {
+      invalid.push(part.trim());
+      continue;
+    }
+    if (!seen.has(cleaned)) {
+      seen.add(cleaned);
+      emails.push(cleaned);
+    }
+    if (emails.length >= 20) break;
+  }
+
+  return { emails, invalid };
+}
+
+export function validateSurveyNotification(raw: unknown): {
+  valid: boolean;
+  notification?: SurveyNotificationConfig;
+  error?: string;
+} {
+  if (raw === undefined || raw === null) {
+    return { valid: true, notification: undefined };
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return { valid: false, error: 'メール通知設定の形式が不正です。' };
+  }
+  const obj = raw as Record<string, unknown>;
+  const enabled = obj.enabled !== false;
+  const parsed = parseRecipientEmailList(obj.recipientEmails);
+  if (parsed.invalid.length > 0) {
+    return {
+      valid: false,
+      error: `送信先メールアドレスの形式が不正です: ${parsed.invalid[0]}`,
+    };
+  }
+  return {
+    valid: true,
+    notification: {
+      enabled,
+      recipientEmails: parsed.emails,
+    },
+  };
+}
+
+export interface EmailAttachmentPayload {
+  filename: string;
+  contentType: string;
+  base64Content: string;
+  size: number;
+}
+
+export function buildPlainTextNotificationEmail(
+  survey: Survey,
+  responseId: string,
+  submittedAtIso: string,
+  answers: Record<string, AnswerValue>
+): {
+  subject: string;
+  text: string;
+  attachments: EmailAttachmentPayload[];
+} {
+  const submittedJa = (() => {
+    const d = new Date(submittedAtIso);
+    if (Number.isNaN(d.getTime())) return submittedAtIso;
+    return d.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', hour12: false });
+  })();
+
+  const cleanTitle = sanitizeHeaderLine(survey.title || 'アンケート');
+  const subject = sanitizeHeaderLine(`【回答受信】${cleanTitle}（${submittedJa}）`);
+
+  const lines: string[] = [
+    '新しいアンケート回答を受信しました。',
+    '',
+    `アンケート名: ${survey.title}`,
+    `回答用URL: /s/${survey.slug}`,
+    `受付番号: ${responseId}`,
+    `回答日時: ${submittedJa}`,
+    '',
+    '----------------------------------------',
+    '回答内容',
+    '----------------------------------------',
+  ];
+
+  const attachments: EmailAttachmentPayload[] = [];
+  const usedNames = new Set<string>();
+
+  survey.questions.forEach((q, idx) => {
+    const cType = toCanonicalType(q.type);
+    const val = answers[q.id];
+    const display = formatAnswerDisplay(q, val) || '（未回答）';
+    lines.push(`[${idx + 1}] ${q.label}`);
+    lines.push(display);
+    lines.push('');
+
+    if (cType === 'file_upload' && Array.isArray(val)) {
+      for (const item of val as UploadedFileItem[]) {
+        if (!item || typeof item.dataUrl !== 'string') continue;
+        const commaIdx = item.dataUrl.indexOf(',');
+        if (!item.dataUrl.startsWith('data:') || commaIdx <= 5) continue;
+        const headerMeta = item.dataUrl.slice(5, commaIdx);
+        if (!headerMeta.includes(';base64')) continue;
+        const mime = headerMeta.split(';')[0] || item.type || 'application/octet-stream';
+        const base64Content = item.dataUrl.slice(commaIdx + 1).replace(/\s+/g, '');
+
+        let filename = sanitizeAttachmentFilename(item.name || 'file');
+        if (usedNames.has(filename)) {
+          const dot = filename.lastIndexOf('.');
+          const stem = dot > 0 ? filename.slice(0, dot) : filename;
+          const ext = dot > 0 ? filename.slice(dot) : '';
+          let counter = 2;
+          while (usedNames.has(`${stem}_${counter}${ext}`)) counter++;
+          filename = `${stem}_${counter}${ext}`;
+        }
+        usedNames.add(filename);
+
+        attachments.push({
+          filename,
+          contentType: sanitizeHeaderLine(mime) || 'application/octet-stream',
+          base64Content,
+          size: item.size,
+        });
+      }
+    }
+  });
+
+  if (attachments.length > 0) {
+    lines.push('----------------------------------------');
+    lines.push(`添付ファイル (${attachments.length}件)`);
+    attachments.forEach((att, idx) => {
+      const sizeLabel =
+        att.size >= 1024 * 1024
+          ? `${(att.size / (1024 * 1024)).toFixed(1)}MB`
+          : `${Math.max(1, Math.ceil(att.size / 1024))}KB`;
+      lines.push(`- [${idx + 1}] ${att.filename} (${sizeLabel})`);
+    });
+    lines.push('');
+  }
+
+  lines.push('----------------------------------------');
+  lines.push('関原賢樹　統計システム');
+
+  return {
+    subject,
+    text: lines.join('\r\n'),
+    attachments,
+  };
+}
+
