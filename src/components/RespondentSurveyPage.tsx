@@ -18,16 +18,19 @@ import {
   FileText,
   Heart,
   Lock,
+  Mail,
   Send,
   Star,
   ThumbsUp,
   Trash2,
   Upload,
+  User,
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import {
   OTHER_OPTION_TOKEN,
   resolveNextSectionId,
+  STRICT_EMAIL_RE,
   toCanonicalType,
   validateQuestionAnswer,
 } from '../lib/surveyUtils';
@@ -75,9 +78,14 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [submittedInfo, setSubmittedInfo] = useState<{ id: string; submittedAt: string } | null>(
-    null
-  );
+  const [submittedInfo, setSubmittedInfo] = useState<{
+    id: string;
+    submittedAt: string;
+    copyRequested?: boolean;
+    copyEmail?: string;
+  } | null>(null);
+  const [wantCopy, setWantCopy] = useState(false);
+  const [copyEmail, setCopyEmail] = useState('');
   const [dragOverQuestionId, setDragOverQuestionId] = useState<string | null>(null);
 
   // Multi-section navigation stack
@@ -91,6 +99,8 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     setAnswers({});
     setFieldErrors({});
     setSubmitError(null);
+    setWantCopy(false);
+    setCopyEmail('');
 
     api
       .getPublicSurvey(slug)
@@ -351,10 +361,33 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
       return;
     }
 
+    let trimmedCopyEmail: string | undefined;
+    if (data.survey.allowRespondentCopy && wantCopy) {
+      const normalizedCopy = copyEmail.trim().toLowerCase();
+      if (!normalizedCopy || normalizedCopy.length > 254 || !STRICT_EMAIL_RE.test(normalizedCopy)) {
+        setFieldErrors((prev) => ({
+          ...prev,
+          copyEmail: '有効なメールアドレス（name@example.com）を入力してください。',
+        }));
+        setSubmitError('回答コピーの送信先メールアドレスを確認してください。');
+        document.getElementById('respondent-copy-email')?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        });
+        return;
+      }
+      trimmedCopyEmail = normalizedCopy;
+    }
+
     setSubmitting(true);
     try {
-      const res = await api.submitSurveyResponse(slug, answers);
-      setSubmittedInfo({ id: res.id, submittedAt: res.submittedAt });
+      const res = await api.submitSurveyResponse(slug, answers, trimmedCopyEmail);
+      setSubmittedInfo({
+        id: res.id,
+        submittedAt: res.submittedAt,
+        copyRequested: res.copyRequested,
+        copyEmail: trimmedCopyEmail,
+      });
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       if (err instanceof ApiError) {
@@ -473,6 +506,11 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           <p className="mt-2 text-[15px] text-slate-700 leading-relaxed">
             「{data.survey.title}」へのご協力ありがとうございました。このままブラウザを閉じて問題ありません。
           </p>
+          {submittedInfo.copyRequested && submittedInfo.copyEmail && (
+            <p className="mt-3 text-sm font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5">
+              回答内容のコピーを {submittedInfo.copyEmail} 宛に送信しました。
+            </p>
+          )}
           <div className="mt-6 pt-5 border-t border-slate-200 text-sm text-slate-700 tabular-nums space-y-1.5">
             <div>受付日時: {formatJaDateTime(submittedInfo.submittedAt)}</div>
             <div className="text-[13px] font-mono text-slate-600">受付番号: {submittedInfo.id}</div>
@@ -608,6 +646,46 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                       <p className="text-sm text-slate-700 leading-relaxed">{q.description}</p>
                     )}
 
+                    {/* 0a. Full Name */}
+                    {cType === 'full_name' && (
+                      <div className="pt-1">
+                        <div className="relative">
+                          <User
+                            className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                            aria-hidden="true"
+                          />
+                          <input
+                            type="text"
+                            autoComplete="name"
+                            value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
+                            onChange={(e) => setAnswer(q.id, e.target.value)}
+                            placeholder={q.placeholder || '例: 山田 太郎'}
+                            className="glass-input w-full h-12 pl-10 pr-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 0b. Email */}
+                    {cType === 'email' && (
+                      <div className="pt-1 space-y-1.5">
+                        <div className="relative">
+                          <Mail
+                            className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                            aria-hidden="true"
+                          />
+                          <input
+                            type="email"
+                            autoComplete="email"
+                            value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
+                            onChange={(e) => setAnswer(q.id, e.target.value)}
+                            placeholder={q.placeholder || 'name@example.com'}
+                            className="glass-input w-full h-12 pl-10 pr-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
+                          />
+                        </div>
+                      </div>
+                    )}
+
                     {/* 1. Short Text */}
                     {cType === 'short_text' && (
                       <div className="pt-1 space-y-2">
@@ -623,7 +701,12 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           }
                           value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                           onChange={(e) => setAnswer(q.id, e.target.value)}
-                          placeholder={q.placeholder || 'ここに入力してください'}
+                          placeholder={
+                            q.placeholder ||
+                            (q.textFormat === 'email'
+                              ? 'name@example.com'
+                              : 'ここに入力してください')
+                          }
                           className="glass-input w-full h-12 px-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
                         />
                         {(q.minLength || q.maxLength || (q.textFormat && q.textFormat !== 'any')) && (
@@ -1336,6 +1419,74 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               })}
             </motion.div>
           </AnimatePresence>
+
+          {isLastStep && survey.allowRespondentCopy && (
+            <div className="glass-subcard rounded-2xl p-5 space-y-3">
+              <label className="flex items-center gap-2.5 text-[15px] font-bold text-slate-900 cursor-pointer select-none">
+                <input
+                  id="respondent-want-copy"
+                  type="checkbox"
+                  checked={wantCopy}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setWantCopy(checked);
+                    clearError('copyEmail');
+                    if (checked && !copyEmail.trim()) {
+                      const emailQ = survey.questions.find((item) => {
+                        const t = toCanonicalType(item.type);
+                        return t === 'email' || (t === 'short_text' && item.textFormat === 'email');
+                      });
+                      const existingEmail = emailQ && typeof answers[emailQ.id] === 'string'
+                        ? (answers[emailQ.id] as string).trim()
+                        : '';
+                      if (existingEmail && STRICT_EMAIL_RE.test(existingEmail)) {
+                        setCopyEmail(existingEmail);
+                      }
+                    }
+                  }}
+                  className="w-5 h-5 rounded accent-blue-600 cursor-pointer shrink-0"
+                />
+                <span>回答内容のコピーを自分のメールアドレスに送信する（任意）</span>
+              </label>
+
+              {wantCopy && (
+                <div className="space-y-1.5 pl-0 sm:pl-7">
+                  <label
+                    htmlFor="respondent-copy-email"
+                    className="block text-sm font-semibold text-slate-800"
+                  >
+                    送信先メールアドレス
+                  </label>
+                  <div className="relative">
+                    <Mail
+                      className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="respondent-copy-email"
+                      type="email"
+                      autoComplete="email"
+                      value={copyEmail}
+                      onChange={(e) => {
+                        setCopyEmail(e.target.value);
+                        clearError('copyEmail');
+                      }}
+                      placeholder="name@example.com"
+                      className={`glass-input w-full h-12 pl-10 pr-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500 ${
+                        fieldErrors.copyEmail ? 'border-red-500 ring-2 ring-red-200' : ''
+                      }`}
+                    />
+                  </div>
+                  {fieldErrors.copyEmail && (
+                    <p className="text-sm font-bold text-red-700 flex items-center gap-1.5">
+                      <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>{fieldErrors.copyEmail}</span>
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           <AnimatePresence>
             {submitError && (

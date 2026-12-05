@@ -3,6 +3,10 @@ main = "cloudflare/worker.ts"
 compatibility_date = "2026-03-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Ensure SPA frontend is always built into ./dist before uploading Worker + Static Assets
+[build]
+command = "npm run build"
+
 # Serve built Vite SPA static assets from ./dist via Cloudflare Workers Static Assets
 [assets]
 directory = "./dist"

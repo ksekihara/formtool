@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlignLeft,
@@ -22,11 +22,15 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Share2,
   SlidersHorizontal,
   Star,
   Table2,
   Trash2,
   Type,
+  User,
+  Users,
+  X,
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import {
@@ -40,6 +44,7 @@ import {
 import type {
   AllowedFileCategory,
   CanonicalQuestionType,
+  CollaboratorPresence,
   Question,
   RatingIconType,
   SlugCheckResult,
@@ -50,6 +55,7 @@ import type {
   TimeMode,
 } from '../types/survey';
 import { SurveyEditorSkeleton } from './Skeletons';
+import { SurveyShareModal } from './SurveyShareModal';
 
 interface SurveyEditorPageProps {
   token: string | null;
@@ -68,8 +74,10 @@ const QUESTION_TYPE_GROUPS: {
   items: { type: CanonicalQuestionType; label: string; icon: typeof Type }[];
 }[] = [
   {
-    group: 'テキスト入力系',
+    group: '連絡先・テキスト入力系',
     items: [
+      { type: 'full_name', label: '氏名', icon: User },
+      { type: 'email', label: 'メールアドレス', icon: Mail },
       { type: 'short_text', label: '記述式', icon: Type },
       { type: 'paragraph', label: '段落', icon: AlignLeft },
     ],
@@ -122,6 +130,10 @@ function createEmptyQuestion(
   const base = { id, sectionId, type, label: '', required: true };
 
   switch (type) {
+    case 'full_name':
+      return { ...base, required: true, label: '氏名', placeholder: '例: 山田 太郎' };
+    case 'email':
+      return { ...base, required: true, label: 'メールアドレス', placeholder: 'name@example.com' };
     case 'short_text':
       return { ...base, required: false, textFormat: 'any', placeholder: '回答を入力してください' };
     case 'paragraph':
@@ -194,6 +206,20 @@ function createPayloadSnapshotKey(params: {
   return JSON.stringify(params);
 }
 
+function describeFocusedField(field: string | null, questions: Question[]): string | null {
+  if (!field) return null;
+  if (field === 'survey-title') return 'タイトル';
+  if (field === 'survey-desc') return '案内文';
+  if (field === 'survey-slug') return 'URL設定';
+  if (field === 'survey-notify') return 'メール設定';
+  if (field.startsWith('q:')) {
+    const qId = field.slice(2);
+    const idx = questions.findIndex((q) => q.id === qId);
+    return idx >= 0 ? `質問 ${idx + 1}` : '質問項目';
+  }
+  return null;
+}
+
 export function SurveyEditorPage({
   token,
   surveyId,
@@ -219,6 +245,7 @@ export function SurveyEditorPage({
   const [questions, setQuestions] = useState<Question[]>([]);
   const [notifyEnabled, setNotifyEnabled] = useState(true);
   const [notifyRecipientsText, setNotifyRecipientsText] = useState('');
+  const [sendRespondentCopy, setSendRespondentCopy] = useState(false);
 
   const isEditing = Boolean(internalId);
 
@@ -232,23 +259,61 @@ export function SurveyEditorPage({
   const [autoSaveNote, setAutoSaveNote] = useState<string | null>(null);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
 
+  // Floating bottom-right "+ 質問を追加" palette state
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const floatingDockRef = useRef<HTMLDivElement | null>(null);
+
+  // Sharing & real-time WebSocket collaboration state
+  const [shareOpen, setShareOpen] = useState(false);
+  const [sharePromptPending, setSharePromptPending] = useState(false);
+  const [presence, setPresence] = useState<CollaboratorPresence[]>([]);
+  const [myCollabClientId, setMyCollabClientId] = useState<string | null>(null);
+  const myCollabClientIdRef = useRef<string | null>(null);
+  const [collabConnected, setCollabConnected] = useState(false);
+  const [collabBanner, setCollabBanner] = useState<string | null>(null);
+
   const saveErrorBannerRef = useRef<HTMLDivElement | null>(null);
   const initializedRef = useRef<boolean>(!isInitialEdit);
   const lastSavedSnapshotRef = useRef<string>('');
+  const lastBroadcastSnapshotRef = useRef<string>('');
   const lastSavedAtRef = useRef<string | null>(null);
   const inFlightSaveRef = useRef<Promise<boolean> | null>(null);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wsPatchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
   const mountedRef = useRef<boolean>(true);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (autoSaveTimerRef.current) {
-        clearTimeout(autoSaveTimerRef.current);
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+      if (wsPatchTimerRef.current) clearTimeout(wsPatchTimerRef.current);
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
       }
     };
   }, []);
+
+  // Close floating add-question palette on Escape or outside click
+  useEffect(() => {
+    if (!addMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAddMenuOpen(false);
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (floatingDockRef.current && !floatingDockRef.current.contains(e.target as Node)) {
+        setAddMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [addMenuOpen]);
 
   useEffect(() => {
     if (!surveyId) return;
@@ -284,10 +349,13 @@ export function SurveyEditorPage({
         setQuestions(loadedQuestions);
         const loadedNotifyEnabled = s.notification ? s.notification.enabled !== false : true;
         const loadedNotifyEmails = s.notification?.recipientEmails ?? [];
+        const loadedSendCopy = Boolean(s.notification?.sendRespondentCopy);
         setNotifyEnabled(loadedNotifyEnabled);
         setNotifyRecipientsText(loadedNotifyEmails.join(', '));
+        setSendRespondentCopy(loadedSendCopy);
+
         const closesAtIso = localClose ? new Date(localClose).toISOString() : null;
-        lastSavedSnapshotRef.current = createPayloadSnapshotKey({
+        const initialSnap = createPayloadSnapshotKey({
           title: s.title.trim(),
           description: s.description.trim(),
           slug: s.slug,
@@ -298,8 +366,11 @@ export function SurveyEditorPage({
           notification: {
             enabled: loadedNotifyEnabled,
             recipientEmails: loadedNotifyEmails,
+            sendRespondentCopy: loadedSendCopy,
           },
         });
+        lastSavedSnapshotRef.current = initialSnap;
+        lastBroadcastSnapshotRef.current = initialSnap;
         initializedRef.current = true;
         setLoadError(null);
       })
@@ -318,6 +389,320 @@ export function SurveyEditorPage({
       active = false;
     };
   }, [surveyId, token, onAuthExpired]);
+
+  // Helper to apply incoming WebSocket snapshot/patch safely without echo loops
+  const applyRemoteCollabState = useCallback(
+    (incoming: {
+      title?: string;
+      description?: string;
+      slug?: string;
+      status?: SurveyStatus;
+      closesAt?: string | null;
+      sections?: SurveySection[];
+      questions?: Question[];
+      notification?: SurveyNotificationConfig;
+    }) => {
+      const nextTitle = typeof incoming.title === 'string' ? incoming.title : title;
+      const nextDesc = typeof incoming.description === 'string' ? incoming.description : description;
+      const nextSlug = typeof incoming.slug === 'string' ? incoming.slug : slug;
+      const nextStatus = incoming.status ?? status;
+      const nextClosesAtLocal =
+        incoming.closesAt !== undefined ? toDatetimeLocalValue(incoming.closesAt) : closesAtLocal;
+      const nextSections =
+        Array.isArray(incoming.sections) && incoming.sections.length > 0
+          ? incoming.sections
+          : sections;
+      const nextQuestions = Array.isArray(incoming.questions)
+        ? incoming.questions.map((q) => ({
+            ...q,
+            type: toCanonicalType(q.type),
+            sectionId: q.sectionId || nextSections[0]?.id || 'sec_1',
+          }))
+        : questions;
+      const nextNotifyEnabled = incoming.notification
+        ? incoming.notification.enabled !== false
+        : notifyEnabled;
+      const nextNotifyEmails = incoming.notification?.recipientEmails
+        ? incoming.notification.recipientEmails
+        : parseRecipientEmailList(notifyRecipientsText).emails;
+      const nextSendCopy =
+        incoming.notification && typeof incoming.notification.sendRespondentCopy === 'boolean'
+          ? incoming.notification.sendRespondentCopy
+          : sendRespondentCopy;
+
+      const closesAtIso = nextClosesAtLocal ? new Date(nextClosesAtLocal).toISOString() : null;
+      const mergedSnap = createPayloadSnapshotKey({
+        title: nextTitle.trim(),
+        description: nextDesc.trim(),
+        slug: normalizeSlug(nextSlug) || nextSlug.trim().toLowerCase(),
+        status: nextStatus,
+        closesAt: closesAtIso,
+        sections: nextSections,
+        questions: nextQuestions,
+        notification: {
+          enabled: nextNotifyEnabled,
+          recipientEmails: nextNotifyEmails,
+          sendRespondentCopy: nextSendCopy,
+        },
+      });
+
+      lastBroadcastSnapshotRef.current = mergedSnap;
+      lastSavedSnapshotRef.current = mergedSnap;
+
+      if (typeof incoming.title === 'string') setTitle(incoming.title);
+      if (typeof incoming.description === 'string') setDescription(incoming.description);
+      if (typeof incoming.slug === 'string') setSlug(incoming.slug);
+      if (incoming.status) setStatus(incoming.status);
+      if (incoming.closesAt !== undefined) setClosesAtLocal(nextClosesAtLocal);
+      if (Array.isArray(incoming.sections)) setSections(nextSections);
+      if (Array.isArray(incoming.questions)) setQuestions(nextQuestions);
+      if (incoming.notification) {
+        setNotifyEnabled(nextNotifyEnabled);
+        setNotifyRecipientsText(nextNotifyEmails.join(', '));
+        setSendRespondentCopy(nextSendCopy);
+      }
+    },
+    [
+      title,
+      description,
+      slug,
+      status,
+      closesAtLocal,
+      sections,
+      questions,
+      notifyEnabled,
+      notifyRecipientsText,
+      sendRespondentCopy,
+    ]
+  );
+
+  const applyRemoteRef = useRef(applyRemoteCollabState);
+  applyRemoteRef.current = applyRemoteCollabState;
+
+  // Real WebSocket collaborative editing connection
+  useEffect(() => {
+    if (!internalId || loading) return;
+    if (typeof window === 'undefined' || typeof WebSocket === 'undefined') return;
+
+    let stopped = false;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let failedAttempts = 0;
+
+    const connectWs = () => {
+      if (stopped) return;
+      const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${wsProto}//${window.location.host}/ws/surveys?surveyId=${encodeURIComponent(internalId)}`;
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+      let reachedInit = false;
+
+      ws.addEventListener('open', () => {
+        ws.send(JSON.stringify({ type: 'auth', token: token || '' }));
+      });
+
+      ws.addEventListener('message', (event) => {
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(String(event.data)) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+
+        if (msg.type === 'init') {
+          reachedInit = true;
+          failedAttempts = 0;
+          const cid = typeof msg.clientId === 'string' ? msg.clientId : null;
+          myCollabClientIdRef.current = cid;
+          setMyCollabClientId(cid);
+          setCollabConnected(true);
+          if (Array.isArray(msg.presence)) {
+            setPresence(msg.presence as CollaboratorPresence[]);
+          }
+          const version = typeof msg.version === 'number' ? msg.version : 1;
+          const roomPresenceCount = Array.isArray(msg.presence) ? msg.presence.length : 1;
+          if (
+            msg.state &&
+            typeof msg.state === 'object' &&
+            (roomPresenceCount > 1 || version > 1)
+          ) {
+            applyRemoteRef.current(msg.state as Record<string, unknown>);
+          }
+          return;
+        }
+
+        if (msg.type === 'presence:update' && Array.isArray(msg.presence)) {
+          setPresence(msg.presence as CollaboratorPresence[]);
+          return;
+        }
+
+        if (msg.type === 'survey:patched' && msg.patch && typeof msg.patch === 'object') {
+          applyRemoteRef.current(msg.patch as Record<string, unknown>);
+          const actor =
+            msg.actor && typeof msg.actor === 'object'
+              ? (msg.actor as { displayName?: string; email?: string })
+              : null;
+          const actorName = actor?.displayName || actor?.email || '共同編集者';
+          const savedClock = formatClock();
+          lastSavedAtRef.current = savedClock;
+          setLastSavedAt(savedClock);
+          setAutoSaveStatus('saved');
+          setCollabBanner(`${actorName} さんの変更をリアルタイム反映しました`);
+          setTimeout(() => {
+            if (mountedRef.current) setCollabBanner(null);
+          }, 2600);
+          return;
+        }
+
+        if (msg.type === 'survey:ack') {
+          const savedClock = formatClock();
+          lastSavedAtRef.current = savedClock;
+          setLastSavedAt(savedClock);
+          return;
+        }
+
+        if (msg.type === 'collaborators:updated') {
+          setCollabBanner('共有メンバー設定が更新されました');
+          setTimeout(() => {
+            if (mountedRef.current) setCollabBanner(null);
+          }, 2600);
+        }
+      });
+
+      ws.addEventListener('close', (ev) => {
+        if (wsRef.current === ws) wsRef.current = null;
+        setCollabConnected(false);
+        if (stopped) return;
+        // Stop retrying if unauthorized, forbidden, or repeatedly unable to handshake
+        if (ev.code === 4401 || ev.code === 4403 || ev.code === 4404) {
+          return;
+        }
+        if (!reachedInit) {
+          failedAttempts += 1;
+          if (failedAttempts >= 3) return;
+        }
+        const delayMs = Math.min(8000, 1000 * Math.pow(1.6, failedAttempts));
+        reconnectTimer = setTimeout(connectWs, delayMs);
+      });
+
+      ws.addEventListener('error', () => {
+        // close event will handle reconnect/cleanup
+      });
+    };
+
+    connectWs();
+
+    return () => {
+      stopped = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      setCollabConnected(false);
+      setPresence([]);
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, [internalId, loading, token]);
+
+  const emitCollabFocus = useCallback((focusedField: string | null) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ type: 'presence:focus', focusedField }));
+  }, []);
+
+  // Broadcast local edits over WebSocket for simultaneous real-time co-editing
+  useEffect(() => {
+    if (!initializedRef.current || !internalId || !collabConnected) return;
+
+    if (wsPatchTimerRef.current) {
+      clearTimeout(wsPatchTimerRef.current);
+      wsPatchTimerRef.current = null;
+    }
+
+    const parsedNotify = parseRecipientEmailList(notifyRecipientsText);
+    const closesAtIso =
+      closesAtLocal && !Number.isNaN(new Date(closesAtLocal).getTime())
+        ? new Date(closesAtLocal).toISOString()
+        : null;
+
+    const notificationConfig: SurveyNotificationConfig = {
+      enabled: notifyEnabled,
+      recipientEmails: parsedNotify.emails,
+      sendRespondentCopy,
+    };
+
+    const snapshotKey = createPayloadSnapshotKey({
+      title: title.trim(),
+      description: description.trim(),
+      slug: normalizeSlug(slug) || slug.trim().toLowerCase(),
+      status,
+      closesAt: closesAtIso,
+      sections,
+      questions,
+      notification: notificationConfig,
+    });
+
+    if (snapshotKey === lastBroadcastSnapshotRef.current) {
+      return;
+    }
+
+    wsPatchTimerRef.current = setTimeout(() => {
+      wsPatchTimerRef.current = null;
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      lastBroadcastSnapshotRef.current = snapshotKey;
+      ws.send(
+        JSON.stringify({
+          type: 'survey:patch',
+          patch: {
+            title,
+            description,
+            slug,
+            status,
+            closesAt: closesAtIso,
+            sections,
+            questions,
+            notification: notificationConfig,
+          },
+        })
+      );
+    }, 120);
+
+    return () => {
+      if (wsPatchTimerRef.current) {
+        clearTimeout(wsPatchTimerRef.current);
+        wsPatchTimerRef.current = null;
+      }
+    };
+  }, [
+    internalId,
+    collabConnected,
+    title,
+    description,
+    slug,
+    status,
+    closesAtLocal,
+    sections,
+    questions,
+    notifyEnabled,
+    notifyRecipientsText,
+    sendRespondentCopy,
+  ]);
+
+  const otherCollaborators = useMemo(
+    () => presence.filter((p) => p.clientId !== myCollabClientId),
+    [presence, myCollabClientId]
+  );
+
+  const focusedCollaboratorByField = useMemo(() => {
+    const map = new Map<string, CollaboratorPresence[]>();
+    for (const p of otherCollaborators) {
+      if (!p.focusedField) continue;
+      const list = map.get(p.focusedField) ?? [];
+      list.push(p);
+      map.set(p.focusedField, list);
+    }
+    return map;
+  }, [otherCollaborators]);
 
   useEffect(() => {
     if (!slug.trim()) {
@@ -386,7 +771,7 @@ export function SurveyEditorPage({
         return {
           ...fresh,
           id: q.id,
-          label: q.label,
+          label: q.label.trim() ? q.label : fresh.label,
           description: q.description,
           required: q.required,
           options:
@@ -474,6 +859,13 @@ export function SurveyEditorPage({
     });
   };
 
+  const handleQuickAddQuestion = (type: CanonicalQuestionType) => {
+    const nextQ = createEmptyQuestion(type, sections[sections.length - 1]?.id || 'sec_1');
+    setQuestions((prev) => [...prev, nextQ]);
+    setAddMenuOpen(false);
+    scrollToElement(`question-label-${nextQ.id}`, true);
+  };
+
   const performSave = useCallback(
     async (
       payload: {
@@ -505,7 +897,10 @@ export function SurveyEditorPage({
         try {
           const targetId = internalIdRef.current;
           const res = targetId
-            ? await api.updateSurvey(token, targetId, payload)
+            ? await api.updateSurvey(token, targetId, {
+                ...payload,
+                collabClientId: myCollabClientIdRef.current ?? undefined,
+              })
             : await api.createSurvey(token, payload);
 
           lastSavedSnapshotRef.current = snapshotKey;
@@ -595,6 +990,7 @@ export function SurveyEditorPage({
     const notificationConfig: SurveyNotificationConfig = {
       enabled: notifyEnabled,
       recipientEmails: parsedNotify.emails,
+      sendRespondentCopy,
     };
 
     const snapshotKey = createPayloadSnapshotKey({
@@ -712,13 +1108,13 @@ export function SurveyEditorPage({
     questions,
     notifyEnabled,
     notifyRecipientsText,
+    sendRespondentCopy,
     checkingSlug,
     slugCheck,
     performSave,
   ]);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const validateAndSave = async (): Promise<boolean> => {
     if (autoSaveTimerRef.current) {
       clearTimeout(autoSaveTimerRef.current);
       autoSaveTimerRef.current = null;
@@ -783,7 +1179,7 @@ export function SurveyEditorPage({
       } else {
         scrollToElement(`question-label-${firstKey}`, true);
       }
-      return;
+      return false;
     }
 
     let closesAtIso: string | null = null;
@@ -792,7 +1188,7 @@ export function SurveyEditorPage({
       if (Number.isNaN(parsedClose.getTime())) {
         setSaveError('回答締め切り日時の形式が正しくありません。');
         scrollToElement('survey-closes-at', true);
-        return;
+        return false;
       }
       closesAtIso = parsedClose.toISOString();
     }
@@ -809,10 +1205,29 @@ export function SurveyEditorPage({
       notification: {
         enabled: notifyEnabled,
         recipientEmails: parsedNotify.emails,
+        sendRespondentCopy,
       },
     };
     const snapshotKey = createPayloadSnapshotKey(payload);
-    await performSave(payload, snapshotKey, { isManual: true });
+    return performSave(payload, snapshotKey, { isManual: true });
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await validateAndSave();
+  };
+
+  const handleOpenShare = async () => {
+    if (internalIdRef.current) {
+      setShareOpen(true);
+      return;
+    }
+    setSharePromptPending(true);
+    const saved = await validateAndSave();
+    setSharePromptPending(false);
+    if (saved && internalIdRef.current) {
+      setShareOpen(true);
+    }
   };
 
   if (loading) {
@@ -830,9 +1245,11 @@ export function SurveyEditorPage({
   }
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const titleFocusUsers = focusedCollaboratorByField.get('survey-title') ?? [];
+  const descFocusUsers = focusedCollaboratorByField.get('survey-desc') ?? [];
 
   return (
-    <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-28 sm:pt-8 sm:pb-32">
+    <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-32 sm:pt-8 sm:pb-36">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-slate-300/70">
         <div className="flex items-center gap-3">
           <button
@@ -848,7 +1265,48 @@ export function SurveyEditorPage({
           </h1>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {otherCollaborators.length > 0 && (
+            <div
+              aria-live="polite"
+              className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/85 border border-slate-200 text-xs font-semibold text-slate-800"
+            >
+              <Users className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+              <span>共同編集中:</span>
+              {otherCollaborators.map((p) => {
+                const area = describeFocusedField(p.focusedField, questions);
+                return (
+                  <span
+                    key={p.clientId}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-900"
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: p.color }}
+                      aria-hidden="true"
+                    />
+                    <span>{p.displayName}</span>
+                    {area && <span className="text-slate-600">({area})</span>}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
+          <button
+            type="button"
+            disabled={sharePromptPending}
+            onClick={handleOpenShare}
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-blue-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap disabled:opacity-60"
+          >
+            {sharePromptPending ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Share2 className="w-4 h-4" aria-hidden="true" />
+            )}
+            <span>共有・共同編集</span>
+          </button>
+
           {isEditing && internalId && (
             <button
               type="button"
@@ -860,6 +1318,21 @@ export function SurveyEditorPage({
           )}
         </div>
       </div>
+
+      <AnimatePresence>
+        {collabBanner && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            role="status"
+            className="mt-4 px-4 py-2.5 rounded-2xl border border-blue-200 bg-blue-50/90 text-sm font-semibold text-blue-900 flex items-center gap-2"
+          >
+            <Users className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
+            <span>{collabBanner}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {saveError && (
         <div
@@ -884,24 +1357,34 @@ export function SurveyEditorPage({
           <section className="glass-card rounded-3xl p-5 sm:p-6 space-y-4">
             <h2 className="text-base font-bold text-slate-900">1. 基本情報</h2>
             <div>
-              <label
-                htmlFor="survey-title"
-                className="block text-sm font-semibold text-slate-800 mb-1.5"
-              >
-                アンケートタイトル <span className="text-red-700 font-bold">（必須）</span>
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label htmlFor="survey-title" className="block text-sm font-semibold text-slate-800">
+                  アンケートタイトル <span className="text-red-700 font-bold">（必須）</span>
+                </label>
+                {titleFocusUsers.length > 0 && (
+                  <span className="text-xs font-bold text-blue-700">
+                    {titleFocusUsers.map((u) => u.displayName).join(', ')} さんが入力中
+                  </span>
+                )}
+              </div>
               <input
                 id="survey-title"
                 type="text"
                 autoFocus={!isEditing}
                 value={title}
+                onFocus={() => emitCollabFocus('survey-title')}
+                onBlur={() => emitCollabFocus(null)}
                 onChange={(e) => {
                   setTitle(e.target.value);
                   clearFieldError('title');
                 }}
                 placeholder="例: 2026年 サービス満足度調査"
                 className={`glass-input w-full h-12 px-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500 ${
-                  fieldErrors.title ? 'border-red-500 ring-2 ring-red-200' : ''
+                  fieldErrors.title
+                    ? 'border-red-500 ring-2 ring-red-200'
+                    : titleFocusUsers.length > 0
+                      ? 'ring-2 ring-blue-300'
+                      : ''
                 }`}
               />
               {fieldErrors.title && (
@@ -910,19 +1393,27 @@ export function SurveyEditorPage({
             </div>
 
             <div>
-              <label
-                htmlFor="survey-desc"
-                className="block text-sm font-semibold text-slate-800 mb-1.5"
-              >
-                回答者への案内文（任意）
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label htmlFor="survey-desc" className="block text-sm font-semibold text-slate-800">
+                  回答者への案内文（任意）
+                </label>
+                {descFocusUsers.length > 0 && (
+                  <span className="text-xs font-bold text-blue-700">
+                    {descFocusUsers.map((u) => u.displayName).join(', ')} さんが入力中
+                  </span>
+                )}
+              </div>
               <textarea
                 id="survey-desc"
                 rows={3}
                 value={description}
+                onFocus={() => emitCollabFocus('survey-desc')}
+                onBlur={() => emitCollabFocus(null)}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="所要時間の目安やアンケートの目的をご記入ください"
-                className="glass-input w-full px-4 py-3 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
+                className={`glass-input w-full px-4 py-3 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500 ${
+                  descFocusUsers.length > 0 ? 'ring-2 ring-blue-300' : ''
+                }`}
               />
             </div>
           </section>
@@ -1013,13 +1504,24 @@ export function SurveyEditorPage({
 
             <div className="space-y-4">
               {questions.length === 0 && (
-                <div className="glass-subcard rounded-2xl px-5 py-6 text-center text-sm font-medium text-slate-700">
-                  設問はまだありません（0問）。下のパネルから設問を追加できます。
+                <div className="glass-subcard rounded-3xl px-5 py-8 text-center space-y-3">
+                  <p className="text-sm font-medium text-slate-700">
+                    設問はまだありません（0問）。右下の「＋ 質問を追加」ボタンから質問を追加できます。
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setAddMenuOpen(true)}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-bold text-blue-800 bg-white border border-blue-200 rounded-xl hover:bg-blue-50 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    <span>質問一覧を開く</span>
+                  </button>
                 </div>
               )}
               <AnimatePresence initial={false}>
                 {questions.map((q, index) => {
                   const cType = toCanonicalType(q.type);
+                  const qFocusUsers = focusedCollaboratorByField.get(`q:${q.id}`) ?? [];
                   return (
                     <motion.div
                       key={q.id}
@@ -1028,8 +1530,18 @@ export function SurveyEditorPage({
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, scale: 0.96 }}
                       transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
+                      onFocusCapture={() => emitCollabFocus(`q:${q.id}`)}
+                      onBlurCapture={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                          emitCollabFocus(null);
+                        }
+                      }}
                       className={`glass-card rounded-3xl p-5 sm:p-6 space-y-4 transition-shadow focus-within:ring-2 focus-within:ring-blue-200 ${
-                        fieldErrors[q.id] ? 'border-red-500 ring-2 ring-red-200' : ''
+                        fieldErrors[q.id]
+                          ? 'border-red-500 ring-2 ring-red-200'
+                          : qFocusUsers.length > 0
+                            ? 'ring-2 ring-blue-300'
+                            : ''
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-200">
@@ -1037,6 +1549,20 @@ export function SurveyEditorPage({
                           <span className="text-sm font-bold text-slate-800 tabular-nums">
                             質問 {index + 1}
                           </span>
+                          {qFocusUsers.length > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200"
+                            >
+                              <span
+                                className="w-2 h-2 rounded-full"
+                                style={{ backgroundColor: qFocusUsers[0].color }}
+                                aria-hidden="true"
+                              />
+                              <span>
+                                {qFocusUsers.map((u) => u.displayName).join(', ')} さんが編集中
+                              </span>
+                            </span>
+                          )}
                           <select
                             value={cType}
                             onChange={(e) =>
@@ -1149,6 +1675,41 @@ export function SurveyEditorPage({
                         />
                       </div>
 
+                      {/* Full Name / Email Configuration */}
+                      {(cType === 'full_name' || cType === 'email') && (
+                        <div className="glass-subcard rounded-2xl p-4 space-y-2.5">
+                          <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                            {cType === 'full_name' ? (
+                              <>
+                                <User className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
+                                <span>氏名入力欄（お名前用の自動補完に対応）</span>
+                              </>
+                            ) : (
+                              <>
+                                <Mail className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
+                                <span>メールアドレス入力欄（送信時にメールアドレス形式を自動検証します）</span>
+                              </>
+                            )}
+                          </div>
+                          <div>
+                            <label className="block text-[13px] font-semibold text-slate-800 mb-1">
+                              入力例の文字（プレースホルダー）
+                            </label>
+                            <input
+                              type="text"
+                              value={q.placeholder ?? ''}
+                              onChange={(e) =>
+                                updateQuestion(index, { placeholder: e.target.value })
+                              }
+                              placeholder={
+                                cType === 'email' ? 'name@example.com' : '例: 山田 太郎'
+                              }
+                              className="glass-input w-full h-11 px-3 rounded-xl text-sm"
+                            />
+                          </div>
+                        </div>
+                      )}
+
                       {/* Text Inputs Configuration */}
                       {(cType === 'short_text' || cType === 'paragraph') && (
                         <div className="glass-subcard rounded-2xl p-4 space-y-3">
@@ -1163,7 +1724,9 @@ export function SurveyEditorPage({
                                 onChange={(e) =>
                                   updateQuestion(index, { placeholder: e.target.value })
                                 }
-                                placeholder="例: 山田 太郎"
+                                placeholder={
+                                  q.textFormat === 'email' ? 'name@example.com' : '例: 山田 太郎'
+                                }
                                 className="glass-input w-full h-11 px-3 rounded-xl text-sm"
                               />
                             </div>
@@ -1753,45 +2316,6 @@ export function SurveyEditorPage({
                 })}
               </AnimatePresence>
             </div>
-
-            {/* 12 Question Types Quick-Add Insertion Slot */}
-            <div className="rounded-3xl border-2 border-dashed border-blue-300/80 bg-blue-50/35 hover:border-blue-400/90 transition-colors p-5 sm:p-6 space-y-4">
-              <div className="flex items-center gap-2 text-base font-bold text-slate-900">
-                <Plus className="w-5 h-5 text-blue-700" aria-hidden="true" />
-                <span>質問項目を追加</span>
-              </div>
-              <div className="space-y-3.5">
-                {QUESTION_TYPE_GROUPS.map((grp) => (
-                  <div key={grp.group}>
-                    <div className="text-[13px] font-bold text-slate-700 mb-2">{grp.group}</div>
-                    <div className="flex flex-wrap gap-2">
-                      {grp.items.map((item) => {
-                        const Icon = item.icon;
-                        return (
-                          <motion.button
-                            key={item.type}
-                            type="button"
-                            whileTap={{ scale: 0.96 }}
-                            onClick={() => {
-                              const nextQ = createEmptyQuestion(
-                                item.type,
-                                sections[sections.length - 1]?.id || 'sec_1'
-                              );
-                              setQuestions((prev) => [...prev, nextQ]);
-                              scrollToElement(`question-label-${nextQ.id}`, true);
-                            }}
-                            className="min-h-[44px] inline-flex items-center gap-2 px-3.5 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white hover:border-blue-400 hover:text-blue-700 cursor-pointer transition-colors"
-                          >
-                            <Icon className="w-4 h-4 text-blue-700" aria-hidden="true" />
-                            <span>{item.label}</span>
-                          </motion.button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
           </section>
         </div>
 
@@ -1920,6 +2444,7 @@ export function SurveyEditorPage({
               )}
             </div>
           </section>
+
           <section className="glass-card rounded-3xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2">
               <Mail className="w-4 h-4 text-blue-700" aria-hidden="true" />
@@ -1952,8 +2477,8 @@ export function SurveyEditorPage({
                     setNotifyRecipientsText(e.target.value);
                     clearFieldError('notifyRecipients');
                   }}
-                  placeholder="例: sekihara@sekihara-k.jp"
-                  className={`glass-input w-full h-12 px-3.5 rounded-xl text-sm text-slate-900 placeholder:text-slate-600 ${
+                  placeholder="name@example.com"
+                  className={`glass-input w-full h-12 px-3.5 rounded-xl text-sm text-slate-900 placeholder:text-slate-500 ${
                     fieldErrors.notifyRecipients ? 'border-red-500 ring-2 ring-red-200' : ''
                   }`}
                 />
@@ -1965,17 +2490,101 @@ export function SurveyEditorPage({
                 )}
               </div>
             )}
+
+            <div className="pt-3 border-t border-slate-200 space-y-1.5">
+              <label className="flex items-start gap-2.5 text-sm font-semibold text-slate-900 cursor-pointer select-none">
+                <input
+                  id="survey-send-respondent-copy"
+                  type="checkbox"
+                  checked={sendRespondentCopy}
+                  onChange={(e) => setSendRespondentCopy(e.target.checked)}
+                  className="mt-0.5 w-5 h-5 rounded accent-blue-600 cursor-pointer shrink-0"
+                />
+                <span>回答者に回答内容のコピーを送信できるようにする（任意）</span>
+              </label>
+              <p className="pl-7 text-xs text-slate-700 leading-relaxed">
+                オンにすると、回答フォームの送信ボタン上に「回答のコピーを自分のメールアドレスに送信する」チェック欄が表示されます。
+              </p>
+            </div>
           </section>
         </aside>
       </form>
 
-      {/* Persistent bottom-right auto-save status & save button */}
-      <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-30 max-w-[calc(100vw-2rem)] pb-[env(safe-area-inset-bottom)]">
-        <div className="glass-card rounded-2xl p-2 pl-3.5 flex items-center gap-3 shadow-lg shadow-slate-900/12 border border-white/90">
+      {/* Persistent bottom-right floating dock: Popout Question Palette + Auto-save Status + Save CTA */}
+      <div
+        ref={floatingDockRef}
+        className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-30 max-w-[calc(100vw-2rem)] pb-[env(safe-area-inset-bottom)] flex flex-col items-end"
+      >
+        <AnimatePresence>
+          {addMenuOpen && (
+            <motion.div
+              id="floating-question-palette"
+              role="dialog"
+              aria-label="質問タイプを選択して追加"
+              initial={{ opacity: 0, y: 14, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 10, scale: 0.97 }}
+              transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
+              className="mb-3 w-[min(92vw,396px)] max-h-[66dvh] overflow-y-auto glass-card rounded-3xl p-4 sm:p-5 shadow-2xl shadow-slate-900/20 border border-white/95 space-y-3.5"
+            >
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+                <span className="text-sm font-bold text-slate-900">質問タイプを選択</span>
+                <button
+                  type="button"
+                  onClick={() => setAddMenuOpen(false)}
+                  aria-label="閉じる"
+                  className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {QUESTION_TYPE_GROUPS.map((grp) => (
+                  <div key={grp.group} className="space-y-1.5">
+                    <div className="text-xs font-bold text-slate-700">{grp.group}</div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {grp.items.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <button
+                            key={item.type}
+                            type="button"
+                            onClick={() => handleQuickAddQuestion(item.type)}
+                            className="min-h-[42px] px-2.5 py-2 flex items-center gap-2 rounded-xl bg-white/90 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-left text-[13px] font-semibold text-slate-800 hover:text-blue-800 transition-colors cursor-pointer"
+                          >
+                            <Icon className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    addSection();
+                    setAddMenuOpen(false);
+                  }}
+                  className="w-full min-h-[42px] px-3 flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-xs font-bold text-slate-800 cursor-pointer transition-colors"
+                >
+                  <Layers className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
+                  <span>新しいセクション（ページ分け）を追加</span>
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <div className="glass-card rounded-2xl p-2 pl-3 flex items-center gap-2 sm:gap-2.5 shadow-lg shadow-slate-900/12 border border-white/90">
           <div
             role="status"
             aria-live="polite"
-            className="text-[13px] font-semibold flex items-center gap-1.5 min-w-0 truncate"
+            className="hidden sm:flex text-[13px] font-semibold items-center gap-1.5 min-w-0 max-w-[200px] truncate"
           >
             {autoSaveStatus === 'saving' ? (
               <span className="inline-flex items-center gap-1.5 text-blue-700">
@@ -1985,13 +2594,13 @@ export function SurveyEditorPage({
             ) : autoSaveStatus === 'pending' ? (
               <span className="inline-flex items-center gap-1.5 text-slate-700">
                 <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>自動保存待機中...</span>
+                <span>保存待機中...</span>
               </span>
             ) : autoSaveStatus === 'saved' ? (
               <span className="inline-flex items-center gap-1.5 text-emerald-800">
                 <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span className="tabular-nums">
-                  {lastSavedAt ? `自動保存済み ${lastSavedAt}` : '自動保存済み'}
+                  {lastSavedAt ? `保存済み ${lastSavedAt}` : '自動保存済み'}
                 </span>
               </span>
             ) : autoSaveStatus === 'error' ? (
@@ -2007,6 +2616,25 @@ export function SurveyEditorPage({
           </div>
 
           <motion.button
+            type="button"
+            whileTap={{ scale: 0.96 }}
+            aria-expanded={addMenuOpen}
+            aria-controls="floating-question-palette"
+            onClick={() => setAddMenuOpen((prev) => !prev)}
+            className={`min-h-[46px] px-3.5 sm:px-4 rounded-xl font-bold text-sm inline-flex items-center justify-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              addMenuOpen
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-white text-blue-800 border-blue-200 hover:bg-blue-50'
+            }`}
+          >
+            <Plus
+              className={`w-4 h-4 transition-transform duration-200 ${addMenuOpen ? 'rotate-45' : ''}`}
+              aria-hidden="true"
+            />
+            <span>質問を追加</span>
+          </motion.button>
+
+          <motion.button
             type="submit"
             form="survey-editor-form"
             whileTap={{ scale: 0.97 }}
@@ -2018,6 +2646,16 @@ export function SurveyEditorPage({
           </motion.button>
         </div>
       </div>
+
+      {internalId && (
+        <SurveyShareModal
+          open={shareOpen}
+          token={token}
+          surveyId={internalId}
+          surveyTitle={title}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
     </main>
   );
 }

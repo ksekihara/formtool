@@ -780,8 +780,10 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                       </div>
                     )}
 
-                    {/* Text / Date / Time */}
-                    {(q.type === 'short_text' ||
+                    {/* Full Name / Email / Text / Date / Time */}
+                    {(q.type === 'full_name' ||
+                      q.type === 'email' ||
+                      q.type === 'short_text' ||
                       q.type === 'paragraph' ||
                       q.type === 'date' ||
                       q.type === 'time') &&

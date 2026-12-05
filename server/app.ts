@@ -4,11 +4,14 @@ import nodemailer from 'nodemailer';
 import {
   buildDailyTrend,
   buildPlainTextNotificationEmail,
+  buildRespondentCopyEmail,
+  buildShareNotificationEmail,
   buildSurveyAnalytics,
   buildSurveyCsv,
   deserializeSurveyPayload,
   generateRandomSlug,
   isSurveyExpired,
+  normalizePublicOrigin,
   parseRecipientEmailList,
   sanitizeHeaderLine,
   serializeSurveyPayload,
@@ -28,14 +31,25 @@ import type {
   SmtpSecurityMode,
   SmtpSettingsView,
   Survey,
+  SurveyCollaboratorView,
   SurveyResponseRecord,
   SurveyStatus,
 } from '../src/types/survey';
+import { broadcastCollaboratorsUpdated, broadcastRoomUpdate } from './collab';
 import { getDb, type DbAdapter } from './db';
-
-const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
-const INITIAL_ADMIN_EMAIL = 'sekihara@sekihara-k.jp';
-const INITIAL_ADMIN_NAME = '関原 賢樹';
+import {
+  canUserAccessSurvey,
+  getAuthState,
+  hashPasswordScrypt,
+  INITIAL_ADMIN_EMAIL,
+  INITIAL_ADMIN_NAME,
+  resolveSessionSecret,
+  signAdminToken,
+  timingSafeCompareText,
+  verifyPasswordScrypt,
+  type AdminUserRow,
+  type AuthenticatedAdmin,
+} from './security';
 
 interface SurveyRow {
   id: string;
@@ -48,6 +62,7 @@ interface SurveyRow {
   created_at: string;
   updated_at: string;
   response_count?: number | string;
+  collaborator_count?: number | string;
 }
 
 interface ResponseRow {
@@ -56,25 +71,6 @@ interface ResponseRow {
   answers_json: string;
   submitted_at: string;
   user_agent_or_meta: string | null;
-}
-
-interface AdminUserRow {
-  id: string;
-  email: string;
-  display_name: string;
-  password_hash: string;
-  role: AdminUserRole;
-  is_active: number | boolean;
-  created_at: string;
-  updated_at: string;
-  last_login_at: string | null;
-}
-
-interface AuthenticatedAdmin {
-  id: string;
-  email: string;
-  displayName: string;
-  role: AdminUserRole;
 }
 
 interface StoredSmtpConfig {
@@ -102,110 +98,6 @@ const DEFAULT_SMTP_CONFIG: StoredSmtpConfig = {
   defaultRecipients: [],
   updatedAt: null,
 };
-
-function hashPasswordScrypt(password: string, existingSalt?: string): string {
-  const salt = existingSalt || crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `scrypt$${salt}$${derived}`;
-}
-
-function verifyPasswordScrypt(password: string, stored: string): boolean {
-  const parts = stored.split('$');
-  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
-  const candidate = hashPasswordScrypt(password, parts[1]);
-  const a = Buffer.from(candidate, 'utf-8');
-  const b = Buffer.from(stored, 'utf-8');
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-
-function timingSafeCompareText(a: string, b: string): boolean {
-  const bufA = crypto.createHash('sha256').update(a).digest();
-  const bufB = crypto.createHash('sha256').update(b).digest();
-  return crypto.timingSafeEqual(bufA, bufB);
-}
-
-let cachedSessionSecret: string | null = null;
-
-async function resolveSessionSecret(db: DbAdapter): Promise<string> {
-  const fromEnv = process.env.SESSION_SECRET?.trim();
-  if (fromEnv && fromEnv.length >= 16) return fromEnv;
-  if (cachedSessionSecret) return cachedSessionSecret;
-
-  const existing = await db.queryOne<{ value: string }>(
-    'SELECT value FROM admin_config WHERE key = ?',
-    ['session_secret']
-  );
-  if (existing?.value) {
-    cachedSessionSecret = existing.value;
-    return existing.value;
-  }
-
-  const generated = crypto.randomBytes(32).toString('hex');
-  await db.execute(
-    `INSERT INTO admin_config (key, value, updated_at)
-     VALUES (?, ?, ?)
-     ON CONFLICT (key) DO NOTHING`,
-    ['session_secret', generated, new Date().toISOString()]
-  );
-  const stored = await db.queryOne<{ value: string }>(
-    'SELECT value FROM admin_config WHERE key = ?',
-    ['session_secret']
-  );
-  cachedSessionSecret = stored?.value ?? generated;
-  return cachedSessionSecret;
-}
-
-function signAdminToken(
-  sessionSecret: string,
-  user: { id: string; email: string; role: AdminUserRole }
-): string {
-  const payload = Buffer.from(
-    JSON.stringify({
-      role: 'admin',
-      sub: user.id,
-      email: user.email,
-      userRole: user.role,
-      iat: Date.now(),
-      exp: Date.now() + TOKEN_TTL_MS,
-    }),
-    'utf-8'
-  ).toString('base64url');
-  const sig = crypto.createHmac('sha256', sessionSecret).update(payload).digest('base64url');
-  return `${payload}.${sig}`;
-}
-
-function verifyAdminTokenSignature(
-  sessionSecret: string,
-  token: string
-): { sub?: string; email?: string; userRole?: AdminUserRole } | null {
-  const dot = token.indexOf('.');
-  if (dot <= 0) return null;
-  const payload = token.slice(0, dot);
-  const sig = token.slice(dot + 1);
-  const expected = crypto.createHmac('sha256', sessionSecret).update(payload).digest('base64url');
-  const a = Buffer.from(sig, 'utf-8');
-  const b = Buffer.from(expected, 'utf-8');
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-  try {
-    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8')) as {
-      role?: string;
-      sub?: string;
-      email?: string;
-      userRole?: AdminUserRole;
-      exp?: number;
-    };
-    if (parsed.role !== 'admin' || typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) {
-      return null;
-    }
-    return {
-      sub: typeof parsed.sub === 'string' ? parsed.sub : undefined,
-      email: typeof parsed.email === 'string' ? parsed.email : undefined,
-      userRole: parsed.userRole === 'owner' ? 'owner' : 'admin',
-    };
-  } catch {
-    return null;
-  }
-}
 
 let bootstrapCompletedPromise: Promise<void> | null = null;
 
@@ -418,96 +310,6 @@ function mapAdminUserRow(row: AdminUserRow): AdminUserView {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     lastLoginAt: row.last_login_at ?? null,
-  };
-}
-
-async function getAuthState(db: DbAdapter, req: express.Request) {
-  const sessionSecret = await resolveSessionSecret(db);
-  const cfEmailRaw = req.header('Cf-Access-Authenticated-User-Email')?.trim().toLowerCase();
-  const envPass = process.env.ADMIN_PASSCODE?.trim() ?? null;
-
-  const userCountRow = await db.queryOne<{ count: number | string }>(
-    'SELECT COUNT(*) AS count FROM admin_users WHERE is_active = 1'
-  );
-  const activeUserCount = Number(userCountRow?.count ?? 0);
-
-  const authMode: 'env' | 'claimed' | 'cf-access' | 'unclaimed' = cfEmailRaw
-    ? 'cf-access'
-    : activeUserCount > 0
-      ? envPass
-        ? 'env'
-        : 'claimed'
-      : envPass
-        ? 'env'
-        : 'unclaimed';
-
-  let authenticated = false;
-  let adminUser: AuthenticatedAdmin | null = null;
-
-  if (cfEmailRaw) {
-    authenticated = true;
-    const matched = await db.queryOne<AdminUserRow>(
-      'SELECT * FROM admin_users WHERE email = ?',
-      [cfEmailRaw]
-    );
-    adminUser = matched
-      ? {
-          id: matched.id,
-          email: matched.email,
-          displayName: matched.display_name || matched.email,
-          role: matched.role === 'owner' ? 'owner' : 'admin',
-        }
-      : {
-          id: 'cf-access',
-          email: cfEmailRaw,
-          displayName: cfEmailRaw,
-          role: cfEmailRaw === INITIAL_ADMIN_EMAIL ? 'owner' : 'admin',
-        };
-  } else {
-    const authHeader = req.header('Authorization') ?? '';
-    if (authHeader.startsWith('Bearer ')) {
-      const claims = verifyAdminTokenSignature(sessionSecret, authHeader.slice(7).trim());
-      if (claims) {
-        if (claims.sub && claims.sub !== 'legacy-env') {
-          const userRow = await db.queryOne<AdminUserRow>(
-            'SELECT * FROM admin_users WHERE id = ?',
-            [claims.sub]
-          );
-          if (userRow && (Number(userRow.is_active) === 1 || userRow.is_active === true)) {
-            authenticated = true;
-            adminUser = {
-              id: userRow.id,
-              email: userRow.email,
-              displayName: userRow.display_name || userRow.email,
-              role: userRow.role === 'owner' ? 'owner' : 'admin',
-            };
-          }
-        } else if (claims.email) {
-          authenticated = true;
-          adminUser = {
-            id: claims.sub || 'legacy-env',
-            email: claims.email,
-            displayName: claims.email,
-            role: claims.userRole || 'owner',
-          };
-        }
-      }
-    }
-  }
-
-  return {
-    configured: authMode !== 'unclaimed',
-    authenticated,
-    authMode,
-    adminUser,
-    userEmail: adminUser?.email ?? cfEmailRaw ?? undefined,
-    userRole: adminUser?.role,
-    displayName: adminUser?.displayName,
-    initialEmail: INITIAL_ADMIN_EMAIL,
-    envPass,
-    sessionSecret,
-    storageMode: db.mode,
-    storageWarning: db.storageWarning,
   };
 }
 
@@ -789,7 +591,8 @@ async function dispatchSurveyNotificationEmail(
   survey: Survey,
   responseId: string,
   submittedAt: string,
-  answers: Record<string, AnswerValue>
+  answers: Record<string, AnswerValue>,
+  publicOrigin?: string | null
 ): Promise<void> {
   const cfg = await loadStoredSmtpConfig(db);
   if (!cfg.enabled || !cfg.host || !cfg.fromEmail) return;
@@ -806,7 +609,8 @@ async function dispatchSurveyNotificationEmail(
     survey,
     responseId,
     submittedAt,
-    answers
+    answers,
+    publicOrigin
   );
 
   const transporter = buildNodemailerTransport(sessionSecret, cfg);
@@ -828,6 +632,102 @@ async function dispatchSurveyNotificationEmail(
   await clearSmtpLastError(db);
 }
 
+async function dispatchRespondentCopyEmail(
+  db: DbAdapter,
+  survey: Survey,
+  responseId: string,
+  submittedAt: string,
+  answers: Record<string, AnswerValue>,
+  recipientEmail: string,
+  publicOrigin?: string | null
+): Promise<void> {
+  const cfg = await loadStoredSmtpConfig(db);
+  if (!cfg.enabled || !cfg.host || !cfg.fromEmail) return;
+
+  const sessionSecret = await resolveSessionSecret(db);
+  const { subject, text } = buildRespondentCopyEmail(
+    survey,
+    responseId,
+    submittedAt,
+    answers,
+    publicOrigin
+  );
+  const transporter = buildNodemailerTransport(sessionSecret, cfg);
+  const fromHeader = cfg.fromName
+    ? `"${sanitizeHeaderLine(cfg.fromName).replace(/"/g, '')}" <${cfg.fromEmail}>`
+    : cfg.fromEmail;
+
+  await transporter.sendMail({
+    from: fromHeader,
+    to: recipientEmail,
+    subject,
+    text,
+  });
+}
+
+async function dispatchShareNotificationEmail(
+  db: DbAdapter,
+  params: {
+    recipientEmail: string;
+    surveyTitle: string;
+    surveySlug: string;
+    inviterName: string;
+    inviterEmail: string;
+    editorUrl: string;
+    publicOrigin?: string | null;
+  }
+): Promise<{ emailSent: boolean; emailNote?: string }> {
+  const cfg = await loadStoredSmtpConfig(db);
+  if (!cfg.enabled || !cfg.host || !cfg.fromEmail) {
+    return {
+      emailSent: false,
+      emailNote: 'SMTP設定が未有効のため通知メールは送信されませんでした。',
+    };
+  }
+
+  try {
+    const sessionSecret = await resolveSessionSecret(db);
+    const { subject, text } = buildShareNotificationEmail(params);
+    const transporter = buildNodemailerTransport(sessionSecret, cfg);
+    const fromHeader = cfg.fromName
+      ? `"${sanitizeHeaderLine(cfg.fromName).replace(/"/g, '')}" <${cfg.fromEmail}>`
+      : cfg.fromEmail;
+
+    await transporter.sendMail({
+      from: fromHeader,
+      to: params.recipientEmail,
+      subject,
+      text,
+    });
+    return { emailSent: true };
+  } catch (err) {
+    const msg = formatSmtpErrorMessage(err);
+    return {
+      emailSent: false,
+      emailNote: `通知メールの送信に失敗しました: ${msg}`,
+    };
+  }
+}
+
+function buildPublicOrigin(req: express.Request, trustBrowserOrigin = false): string {
+  if (trustBrowserOrigin) {
+    const originHeader = normalizePublicOrigin(req.header('origin'));
+    if (originHeader) return originHeader;
+    const refererOrigin = normalizePublicOrigin(req.header('referer'));
+    if (refererOrigin) return refererOrigin;
+  }
+  const protoHeader = (req.header('x-forwarded-proto') || req.protocol || 'https')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  const proto = protoHeader === 'http' || protoHeader === 'https' ? protoHeader : 'https';
+  const rawHost = (req.header('x-forwarded-host') || req.header('host') || 'localhost:3000')
+    .split(',')[0]
+    .trim();
+  const normalized = normalizePublicOrigin(`${proto}://${rawHost}`);
+  return normalized ?? 'http://localhost:3000';
+}
+
 function mapSurveyRow(row: SurveyRow): Survey {
   const { sections, questions, notification } = deserializeSurveyPayload(row.questions_json);
   return {
@@ -845,6 +745,10 @@ function mapSurveyRow(row: SurveyRow): Survey {
     responseCount:
       row.response_count !== undefined && row.response_count !== null
         ? Number(row.response_count)
+        : undefined,
+    collaboratorCount:
+      row.collaborator_count !== undefined && row.collaborator_count !== null
+        ? Number(row.collaborator_count)
         : undefined,
   };
 }
@@ -1169,6 +1073,7 @@ export function createApiApp(): express.Express {
         closesAt: mapped.closesAt,
         sections: reason === 'ok' ? mapped.sections ?? [] : [],
         questions: reason === 'ok' ? mapped.questions : [],
+        allowRespondentCopy: Boolean(mapped.notification?.sendRespondentCopy),
       },
     });
   });
@@ -1206,6 +1111,24 @@ export function createApiApp(): express.Express {
       return;
     }
 
+    const copyEmailRaw =
+      typeof req.body?.copyEmail === 'string' ? req.body.copyEmail.trim().toLowerCase() : '';
+    let validCopyEmail: string | null = null;
+    if (copyEmailRaw) {
+      if (!survey.notification?.sendRespondentCopy) {
+        res.status(400).json({ error: 'このアンケートでは回答コピーの送信が有効になっていません。' });
+        return;
+      }
+      if (copyEmailRaw.length > 254 || !STRICT_EMAIL_RE.test(copyEmailRaw)) {
+        res.status(400).json({
+          error: '回答コピー送信先のメールアドレス形式が不正です。',
+          fieldErrors: { copyEmail: '有効なメールアドレス（name@example.com）を入力してください。' },
+        });
+        return;
+      }
+      validCopyEmail = copyEmailRaw;
+    }
+
     const responseId = crypto.randomUUID();
     const submittedAt = new Date().toISOString();
     const ua = (req.header('User-Agent') ?? '').slice(0, 240);
@@ -1216,29 +1139,56 @@ export function createApiApp(): express.Express {
       [responseId, survey.id, JSON.stringify(validation.answers), submittedAt, ua || null]
     );
 
-    const emailPromise = dispatchSurveyNotificationEmail(
-      db,
-      survey,
-      responseId,
-      submittedAt,
-      validation.answers
-    ).catch(async (err) => {
-      const msg = formatSmtpErrorMessage(err);
-      await saveSmtpLastError(db, msg).catch(() => undefined);
-      console.warn(`Survey email notification deferred/failed for ${survey.id}: ${msg}`);
-    });
+    const publicOrigin = buildPublicOrigin(req, false);
+    const emailTasks: Promise<void>[] = [
+      dispatchSurveyNotificationEmail(
+        db,
+        survey,
+        responseId,
+        submittedAt,
+        validation.answers,
+        publicOrigin
+      ).catch(async (err) => {
+        const msg = formatSmtpErrorMessage(err);
+        await saveSmtpLastError(db, msg).catch(() => undefined);
+        console.warn(`Survey email notification deferred/failed for ${survey.id}: ${msg}`);
+      }),
+    ];
+
+    if (validCopyEmail) {
+      emailTasks.push(
+        dispatchRespondentCopyEmail(
+          db,
+          survey,
+          responseId,
+          submittedAt,
+          validation.answers,
+          validCopyEmail,
+          publicOrigin
+        ).catch((err) => {
+          console.warn(`Respondent copy email deferred/failed for ${survey.id}: ${formatSmtpErrorMessage(err)}`);
+        })
+      );
+    }
+
+    const combinedEmails = Promise.allSettled(emailTasks);
 
     // In serverless runtimes (e.g. Vercel), wait for SMTP dispatch before finishing response
     if (process.env.VERCEL === '1') {
       await Promise.race([
-        emailPromise,
+        combinedEmails,
         new Promise((resolve) => setTimeout(resolve, 8000)),
       ]);
     } else {
-      void emailPromise;
+      void combinedEmails;
     }
 
-    res.status(201).json({ id: responseId, surveyId: survey.id, submittedAt });
+    res.status(201).json({
+      id: responseId,
+      surveyId: survey.id,
+      submittedAt,
+      copyRequested: Boolean(validCopyEmail),
+    });
   });
 
   // Admin User Management Routes
@@ -1543,37 +1493,284 @@ export function createApiApp(): express.Express {
     });
   });
 
-  app.get('/api/admin/surveys', requireAdmin, async (_req, res) => {
+  app.get('/api/admin/surveys', requireAdmin, async (req, res) => {
     const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
     const rows = await db.queryAll<SurveyRow>(
-      `SELECT s.*, COUNT(r.id) AS response_count
+      `SELECT s.*,
+              (SELECT COUNT(*) FROM responses r WHERE r.survey_id = s.id) AS response_count,
+              (SELECT COUNT(*) FROM survey_collaborators sc WHERE sc.survey_id = s.id) AS collaborator_count
        FROM surveys s
-       LEFT JOIN responses r ON r.survey_id = s.id
-       GROUP BY s.id
        ORDER BY s.updated_at DESC`
     );
-    res.json({ surveys: rows.map(mapSurveyRow) });
+
+    if (caller.role === 'owner') {
+      res.json({ surveys: rows.map(mapSurveyRow) });
+      return;
+    }
+
+    const memberships = await db.queryAll<{ survey_id: string; role: 'owner' | 'editor' }>(
+      'SELECT survey_id, role FROM survey_collaborators WHERE user_id = ?',
+      [caller.id]
+    );
+    const memberRoleMap = new Map(memberships.map((m) => [m.survey_id, m.role]));
+
+    const accessible = rows
+      .filter((r) => memberRoleMap.has(r.id) || Number(r.collaborator_count ?? 0) === 0)
+      .map((r) => ({
+        ...mapSurveyRow(r),
+        myCollaboratorRole: memberRoleMap.get(r.id) ?? 'owner',
+      }));
+
+    res.json({ surveys: accessible });
   });
 
   app.get('/api/admin/surveys/:id', requireAdmin, async (req, res) => {
     const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed) {
+      res.status(403).json({ error: 'このアンケートへのアクセス権限がありません。' });
+      return;
+    }
+
     const row = await db.queryOne<SurveyRow>(
-      `SELECT s.*, COUNT(r.id) AS response_count
+      `SELECT s.*,
+              (SELECT COUNT(*) FROM responses r WHERE r.survey_id = s.id) AS response_count,
+              (SELECT COUNT(*) FROM survey_collaborators sc WHERE sc.survey_id = s.id) AS collaborator_count
        FROM surveys s
-       LEFT JOIN responses r ON r.survey_id = s.id
-       WHERE s.id = ?
-       GROUP BY s.id`,
-      [req.params.id]
+       WHERE s.id = ?`,
+      [surveyId]
     );
     if (!row) {
       res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
       return;
     }
-    res.json({ survey: mapSurveyRow(row) });
+    res.json({
+      survey: {
+        ...mapSurveyRow(row),
+        myCollaboratorRole: access.isSurveyOwner ? 'owner' : 'editor',
+      },
+    });
+  });
+
+  app.get('/api/admin/surveys/:id/collaborators', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed) {
+      res.status(403).json({ error: 'このアンケートの共有情報にアクセスする権限がありません。' });
+      return;
+    }
+
+    const surveyExists = await db.queryOne<{ id: string }>('SELECT id FROM surveys WHERE id = ?', [
+      surveyId,
+    ]);
+    if (!surveyExists) {
+      res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
+      return;
+    }
+
+    const collabRows = await db.queryAll<{
+      id: string;
+      survey_id: string;
+      user_id: string;
+      role: 'owner' | 'editor';
+      created_at: string;
+      email: string;
+      display_name: string;
+    }>(
+      `SELECT sc.id, sc.survey_id, sc.user_id, sc.role, sc.created_at, u.email, u.display_name
+       FROM survey_collaborators sc
+       INNER JOIN admin_users u ON u.id = sc.user_id
+       WHERE sc.survey_id = ?
+       ORDER BY CASE WHEN sc.role = 'owner' THEN 0 ELSE 1 END, sc.created_at ASC`,
+      [surveyId]
+    );
+
+    const collaborators: SurveyCollaboratorView[] = collabRows.map((c) => ({
+      id: c.id,
+      surveyId: c.survey_id,
+      userId: c.user_id,
+      email: c.email,
+      displayName: c.display_name || c.email,
+      role: c.role === 'owner' ? 'owner' : 'editor',
+      createdAt: c.created_at,
+    }));
+
+    const availableRows = await db.queryAll<{
+      id: string;
+      email: string;
+      display_name: string;
+      role: AdminUserRole;
+    }>(
+      'SELECT id, email, display_name, role FROM admin_users WHERE is_active = 1 ORDER BY email ASC'
+    );
+
+    res.json({
+      collaborators,
+      canManage: access.isSurveyOwner,
+      availableUsers: availableRows.map((u) => ({
+        id: u.id,
+        email: u.email,
+        displayName: u.display_name || u.email,
+        role: u.role === 'owner' ? 'owner' : 'admin',
+      })),
+    });
+  });
+
+  app.post('/api/admin/surveys/:id/collaborators', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed || !access.isSurveyOwner) {
+      res.status(403).json({ error: 'このアンケートに共有メンバーを追加する権限がありません。' });
+      return;
+    }
+
+    const surveyRow = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [
+      surveyId,
+    ]);
+    if (!surveyRow) {
+      res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
+      return;
+    }
+
+    const targetEmail =
+      typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const targetUserId = typeof req.body?.userId === 'string' ? req.body.userId.trim() : '';
+
+    let targetUser: AdminUserRow | undefined;
+    if (targetUserId) {
+      targetUser = await db.queryOne<AdminUserRow>(
+        'SELECT * FROM admin_users WHERE id = ? AND is_active = 1',
+        [targetUserId]
+      );
+    } else if (targetEmail) {
+      if (!STRICT_EMAIL_RE.test(targetEmail)) {
+        res.status(400).json({ error: '有効なメールアドレス（name@example.com）を入力してください。' });
+        return;
+      }
+      targetUser = await db.queryOne<AdminUserRow>(
+        'SELECT * FROM admin_users WHERE email = ? AND is_active = 1',
+        [targetEmail]
+      );
+    } else {
+      res.status(400).json({ error: '共有相手のメールアドレスを入力してください。' });
+      return;
+    }
+
+    if (!targetUser) {
+      res.status(404).json({
+        error:
+          '指定されたメールアドレスの有効な管理ユーザーが見つかりません。先に「ユーザー管理」からアカウントを登録してください。',
+      });
+      return;
+    }
+
+    const existingCollab = await db.queryOne<{ id: string }>(
+      'SELECT id FROM survey_collaborators WHERE survey_id = ? AND user_id = ?',
+      [surveyId, targetUser.id]
+    );
+    if (existingCollab) {
+      res.status(409).json({ error: 'このユーザーは既に共有メンバーに追加されています。' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    // Ensure caller is recorded as owner if no collaborators existed before
+    if (caller.id !== 'legacy-env' && caller.id !== 'cf-access' && caller.id !== targetUser.id) {
+      const existingCaller = await db.queryOne<{ id: string }>(
+        'SELECT id FROM survey_collaborators WHERE survey_id = ? AND user_id = ?',
+        [surveyId, caller.id]
+      );
+      if (!existingCaller) {
+        await db.execute(
+          `INSERT INTO survey_collaborators (id, survey_id, user_id, role, invited_by_user_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT (survey_id, user_id) DO NOTHING`,
+          [crypto.randomUUID(), surveyId, caller.id, 'owner', caller.id, now]
+        );
+      }
+    }
+
+    const collabId = crypto.randomUUID();
+    await db.execute(
+      `INSERT INTO survey_collaborators (id, survey_id, user_id, role, invited_by_user_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [collabId, surveyId, targetUser.id, 'editor', caller.id, now]
+    );
+
+    const origin = buildPublicOrigin(req, true);
+    const editorUrl = `${origin}/admin/surveys/${surveyRow.id}/edit`;
+    const mailResult = await dispatchShareNotificationEmail(db, {
+      recipientEmail: targetUser.email,
+      surveyTitle: surveyRow.title,
+      surveySlug: surveyRow.slug,
+      inviterName: caller.displayName,
+      inviterEmail: caller.email,
+      editorUrl,
+      publicOrigin: origin,
+    });
+
+    broadcastCollaboratorsUpdated(surveyId);
+
+    const view: SurveyCollaboratorView = {
+      id: collabId,
+      surveyId,
+      userId: targetUser.id,
+      email: targetUser.email,
+      displayName: targetUser.display_name || targetUser.email,
+      role: 'editor',
+      createdAt: now,
+    };
+
+    res.status(201).json({
+      collaborator: view,
+      emailSent: mailResult.emailSent,
+      emailNote: mailResult.emailNote,
+    });
+  });
+
+  app.delete('/api/admin/surveys/:id/collaborators/:userId', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const targetUserId = String(req.params.userId ?? '');
+
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed || !access.isSurveyOwner) {
+      res.status(403).json({ error: '共有メンバーを削除する権限がありません。' });
+      return;
+    }
+
+    const target = await db.queryOne<{ id: string; role: string }>(
+      'SELECT id, role FROM survey_collaborators WHERE survey_id = ? AND user_id = ?',
+      [surveyId, targetUserId]
+    );
+    if (!target) {
+      res.status(404).json({ error: '対象の共有メンバーが見つかりませんでした。' });
+      return;
+    }
+    if (target.role === 'owner' && targetUserId === caller.id) {
+      res.status(400).json({ error: 'オーナー自身を共有から外すことはできません。' });
+      return;
+    }
+
+    await db.execute('DELETE FROM survey_collaborators WHERE survey_id = ? AND user_id = ?', [
+      surveyId,
+      targetUserId,
+    ]);
+    broadcastCollaboratorsUpdated(surveyId);
+    res.json({ deleted: true });
   });
 
   app.post('/api/admin/surveys', requireAdmin, async (req, res) => {
     const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
     const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
     if (!title) {
       res.status(400).json({ error: 'アンケートタイトルを入力してください。' });
@@ -1648,6 +1845,15 @@ export function createApiApp(): express.Express {
         ]
       );
 
+      if (caller.id !== 'legacy-env' && caller.id !== 'cf-access') {
+        await db.execute(
+          `INSERT INTO survey_collaborators (id, survey_id, user_id, role, invited_by_user_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT (survey_id, user_id) DO NOTHING`,
+          [crypto.randomUUID(), id, caller.id, 'owner', caller.id, now]
+        );
+      }
+
       const created = await db.queryOne<SurveyRow>(
         `SELECT s.*, 0 AS response_count FROM surveys s WHERE s.id = ?`,
         [id]
@@ -1666,7 +1872,14 @@ export function createApiApp(): express.Express {
 
   app.put('/api/admin/surveys/:id', requireAdmin, async (req, res) => {
     const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
     const surveyId = String(req.params.id ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed) {
+      res.status(403).json({ error: 'このアンケートを編集する権限がありません。' });
+      return;
+    }
+
     const existing = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [surveyId]);
     if (!existing) {
       res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
@@ -1744,12 +1957,17 @@ export function createApiApp(): express.Express {
       );
 
       const updated = await db.queryOne<SurveyRow>(
-        `SELECT s.*, COUNT(r.id) AS response_count
-         FROM surveys s LEFT JOIN responses r ON r.survey_id = s.id
-         WHERE s.id = ? GROUP BY s.id`,
+        `SELECT s.*, (SELECT COUNT(*) FROM responses r WHERE r.survey_id = s.id) AS response_count
+         FROM surveys s WHERE s.id = ?`,
         [surveyId]
       );
-      res.json({ survey: mapSurveyRow(updated!) });
+      const mapped = mapSurveyRow(updated!);
+      broadcastRoomUpdate(surveyId, mapped, {
+        clientId: typeof req.body?.collabClientId === 'string' ? req.body.collabClientId : undefined,
+        email: caller.email,
+        displayName: caller.displayName,
+      });
+      res.json({ survey: mapped });
     } catch (err) {
       const message = err instanceof Error ? err.message : '';
       if (message.includes('UNIQUE') || message.includes('unique constraint')) {
@@ -1763,6 +1981,14 @@ export function createApiApp(): express.Express {
 
   app.patch('/api/admin/surveys/:id/status', requireAdmin, async (req, res) => {
     const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed) {
+      res.status(403).json({ error: 'このアンケートを変更する権限がありません。' });
+      return;
+    }
+
     const status = req.body?.status;
     if (status !== 'draft' && status !== 'published' && status !== 'closed') {
       res.status(400).json({ error: 'ステータス値が不正です。' });
@@ -1772,18 +1998,32 @@ export function createApiApp(): express.Express {
     const info = await db.execute('UPDATE surveys SET status = ?, updated_at = ? WHERE id = ?', [
       status,
       now,
-      req.params.id,
+      surveyId,
     ]);
     if (!info.changes) {
       res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
       return;
     }
-    res.json({ id: req.params.id, status, updatedAt: now });
+    const updated = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [surveyId]);
+    if (updated) {
+      broadcastRoomUpdate(surveyId, mapSurveyRow(updated), {
+        email: caller.email,
+        displayName: caller.displayName,
+      });
+    }
+    res.json({ id: surveyId, status, updatedAt: now });
   });
 
   app.delete('/api/admin/surveys/:id', requireAdmin, async (req, res) => {
     const db = await getDb();
-    const info = await db.execute('DELETE FROM surveys WHERE id = ?', [req.params.id]);
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed || !access.isSurveyOwner) {
+      res.status(403).json({ error: 'アンケートを削除する権限がありません。' });
+      return;
+    }
+    const info = await db.execute('DELETE FROM surveys WHERE id = ?', [surveyId]);
     if (!info.changes) {
       res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
       return;
@@ -1793,16 +2033,22 @@ export function createApiApp(): express.Express {
 
   app.get('/api/admin/surveys/:id/responses', requireAdmin, async (req, res) => {
     const db = await getDb();
-    const surveyRow = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [
-      req.params.id,
-    ]);
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed) {
+      res.status(403).json({ error: 'このアンケートの集計結果を見る権限がありません。' });
+      return;
+    }
+
+    const surveyRow = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [surveyId]);
     if (!surveyRow) {
       res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
       return;
     }
     const rows = await db.queryAll<ResponseRow>(
       'SELECT * FROM responses WHERE survey_id = ? ORDER BY submitted_at DESC',
-      [req.params.id]
+      [surveyId]
     );
     const survey = mapSurveyRow({ ...surveyRow, response_count: rows.length });
     const responses = rows.map(mapResponseRow);
@@ -1820,16 +2066,21 @@ export function createApiApp(): express.Express {
 
   app.get('/api/admin/surveys/:id/export.csv', requireAdmin, async (req, res) => {
     const db = await getDb();
-    const surveyRow = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [
-      req.params.id,
-    ]);
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed) {
+      res.status(403).json({ error: 'エクスポートする権限がありません。' });
+      return;
+    }
+    const surveyRow = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [surveyId]);
     if (!surveyRow) {
       res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
       return;
     }
     const rows = await db.queryAll<ResponseRow>(
       'SELECT * FROM responses WHERE survey_id = ? ORDER BY submitted_at DESC',
-      [req.params.id]
+      [surveyId]
     );
     const survey = mapSurveyRow(surveyRow);
     const responses = rows.map(mapResponseRow);
@@ -1844,16 +2095,21 @@ export function createApiApp(): express.Express {
 
   app.get('/api/admin/surveys/:id/export.xlsx', requireAdmin, async (req, res) => {
     const db = await getDb();
-    const surveyRow = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [
-      req.params.id,
-    ]);
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed) {
+      res.status(403).json({ error: 'エクスポートする権限がありません。' });
+      return;
+    }
+    const surveyRow = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [surveyId]);
     if (!surveyRow) {
       res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
       return;
     }
     const rows = await db.queryAll<ResponseRow>(
       'SELECT * FROM responses WHERE survey_id = ? ORDER BY submitted_at DESC',
-      [req.params.id]
+      [surveyId]
     );
     const survey = mapSurveyRow(surveyRow);
     const responses = rows.map(mapResponseRow);

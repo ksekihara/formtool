@@ -33,6 +33,8 @@ export const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])?$/;
 export const OTHER_OPTION_TOKEN = '__other__';
 
 export const QUESTION_TYPE_LABELS: Record<CanonicalQuestionType, string> = {
+  full_name: '氏名',
+  email: 'メールアドレス',
   short_text: '記述式',
   paragraph: '段落',
   radio: 'ラジオボタン',
@@ -165,6 +167,7 @@ export function deserializeSurveyPayload(questionsJson: string): {
           recipientEmails: Array.isArray(parsed.notification.recipientEmails)
             ? parsed.notification.recipientEmails.filter((e): e is string => typeof e === 'string')
             : [],
+          sendRespondentCopy: Boolean(parsed.notification.sendRespondentCopy),
         };
       }
       return {
@@ -213,6 +216,8 @@ export function validateSurveySections(sections: unknown): SurveySection[] {
 }
 
 const VALID_TYPES = new Set<string>([
+  'full_name',
+  'email',
   'short_text',
   'paragraph',
   'radio',
@@ -282,7 +287,32 @@ export function validateSurveyQuestions(
         ? item.sectionId
         : defaultSectionId;
 
-    if (type === 'short_text' || type === 'paragraph') {
+    if (type === 'full_name' || type === 'email') {
+      const minLength =
+        type === 'full_name' && typeof item.minLength === 'number' && item.minLength > 0
+          ? Math.trunc(item.minLength)
+          : undefined;
+      const maxLength =
+        typeof item.maxLength === 'number' && item.maxLength > 0
+          ? Math.trunc(item.maxLength)
+          : undefined;
+      sanitized.push({
+        id,
+        sectionId,
+        type,
+        label,
+        description,
+        required,
+        placeholder:
+          typeof item.placeholder === 'string' && item.placeholder.trim()
+            ? item.placeholder.trim()
+            : type === 'email'
+              ? 'name@example.com'
+              : '例: 山田 太郎',
+        minLength,
+        maxLength,
+      });
+    } else if (type === 'short_text' || type === 'paragraph') {
       const textFormat =
         item.textFormat === 'email' || item.textFormat === 'number' || item.textFormat === 'url'
           ? item.textFormat
@@ -538,6 +568,36 @@ export function validateQuestionAnswer(q: Question, raw: unknown): {
   error?: string;
 } {
   const cType = toCanonicalType(q.type);
+
+  if (cType === 'full_name') {
+    const text = typeof raw === 'string' ? raw.trim() : '';
+    if (!text) {
+      return q.required
+        ? { provided: false, error: '氏名を入力してください。' }
+        : { provided: false };
+    }
+    const maxLen = q.maxLength ?? 120;
+    if (q.minLength && text.length < q.minLength) {
+      return { provided: true, error: `${q.minLength}文字以上で入力してください。` };
+    }
+    if (text.length > maxLen) {
+      return { provided: true, error: `${maxLen}文字以内で入力してください。` };
+    }
+    return { provided: true, value: text };
+  }
+
+  if (cType === 'email') {
+    const text = typeof raw === 'string' ? raw.trim() : '';
+    if (!text) {
+      return q.required
+        ? { provided: false, error: 'メールアドレスを入力してください。' }
+        : { provided: false };
+    }
+    if (text.length > 254 || !STRICT_EMAIL_RE.test(text)) {
+      return { provided: true, error: '有効なメールアドレス形式（name@example.com）で入力してください。' };
+    }
+    return { provided: true, value: text };
+  }
 
   if (cType === 'short_text' || cType === 'paragraph') {
     const text = typeof raw === 'string' ? raw.trim() : '';
@@ -1342,6 +1402,7 @@ export function validateSurveyNotification(raw: unknown): {
   }
   const obj = raw as Record<string, unknown>;
   const enabled = obj.enabled !== false;
+  const sendRespondentCopy = Boolean(obj.sendRespondentCopy);
   const parsed = parseRecipientEmailList(obj.recipientEmails);
   if (parsed.invalid.length > 0) {
     return {
@@ -1354,6 +1415,7 @@ export function validateSurveyNotification(raw: unknown): {
     notification: {
       enabled,
       recipientEmails: parsed.emails,
+      sendRespondentCopy,
     },
   };
 }
@@ -1365,11 +1427,27 @@ export interface EmailAttachmentPayload {
   size: number;
 }
 
+export function normalizePublicOrigin(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /[\r\n\x00-\x1f\x7f]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (parsed.username || parsed.password) return null;
+    if (!parsed.hostname) return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
 export function buildPlainTextNotificationEmail(
   survey: Survey,
   responseId: string,
   submittedAtIso: string,
-  answers: Record<string, AnswerValue>
+  answers: Record<string, AnswerValue>,
+  publicOrigin?: string | null
 ): {
   subject: string;
   text: string;
@@ -1383,12 +1461,18 @@ export function buildPlainTextNotificationEmail(
 
   const cleanTitle = sanitizeHeaderLine(survey.title || 'アンケート');
   const subject = sanitizeHeaderLine(`【回答受信】${cleanTitle}（${submittedJa}）`);
+  const origin = normalizePublicOrigin(publicOrigin);
+  const surveyUrl = origin ? `${origin}/s/${survey.slug}` : `/s/${survey.slug}`;
+  const resultsUrl = origin
+    ? `${origin}/admin/surveys/${survey.id}/results`
+    : `/admin/surveys/${survey.id}/results`;
 
   const lines: string[] = [
     '新しいアンケート回答を受信しました。',
     '',
     `アンケート名: ${survey.title}`,
-    `回答用URL: /s/${survey.slug}`,
+    `回答用URL: ${surveyUrl}`,
+    `集計結果URL: ${resultsUrl}`,
     `受付番号: ${responseId}`,
     `回答日時: ${submittedJa}`,
     '',
@@ -1462,3 +1546,90 @@ export function buildPlainTextNotificationEmail(
   };
 }
 
+export function buildRespondentCopyEmail(
+  survey: Survey,
+  responseId: string,
+  submittedAtIso: string,
+  answers: Record<string, AnswerValue>,
+  publicOrigin?: string | null
+): {
+  subject: string;
+  text: string;
+} {
+  const submittedJa = (() => {
+    const d = new Date(submittedAtIso);
+    if (Number.isNaN(d.getTime())) return submittedAtIso;
+    return d.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', hour12: false });
+  })();
+
+  const cleanTitle = sanitizeHeaderLine(survey.title || 'アンケート');
+  const subject = sanitizeHeaderLine(`【回答控え】${cleanTitle}`);
+  const origin = normalizePublicOrigin(publicOrigin);
+  const surveyUrl = origin ? `${origin}/s/${survey.slug}` : `/s/${survey.slug}`;
+
+  const lines: string[] = [
+    `「${survey.title}」へのご回答ありがとうございました。`,
+    'ご入力いただいた回答内容の控えをお送りいたします。',
+    '',
+    `アンケート名: ${survey.title}`,
+    `アンケートURL: ${surveyUrl}`,
+    `受付番号: ${responseId}`,
+    `回答日時: ${submittedJa}`,
+    '',
+    '----------------------------------------',
+    'ご回答内容の控え',
+    '----------------------------------------',
+  ];
+
+  survey.questions.forEach((q, idx) => {
+    const display = formatAnswerDisplay(q, answers[q.id]) || '（未回答）';
+    lines.push(`[${idx + 1}] ${q.label}`);
+    lines.push(display);
+    lines.push('');
+  });
+
+  lines.push('----------------------------------------');
+  lines.push('関原賢樹　統計システム');
+
+  return {
+    subject,
+    text: lines.join('\r\n'),
+  };
+}
+
+export function buildShareNotificationEmail(params: {
+  surveyTitle: string;
+  surveySlug: string;
+  inviterName: string;
+  inviterEmail: string;
+  editorUrl: string;
+  publicOrigin?: string | null;
+}): {
+  subject: string;
+  text: string;
+} {
+  const cleanTitle = sanitizeHeaderLine(params.surveyTitle || 'アンケート');
+  const cleanInviter = sanitizeHeaderLine(params.inviterName || params.inviterEmail);
+  const subject = sanitizeHeaderLine(`【共有招待】「${cleanTitle}」の共同編集に招待されました`);
+  const origin =
+    normalizePublicOrigin(params.publicOrigin) || normalizePublicOrigin(params.editorUrl);
+  const surveyUrl = origin ? `${origin}/s/${params.surveySlug}` : `/s/${params.surveySlug}`;
+
+  const lines: string[] = [
+    `${cleanInviter} (${params.inviterEmail}) さんから、アンケートの共有・同時共同編集に招待されました。`,
+    '',
+    `アンケート名: ${params.surveyTitle}`,
+    `回答用URL: ${surveyUrl}`,
+    `共同編集画面URL: ${params.editorUrl}`,
+    '',
+    '管理画面へログインのうえ、上記URLまたはアンケート管理一覧から編集に参加できます。',
+    '',
+    '----------------------------------------',
+    '関原賢樹　統計システム',
+  ];
+
+  return {
+    subject,
+    text: lines.join('\r\n'),
+  };
+}

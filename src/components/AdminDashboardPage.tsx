@@ -394,6 +394,14 @@ export function AdminDashboardPage({
                       )}
                       <span aria-hidden="true">·</span>
                       <span>回答 {s.responseCount ?? 0} 件</span>
+                      {(s.collaboratorCount ?? 0) > 1 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-blue-700 font-semibold">
+                            共有 {s.collaboratorCount}名
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                   <StatusLabel status={s.status} closesAt={s.closesAt} />
@@ -523,6 +531,7 @@ export function AdminDashboardPage({
                           ? ` · ${s.sections.length} セクション`
                           : ''}
                         {s.closesAt ? ` · 期限 ${formatJaDateTime(s.closesAt)}` : ''}
+                        {(s.collaboratorCount ?? 0) > 1 ? ` · 共有 ${s.collaboratorCount}名` : ''}
                       </div>
                     </td>
 

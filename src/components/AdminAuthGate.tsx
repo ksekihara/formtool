@@ -123,7 +123,7 @@ export function AdminAuthGate({ authStatus, onAuthenticated }: AdminAuthGateProp
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder={defaultInitialEmail}
+                placeholder="name@example.com"
                 className="glass-input w-full h-12 pl-10 pr-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
               />
             </div>

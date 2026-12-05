@@ -1,4 +1,6 @@
 export type QuestionType =
+  | 'full_name'
+  | 'email'
   | 'short_text'
   | 'paragraph'
   | 'radio'
@@ -18,6 +20,8 @@ export type QuestionType =
   | 'text';
 
 export type CanonicalQuestionType =
+  | 'full_name'
+  | 'email'
   | 'short_text'
   | 'paragraph'
   | 'radio'
@@ -94,6 +98,28 @@ export interface Question {
 export interface SurveyNotificationConfig {
   enabled: boolean;
   recipientEmails: string[];
+  sendRespondentCopy?: boolean;
+}
+
+export type SurveyCollaboratorRole = 'owner' | 'editor';
+
+export interface SurveyCollaboratorView {
+  id: string;
+  surveyId: string;
+  userId: string;
+  email: string;
+  displayName: string;
+  role: SurveyCollaboratorRole;
+  createdAt: string;
+}
+
+export interface CollaboratorPresence {
+  clientId: string;
+  userId: string;
+  email: string;
+  displayName: string;
+  color: string;
+  focusedField: string | null;
 }
 
 export interface Survey {
@@ -109,6 +135,8 @@ export interface Survey {
   createdAt: string;
   updatedAt: string;
   responseCount?: number;
+  collaboratorCount?: number;
+  myCollaboratorRole?: SurveyCollaboratorRole;
 }
 
 export interface OtherChoiceAnswer {
@@ -255,6 +283,7 @@ export interface PublicSurveyAvailability {
     closesAt: string | null;
     sections: SurveySection[];
     questions: Question[];
+    allowRespondentCopy?: boolean;
   };
 }
 

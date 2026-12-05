@@ -345,7 +345,7 @@ export function SmtpSettingsModal({
                       autoComplete="off"
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
-                      placeholder="例: notify@example.com"
+                      placeholder="name@example.com"
                       className="glass-input w-full h-11 px-3.5 rounded-xl text-sm text-slate-900"
                     />
                   </div>
@@ -421,7 +421,7 @@ export function SmtpSettingsModal({
                       type="email"
                       value={fromEmail}
                       onChange={(e) => setFromEmail(e.target.value)}
-                      placeholder="例: survey@example.com"
+                      placeholder="name@example.com"
                       className="glass-input w-full h-11 px-3.5 rounded-xl text-sm text-slate-900"
                     />
                   </div>
@@ -455,7 +455,7 @@ export function SmtpSettingsModal({
                     type="text"
                     value={recipientsText}
                     onChange={(e) => setRecipientsText(e.target.value)}
-                    placeholder="例: sekihara@sekihara-k.jp, team@example.com"
+                    placeholder="name@example.com"
                     className="glass-input w-full h-11 px-3.5 rounded-xl text-sm text-slate-900"
                   />
                 </div>
@@ -470,7 +470,7 @@ export function SmtpSettingsModal({
                       type="email"
                       value={testRecipient}
                       onChange={(e) => setTestRecipient(e.target.value)}
-                      placeholder="テスト送信先メールアドレス"
+                      placeholder="name@example.com"
                       aria-label="テスト送信先メールアドレス"
                       className="glass-input flex-1 h-11 px-3.5 rounded-xl text-sm text-slate-900"
                     />

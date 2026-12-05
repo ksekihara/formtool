@@ -2,6 +2,7 @@ import 'dotenv/config';
 import path from 'node:path';
 import express from 'express';
 import { createApiApp } from './server/app';
+import { attachCollabWebSocketServer } from './server/collab';
 
 const PORT = Number(process.env.PORT || 3000);
 
@@ -23,9 +24,10 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`KikuForm server listening on http://localhost:${PORT}`);
   });
+  attachCollabWebSocketServer(httpServer);
 }
 
 startServer().catch((err) => {

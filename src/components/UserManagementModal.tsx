@@ -510,7 +510,7 @@ export function UserManagementModal({
                       type="email"
                       value={newEmail}
                       onChange={(e) => setNewEmail(e.target.value)}
-                      placeholder="member@example.com"
+                      placeholder="name@example.com"
                       className="glass-input w-full h-11 pl-9 pr-3.5 rounded-xl text-sm text-slate-900"
                     />
                   </div>

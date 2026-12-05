@@ -39,13 +39,24 @@ function matchRoute(pathname: string): RouteMatch {
   const resultsMatch = clean.match(/^\/admin\/surveys\/([^/]+)\/results$/);
   if (resultsMatch) return { view: 'admin_results', id: decodeURIComponent(resultsMatch[1]) };
 
+  if (clean.startsWith('/admin/')) return { view: 'admin_list' };
+
   return { view: 'permalink_required' };
 }
 
+function getInitialPathname(): string {
+  if (typeof window === 'undefined') return '/';
+  const { pathname, hash } = window.location;
+  if ((pathname === '/' || pathname === '/index.html') && hash.startsWith('#/')) {
+    const hashPath = hash.slice(1).split('?')[0] || '/';
+    window.history.replaceState({}, '', hashPath);
+    return hashPath;
+  }
+  return pathname;
+}
+
 export default function App() {
-  const [pathname, setPathname] = useState(() =>
-    typeof window !== 'undefined' ? window.location.pathname : '/'
-  );
+  const [pathname, setPathname] = useState(getInitialPathname);
   // Bearer token kept strictly in React memory (never persisted in localStorage/sessionStorage)
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);

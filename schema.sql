@@ -57,3 +57,18 @@ CREATE TABLE IF NOT EXISTS admin_users (
 
 CREATE INDEX IF NOT EXISTS idx_admin_users_email ON admin_users(email);
 
+-- 5. Survey collaborators table (sharing & real-time co-editing permissions)
+CREATE TABLE IF NOT EXISTS survey_collaborators (
+  id TEXT PRIMARY KEY,
+  survey_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'editor' CHECK (role IN ('owner', 'editor')),
+  invited_by_user_id TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE(survey_id, user_id),
+  FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES admin_users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_survey_collaborators_survey ON survey_collaborators(survey_id);
+CREATE INDEX IF NOT EXISTS idx_survey_collaborators_user ON survey_collaborators(user_id);

@@ -2,11 +2,14 @@ import { connect } from 'cloudflare:sockets';
 import {
   buildDailyTrend,
   buildPlainTextNotificationEmail,
+  buildRespondentCopyEmail,
+  buildShareNotificationEmail,
   buildSurveyAnalytics,
   buildSurveyCsv,
   deserializeSurveyPayload,
   generateRandomSlug,
   isSurveyExpired,
+  normalizePublicOrigin,
   parseRecipientEmailList,
   sanitizeHeaderLine,
   serializeSurveyPayload,
@@ -25,6 +28,7 @@ import type {
   SmtpSecurityMode,
   SmtpSettingsView,
   Survey,
+  SurveyCollaboratorView,
   SurveyResponseRecord,
   SurveyStatus,
 } from '../src/types/survey';
@@ -99,6 +103,25 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
           )`
         ),
         db.prepare('CREATE INDEX IF NOT EXISTS idx_admin_users_email ON admin_users(email)'),
+        db.prepare(
+          `CREATE TABLE IF NOT EXISTS survey_collaborators (
+            id TEXT PRIMARY KEY,
+            survey_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'editor' CHECK (role IN ('owner', 'editor')),
+            invited_by_user_id TEXT,
+            created_at TEXT NOT NULL,
+            UNIQUE(survey_id, user_id),
+            FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES admin_users(id) ON DELETE CASCADE
+          )`
+        ),
+        db.prepare(
+          'CREATE INDEX IF NOT EXISTS idx_survey_collaborators_survey ON survey_collaborators(survey_id)'
+        ),
+        db.prepare(
+          'CREATE INDEX IF NOT EXISTS idx_survey_collaborators_user ON survey_collaborators(user_id)'
+        ),
       ])
       .then(() => undefined)
       .catch((err) => {
@@ -139,6 +162,7 @@ interface SurveyRow {
   created_at: string;
   updated_at: string;
   response_count?: number;
+  collaborator_count?: number;
 }
 
 interface ResponseRow {
@@ -469,6 +493,31 @@ async function getAuthContext(request: Request, env: Env) {
     initialEmail: INITIAL_ADMIN_EMAIL,
     envPass,
   };
+}
+
+async function canWorkerUserAccessSurvey(
+  db: D1Database,
+  adminUser: AuthenticatedWorkerAdmin,
+  surveyId: string
+): Promise<{ allowed: boolean; isSurveyOwner: boolean }> {
+  if (adminUser.role === 'owner') {
+    return { allowed: true, isSurveyOwner: true };
+  }
+  const membership = await db
+    .prepare('SELECT role FROM survey_collaborators WHERE survey_id = ? AND user_id = ?')
+    .bind(surveyId, adminUser.id)
+    .first<{ role: string }>();
+  if (membership) {
+    return { allowed: true, isSurveyOwner: membership.role === 'owner' };
+  }
+  const anyCollab = await db
+    .prepare('SELECT COUNT(*) AS count FROM survey_collaborators WHERE survey_id = ?')
+    .bind(surveyId)
+    .first<{ count: number }>();
+  if (Number(anyCollab?.count ?? 0) === 0) {
+    return { allowed: true, isSurveyOwner: true };
+  }
+  return { allowed: false, isSurveyOwner: false };
 }
 
 interface StoredSmtpConfig {
@@ -903,12 +952,27 @@ async function sendSmtpViaWorkerSocket(
   }
 }
 
+function resolveWorkerPublicOrigin(
+  request: Request,
+  url: URL,
+  trustBrowserOrigin = false
+): string {
+  if (trustBrowserOrigin) {
+    const originHeader = normalizePublicOrigin(request.headers.get('Origin'));
+    if (originHeader) return originHeader;
+    const refererOrigin = normalizePublicOrigin(request.headers.get('Referer'));
+    if (refererOrigin) return refererOrigin;
+  }
+  return url.origin;
+}
+
 async function dispatchWorkerSurveyEmail(
   env: Env,
   survey: Survey,
   responseId: string,
   submittedAt: string,
-  answers: Record<string, AnswerValue>
+  answers: Record<string, AnswerValue>,
+  publicOrigin?: string | null
 ): Promise<void> {
   const cfg = await loadD1SmtpConfig(env.DB);
   if (!cfg.enabled || !cfg.host || !cfg.fromEmail) return;
@@ -930,10 +994,72 @@ async function dispatchWorkerSurveyEmail(
     survey,
     responseId,
     submittedAt,
-    answers
+    answers,
+    publicOrigin
   );
   await sendSmtpViaWorkerSocket(cfg, dec.value, recipients, subject, text, attachments);
   await clearD1SmtpLastError(env.DB);
+}
+
+async function dispatchWorkerRespondentCopyEmail(
+  env: Env,
+  survey: Survey,
+  responseId: string,
+  submittedAt: string,
+  answers: Record<string, AnswerValue>,
+  recipientEmail: string,
+  publicOrigin?: string | null
+): Promise<void> {
+  const cfg = await loadD1SmtpConfig(env.DB);
+  if (!cfg.enabled || !cfg.host || !cfg.fromEmail) return;
+  const dec = await decryptWebSecretResult(env, cfg.passwordEnc);
+  if (!dec.ok || (cfg.username && !dec.value)) return;
+  const { subject, text } = buildRespondentCopyEmail(
+    survey,
+    responseId,
+    submittedAt,
+    answers,
+    publicOrigin
+  );
+  await sendSmtpViaWorkerSocket(cfg, dec.value, [recipientEmail], subject, text, []);
+}
+
+async function dispatchWorkerShareNotificationEmail(
+  env: Env,
+  params: {
+    recipientEmail: string;
+    surveyTitle: string;
+    surveySlug: string;
+    inviterName: string;
+    inviterEmail: string;
+    editorUrl: string;
+    publicOrigin?: string | null;
+  }
+): Promise<{ emailSent: boolean; emailNote?: string }> {
+  const cfg = await loadD1SmtpConfig(env.DB);
+  if (!cfg.enabled || !cfg.host || !cfg.fromEmail) {
+    return {
+      emailSent: false,
+      emailNote: 'SMTP設定が未有効のため通知メールは送信されませんでした。',
+    };
+  }
+  try {
+    const dec = await decryptWebSecretResult(env, cfg.passwordEnc);
+    if (!dec.ok || (cfg.username && !dec.value)) {
+      return {
+        emailSent: false,
+        emailNote: 'SMTPパスワード設定を確認してください。',
+      };
+    }
+    const { subject, text } = buildShareNotificationEmail(params);
+    await sendSmtpViaWorkerSocket(cfg, dec.value, [params.recipientEmail], subject, text, []);
+    return { emailSent: true };
+  } catch (err) {
+    return {
+      emailSent: false,
+      emailNote: `通知メールの送信に失敗しました: ${formatWorkerSmtpError(err)}`,
+    };
+  }
 }
 
 function mapSurveyRow(row: SurveyRow): Survey {
@@ -951,6 +1077,8 @@ function mapSurveyRow(row: SurveyRow): Survey {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     responseCount: typeof row.response_count === 'number' ? row.response_count : undefined,
+    collaboratorCount:
+      typeof row.collaborator_count === 'number' ? row.collaborator_count : undefined,
   };
 }
 
@@ -1002,7 +1130,19 @@ export default {
 
     if (!pathname.startsWith('/api/')) {
       if (env.ASSETS) {
-        return env.ASSETS.fetch(request);
+        const assetResponse = await env.ASSETS.fetch(request);
+        const lastSegment = pathname.split('/').pop() || '';
+        const looksLikeFile = lastSegment.includes('.');
+        if (assetResponse.status !== 404 || looksLikeFile) {
+          return assetResponse;
+        }
+        const indexUrl = new URL('/index.html', url.origin);
+        return env.ASSETS.fetch(
+          new Request(indexUrl.toString(), {
+            method: 'GET',
+            headers: request.headers,
+          })
+        );
       }
       return new Response('Not Found', { status: 404 });
     }
@@ -1179,6 +1319,7 @@ export default {
             closesAt: mapped.closesAt,
             sections: reason === 'ok' ? mapped.sections ?? [] : [],
             questions: reason === 'ok' ? mapped.questions : [],
+            allowRespondentCopy: reason === 'ok' ? Boolean(mapped.notification?.sendRespondentCopy) : false,
           },
         });
       }
@@ -1218,6 +1359,24 @@ export default {
           );
         }
 
+        let validCopyEmail: string | null = null;
+        if (typeof body.copyEmail === 'string' && body.copyEmail.trim()) {
+          const copyEmailRaw = body.copyEmail.trim().toLowerCase();
+          if (!survey.notification?.sendRespondentCopy) {
+            return json({ error: 'このアンケートでは回答コピーの送信が有効になっていません。' }, 400);
+          }
+          if (copyEmailRaw.length > 254 || !STRICT_EMAIL_RE.test(copyEmailRaw)) {
+            return json(
+              {
+                error: '回答コピー送信先のメールアドレス形式が不正です。',
+                fieldErrors: { copyEmail: '有効なメールアドレス（name@example.com）を入力してください。' },
+              },
+              400
+            );
+          }
+          validCopyEmail = copyEmailRaw;
+        }
+
         const responseId = crypto.randomUUID();
         const submittedAt = new Date().toISOString();
         const ua = (request.headers.get('User-Agent') ?? '').slice(0, 240);
@@ -1231,21 +1390,51 @@ export default {
           .bind(responseId, survey.id, JSON.stringify(validation.answers), submittedAt, meta || null)
           .run();
 
-        const emailTask = dispatchWorkerSurveyEmail(
-          env,
-          survey,
-          responseId,
-          submittedAt,
-          validation.answers
-        ).catch(async (err) => {
-          const msg = formatWorkerSmtpError(err);
-          await saveD1SmtpLastError(env.DB, msg).catch(() => undefined);
-          console.warn(`Survey email notification deferred/failed for ${survey.id}: ${msg}`);
-        });
-        if (ctx?.waitUntil) ctx.waitUntil(emailTask);
-        else void emailTask;
+        const publicOrigin = resolveWorkerPublicOrigin(request, url, false);
+        const emailTasks: Promise<unknown>[] = [
+          dispatchWorkerSurveyEmail(
+            env,
+            survey,
+            responseId,
+            submittedAt,
+            validation.answers,
+            publicOrigin
+          ).catch(async (err) => {
+            const msg = formatWorkerSmtpError(err);
+            await saveD1SmtpLastError(env.DB, msg).catch(() => undefined);
+            console.warn(`Survey email notification deferred/failed for ${survey.id}: ${msg}`);
+          }),
+        ];
+        if (validCopyEmail) {
+          emailTasks.push(
+            dispatchWorkerRespondentCopyEmail(
+              env,
+              survey,
+              responseId,
+              submittedAt,
+              validation.answers,
+              validCopyEmail,
+              publicOrigin
+            ).catch((err) => {
+              console.warn(
+                `Respondent copy email deferred/failed for ${survey.id}: ${formatWorkerSmtpError(err)}`
+              );
+            })
+          );
+        }
+        const combinedEmails = Promise.allSettled(emailTasks);
+        if (ctx?.waitUntil) ctx.waitUntil(combinedEmails);
+        else void combinedEmails;
 
-        return json({ id: responseId, surveyId: survey.id, submittedAt }, 201);
+        return json(
+          {
+            id: responseId,
+            surveyId: survey.id,
+            submittedAt,
+            copyRequested: Boolean(validCopyEmail),
+          },
+          201
+        );
       }
 
       // -----------------------------------------------------------------------
@@ -1508,13 +1697,30 @@ export default {
 
         if (pathname === '/api/admin/surveys' && request.method === 'GET') {
           const { results } = await env.DB.prepare(
-            `SELECT s.*, COUNT(r.id) AS response_count
+            `SELECT s.*,
+                    (SELECT COUNT(*) FROM responses r WHERE r.survey_id = s.id) AS response_count,
+                    (SELECT COUNT(*) FROM survey_collaborators sc WHERE sc.survey_id = s.id) AS collaborator_count
              FROM surveys s
-             LEFT JOIN responses r ON r.survey_id = s.id
-             GROUP BY s.id
              ORDER BY s.updated_at DESC`
           ).all<SurveyRow>();
-          return json({ surveys: results.map(mapSurveyRow) });
+
+          if (auth.adminUser.role === 'owner') {
+            return json({ surveys: results.map(mapSurveyRow) });
+          }
+
+          const { results: memberships } = await env.DB.prepare(
+            'SELECT survey_id, role FROM survey_collaborators WHERE user_id = ?'
+          )
+            .bind(auth.adminUser.id)
+            .all<{ survey_id: string; role: 'owner' | 'editor' }>();
+          const memberRoleMap = new Map(memberships.map((m) => [m.survey_id, m.role]));
+          const accessible = results
+            .filter((r) => memberRoleMap.has(r.id) || Number(r.collaborator_count ?? 0) === 0)
+            .map((r) => ({
+              ...mapSurveyRow(r),
+              myCollaboratorRole: memberRoleMap.get(r.id) ?? 'owner',
+            }));
+          return json({ surveys: accessible });
         }
 
         if (pathname === '/api/admin/surveys' && request.method === 'POST') {
@@ -1578,6 +1784,15 @@ export default {
             return json({ error: 'D1データベースへの保存に失敗しました。' }, 500);
           }
 
+          if (auth.adminUser.id !== 'legacy-env' && auth.adminUser.id !== 'cf-access') {
+            await env.DB.prepare(
+              `INSERT OR IGNORE INTO survey_collaborators (id, survey_id, user_id, role, invited_by_user_id, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)`
+            )
+              .bind(crypto.randomUUID(), id, auth.adminUser.id, 'owner', auth.adminUser.id, now)
+              .run();
+          }
+
           const created = await env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
             .bind(id)
             .first<SurveyRow>();
@@ -1604,22 +1819,229 @@ export default {
           );
         }
 
+        const collabCollectionMatch = pathname.match(
+          /^\/api\/admin\/surveys\/([^/]+)\/collaborators$/
+        );
+        if (collabCollectionMatch) {
+          const surveyId = decodeURIComponent(collabCollectionMatch[1]);
+          const access = await canWorkerUserAccessSurvey(env.DB, auth.adminUser, surveyId);
+          if (!access.allowed) {
+            return json({ error: 'このアンケートの共有情報にアクセスする権限がありません。' }, 403);
+          }
+
+          if (request.method === 'GET') {
+            const exists = await env.DB.prepare('SELECT id FROM surveys WHERE id = ?')
+              .bind(surveyId)
+              .first<{ id: string }>();
+            if (!exists) return json({ error: 'アンケートが見つかりませんでした。' }, 404);
+
+            const { results: collabRows } = await env.DB.prepare(
+              `SELECT sc.id, sc.survey_id, sc.user_id, sc.role, sc.created_at, u.email, u.display_name
+               FROM survey_collaborators sc
+               INNER JOIN admin_users u ON u.id = sc.user_id
+               WHERE sc.survey_id = ?
+               ORDER BY CASE WHEN sc.role = 'owner' THEN 0 ELSE 1 END, sc.created_at ASC`
+            )
+              .bind(surveyId)
+              .all<{
+                id: string;
+                survey_id: string;
+                user_id: string;
+                role: 'owner' | 'editor';
+                created_at: string;
+                email: string;
+                display_name: string;
+              }>();
+
+            const { results: availableRows } = await env.DB.prepare(
+              'SELECT id, email, display_name, role FROM admin_users WHERE is_active = 1 ORDER BY email ASC'
+            ).all<{
+              id: string;
+              email: string;
+              display_name: string;
+              role: AdminUserRole;
+            }>();
+
+            const collaborators: SurveyCollaboratorView[] = collabRows.map((c) => ({
+              id: c.id,
+              surveyId: c.survey_id,
+              userId: c.user_id,
+              email: c.email,
+              displayName: c.display_name || c.email,
+              role: c.role === 'owner' ? 'owner' : 'editor',
+              createdAt: c.created_at,
+            }));
+
+            return json({
+              collaborators,
+              canManage: access.isSurveyOwner,
+              availableUsers: availableRows.map((u) => ({
+                id: u.id,
+                email: u.email,
+                displayName: u.display_name || u.email,
+                role: u.role === 'owner' ? 'owner' : 'admin',
+              })),
+            });
+          }
+
+          if (request.method === 'POST') {
+            if (!access.isSurveyOwner) {
+              return json({ error: 'このアンケートに共有メンバーを追加する権限がありません。' }, 403);
+            }
+            const surveyRow = await env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
+              .bind(surveyId)
+              .first<SurveyRow>();
+            if (!surveyRow) return json({ error: 'アンケートが見つかりませんでした。' }, 404);
+
+            const body = await parseJsonBody(request);
+            if (!body) return json({ error: 'JSONボディが不正です。' }, 400);
+            const targetEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+            const targetUserId = typeof body.userId === 'string' ? body.userId.trim() : '';
+
+            let targetUser: AdminUserRow | null = null;
+            if (targetUserId) {
+              targetUser = await env.DB.prepare(
+                'SELECT * FROM admin_users WHERE id = ? AND is_active = 1'
+              )
+                .bind(targetUserId)
+                .first<AdminUserRow>();
+            } else if (targetEmail) {
+              if (!STRICT_EMAIL_RE.test(targetEmail)) {
+                return json({ error: '有効なメールアドレス（name@example.com）を入力してください。' }, 400);
+              }
+              targetUser = await env.DB.prepare(
+                'SELECT * FROM admin_users WHERE email = ? AND is_active = 1'
+              )
+                .bind(targetEmail)
+                .first<AdminUserRow>();
+            } else {
+              return json({ error: '共有相手のメールアドレスを入力してください。' }, 400);
+            }
+
+            if (!targetUser) {
+              return json(
+                {
+                  error:
+                    '指定されたメールアドレスの有効な管理ユーザーが見つかりません。先に「ユーザー管理」からアカウントを登録してください。',
+                },
+                404
+              );
+            }
+
+            const existingCollab = await env.DB.prepare(
+              'SELECT id FROM survey_collaborators WHERE survey_id = ? AND user_id = ?'
+            )
+              .bind(surveyId, targetUser.id)
+              .first<{ id: string }>();
+            if (existingCollab) {
+              return json({ error: 'このユーザーは既に共有メンバーに追加されています。' }, 409);
+            }
+
+            const now = new Date().toISOString();
+            if (
+              auth.adminUser.id !== 'legacy-env' &&
+              auth.adminUser.id !== 'cf-access' &&
+              auth.adminUser.id !== targetUser.id
+            ) {
+              await env.DB.prepare(
+                `INSERT OR IGNORE INTO survey_collaborators (id, survey_id, user_id, role, invited_by_user_id, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?)`
+              )
+                .bind(crypto.randomUUID(), surveyId, auth.adminUser.id, 'owner', auth.adminUser.id, now)
+                .run();
+            }
+
+            const collabId = crypto.randomUUID();
+            await env.DB.prepare(
+              `INSERT INTO survey_collaborators (id, survey_id, user_id, role, invited_by_user_id, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)`
+            )
+              .bind(collabId, surveyId, targetUser.id, 'editor', auth.adminUser.id, now)
+              .run();
+
+            const publicOrigin = resolveWorkerPublicOrigin(request, url, true);
+            const editorUrl = `${publicOrigin}/admin/surveys/${surveyRow.id}/edit`;
+            const mailResult = await dispatchWorkerShareNotificationEmail(env, {
+              recipientEmail: targetUser.email,
+              surveyTitle: surveyRow.title,
+              surveySlug: surveyRow.slug,
+              inviterName: auth.adminUser.displayName,
+              inviterEmail: auth.adminUser.email,
+              editorUrl,
+              publicOrigin,
+            });
+
+            return json(
+              {
+                collaborator: {
+                  id: collabId,
+                  surveyId,
+                  userId: targetUser.id,
+                  email: targetUser.email,
+                  displayName: targetUser.display_name || targetUser.email,
+                  role: 'editor',
+                  createdAt: now,
+                } satisfies SurveyCollaboratorView,
+                emailSent: mailResult.emailSent,
+                emailNote: mailResult.emailNote,
+              },
+              201
+            );
+          }
+        }
+
+        const collabDeleteMatch = pathname.match(
+          /^\/api\/admin\/surveys\/([^/]+)\/collaborators\/([^/]+)$/
+        );
+        if (collabDeleteMatch && request.method === 'DELETE') {
+          const surveyId = decodeURIComponent(collabDeleteMatch[1]);
+          const targetUserId = decodeURIComponent(collabDeleteMatch[2]);
+          const access = await canWorkerUserAccessSurvey(env.DB, auth.adminUser, surveyId);
+          if (!access.allowed || !access.isSurveyOwner) {
+            return json({ error: '共有メンバーを削除する権限がありません。' }, 403);
+          }
+          const target = await env.DB.prepare(
+            'SELECT id, role FROM survey_collaborators WHERE survey_id = ? AND user_id = ?'
+          )
+            .bind(surveyId, targetUserId)
+            .first<{ id: string; role: string }>();
+          if (!target) {
+            return json({ error: '対象の共有メンバーが見つかりませんでした。' }, 404);
+          }
+          if (target.role === 'owner' && targetUserId === auth.adminUser.id) {
+            return json({ error: 'オーナー自身を共有から外すことはできません。' }, 400);
+          }
+          await env.DB.prepare('DELETE FROM survey_collaborators WHERE survey_id = ? AND user_id = ?')
+            .bind(surveyId, targetUserId)
+            .run();
+          return json({ deleted: true });
+        }
+
         const singleMatch = pathname.match(/^\/api\/admin\/surveys\/([^/]+)$/);
         if (singleMatch) {
-          const surveyId = singleMatch[1];
+          const surveyId = decodeURIComponent(singleMatch[1]);
+          const access = await canWorkerUserAccessSurvey(env.DB, auth.adminUser, surveyId);
+          if (!access.allowed) {
+            return json({ error: 'このアンケートへのアクセス権限がありません。' }, 403);
+          }
 
           if (request.method === 'GET') {
             const row = await env.DB.prepare(
-              `SELECT s.*, COUNT(r.id) AS response_count
+              `SELECT s.*,
+                      (SELECT COUNT(*) FROM responses r WHERE r.survey_id = s.id) AS response_count,
+                      (SELECT COUNT(*) FROM survey_collaborators sc WHERE sc.survey_id = s.id) AS collaborator_count
                FROM surveys s
-               LEFT JOIN responses r ON r.survey_id = s.id
-               WHERE s.id = ?
-               GROUP BY s.id`
+               WHERE s.id = ?`
             )
               .bind(surveyId)
               .first<SurveyRow>();
             if (!row) return json({ error: 'アンケートが見つかりませんでした。' }, 404);
-            return json({ survey: mapSurveyRow(row) });
+            return json({
+              survey: {
+                ...mapSurveyRow(row),
+                myCollaboratorRole: access.isSurveyOwner ? 'owner' : 'editor',
+              },
+            });
           }
 
           if (request.method === 'PUT') {
@@ -1695,6 +2117,9 @@ export default {
           }
 
           if (request.method === 'DELETE') {
+            if (!access.isSurveyOwner) {
+              return json({ error: 'アンケートを削除する権限がありません。' }, 403);
+            }
             const res = await env.DB.prepare('DELETE FROM surveys WHERE id = ?')
               .bind(surveyId)
               .run();
@@ -1707,7 +2132,11 @@ export default {
 
         const statusMatch = pathname.match(/^\/api\/admin\/surveys\/([^/]+)\/status$/);
         if (statusMatch && request.method === 'PATCH') {
-          const surveyId = statusMatch[1];
+          const surveyId = decodeURIComponent(statusMatch[1]);
+          const access = await canWorkerUserAccessSurvey(env.DB, auth.adminUser, surveyId);
+          if (!access.allowed) {
+            return json({ error: 'このアンケートを変更する権限がありません。' }, 403);
+          }
           const body = await parseJsonBody(request);
           const status = body?.status;
           if (status !== 'draft' && status !== 'published' && status !== 'closed') {
@@ -1725,7 +2154,11 @@ export default {
 
         const responsesMatch = pathname.match(/^\/api\/admin\/surveys\/([^/]+)\/responses$/);
         if (responsesMatch && request.method === 'GET') {
-          const surveyId = responsesMatch[1];
+          const surveyId = decodeURIComponent(responsesMatch[1]);
+          const access = await canWorkerUserAccessSurvey(env.DB, auth.adminUser, surveyId);
+          if (!access.allowed) {
+            return json({ error: 'このアンケートの集計結果を見る権限がありません。' }, 403);
+          }
           const surveyRow = await env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
             .bind(surveyId)
             .first<SurveyRow>();
@@ -1754,7 +2187,11 @@ export default {
 
         const csvMatch = pathname.match(/^\/api\/admin\/surveys\/([^/]+)\/export\.csv$/);
         if (csvMatch && request.method === 'GET') {
-          const surveyId = csvMatch[1];
+          const surveyId = decodeURIComponent(csvMatch[1]);
+          const access = await canWorkerUserAccessSurvey(env.DB, auth.adminUser, surveyId);
+          if (!access.allowed) {
+            return json({ error: 'エクスポートする権限がありません。' }, 403);
+          }
           const surveyRow = await env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
             .bind(surveyId)
             .first<SurveyRow>();
@@ -1783,7 +2220,11 @@ export default {
 
         const xlsxMatch = pathname.match(/^\/api\/admin\/surveys\/([^/]+)\/export\.xlsx$/);
         if (xlsxMatch && request.method === 'GET') {
-          const surveyId = xlsxMatch[1];
+          const surveyId = decodeURIComponent(xlsxMatch[1]);
+          const access = await canWorkerUserAccessSurvey(env.DB, auth.adminUser, surveyId);
+          if (!access.allowed) {
+            return json({ error: 'エクスポートする権限がありません。' }, 403);
+          }
           const surveyRow = await env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
             .bind(surveyId)
             .first<SurveyRow>();

@@ -10,6 +10,7 @@ import type {
   SmtpSettingsView,
   Survey,
   SurveyAnalyticsPayload,
+  SurveyCollaboratorView,
   SurveyNotificationConfig,
   SurveySection,
   SurveyStatus,
@@ -149,14 +150,19 @@ export const api = {
     return requestJson<PublicSurveyAvailability>(`/api/s/${encodeURIComponent(slug)}`);
   },
 
-  submitSurveyResponse(slug: string, answers: Record<string, AnswerValue>) {
-    return requestJson<{ id: string; surveyId: string; submittedAt: string }>(
-      `/api/s/${encodeURIComponent(slug)}/responses`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ answers }),
-      }
-    );
+  submitSurveyResponse(slug: string, answers: Record<string, AnswerValue>, copyEmail?: string) {
+    return requestJson<{
+      id: string;
+      surveyId: string;
+      submittedAt: string;
+      copyRequested?: boolean;
+    }>(`/api/s/${encodeURIComponent(slug)}/responses`, {
+      method: 'POST',
+      body: JSON.stringify({
+        answers,
+        ...(copyEmail && copyEmail.trim() ? { copyEmail: copyEmail.trim() } : {}),
+      }),
+    });
   },
 
   listAdminSurveys(token: string | null) {
@@ -213,6 +219,7 @@ export const api = {
       sections?: SurveySection[];
       questions: Question[];
       notification?: SurveyNotificationConfig;
+      collabClientId?: string;
     }
   ) {
     return requestJson<{ survey: Survey }>(
@@ -242,6 +249,43 @@ export const api = {
     return requestJson<SurveyAnalyticsPayload>(
       `/api/admin/surveys/${encodeURIComponent(id)}/responses`,
       { method: 'GET' },
+      token
+    );
+  },
+
+  getSurveyCollaborators(token: string | null, surveyId: string) {
+    return requestJson<{
+      collaborators: SurveyCollaboratorView[];
+      canManage: boolean;
+      availableUsers: {
+        id: string;
+        email: string;
+        displayName: string;
+        role: AdminUserRole;
+      }[];
+    }>(`/api/admin/surveys/${encodeURIComponent(surveyId)}/collaborators`, { method: 'GET' }, token);
+  },
+
+  addSurveyCollaborator(
+    token: string | null,
+    surveyId: string,
+    payload: { email?: string; userId?: string }
+  ) {
+    return requestJson<{
+      collaborator: SurveyCollaboratorView;
+      emailSent: boolean;
+      emailNote?: string;
+    }>(
+      `/api/admin/surveys/${encodeURIComponent(surveyId)}/collaborators`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  removeSurveyCollaborator(token: string | null, surveyId: string, userId: string) {
+    return requestJson<{ deleted: boolean }>(
+      `/api/admin/surveys/${encodeURIComponent(surveyId)}/collaborators/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
       token
     );
   },
