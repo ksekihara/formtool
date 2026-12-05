@@ -274,8 +274,10 @@ export default function App() {
                 {route.view === 'admin_list' && (
                   <AdminDashboardPage
                     token={adminToken}
+                    authStatus={authStatus}
                     onNavigate={navigate}
                     onLogout={handleLogout}
+                    onAuthRefresh={() => refreshAuthStatus()}
                   />
                 )}
                 {(route.view === 'admin_new' || route.view === 'admin_edit') && (

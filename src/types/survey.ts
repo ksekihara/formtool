@@ -211,11 +211,29 @@ export interface SurveyAnalyticsPayload {
   responses: SurveyResponseRecord[];
 }
 
+export type AdminUserRole = 'owner' | 'admin';
+
+export interface AdminUserView {
+  id: string;
+  email: string;
+  displayName: string;
+  role: AdminUserRole;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  lastLoginAt: string | null;
+}
+
 export interface AuthStatus {
   configured: boolean;
   authenticated: boolean;
   authMode: 'env' | 'claimed' | 'cf-access' | 'unclaimed';
   userEmail?: string;
+  userRole?: AdminUserRole;
+  displayName?: string;
+  initialEmail?: string;
+  storageMode?: 'postgres' | 'turso' | 'sqlite' | 'ephemeral-tmp';
+  storageWarning?: string | null;
 }
 
 export interface SlugCheckResult {

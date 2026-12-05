@@ -1,0 +1,1874 @@
+import crypto from 'node:crypto';
+import express from 'express';
+import nodemailer from 'nodemailer';
+import {
+  buildDailyTrend,
+  buildPlainTextNotificationEmail,
+  buildSurveyAnalytics,
+  buildSurveyCsv,
+  deserializeSurveyPayload,
+  generateRandomSlug,
+  isSurveyExpired,
+  parseRecipientEmailList,
+  sanitizeHeaderLine,
+  serializeSurveyPayload,
+  STRICT_EMAIL_RE,
+  validateSlugFormat,
+  validateSubmittedAnswers,
+  validateSurveyNotification,
+  validateSurveyQuestions,
+  validateSurveySections,
+} from '../src/lib/surveyUtils';
+import { buildSurveyXlsx } from '../src/lib/xlsxExport';
+import type {
+  AdminUserRole,
+  AdminUserView,
+  AnswerValue,
+  Question,
+  SmtpSecurityMode,
+  SmtpSettingsView,
+  Survey,
+  SurveyResponseRecord,
+  SurveyStatus,
+} from '../src/types/survey';
+import { getDb, type DbAdapter } from './db';
+
+const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
+const INITIAL_ADMIN_EMAIL = 'sekihara@sekihara-k.jp';
+const INITIAL_ADMIN_NAME = '関原 賢樹';
+
+interface SurveyRow {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  questions_json: string;
+  status: SurveyStatus;
+  closes_at: string | null;
+  created_at: string;
+  updated_at: string;
+  response_count?: number | string;
+}
+
+interface ResponseRow {
+  id: string;
+  survey_id: string;
+  answers_json: string;
+  submitted_at: string;
+  user_agent_or_meta: string | null;
+}
+
+interface AdminUserRow {
+  id: string;
+  email: string;
+  display_name: string;
+  password_hash: string;
+  role: AdminUserRole;
+  is_active: number | boolean;
+  created_at: string;
+  updated_at: string;
+  last_login_at: string | null;
+}
+
+interface AuthenticatedAdmin {
+  id: string;
+  email: string;
+  displayName: string;
+  role: AdminUserRole;
+}
+
+interface StoredSmtpConfig {
+  enabled: boolean;
+  host: string;
+  port: number;
+  security: SmtpSecurityMode;
+  username: string;
+  passwordEnc: string | null;
+  fromEmail: string;
+  fromName: string;
+  defaultRecipients: string[];
+  updatedAt: string | null;
+}
+
+const DEFAULT_SMTP_CONFIG: StoredSmtpConfig = {
+  enabled: false,
+  host: '',
+  port: 587,
+  security: 'starttls',
+  username: '',
+  passwordEnc: null,
+  fromEmail: '',
+  fromName: '関原賢樹　統計システム',
+  defaultRecipients: [],
+  updatedAt: null,
+};
+
+function hashPasswordScrypt(password: string, existingSalt?: string): string {
+  const salt = existingSalt || crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+function verifyPasswordScrypt(password: string, stored: string): boolean {
+  const parts = stored.split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const candidate = hashPasswordScrypt(password, parts[1]);
+  const a = Buffer.from(candidate, 'utf-8');
+  const b = Buffer.from(stored, 'utf-8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function timingSafeCompareText(a: string, b: string): boolean {
+  const bufA = crypto.createHash('sha256').update(a).digest();
+  const bufB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+let cachedSessionSecret: string | null = null;
+
+async function resolveSessionSecret(db: DbAdapter): Promise<string> {
+  const fromEnv = process.env.SESSION_SECRET?.trim();
+  if (fromEnv && fromEnv.length >= 16) return fromEnv;
+  if (cachedSessionSecret) return cachedSessionSecret;
+
+  const existing = await db.queryOne<{ value: string }>(
+    'SELECT value FROM admin_config WHERE key = ?',
+    ['session_secret']
+  );
+  if (existing?.value) {
+    cachedSessionSecret = existing.value;
+    return existing.value;
+  }
+
+  const generated = crypto.randomBytes(32).toString('hex');
+  await db.execute(
+    `INSERT INTO admin_config (key, value, updated_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT (key) DO NOTHING`,
+    ['session_secret', generated, new Date().toISOString()]
+  );
+  const stored = await db.queryOne<{ value: string }>(
+    'SELECT value FROM admin_config WHERE key = ?',
+    ['session_secret']
+  );
+  cachedSessionSecret = stored?.value ?? generated;
+  return cachedSessionSecret;
+}
+
+function signAdminToken(
+  sessionSecret: string,
+  user: { id: string; email: string; role: AdminUserRole }
+): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      role: 'admin',
+      sub: user.id,
+      email: user.email,
+      userRole: user.role,
+      iat: Date.now(),
+      exp: Date.now() + TOKEN_TTL_MS,
+    }),
+    'utf-8'
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', sessionSecret).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyAdminTokenSignature(
+  sessionSecret: string,
+  token: string
+): { sub?: string; email?: string; userRole?: AdminUserRole } | null {
+  const dot = token.indexOf('.');
+  if (dot <= 0) return null;
+  const payload = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  const expected = crypto.createHmac('sha256', sessionSecret).update(payload).digest('base64url');
+  const a = Buffer.from(sig, 'utf-8');
+  const b = Buffer.from(expected, 'utf-8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8')) as {
+      role?: string;
+      sub?: string;
+      email?: string;
+      userRole?: AdminUserRole;
+      exp?: number;
+    };
+    if (parsed.role !== 'admin' || typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) {
+      return null;
+    }
+    return {
+      sub: typeof parsed.sub === 'string' ? parsed.sub : undefined,
+      email: typeof parsed.email === 'string' ? parsed.email : undefined,
+      userRole: parsed.userRole === 'owner' ? 'owner' : 'admin',
+    };
+  } catch {
+    return null;
+  }
+}
+
+let bootstrapCompletedPromise: Promise<void> | null = null;
+
+async function ensureBootstrapped(db: DbAdapter): Promise<void> {
+  if (!bootstrapCompletedPromise) {
+    bootstrapCompletedPromise = (async () => {
+      await resolveSessionSecret(db);
+      await ensureInitialAdminUser(db);
+      await seedInitialSurveys(db);
+    })().catch((err) => {
+      bootstrapCompletedPromise = null;
+      throw err;
+    });
+  }
+  await bootstrapCompletedPromise;
+}
+
+async function ensureInitialAdminUser(db: DbAdapter): Promise<void> {
+  const countRow = await db.queryOne<{ count: number | string }>(
+    'SELECT COUNT(*) AS count FROM admin_users'
+  );
+  if (Number(countRow?.count ?? 0) > 0) return;
+
+  const claimed = await db.queryOne<{ value: string }>(
+    'SELECT value FROM admin_config WHERE key = ?',
+    ['admin_password_hash']
+  );
+  const envPass = process.env.ADMIN_PASSCODE?.trim();
+
+  let passwordHash: string | null = null;
+  if (claimed?.value) {
+    passwordHash = claimed.value;
+  } else if (envPass) {
+    passwordHash = hashPasswordScrypt(envPass);
+  }
+
+  if (!passwordHash) return;
+
+  const now = new Date().toISOString();
+  await db.execute(
+    `INSERT INTO admin_users (id, email, display_name, password_hash, role, is_active, created_at, updated_at, last_login_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (email) DO NOTHING`,
+    [
+      crypto.randomUUID(),
+      INITIAL_ADMIN_EMAIL,
+      INITIAL_ADMIN_NAME,
+      passwordHash,
+      'owner',
+      1,
+      now,
+      now,
+      null,
+    ]
+  );
+}
+
+async function seedInitialSurveys(db: DbAdapter): Promise<void> {
+  const countRow = await db.queryOne<{ count: number | string }>(
+    'SELECT COUNT(*) AS count FROM surveys'
+  );
+  if (Number(countRow?.count ?? 0) > 0) return;
+
+  const now = new Date();
+  const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const twoDaysAgo = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString();
+  const nextMonth = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+  const survey1Id = crypto.randomUUID();
+  const survey1Questions: Question[] = [
+    {
+      id: 'q_satisfaction',
+      type: 'rating',
+      label: 'サービスの総合的な満足度を教えてください',
+      description: '1（非常に不満）〜 5（非常に満足）でお選びください。',
+      required: true,
+      minRating: 1,
+      maxRating: 5,
+      minLabel: '非常に不満',
+      maxLabel: '非常に満足',
+    },
+    {
+      id: 'q_usage',
+      type: 'single_choice',
+      label: '主なご利用頻度を教えてください',
+      required: true,
+      options: ['毎日', '週に数回', '月に数回', 'ほぼ使っていない'],
+    },
+    {
+      id: 'q_features',
+      type: 'multiple_choice',
+      label: 'よく利用する機能（複数選択可）',
+      required: false,
+      options: ['フォーム作成', '回答集計・CSV出力', 'パーマリンク管理', 'API連携'],
+    },
+    {
+      id: 'q_feedback',
+      type: 'text',
+      label: '改善してほしい点やご要望があればお聞かせください',
+      required: false,
+      placeholder: '例: モバイルでの操作感について...',
+    },
+  ];
+
+  await db.execute(
+    `INSERT INTO surveys (id, slug, title, description, questions_json, status, closes_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (slug) DO NOTHING`,
+    [
+      survey1Id,
+      'csat-2026',
+      '2026年 顧客満足度アンケート',
+      'サービス品質向上のため、2分ほどでご回答いただけますと幸いです。',
+      JSON.stringify(survey1Questions),
+      'published',
+      nextMonth,
+      oneWeekAgo,
+      twoDaysAgo,
+    ]
+  );
+
+  const sampleAnswers = [
+    {
+      q_satisfaction: 5,
+      q_usage: '毎日',
+      q_features: ['フォーム作成', '回答集計・CSV出力'],
+      q_feedback: 'シンプルで迷わず回答できました。',
+    },
+    {
+      q_satisfaction: 4,
+      q_usage: '週に数回',
+      q_features: ['フォーム作成', 'パーマリンク管理'],
+      q_feedback: 'URLをあとから変更できるのが便利です。',
+    },
+    {
+      q_satisfaction: 5,
+      q_usage: '毎日',
+      q_features: ['回答集計・CSV出力', 'API連携'],
+      q_feedback: '',
+    },
+    {
+      q_satisfaction: 3,
+      q_usage: '月に数回',
+      q_features: ['フォーム作成'],
+      q_feedback: '下書きプレビューがあるとさらに良いです。',
+    },
+  ];
+
+  for (let idx = 0; idx < sampleAnswers.length; idx++) {
+    const submitted = new Date(now.getTime() - (idx + 1) * 18 * 60 * 60 * 1000).toISOString();
+    await db.execute(
+      `INSERT INTO responses (id, survey_id, answers_json, submitted_at, user_agent_or_meta)
+       VALUES (?, ?, ?, ?, ?)`,
+      [
+        crypto.randomUUID(),
+        survey1Id,
+        JSON.stringify(sampleAnswers[idx]),
+        submitted,
+        'Mozilla/5.0 (Sample Seed)',
+      ]
+    );
+  }
+
+  const survey2Id = crypto.randomUUID();
+  const survey2Questions: Question[] = [
+    {
+      id: 'q_dev_score',
+      type: 'rating',
+      label: '現在の開発環境の快適さを評価してください',
+      required: true,
+      minRating: 1,
+      maxRating: 5,
+      minLabel: '改善が必要',
+      maxLabel: '非常に快適',
+    },
+    {
+      id: 'q_dev_notes',
+      type: 'text',
+      label: '開発環境で改善したいボトルネック',
+      required: false,
+      placeholder: '例: ビルド時間、テストの安定性など',
+    },
+  ];
+
+  await db.execute(
+    `INSERT INTO surveys (id, slug, title, description, questions_json, status, closes_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (slug) DO NOTHING`,
+    [
+      survey2Id,
+      'devx-survey-2026',
+      '開発者体験（DevX）四半期サーベイ',
+      'エッジ基盤・CI/CDの快適さを把握するための社内向けアンケートです。',
+      JSON.stringify(survey2Questions),
+      'draft',
+      null,
+      twoDaysAgo,
+      twoDaysAgo,
+    ]
+  );
+}
+
+function mapAdminUserRow(row: AdminUserRow): AdminUserView {
+  return {
+    id: row.id,
+    email: row.email,
+    displayName: row.display_name || row.email,
+    role: row.role === 'owner' ? 'owner' : 'admin',
+    isActive: Number(row.is_active) === 1 || row.is_active === true,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    lastLoginAt: row.last_login_at ?? null,
+  };
+}
+
+async function getAuthState(db: DbAdapter, req: express.Request) {
+  const sessionSecret = await resolveSessionSecret(db);
+  const cfEmailRaw = req.header('Cf-Access-Authenticated-User-Email')?.trim().toLowerCase();
+  const envPass = process.env.ADMIN_PASSCODE?.trim() ?? null;
+
+  const userCountRow = await db.queryOne<{ count: number | string }>(
+    'SELECT COUNT(*) AS count FROM admin_users WHERE is_active = 1'
+  );
+  const activeUserCount = Number(userCountRow?.count ?? 0);
+
+  const authMode: 'env' | 'claimed' | 'cf-access' | 'unclaimed' = cfEmailRaw
+    ? 'cf-access'
+    : activeUserCount > 0
+      ? envPass
+        ? 'env'
+        : 'claimed'
+      : envPass
+        ? 'env'
+        : 'unclaimed';
+
+  let authenticated = false;
+  let adminUser: AuthenticatedAdmin | null = null;
+
+  if (cfEmailRaw) {
+    authenticated = true;
+    const matched = await db.queryOne<AdminUserRow>(
+      'SELECT * FROM admin_users WHERE email = ?',
+      [cfEmailRaw]
+    );
+    adminUser = matched
+      ? {
+          id: matched.id,
+          email: matched.email,
+          displayName: matched.display_name || matched.email,
+          role: matched.role === 'owner' ? 'owner' : 'admin',
+        }
+      : {
+          id: 'cf-access',
+          email: cfEmailRaw,
+          displayName: cfEmailRaw,
+          role: cfEmailRaw === INITIAL_ADMIN_EMAIL ? 'owner' : 'admin',
+        };
+  } else {
+    const authHeader = req.header('Authorization') ?? '';
+    if (authHeader.startsWith('Bearer ')) {
+      const claims = verifyAdminTokenSignature(sessionSecret, authHeader.slice(7).trim());
+      if (claims) {
+        if (claims.sub && claims.sub !== 'legacy-env') {
+          const userRow = await db.queryOne<AdminUserRow>(
+            'SELECT * FROM admin_users WHERE id = ?',
+            [claims.sub]
+          );
+          if (userRow && (Number(userRow.is_active) === 1 || userRow.is_active === true)) {
+            authenticated = true;
+            adminUser = {
+              id: userRow.id,
+              email: userRow.email,
+              displayName: userRow.display_name || userRow.email,
+              role: userRow.role === 'owner' ? 'owner' : 'admin',
+            };
+          }
+        } else if (claims.email) {
+          authenticated = true;
+          adminUser = {
+            id: claims.sub || 'legacy-env',
+            email: claims.email,
+            displayName: claims.email,
+            role: claims.userRole || 'owner',
+          };
+        }
+      }
+    }
+  }
+
+  return {
+    configured: authMode !== 'unclaimed',
+    authenticated,
+    authMode,
+    adminUser,
+    userEmail: adminUser?.email ?? cfEmailRaw ?? undefined,
+    userRole: adminUser?.role,
+    displayName: adminUser?.displayName,
+    initialEmail: INITIAL_ADMIN_EMAIL,
+    envPass,
+    sessionSecret,
+    storageMode: db.mode,
+    storageWarning: db.storageWarning,
+  };
+}
+
+function deriveSmtpEncryptionKey(sessionSecret: string): Buffer {
+  const master = process.env.SMTP_ENCRYPTION_KEY?.trim() || sessionSecret;
+  const raw = crypto.hkdfSync(
+    'sha256',
+    Buffer.from(master, 'utf-8'),
+    Buffer.from('kikuform-smtp-salt-v1', 'utf-8'),
+    Buffer.from('aes-256-gcm-v1', 'utf-8'),
+    32
+  );
+  return Buffer.from(raw);
+}
+
+function encryptSecretAesGcm(sessionSecret: string, plaintext: string): string {
+  const key = deriveSmtpEncryptionKey(sessionSecret);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf-8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `aes256gcm$${iv.toString('base64url')}$${tag.toString('base64url')}$${encrypted.toString('base64url')}`;
+}
+
+function decryptSecretResult(
+  sessionSecret: string,
+  stored: string | null | undefined
+): { ok: boolean; value: string; reason?: string } {
+  if (!stored) return { ok: true, value: '' };
+  const parts = stored.split('$');
+  if (parts.length !== 4 || parts[0] !== 'aes256gcm') {
+    return { ok: false, value: '', reason: 'invalid_format' };
+  }
+  try {
+    const key = deriveSmtpEncryptionKey(sessionSecret);
+    const iv = Buffer.from(parts[1], 'base64url');
+    const tag = Buffer.from(parts[2], 'base64url');
+    const encrypted = Buffer.from(parts[3], 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    const plain = Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf-8');
+    return { ok: true, value: plain };
+  } catch {
+    return { ok: false, value: '', reason: 'decryption_failed' };
+  }
+}
+
+async function loadSmtpLastError(
+  db: DbAdapter
+): Promise<{ message: string; occurredAt: string } | null> {
+  const row = await db.queryOne<{ value: string; updated_at: string }>(
+    'SELECT value, updated_at FROM admin_config WHERE key = ?',
+    ['smtp_last_error']
+  );
+  if (!row?.value) return null;
+  try {
+    const parsed = JSON.parse(row.value) as { message?: string; occurredAt?: string };
+    if (typeof parsed.message === 'string' && parsed.message) {
+      return {
+        message: parsed.message,
+        occurredAt: typeof parsed.occurredAt === 'string' ? parsed.occurredAt : row.updated_at,
+      };
+    }
+  } catch {
+    // ignore malformed error record
+  }
+  return null;
+}
+
+async function saveSmtpLastError(db: DbAdapter, message: string): Promise<void> {
+  const now = new Date().toISOString();
+  await db.execute(
+    `INSERT INTO admin_config (key, value, updated_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    ['smtp_last_error', JSON.stringify({ message, occurredAt: now }), now]
+  );
+}
+
+async function clearSmtpLastError(db: DbAdapter): Promise<void> {
+  await db.execute('DELETE FROM admin_config WHERE key = ?', ['smtp_last_error']);
+}
+
+function formatSmtpErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err || 'SMTP接続に失敗しました。');
+  if (
+    /wrong version number|tls_validate_record_header|packet length too long|ssl3_get_record|EPROTO/i.test(
+      raw
+    )
+  ) {
+    return 'TLS暗号化方式とポート番号の組み合わせが一致しません（ポート587・2525は「STARTTLS」、ポート465は「SSL / TLS」をご選択ください）。';
+  }
+  if (/535|EAUTH|Authentication failed|Invalid login|Username and Password not accepted/i.test(raw)) {
+    return 'SMTP認証に失敗しました (535 Authentication failed)。ユーザー名・パスワード（Mailgun等の場合はSMTP専用クレデンシャル、Gmailの場合はアプリパスワード）をご確認のうえ再保存してください。';
+  }
+  if (/ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH/i.test(raw)) {
+    return `SMTPサーバーへ接続できません (${raw})。ホスト名・ポート番号・暗号化方式をご確認ください。`;
+  }
+  return raw;
+}
+
+async function loadStoredSmtpConfig(db: DbAdapter): Promise<StoredSmtpConfig> {
+  const row = await db.queryOne<{ value: string; updated_at: string }>(
+    'SELECT value, updated_at FROM admin_config WHERE key = ?',
+    ['smtp_config']
+  );
+  if (!row?.value) return { ...DEFAULT_SMTP_CONFIG };
+  try {
+    const parsed = JSON.parse(row.value) as Partial<StoredSmtpConfig>;
+    return {
+      enabled: Boolean(parsed.enabled),
+      host: typeof parsed.host === 'string' ? parsed.host : '',
+      port: typeof parsed.port === 'number' && parsed.port >= 1 && parsed.port <= 65535 ? parsed.port : 587,
+      security:
+        parsed.security === 'tls' || parsed.security === 'starttls' || parsed.security === 'none'
+          ? parsed.security
+          : 'starttls',
+      username: typeof parsed.username === 'string' ? parsed.username : '',
+      passwordEnc: typeof parsed.passwordEnc === 'string' ? parsed.passwordEnc : null,
+      fromEmail: typeof parsed.fromEmail === 'string' ? parsed.fromEmail : '',
+      fromName:
+        typeof parsed.fromName === 'string' && parsed.fromName
+          ? parsed.fromName
+          : '関原賢樹　統計システム',
+      defaultRecipients: Array.isArray(parsed.defaultRecipients)
+        ? parsed.defaultRecipients.filter((e): e is string => typeof e === 'string')
+        : [],
+      updatedAt: row.updated_at || parsed.updatedAt || null,
+    };
+  } catch {
+    return { ...DEFAULT_SMTP_CONFIG };
+  }
+}
+
+async function toSmtpSettingsView(
+  db: DbAdapter,
+  sessionSecret: string,
+  cfg: StoredSmtpConfig
+): Promise<SmtpSettingsView> {
+  const dec = decryptSecretResult(sessionSecret, cfg.passwordEnc);
+  return {
+    enabled: cfg.enabled,
+    host: cfg.host,
+    port: cfg.port,
+    security: cfg.security,
+    username: cfg.username,
+    hasPassword: Boolean(cfg.passwordEnc),
+    passwordUnreadable: Boolean(cfg.passwordEnc && !dec.ok),
+    fromEmail: cfg.fromEmail,
+    fromName: cfg.fromName,
+    defaultRecipients: cfg.defaultRecipients,
+    updatedAt: cfg.updatedAt,
+    lastDeliveryError: await loadSmtpLastError(db),
+  };
+}
+
+const SMTP_HOST_RE = /^[a-zA-Z0-9.-]{1,253}$/;
+const BLOCKED_SMTP_HOSTS = new Set(['169.254.169.254', 'metadata.google.internal', 'metadata']);
+
+function validateSmtpPayload(
+  sessionSecret: string,
+  rawBody: Record<string, unknown>,
+  existing: StoredSmtpConfig,
+  requireEnabledFields: boolean
+): { valid: boolean; config?: StoredSmtpConfig; error?: string } {
+  const enabled = Boolean(rawBody.enabled);
+  const host = typeof rawBody.host === 'string' ? rawBody.host.trim().toLowerCase() : '';
+  const portRaw = typeof rawBody.port === 'number' ? Math.trunc(rawBody.port) : Number(rawBody.port);
+  const rawSecurity: SmtpSecurityMode =
+    rawBody.security === 'tls' || rawBody.security === 'starttls' || rawBody.security === 'none'
+      ? rawBody.security
+      : 'starttls';
+  const port =
+    Number.isInteger(portRaw) && portRaw >= 1 && portRaw <= 65535
+      ? portRaw
+      : rawSecurity === 'tls'
+        ? 465
+        : 587;
+  const security: SmtpSecurityMode =
+    rawSecurity === 'tls' && (port === 587 || port === 2525 || port === 25)
+      ? 'starttls'
+      : rawSecurity === 'starttls' && port === 465
+        ? 'tls'
+        : rawSecurity;
+  const username = typeof rawBody.username === 'string' ? sanitizeHeaderLine(rawBody.username) : '';
+  const fromEmail = typeof rawBody.fromEmail === 'string' ? rawBody.fromEmail.trim().toLowerCase() : '';
+  const fromName =
+    typeof rawBody.fromName === 'string' && sanitizeHeaderLine(rawBody.fromName)
+      ? sanitizeHeaderLine(rawBody.fromName).slice(0, 120)
+      : '関原賢樹　統計システム';
+
+  const recParsed = parseRecipientEmailList(rawBody.defaultRecipients);
+  if (recParsed.invalid.length > 0) {
+    return {
+      valid: false,
+      error: `送信先メールアドレスの形式が不正です: ${recParsed.invalid[0]}`,
+    };
+  }
+
+  if (host) {
+    if (!SMTP_HOST_RE.test(host) || BLOCKED_SMTP_HOSTS.has(host)) {
+      return { valid: false, error: '有効なSMTPホスト名を入力してください。' };
+    }
+  }
+
+  if (fromEmail && !STRICT_EMAIL_RE.test(fromEmail)) {
+    return { valid: false, error: '送信元メールアドレスの形式が不正です。' };
+  }
+
+  if (enabled || requireEnabledFields) {
+    if (!host) {
+      return { valid: false, error: 'SMTPサーバーホストを入力してください。' };
+    }
+    if (!fromEmail) {
+      return { valid: false, error: '送信元メールアドレスを入力してください。' };
+    }
+  }
+
+  let nextPasswordEnc = existing.passwordEnc;
+  if (rawBody.clearPassword === true) {
+    nextPasswordEnc = null;
+  } else if (typeof rawBody.password === 'string' && rawBody.password.length > 0) {
+    nextPasswordEnc = encryptSecretAesGcm(sessionSecret, rawBody.password);
+  }
+
+  return {
+    valid: true,
+    config: {
+      enabled,
+      host,
+      port,
+      security,
+      username,
+      passwordEnc: nextPasswordEnc,
+      fromEmail,
+      fromName,
+      defaultRecipients: recParsed.emails,
+      updatedAt: new Date().toISOString(),
+    },
+  };
+}
+
+function buildNodemailerTransport(sessionSecret: string, cfg: StoredSmtpConfig) {
+  const dec = decryptSecretResult(sessionSecret, cfg.passwordEnc);
+  if (!dec.ok) {
+    throw new Error(
+      '保存済みSMTPパスワードを復号できませんでした。SMTP設定画面からパスワードを再入力してください。'
+    );
+  }
+  if (cfg.username && !dec.value) {
+    throw new Error(
+      'SMTPユーザー名が指定されていますがパスワードが未設定です。SMTP設定画面からパスワードを入力してください。'
+    );
+  }
+  return nodemailer.createTransport({
+    host: cfg.host,
+    port: cfg.port,
+    secure: cfg.security === 'tls',
+    requireTLS: cfg.security === 'starttls',
+    ignoreTLS: cfg.security === 'none',
+    tls: {
+      minVersion: 'TLSv1.2',
+      rejectUnauthorized: true,
+    },
+    auth: cfg.username
+      ? {
+          user: cfg.username,
+          pass: dec.value,
+        }
+      : undefined,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 20000,
+  });
+}
+
+async function dispatchSurveyNotificationEmail(
+  db: DbAdapter,
+  survey: Survey,
+  responseId: string,
+  submittedAt: string,
+  answers: Record<string, AnswerValue>
+): Promise<void> {
+  const cfg = await loadStoredSmtpConfig(db);
+  if (!cfg.enabled || !cfg.host || !cfg.fromEmail) return;
+  if (survey.notification && survey.notification.enabled === false) return;
+
+  const recipients =
+    survey.notification?.recipientEmails && survey.notification.recipientEmails.length > 0
+      ? survey.notification.recipientEmails
+      : cfg.defaultRecipients;
+  if (recipients.length === 0) return;
+
+  const sessionSecret = await resolveSessionSecret(db);
+  const { subject, text, attachments } = buildPlainTextNotificationEmail(
+    survey,
+    responseId,
+    submittedAt,
+    answers
+  );
+
+  const transporter = buildNodemailerTransport(sessionSecret, cfg);
+  const fromHeader = cfg.fromName
+    ? `"${sanitizeHeaderLine(cfg.fromName).replace(/"/g, '')}" <${cfg.fromEmail}>`
+    : cfg.fromEmail;
+
+  await transporter.sendMail({
+    from: fromHeader,
+    to: recipients.join(', '),
+    subject,
+    text,
+    attachments: attachments.map((att) => ({
+      filename: att.filename,
+      content: Buffer.from(att.base64Content, 'base64'),
+      contentType: att.contentType,
+    })),
+  });
+  await clearSmtpLastError(db);
+}
+
+function mapSurveyRow(row: SurveyRow): Survey {
+  const { sections, questions, notification } = deserializeSurveyPayload(row.questions_json);
+  return {
+    id: row.id,
+    slug: row.slug,
+    title: row.title,
+    description: row.description ?? '',
+    sections,
+    questions,
+    notification,
+    status: row.status,
+    closesAt: row.closes_at ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    responseCount:
+      row.response_count !== undefined && row.response_count !== null
+        ? Number(row.response_count)
+        : undefined,
+  };
+}
+
+function mapResponseRow(row: ResponseRow): SurveyResponseRecord {
+  let answers: Record<string, AnswerValue> = {};
+  try {
+    answers = JSON.parse(row.answers_json) as Record<string, AnswerValue>;
+  } catch {
+    answers = {};
+  }
+  return {
+    id: row.id,
+    surveyId: row.survey_id,
+    answers,
+    submittedAt: row.submitted_at,
+    userAgentOrMeta: row.user_agent_or_meta ?? null,
+  };
+}
+
+async function allocateUniqueSlug(db: DbAdapter, requested?: string): Promise<string> {
+  if (requested && requested.trim()) {
+    return requested.trim().toLowerCase();
+  }
+  for (let i = 0; i < 10; i++) {
+    const candidate = generateRandomSlug(8);
+    const exists = await db.queryOne<{ id: string }>(
+      'SELECT id FROM surveys WHERE slug = ?',
+      [candidate]
+    );
+    if (!exists) return candidate;
+  }
+  return `${generateRandomSlug(6)}-${Date.now().toString(36).slice(-4)}`;
+}
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __kikuformApp: express.Express | undefined;
+}
+
+export function createApiApp(): express.Express {
+  if (globalThis.__kikuformApp) return globalThis.__kikuformApp;
+
+  const app = express();
+  app.use(express.json({ limit: '45mb' }));
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (
+        err &&
+        typeof err === 'object' &&
+        'type' in err &&
+        (err as { type?: string }).type === 'entity.too.large'
+      ) {
+        res.status(413).json({
+          error: '送信データのサイズが大きすぎます。1ファイル最大25MB以内で再度お試しください。',
+        });
+        return;
+      }
+      next(err);
+    }
+  );
+
+  // Ensure DB & initial migrations run on every cold-start invocation
+  app.use('/api', async (_req, res, next) => {
+    try {
+      const db = await getDb();
+      await ensureBootstrapped(db);
+      next();
+    } catch (err) {
+      console.error('Database bootstrap failed:', err);
+      res.status(500).json({ error: 'データベース初期化エラーが発生しました。' });
+    }
+  });
+
+  const requireAdmin: express.RequestHandler = async (req, res, next) => {
+    try {
+      const db = await getDb();
+      const auth = await getAuthState(db, req);
+      if (!auth.authenticated || !auth.adminUser) {
+        res.status(401).json({ error: '管理者認証が必要です。' });
+        return;
+      }
+      (req as express.Request & { adminUser?: AuthenticatedAdmin }).adminUser = auth.adminUser;
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  // Auth routes
+  app.get('/api/auth/status', async (req, res) => {
+    const db = await getDb();
+    const auth = await getAuthState(db, req);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      configured: auth.configured,
+      authenticated: auth.authenticated,
+      authMode: auth.authMode,
+      userEmail: auth.userEmail,
+      userRole: auth.userRole,
+      displayName: auth.displayName,
+      initialEmail: auth.initialEmail,
+      storageMode: auth.storageMode,
+      storageWarning: auth.storageWarning,
+    });
+  });
+
+  app.post('/api/auth/setup', async (req, res) => {
+    const db = await getDb();
+    const auth = await getAuthState(db, req);
+    if (auth.configured) {
+      res.status(409).json({ error: '管理者アカウントは既に設定済みです。' });
+      return;
+    }
+
+    const emailRaw =
+      typeof req.body?.email === 'string' && req.body.email.trim()
+        ? req.body.email.trim().toLowerCase()
+        : INITIAL_ADMIN_EMAIL;
+    if (!STRICT_EMAIL_RE.test(emailRaw)) {
+      res.status(400).json({ error: '有効なメールアドレスを入力してください。' });
+      return;
+    }
+
+    const displayName =
+      typeof req.body?.displayName === 'string' && req.body.displayName.trim()
+        ? sanitizeHeaderLine(req.body.displayName).slice(0, 80)
+        : INITIAL_ADMIN_NAME;
+
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (password.length < 8 || password.length > 128) {
+      res.status(400).json({ error: 'パスワードは8〜128文字で入力してください。' });
+      return;
+    }
+
+    const hashed = hashPasswordScrypt(password);
+    const now = new Date().toISOString();
+    const userId = crypto.randomUUID();
+
+    const result = await db.execute(
+      `INSERT INTO admin_users (id, email, display_name, password_hash, role, is_active, created_at, updated_at, last_login_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (email) DO NOTHING`,
+      [userId, emailRaw, displayName, hashed, 'owner', 1, now, now, now]
+    );
+    if (!result.changes) {
+      res.status(409).json({ error: '管理者アカウントは既に設定済みです。' });
+      return;
+    }
+
+    await db.execute(
+      `INSERT INTO admin_config (key, value, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT (key) DO NOTHING`,
+      ['admin_password_hash', hashed, now]
+    );
+
+    const token = signAdminToken(auth.sessionSecret, {
+      id: userId,
+      email: emailRaw,
+      role: 'owner',
+    });
+    res.status(201).json({ token, authMode: 'claimed', userEmail: emailRaw, userRole: 'owner' });
+  });
+
+  app.post('/api/auth/login', async (req, res) => {
+    const db = await getDb();
+    const auth = await getAuthState(db, req);
+    if (!auth.configured) {
+      res.status(400).json({ error: '先に管理者アカウントの初期設定を行ってください。' });
+      return;
+    }
+    if (auth.authMode === 'cf-access' && auth.adminUser) {
+      const token = signAdminToken(auth.sessionSecret, {
+        id: auth.adminUser.id,
+        email: auth.adminUser.email,
+        role: auth.adminUser.role,
+      });
+      res.json({
+        token,
+        authMode: 'cf-access',
+        userEmail: auth.adminUser.email,
+        userRole: auth.adminUser.role,
+      });
+      return;
+    }
+
+    const email =
+      typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!email || !STRICT_EMAIL_RE.test(email)) {
+      res.status(400).json({ error: '有効なメールアドレスを入力してください。' });
+      return;
+    }
+    if (!password) {
+      res.status(400).json({ error: 'パスワードを入力してください。' });
+      return;
+    }
+
+    const userRow = await db.queryOne<AdminUserRow>(
+      'SELECT * FROM admin_users WHERE email = ?',
+      [email]
+    );
+
+    let valid = false;
+    if (userRow) {
+      const isActive = Number(userRow.is_active) === 1 || userRow.is_active === true;
+      if (!isActive) {
+        res.status(403).json({ error: 'このアカウントは現在無効化されています。' });
+        return;
+      }
+      valid = verifyPasswordScrypt(password, userRow.password_hash);
+      if (!valid && email === INITIAL_ADMIN_EMAIL && auth.envPass) {
+        const overridden = await db.queryOne<{ value: string }>(
+          'SELECT value FROM admin_config WHERE key = ?',
+          ['initial_admin_password_overridden']
+        );
+        if (!overridden?.value && timingSafeCompareText(password, auth.envPass)) {
+          valid = true;
+          const syncedHash = hashPasswordScrypt(auth.envPass);
+          await db.execute(
+            'UPDATE admin_users SET password_hash = ?, updated_at = ? WHERE id = ?',
+            [syncedHash, new Date().toISOString(), userRow.id]
+          );
+        }
+      }
+      if (valid) {
+        await db.execute('UPDATE admin_users SET last_login_at = ? WHERE id = ?', [
+          new Date().toISOString(),
+          userRow.id,
+        ]);
+        const token = signAdminToken(auth.sessionSecret, {
+          id: userRow.id,
+          email: userRow.email,
+          role: userRow.role === 'owner' ? 'owner' : 'admin',
+        });
+        res.json({
+          token,
+          authMode: auth.authMode,
+          userEmail: userRow.email,
+          userRole: userRow.role,
+        });
+        return;
+      }
+    } else if (email === INITIAL_ADMIN_EMAIL && auth.envPass && timingSafeCompareText(password, auth.envPass)) {
+      const now = new Date().toISOString();
+      const userId = crypto.randomUUID();
+      await db.execute(
+        `INSERT INTO admin_users (id, email, display_name, password_hash, role, is_active, created_at, updated_at, last_login_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (email) DO NOTHING`,
+        [
+          userId,
+          INITIAL_ADMIN_EMAIL,
+          INITIAL_ADMIN_NAME,
+          hashPasswordScrypt(auth.envPass),
+          'owner',
+          1,
+          now,
+          now,
+          now,
+        ]
+      );
+      const token = signAdminToken(auth.sessionSecret, {
+        id: userId,
+        email: INITIAL_ADMIN_EMAIL,
+        role: 'owner',
+      });
+      res.json({
+        token,
+        authMode: auth.authMode,
+        userEmail: INITIAL_ADMIN_EMAIL,
+        userRole: 'owner',
+      });
+      return;
+    }
+
+    res.status(401).json({ error: 'メールアドレスまたはパスワードが正しくありません。' });
+  });
+
+  // Public Respondent Routes (strictly permalink-only)
+  app.get('/api/s/:slug', async (req, res) => {
+    const db = await getDb();
+    const slug = String(req.params.slug ?? '').trim().toLowerCase();
+    const row = await db.queryOne<SurveyRow>(
+      `SELECT id, slug, title, description, questions_json, status, closes_at, created_at, updated_at
+       FROM surveys WHERE slug = ?`,
+      [slug]
+    );
+
+    if (!row) {
+      res.status(404).json({ error: '指定されたアンケートが見つかりませんでした。' });
+      return;
+    }
+
+    const mapped = mapSurveyRow(row);
+    const expired = isSurveyExpired(mapped.closesAt);
+    let reason: 'ok' | 'draft' | 'closed' | 'expired' = 'ok';
+    if (mapped.status === 'draft') reason = 'draft';
+    else if (mapped.status === 'closed') reason = 'closed';
+    else if (expired) reason = 'expired';
+
+    res.json({
+      available: reason === 'ok',
+      reason,
+      survey: {
+        id: mapped.id,
+        slug: mapped.slug,
+        title: mapped.title,
+        description: mapped.description,
+        status: mapped.status,
+        closesAt: mapped.closesAt,
+        sections: reason === 'ok' ? mapped.sections ?? [] : [],
+        questions: reason === 'ok' ? mapped.questions : [],
+      },
+    });
+  });
+
+  app.post('/api/s/:slug/responses', async (req, res) => {
+    const db = await getDb();
+    const slug = String(req.params.slug ?? '').trim().toLowerCase();
+    const row = await db.queryOne<SurveyRow>(
+      `SELECT id, slug, title, description, questions_json, status, closes_at, created_at, updated_at
+       FROM surveys WHERE slug = ?`,
+      [slug]
+    );
+
+    if (!row) {
+      res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
+      return;
+    }
+
+    const survey = mapSurveyRow(row);
+    if (survey.status !== 'published') {
+      res.status(403).json({ error: 'このアンケートは現在回答を受け付けていません。' });
+      return;
+    }
+    if (isSurveyExpired(survey.closesAt)) {
+      res.status(403).json({ error: 'このアンケートの回答期限は終了しました。' });
+      return;
+    }
+
+    const validation = validateSubmittedAnswers(survey.questions, req.body?.answers, survey.sections);
+    if (!validation.valid) {
+      res.status(400).json({
+        error: '未入力の必須項目、または不正な回答があります。',
+        fieldErrors: validation.fieldErrors,
+      });
+      return;
+    }
+
+    const responseId = crypto.randomUUID();
+    const submittedAt = new Date().toISOString();
+    const ua = (req.header('User-Agent') ?? '').slice(0, 240);
+
+    await db.execute(
+      `INSERT INTO responses (id, survey_id, answers_json, submitted_at, user_agent_or_meta)
+       VALUES (?, ?, ?, ?, ?)`,
+      [responseId, survey.id, JSON.stringify(validation.answers), submittedAt, ua || null]
+    );
+
+    const emailPromise = dispatchSurveyNotificationEmail(
+      db,
+      survey,
+      responseId,
+      submittedAt,
+      validation.answers
+    ).catch(async (err) => {
+      const msg = formatSmtpErrorMessage(err);
+      await saveSmtpLastError(db, msg).catch(() => undefined);
+      console.warn(`Survey email notification deferred/failed for ${survey.id}: ${msg}`);
+    });
+
+    // In serverless runtimes (e.g. Vercel), wait for SMTP dispatch before finishing response
+    if (process.env.VERCEL === '1') {
+      await Promise.race([
+        emailPromise,
+        new Promise((resolve) => setTimeout(resolve, 8000)),
+      ]);
+    } else {
+      void emailPromise;
+    }
+
+    res.status(201).json({ id: responseId, surveyId: survey.id, submittedAt });
+  });
+
+  // Admin User Management Routes
+  app.get('/api/admin/users', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const rows = await db.queryAll<AdminUserRow>(
+      'SELECT * FROM admin_users ORDER BY CASE WHEN role = ? THEN 0 ELSE 1 END, created_at ASC',
+      ['owner']
+    );
+    const current = (req as express.Request & { adminUser?: AuthenticatedAdmin }).adminUser;
+    res.json({
+      users: rows.map(mapAdminUserRow),
+      currentUserId: current?.id ?? null,
+      currentUserEmail: current?.email ?? null,
+    });
+  });
+
+  app.post('/api/admin/users', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const displayName =
+      typeof req.body?.displayName === 'string' && req.body.displayName.trim()
+        ? sanitizeHeaderLine(req.body.displayName).slice(0, 80)
+        : email;
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const requestedRole: AdminUserRole = req.body?.role === 'owner' ? 'owner' : 'admin';
+
+    if (!email || !STRICT_EMAIL_RE.test(email)) {
+      res.status(400).json({ error: '有効なメールアドレスを入力してください。' });
+      return;
+    }
+    if (password.length < 8 || password.length > 128) {
+      res.status(400).json({ error: 'パスワードは8〜128文字で入力してください。' });
+      return;
+    }
+    if (requestedRole === 'owner' && caller.role !== 'owner') {
+      res.status(403).json({ error: 'オーナー権限ユーザーの追加はオーナーのみ実行できます。' });
+      return;
+    }
+
+    const existing = await db.queryOne<{ id: string }>(
+      'SELECT id FROM admin_users WHERE email = ?',
+      [email]
+    );
+    if (existing) {
+      res.status(409).json({ error: 'このメールアドレスは既に登録されています。' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const id = crypto.randomUUID();
+    const passwordHash = hashPasswordScrypt(password);
+
+    await db.execute(
+      `INSERT INTO admin_users (id, email, display_name, password_hash, role, is_active, created_at, updated_at, last_login_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, email, displayName, passwordHash, requestedRole, 1, now, now, null]
+    );
+
+    const created = await db.queryOne<AdminUserRow>('SELECT * FROM admin_users WHERE id = ?', [id]);
+    res.status(201).json({ user: mapAdminUserRow(created!) });
+  });
+
+  app.patch('/api/admin/users/:id', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const targetId = String(req.params.id ?? '');
+    const target = await db.queryOne<AdminUserRow>('SELECT * FROM admin_users WHERE id = ?', [
+      targetId,
+    ]);
+    if (!target) {
+      res.status(404).json({ error: '対象ユーザーが見つかりませんでした。' });
+      return;
+    }
+
+    const targetIsSelf = caller.id === target.id || caller.email === target.email;
+    const isAdminEditingOwner = target.role === 'owner' && caller.role !== 'owner';
+    if (isAdminEditingOwner) {
+      res.status(403).json({ error: 'オーナーアカウントはオーナーのみ変更できます。' });
+      return;
+    }
+
+    let nextDisplayName = target.display_name;
+    if (typeof req.body?.displayName === 'string') {
+      const cleaned = sanitizeHeaderLine(req.body.displayName).slice(0, 80);
+      if (!cleaned) {
+        res.status(400).json({ error: '表示名を入力してください。' });
+        return;
+      }
+      nextDisplayName = cleaned;
+    }
+
+    let nextRole: AdminUserRole = target.role === 'owner' ? 'owner' : 'admin';
+    if (req.body?.role === 'owner' || req.body?.role === 'admin') {
+      if (req.body.role === 'owner' && caller.role !== 'owner') {
+        res.status(403).json({ error: 'オーナー権限の付与はオーナーのみ実行できます。' });
+        return;
+      }
+      nextRole = req.body.role;
+    }
+
+    let nextIsActive = Number(target.is_active) === 1 || target.is_active === true;
+    if (typeof req.body?.isActive === 'boolean') {
+      if (targetIsSelf && !req.body.isActive) {
+        res.status(400).json({ error: '現在ログイン中の自分自身のアカウントは無効化できません。' });
+        return;
+      }
+      nextIsActive = req.body.isActive;
+    }
+
+    if (target.role === 'owner' && (nextRole !== 'owner' || !nextIsActive)) {
+      const activeOwnersRow = await db.queryOne<{ count: number | string }>(
+        'SELECT COUNT(*) AS count FROM admin_users WHERE role = ? AND is_active = 1 AND id != ?',
+        ['owner', target.id]
+      );
+      if (Number(activeOwnersRow?.count ?? 0) === 0) {
+        res.status(400).json({ error: '最後の有効なオーナーアカウントは停止または権限変更できません。' });
+        return;
+      }
+    }
+
+    let nextHash = target.password_hash;
+    let passwordChanged = false;
+    if (typeof req.body?.password === 'string' && req.body.password.length > 0) {
+      if (req.body.password.length < 8 || req.body.password.length > 128) {
+        res.status(400).json({ error: 'パスワードは8〜128文字で入力してください。' });
+        return;
+      }
+      nextHash = hashPasswordScrypt(req.body.password);
+      passwordChanged = true;
+    }
+
+    const now = new Date().toISOString();
+    await db.execute(
+      `UPDATE admin_users
+       SET display_name = ?, role = ?, is_active = ?, password_hash = ?, updated_at = ?
+       WHERE id = ?`,
+      [nextDisplayName, nextRole, nextIsActive ? 1 : 0, nextHash, now, target.id]
+    );
+
+    if (passwordChanged && target.email === INITIAL_ADMIN_EMAIL) {
+      await db.execute(
+        `INSERT INTO admin_config (key, value, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        ['initial_admin_password_overridden', '1', now]
+      );
+    }
+
+    const updated = await db.queryOne<AdminUserRow>('SELECT * FROM admin_users WHERE id = ?', [
+      target.id,
+    ]);
+    res.json({ user: mapAdminUserRow(updated!) });
+  });
+
+  app.delete('/api/admin/users/:id', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const targetId = String(req.params.id ?? '');
+    const target = await db.queryOne<AdminUserRow>('SELECT * FROM admin_users WHERE id = ?', [
+      targetId,
+    ]);
+    if (!target) {
+      res.status(404).json({ error: '対象ユーザーが見つかりませんでした。' });
+      return;
+    }
+    if (caller.id === target.id || caller.email === target.email) {
+      res.status(400).json({ error: '現在ログイン中の自分自身のアカウントは削除できません。' });
+      return;
+    }
+    if (target.role === 'owner') {
+      if (caller.role !== 'owner') {
+        res.status(403).json({ error: 'オーナーアカウントはオーナーのみ削除できます。' });
+        return;
+      }
+      const otherOwners = await db.queryOne<{ count: number | string }>(
+        'SELECT COUNT(*) AS count FROM admin_users WHERE role = ? AND is_active = 1 AND id != ?',
+        ['owner', target.id]
+      );
+      if (Number(otherOwners?.count ?? 0) === 0) {
+        res.status(400).json({ error: '最後のオーナーアカウントは削除できません。' });
+        return;
+      }
+    }
+
+    await db.execute('DELETE FROM admin_users WHERE id = ?', [target.id]);
+    res.json({ deleted: true });
+  });
+
+  // Admin SMTP configuration routes (credentials stored encrypted with AES-256-GCM; never returned)
+  app.get('/api/admin/smtp', requireAdmin, async (_req, res) => {
+    const db = await getDb();
+    const sessionSecret = await resolveSessionSecret(db);
+    const cfg = await loadStoredSmtpConfig(db);
+    res.json({ settings: await toSmtpSettingsView(db, sessionSecret, cfg) });
+  });
+
+  app.put('/api/admin/smtp', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const sessionSecret = await resolveSessionSecret(db);
+    const existing = await loadStoredSmtpConfig(db);
+    const check = validateSmtpPayload(
+      sessionSecret,
+      req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {},
+      existing,
+      false
+    );
+    if (!check.valid || !check.config) {
+      res.status(400).json({ error: check.error || 'SMTP設定が不正です。' });
+      return;
+    }
+
+    if (check.config.enabled) {
+      try {
+        const transporter = buildNodemailerTransport(sessionSecret, check.config);
+        await transporter.verify();
+      } catch (err) {
+        res.status(400).json({ error: formatSmtpErrorMessage(err) });
+        return;
+      }
+    }
+
+    const now = check.config.updatedAt || new Date().toISOString();
+    await db.execute(
+      `INSERT INTO admin_config (key, value, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      ['smtp_config', JSON.stringify(check.config), now]
+    );
+    await clearSmtpLastError(db);
+
+    res.json({ settings: await toSmtpSettingsView(db, sessionSecret, check.config) });
+  });
+
+  app.post('/api/admin/smtp/test', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const sessionSecret = await resolveSessionSecret(db);
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const testRecipientRaw =
+      typeof body.testRecipient === 'string' ? body.testRecipient.trim().toLowerCase() : '';
+    if (!testRecipientRaw || !STRICT_EMAIL_RE.test(testRecipientRaw)) {
+      res.status(400).json({ error: '有効なテスト送信先メールアドレスを入力してください。' });
+      return;
+    }
+
+    const existing = await loadStoredSmtpConfig(db);
+    const check = validateSmtpPayload(sessionSecret, body, existing, true);
+    if (!check.valid || !check.config) {
+      res.status(400).json({ error: check.error || 'SMTP設定が不正です。' });
+      return;
+    }
+
+    try {
+      const transporter = buildNodemailerTransport(sessionSecret, check.config);
+      const fromHeader = check.config.fromName
+        ? `"${sanitizeHeaderLine(check.config.fromName).replace(/"/g, '')}" <${check.config.fromEmail}>`
+        : check.config.fromEmail;
+      const nowJa = new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', hour12: false });
+      const info = await transporter.sendMail({
+        from: fromHeader,
+        to: testRecipientRaw,
+        subject: '【テスト送信】関原賢樹　統計システム SMTP連携確認',
+        text: [
+          'このメールは「関原賢樹　統計システム」のSMTP設定テスト送信です。',
+          '',
+          `送信日時: ${nowJa}`,
+          `SMTPホスト: ${check.config.host}:${check.config.port}`,
+          `暗号化方式: ${check.config.security.toUpperCase()}`,
+          '',
+          '回答受信時にはこの形式でプレーンテキスト本文と添付ファイルが送信されます。',
+        ].join('\r\n'),
+      });
+      await clearSmtpLastError(db);
+      res.json({ sent: true, recipient: testRecipientRaw, messageId: info.messageId });
+    } catch (err) {
+      const msg = formatSmtpErrorMessage(err);
+      res.status(502).json({ error: `SMTPテスト送信に失敗しました: ${msg}` });
+    }
+  });
+
+  // Admin Survey CRUD routes
+  app.get('/api/admin/surveys/check-slug', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const rawSlug = String(req.query.slug ?? '');
+    const excludeId = String(req.query.excludeId ?? '');
+    const fmt = validateSlugFormat(rawSlug);
+    if (!fmt.valid) {
+      res.json({ valid: false, available: false, normalized: fmt.normalized, reason: fmt.reason });
+      return;
+    }
+    const existing = await db.queryOne<{ id: string }>(
+      'SELECT id FROM surveys WHERE slug = ?',
+      [fmt.normalized]
+    );
+    const available = !existing || (excludeId !== '' && existing.id === excludeId);
+    res.json({
+      valid: true,
+      available,
+      normalized: fmt.normalized,
+      reason: available ? undefined : 'このパーマリンクは別のアンケートで既に使用されています。',
+    });
+  });
+
+  app.get('/api/admin/surveys', requireAdmin, async (_req, res) => {
+    const db = await getDb();
+    const rows = await db.queryAll<SurveyRow>(
+      `SELECT s.*, COUNT(r.id) AS response_count
+       FROM surveys s
+       LEFT JOIN responses r ON r.survey_id = s.id
+       GROUP BY s.id
+       ORDER BY s.updated_at DESC`
+    );
+    res.json({ surveys: rows.map(mapSurveyRow) });
+  });
+
+  app.get('/api/admin/surveys/:id', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const row = await db.queryOne<SurveyRow>(
+      `SELECT s.*, COUNT(r.id) AS response_count
+       FROM surveys s
+       LEFT JOIN responses r ON r.survey_id = s.id
+       WHERE s.id = ?
+       GROUP BY s.id`,
+      [req.params.id]
+    );
+    if (!row) {
+      res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
+      return;
+    }
+    res.json({ survey: mapSurveyRow(row) });
+  });
+
+  app.post('/api/admin/surveys', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+    if (!title) {
+      res.status(400).json({ error: 'アンケートタイトルを入力してください。' });
+      return;
+    }
+    const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
+    const status: SurveyStatus =
+      req.body?.status === 'published' || req.body?.status === 'closed' || req.body?.status === 'draft'
+        ? req.body.status
+        : 'published';
+
+    let closesAt: string | null = null;
+    if (typeof req.body?.closesAt === 'string' && req.body.closesAt.trim()) {
+      const parsedClose = new Date(req.body.closesAt);
+      if (Number.isNaN(parsedClose.getTime())) {
+        res.status(400).json({ error: '回答締め切り日時の形式が正しくありません。' });
+        return;
+      }
+      closesAt = parsedClose.toISOString();
+    }
+
+    const sections = validateSurveySections(req.body?.sections);
+    const qCheck = validateSurveyQuestions(req.body?.questions, sections);
+    if (!qCheck.valid) {
+      res.status(400).json({ error: qCheck.error });
+      return;
+    }
+    const notifCheck = validateSurveyNotification(req.body?.notification);
+    if (!notifCheck.valid) {
+      res.status(400).json({ error: notifCheck.error });
+      return;
+    }
+
+    const requestedSlug = typeof req.body?.slug === 'string' ? req.body.slug : '';
+    let finalSlug = '';
+    if (requestedSlug.trim()) {
+      const fmt = validateSlugFormat(requestedSlug);
+      if (!fmt.valid) {
+        res.status(400).json({ error: fmt.reason });
+        return;
+      }
+      const dup = await db.queryOne<{ id: string }>(
+        'SELECT id FROM surveys WHERE slug = ?',
+        [fmt.normalized]
+      );
+      if (dup) {
+        res.status(409).json({ error: 'このパーマリンクは既に使用されています。' });
+        return;
+      }
+      finalSlug = fmt.normalized;
+    } else {
+      finalSlug = await allocateUniqueSlug(db);
+    }
+
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+
+    try {
+      await db.execute(
+        `INSERT INTO surveys (id, slug, title, description, questions_json, status, closes_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          id,
+          finalSlug,
+          title,
+          description,
+          serializeSurveyPayload(qCheck.sanitized, sections, notifCheck.notification),
+          status,
+          closesAt,
+          now,
+          now,
+        ]
+      );
+
+      const created = await db.queryOne<SurveyRow>(
+        `SELECT s.*, 0 AS response_count FROM surveys s WHERE s.id = ?`,
+        [id]
+      );
+      res.status(201).json({ survey: mapSurveyRow(created!) });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      if (message.includes('UNIQUE') || message.includes('unique constraint')) {
+        res.status(409).json({ error: 'このパーマリンクは既に使用されています。' });
+        return;
+      }
+      console.error('Failed to create survey:', err);
+      res.status(500).json({ error: 'データベースへの保存に失敗しました。' });
+    }
+  });
+
+  app.put('/api/admin/surveys/:id', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const surveyId = String(req.params.id ?? '');
+    const existing = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [surveyId]);
+    if (!existing) {
+      res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
+      return;
+    }
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+    if (!title) {
+      res.status(400).json({ error: 'アンケートタイトルを入力してください。' });
+      return;
+    }
+    const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
+    const status: SurveyStatus =
+      req.body?.status === 'published' || req.body?.status === 'closed' || req.body?.status === 'draft'
+        ? req.body.status
+        : existing.status;
+
+    let closesAt: string | null = null;
+    if (typeof req.body?.closesAt === 'string' && req.body.closesAt.trim()) {
+      const parsedClose = new Date(req.body.closesAt);
+      if (Number.isNaN(parsedClose.getTime())) {
+        res.status(400).json({ error: '回答締め切り日時の形式が正しくありません。' });
+        return;
+      }
+      closesAt = parsedClose.toISOString();
+    }
+
+    const sections = validateSurveySections(req.body?.sections);
+    const qCheck = validateSurveyQuestions(req.body?.questions, sections);
+    if (!qCheck.valid) {
+      res.status(400).json({ error: qCheck.error });
+      return;
+    }
+    const notifCheck = validateSurveyNotification(req.body?.notification);
+    if (!notifCheck.valid) {
+      res.status(400).json({ error: notifCheck.error });
+      return;
+    }
+
+    let nextSlug = existing.slug;
+    if (typeof req.body?.slug === 'string') {
+      const fmt = validateSlugFormat(req.body.slug);
+      if (!fmt.valid) {
+        res.status(400).json({ error: fmt.reason });
+        return;
+      }
+      if (fmt.normalized !== existing.slug) {
+        const dup = await db.queryOne<{ id: string }>(
+          'SELECT id FROM surveys WHERE slug = ? AND id != ?',
+          [fmt.normalized, surveyId]
+        );
+        if (dup) {
+          res.status(409).json({ error: 'このパーマリンクは既に使用されています。' });
+          return;
+        }
+        nextSlug = fmt.normalized;
+      }
+    }
+
+    const now = new Date().toISOString();
+    try {
+      await db.execute(
+        `UPDATE surveys
+         SET slug = ?, title = ?, description = ?, questions_json = ?, status = ?, closes_at = ?, updated_at = ?
+         WHERE id = ?`,
+        [
+          nextSlug,
+          title,
+          description,
+          serializeSurveyPayload(qCheck.sanitized, sections, notifCheck.notification),
+          status,
+          closesAt,
+          now,
+          surveyId,
+        ]
+      );
+
+      const updated = await db.queryOne<SurveyRow>(
+        `SELECT s.*, COUNT(r.id) AS response_count
+         FROM surveys s LEFT JOIN responses r ON r.survey_id = s.id
+         WHERE s.id = ? GROUP BY s.id`,
+        [surveyId]
+      );
+      res.json({ survey: mapSurveyRow(updated!) });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      if (message.includes('UNIQUE') || message.includes('unique constraint')) {
+        res.status(409).json({ error: 'このパーマリンクは既に使用されています。' });
+        return;
+      }
+      console.error('Failed to update survey:', err);
+      res.status(500).json({ error: 'データベースの更新中にエラーが発生しました。' });
+    }
+  });
+
+  app.patch('/api/admin/surveys/:id/status', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const status = req.body?.status;
+    if (status !== 'draft' && status !== 'published' && status !== 'closed') {
+      res.status(400).json({ error: 'ステータス値が不正です。' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const info = await db.execute('UPDATE surveys SET status = ?, updated_at = ? WHERE id = ?', [
+      status,
+      now,
+      req.params.id,
+    ]);
+    if (!info.changes) {
+      res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
+      return;
+    }
+    res.json({ id: req.params.id, status, updatedAt: now });
+  });
+
+  app.delete('/api/admin/surveys/:id', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const info = await db.execute('DELETE FROM surveys WHERE id = ?', [req.params.id]);
+    if (!info.changes) {
+      res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
+      return;
+    }
+    res.json({ deleted: true });
+  });
+
+  app.get('/api/admin/surveys/:id/responses', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const surveyRow = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [
+      req.params.id,
+    ]);
+    if (!surveyRow) {
+      res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
+      return;
+    }
+    const rows = await db.queryAll<ResponseRow>(
+      'SELECT * FROM responses WHERE survey_id = ? ORDER BY submitted_at DESC',
+      [req.params.id]
+    );
+    const survey = mapSurveyRow({ ...surveyRow, response_count: rows.length });
+    const responses = rows.map(mapResponseRow);
+    const questions = buildSurveyAnalytics(survey, responses);
+    const dailyTrend = buildDailyTrend(responses);
+    res.json({
+      survey,
+      totalResponses: responses.length,
+      lastSubmittedAt: responses[0]?.submittedAt ?? null,
+      dailyTrend,
+      questions,
+      responses,
+    });
+  });
+
+  app.get('/api/admin/surveys/:id/export.csv', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const surveyRow = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [
+      req.params.id,
+    ]);
+    if (!surveyRow) {
+      res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
+      return;
+    }
+    const rows = await db.queryAll<ResponseRow>(
+      'SELECT * FROM responses WHERE survey_id = ? ORDER BY submitted_at DESC',
+      [req.params.id]
+    );
+    const survey = mapSurveyRow(surveyRow);
+    const responses = rows.map(mapResponseRow);
+    const csv = buildSurveyCsv(survey, responses);
+    const safeFilename = survey.slug.replace(/[^a-z0-9-_]/gi, '_') || 'survey';
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}-responses.csv"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(csv);
+  });
+
+  app.get('/api/admin/surveys/:id/export.xlsx', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const surveyRow = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [
+      req.params.id,
+    ]);
+    if (!surveyRow) {
+      res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
+      return;
+    }
+    const rows = await db.queryAll<ResponseRow>(
+      'SELECT * FROM responses WHERE survey_id = ? ORDER BY submitted_at DESC',
+      [req.params.id]
+    );
+    const survey = mapSurveyRow(surveyRow);
+    const responses = rows.map(mapResponseRow);
+    const xlsxBytes = buildSurveyXlsx(survey, responses);
+    const safeFilename = survey.slug.replace(/[^a-z0-9-_]/gi, '_') || 'survey';
+
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}-report.xlsx"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(Buffer.from(xlsxBytes));
+  });
+
+  globalThis.__kikuformApp = app;
+  return app;
+}

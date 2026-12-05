@@ -19,6 +19,8 @@ import {
 } from '../src/lib/surveyUtils';
 import { buildSurveyXlsx } from '../src/lib/xlsxExport';
 import type {
+  AdminUserRole,
+  AdminUserView,
   AnswerValue,
   SmtpSecurityMode,
   SmtpSettingsView,
@@ -83,6 +85,20 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
             updated_at TEXT NOT NULL
           )`
         ),
+        db.prepare(
+          `CREATE TABLE IF NOT EXISTS admin_users (
+            id TEXT PRIMARY KEY,
+            email TEXT NOT NULL UNIQUE,
+            display_name TEXT NOT NULL DEFAULT '',
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('owner', 'admin')),
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            last_login_at TEXT
+          )`
+        ),
+        db.prepare('CREATE INDEX IF NOT EXISTS idx_admin_users_email ON admin_users(email)'),
       ])
       .then(() => undefined)
       .catch((err) => {
@@ -133,8 +149,42 @@ interface ResponseRow {
   user_agent_or_meta: string | null;
 }
 
+interface AdminUserRow {
+  id: string;
+  email: string;
+  display_name: string;
+  password_hash: string;
+  role: AdminUserRole;
+  is_active: number;
+  created_at: string;
+  updated_at: string;
+  last_login_at: string | null;
+}
+
+interface AuthenticatedWorkerAdmin {
+  id: string;
+  email: string;
+  displayName: string;
+  role: AdminUserRole;
+}
+
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
+const INITIAL_ADMIN_EMAIL = 'sekihara@sekihara-k.jp';
+const INITIAL_ADMIN_NAME = '関原 賢樹';
 const encoder = new TextEncoder();
+
+function mapAdminUserRow(row: AdminUserRow): AdminUserView {
+  return {
+    id: row.id,
+    email: row.email,
+    displayName: row.display_name || row.email,
+    role: row.role === 'owner' ? 'owner' : 'admin',
+    isActive: Number(row.is_active) === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    lastLoginAt: row.last_login_at ?? null,
+  };
+}
 
 function json(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(data), {
@@ -225,9 +275,15 @@ async function getSessionSecret(env: Env): Promise<string> {
   return row?.value ?? generated;
 }
 
-async function signAdminToken(secret: string): Promise<string> {
+async function signAdminToken(
+  secret: string,
+  user: { id: string; email: string; role: AdminUserRole }
+): Promise<string> {
   const payload = JSON.stringify({
     role: 'admin',
+    sub: user.id,
+    email: user.email,
+    userRole: user.role,
     iat: Date.now(),
     exp: Date.now() + TOKEN_TTL_MS,
   });
@@ -243,9 +299,12 @@ async function signAdminToken(secret: string): Promise<string> {
   return `${payloadB64}.${toBase64Url(new Uint8Array(sig))}`;
 }
 
-async function verifyAdminToken(token: string, secret: string): Promise<boolean> {
+async function verifyAdminToken(
+  token: string,
+  secret: string
+): Promise<{ sub?: string; email?: string; userRole?: AdminUserRole } | null> {
   const dot = token.indexOf('.');
-  if (dot <= 0) return false;
+  if (dot <= 0) return null;
   const payloadB64 = token.slice(0, dot);
   const sigB64 = token.slice(dot + 1);
   const key = await crypto.subtle.importKey(
@@ -262,45 +321,139 @@ async function verifyAdminToken(token: string, secret: string): Promise<boolean>
   try {
     actualSig = fromBase64Url(sigB64);
   } catch {
-    return false;
+    return null;
   }
-  if (!timingSafeEqualBytes(actualSig, expectedSig)) return false;
+  if (!timingSafeEqualBytes(actualSig, expectedSig)) return null;
   try {
     const decoded = JSON.parse(new TextDecoder().decode(fromBase64Url(payloadB64))) as {
       role?: string;
+      sub?: string;
+      email?: string;
+      userRole?: AdminUserRole;
       exp?: number;
     };
-    return decoded.role === 'admin' && typeof decoded.exp === 'number' && decoded.exp > Date.now();
+    if (decoded.role !== 'admin' || typeof decoded.exp !== 'number' || decoded.exp <= Date.now()) {
+      return null;
+    }
+    return {
+      sub: typeof decoded.sub === 'string' ? decoded.sub : undefined,
+      email: typeof decoded.email === 'string' ? decoded.email : undefined,
+      userRole: decoded.userRole === 'owner' ? 'owner' : 'admin',
+    };
   } catch {
-    return false;
+    return null;
   }
 }
 
-async function getAuthContext(request: Request, env: Env) {
-  const cfEmail = request.headers.get('Cf-Access-Authenticated-User-Email');
-  const envPass = env.ADMIN_PASSCODE?.trim();
+async function ensureWorkerInitialAdmin(env: Env): Promise<void> {
+  const countRow = await env.DB.prepare('SELECT COUNT(*) AS count FROM admin_users').first<{
+    count: number;
+  }>();
+  if (Number(countRow?.count ?? 0) > 0) return;
+
   const claimedRow = await env.DB.prepare('SELECT value FROM admin_config WHERE key = ?')
     .bind('admin_password_hash')
     .first<{ value: string }>();
+  const envPass = env.ADMIN_PASSCODE?.trim();
 
-  const authMode: 'env' | 'claimed' | 'cf-access' | 'unclaimed' = cfEmail
+  let passwordHash: string | null = null;
+  if (claimedRow?.value) {
+    passwordHash = claimedRow.value;
+  } else if (envPass) {
+    passwordHash = await hashPasswordPbkdf2(envPass);
+  }
+
+  if (!passwordHash) return;
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO admin_users (id, email, display_name, password_hash, role, is_active, created_at, updated_at, last_login_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      crypto.randomUUID(),
+      INITIAL_ADMIN_EMAIL,
+      INITIAL_ADMIN_NAME,
+      passwordHash,
+      'owner',
+      1,
+      now,
+      now,
+      null
+    )
+    .run();
+}
+
+async function getAuthContext(request: Request, env: Env) {
+  await ensureWorkerInitialAdmin(env);
+  const cfEmailRaw = request.headers.get('Cf-Access-Authenticated-User-Email')?.trim().toLowerCase();
+  const envPass = env.ADMIN_PASSCODE?.trim() ?? null;
+  const countRow = await env.DB.prepare(
+    'SELECT COUNT(*) AS count FROM admin_users WHERE is_active = 1'
+  ).first<{ count: number }>();
+  const activeUserCount = Number(countRow?.count ?? 0);
+
+  const authMode: 'env' | 'claimed' | 'cf-access' | 'unclaimed' = cfEmailRaw
     ? 'cf-access'
-    : envPass
-      ? 'env'
-      : claimedRow?.value
-        ? 'claimed'
+    : activeUserCount > 0
+      ? envPass
+        ? 'env'
+        : 'claimed'
+      : envPass
+        ? 'env'
         : 'unclaimed';
 
   let authenticated = false;
-  if (cfEmail) {
+  let adminUser: AuthenticatedWorkerAdmin | null = null;
+
+  if (cfEmailRaw) {
     authenticated = true;
+    const matched = await env.DB.prepare('SELECT * FROM admin_users WHERE email = ?')
+      .bind(cfEmailRaw)
+      .first<AdminUserRow>();
+    adminUser = matched
+      ? {
+          id: matched.id,
+          email: matched.email,
+          displayName: matched.display_name || matched.email,
+          role: matched.role === 'owner' ? 'owner' : 'admin',
+        }
+      : {
+          id: 'cf-access',
+          email: cfEmailRaw,
+          displayName: cfEmailRaw,
+          role: cfEmailRaw === INITIAL_ADMIN_EMAIL ? 'owner' : 'admin',
+        };
   } else {
     const authHeader = request.headers.get('Authorization') ?? '';
     if (authHeader.startsWith('Bearer ')) {
       const token = authHeader.slice(7).trim();
       if (token) {
         const secret = await getSessionSecret(env);
-        authenticated = await verifyAdminToken(token, secret);
+        const claims = await verifyAdminToken(token, secret);
+        if (claims) {
+          if (claims.sub && claims.sub !== 'legacy-env') {
+            const userRow = await env.DB.prepare('SELECT * FROM admin_users WHERE id = ?')
+              .bind(claims.sub)
+              .first<AdminUserRow>();
+            if (userRow && Number(userRow.is_active) === 1) {
+              authenticated = true;
+              adminUser = {
+                id: userRow.id,
+                email: userRow.email,
+                displayName: userRow.display_name || userRow.email,
+                role: userRow.role === 'owner' ? 'owner' : 'admin',
+              };
+            }
+          } else if (claims.email) {
+            authenticated = true;
+            adminUser = {
+              id: claims.sub || 'legacy-env',
+              email: claims.email,
+              displayName: claims.email,
+              role: claims.userRole || 'owner',
+            };
+          }
+        }
       }
     }
   }
@@ -309,9 +462,12 @@ async function getAuthContext(request: Request, env: Env) {
     configured: authMode !== 'unclaimed',
     authenticated,
     authMode,
-    userEmail: cfEmail ?? undefined,
-    claimedHash: claimedRow?.value ?? null,
-    envPass: envPass ?? null,
+    adminUser,
+    userEmail: adminUser?.email ?? cfEmailRaw ?? undefined,
+    userRole: adminUser?.role,
+    displayName: adminUser?.displayName,
+    initialEmail: INITIAL_ADMIN_EMAIL,
+    envPass,
   };
 }
 
@@ -857,67 +1013,134 @@ export default {
       // Auth Routes
       // -----------------------------------------------------------------------
       if (pathname === '/api/auth/status' && request.method === 'GET') {
-        const ctx = await getAuthContext(request, env);
+        const auth = await getAuthContext(request, env);
         return json({
-          configured: ctx.configured,
-          authenticated: ctx.authenticated,
-          authMode: ctx.authMode,
-          userEmail: ctx.userEmail,
+          configured: auth.configured,
+          authenticated: auth.authenticated,
+          authMode: auth.authMode,
+          userEmail: auth.userEmail,
+          userRole: auth.userRole,
+          displayName: auth.displayName,
+          initialEmail: auth.initialEmail,
+          storageMode: 'd1',
+          storageWarning: null,
         });
       }
 
       if (pathname === '/api/auth/setup' && request.method === 'POST') {
-        const ctx = await getAuthContext(request, env);
-        if (ctx.configured) {
-          return json({ error: '管理者パスワードは既に設定済みです。' }, 409);
+        const auth = await getAuthContext(request, env);
+        if (auth.configured) {
+          return json({ error: '管理者アカウントは既に設定済みです。' }, 409);
         }
         const body = await parseJsonBody(request);
+        const emailRaw =
+          typeof body?.email === 'string' && body.email.trim()
+            ? body.email.trim().toLowerCase()
+            : INITIAL_ADMIN_EMAIL;
+        if (!STRICT_EMAIL_RE.test(emailRaw)) {
+          return json({ error: '有効なメールアドレスを入力してください。' }, 400);
+        }
+        const displayName =
+          typeof body?.displayName === 'string' && body.displayName.trim()
+            ? sanitizeHeaderLine(body.displayName).slice(0, 80)
+            : INITIAL_ADMIN_NAME;
         const password = typeof body?.password === 'string' ? body.password : '';
         if (password.length < 8 || password.length > 128) {
           return json({ error: 'パスワードは8〜128文字で入力してください。' }, 400);
         }
         const hashed = await hashPasswordPbkdf2(password);
         const now = new Date().toISOString();
+        const userId = crypto.randomUUID();
         const result = await env.DB.prepare(
+          `INSERT OR IGNORE INTO admin_users (id, email, display_name, password_hash, role, is_active, created_at, updated_at, last_login_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+          .bind(userId, emailRaw, displayName, hashed, 'owner', 1, now, now, now)
+          .run();
+        if (!result.meta.changes) {
+          return json({ error: '管理者アカウントは既に設定済みです。' }, 409);
+        }
+        await env.DB.prepare(
           'INSERT OR IGNORE INTO admin_config (key, value, updated_at) VALUES (?, ?, ?)'
         )
           .bind('admin_password_hash', hashed, now)
           .run();
-        if (!result.meta.changes) {
-          return json({ error: '管理者パスワードは既に設定済みです。' }, 409);
-        }
         const secret = await getSessionSecret(env);
-        const token = await signAdminToken(secret);
-        return json({ token, authMode: 'claimed' }, 201);
+        const token = await signAdminToken(secret, { id: userId, email: emailRaw, role: 'owner' });
+        return json({ token, authMode: 'claimed', userEmail: emailRaw, userRole: 'owner' }, 201);
       }
 
       if (pathname === '/api/auth/login' && request.method === 'POST') {
-        const ctx = await getAuthContext(request, env);
-        if (!ctx.configured) {
-          return json({ error: '先に管理者パスワードを初期設定してください。' }, 400);
+        const auth = await getAuthContext(request, env);
+        if (!auth.configured) {
+          return json({ error: '先に管理者アカウントの初期設定を行ってください。' }, 400);
         }
-        if (ctx.authMode === 'cf-access') {
+        if (auth.authMode === 'cf-access' && auth.adminUser) {
           const secret = await getSessionSecret(env);
-          const token = await signAdminToken(secret);
-          return json({ token, authMode: 'cf-access' });
+          const token = await signAdminToken(secret, {
+            id: auth.adminUser.id,
+            email: auth.adminUser.email,
+            role: auth.adminUser.role,
+          });
+          return json({
+            token,
+            authMode: 'cf-access',
+            userEmail: auth.adminUser.email,
+            userRole: auth.adminUser.role,
+          });
         }
         const body = await parseJsonBody(request);
+        const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
         const password = typeof body?.password === 'string' ? body.password : '';
+        if (!email || !STRICT_EMAIL_RE.test(email)) {
+          return json({ error: '有効なメールアドレスを入力してください。' }, 400);
+        }
         if (!password) {
           return json({ error: 'パスワードを入力してください。' }, 400);
         }
-        let valid = false;
-        if (ctx.envPass) {
-          valid = timingSafeEqualBytes(encoder.encode(password), encoder.encode(ctx.envPass));
-        } else if (ctx.claimedHash) {
-          valid = await verifyPasswordPbkdf2(password, ctx.claimedHash);
+
+        const userRow = await env.DB.prepare('SELECT * FROM admin_users WHERE email = ?')
+          .bind(email)
+          .first<AdminUserRow>();
+        if (userRow) {
+          if (Number(userRow.is_active) !== 1) {
+            return json({ error: 'このアカウントは現在無効化されています。' }, 403);
+          }
+          let valid = await verifyPasswordPbkdf2(password, userRow.password_hash);
+          if (!valid && email === INITIAL_ADMIN_EMAIL && auth.envPass) {
+            const overridden = await env.DB.prepare('SELECT value FROM admin_config WHERE key = ?')
+              .bind('initial_admin_password_overridden')
+              .first<{ value: string }>();
+            if (
+              !overridden?.value &&
+              timingSafeEqualBytes(encoder.encode(password), encoder.encode(auth.envPass))
+            ) {
+              valid = true;
+              const syncedHash = await hashPasswordPbkdf2(auth.envPass);
+              await env.DB.prepare('UPDATE admin_users SET password_hash = ?, updated_at = ? WHERE id = ?')
+                .bind(syncedHash, new Date().toISOString(), userRow.id)
+                .run();
+            }
+          }
+          if (valid) {
+            await env.DB.prepare('UPDATE admin_users SET last_login_at = ? WHERE id = ?')
+              .bind(new Date().toISOString(), userRow.id)
+              .run();
+            const secret = await getSessionSecret(env);
+            const token = await signAdminToken(secret, {
+              id: userRow.id,
+              email: userRow.email,
+              role: userRow.role === 'owner' ? 'owner' : 'admin',
+            });
+            return json({
+              token,
+              authMode: auth.authMode,
+              userEmail: userRow.email,
+              userRole: userRow.role,
+            });
+          }
         }
-        if (!valid) {
-          return json({ error: 'パスワードが正しくありません。' }, 401);
-        }
-        const secret = await getSessionSecret(env);
-        const token = await signAdminToken(secret);
-        return json({ token, authMode: ctx.authMode });
+        return json({ error: 'メールアドレスまたはパスワードが正しくありません。' }, 401);
       }
 
       // -----------------------------------------------------------------------
@@ -1030,8 +1253,162 @@ export default {
       // -----------------------------------------------------------------------
       if (pathname.startsWith('/api/admin/')) {
         const auth = await getAuthContext(request, env);
-        if (!auth.authenticated) {
+        if (!auth.authenticated || !auth.adminUser) {
           return json({ error: '管理者認証が必要です。' }, 401);
+        }
+
+        if (pathname === '/api/admin/users' && request.method === 'GET') {
+          const { results } = await env.DB.prepare(
+            "SELECT * FROM admin_users ORDER BY CASE WHEN role = 'owner' THEN 0 ELSE 1 END, created_at ASC"
+          ).all<AdminUserRow>();
+          return json({
+            users: results.map(mapAdminUserRow),
+            currentUserId: auth.adminUser.id,
+            currentUserEmail: auth.adminUser.email,
+          });
+        }
+
+        if (pathname === '/api/admin/users' && request.method === 'POST') {
+          const body = await parseJsonBody(request);
+          if (!body) return json({ error: 'JSONボディが不正です。' }, 400);
+          const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+          const displayName =
+            typeof body.displayName === 'string' && body.displayName.trim()
+              ? sanitizeHeaderLine(body.displayName).slice(0, 80)
+              : email;
+          const password = typeof body.password === 'string' ? body.password : '';
+          const requestedRole: AdminUserRole = body.role === 'owner' ? 'owner' : 'admin';
+
+          if (!email || !STRICT_EMAIL_RE.test(email)) {
+            return json({ error: '有効なメールアドレスを入力してください。' }, 400);
+          }
+          if (password.length < 8 || password.length > 128) {
+            return json({ error: 'パスワードは8〜128文字で入力してください。' }, 400);
+          }
+          if (requestedRole === 'owner' && auth.adminUser.role !== 'owner') {
+            return json({ error: 'オーナー権限ユーザーの追加はオーナーのみ実行できます。' }, 403);
+          }
+          const existing = await env.DB.prepare('SELECT id FROM admin_users WHERE email = ?')
+            .bind(email)
+            .first<{ id: string }>();
+          if (existing) {
+            return json({ error: 'このメールアドレスは既に登録されています。' }, 409);
+          }
+          const id = crypto.randomUUID();
+          const now = new Date().toISOString();
+          const passwordHash = await hashPasswordPbkdf2(password);
+          await env.DB.prepare(
+            `INSERT INTO admin_users (id, email, display_name, password_hash, role, is_active, created_at, updated_at, last_login_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+            .bind(id, email, displayName, passwordHash, requestedRole, 1, now, now, null)
+            .run();
+          const created = await env.DB.prepare('SELECT * FROM admin_users WHERE id = ?')
+            .bind(id)
+            .first<AdminUserRow>();
+          return json({ user: mapAdminUserRow(created!) }, 201);
+        }
+
+        const userItemMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
+        if (userItemMatch && request.method === 'PATCH') {
+          const targetId = decodeURIComponent(userItemMatch[1]);
+          const target = await env.DB.prepare('SELECT * FROM admin_users WHERE id = ?')
+            .bind(targetId)
+            .first<AdminUserRow>();
+          if (!target) return json({ error: '対象ユーザーが見つかりませんでした。' }, 404);
+          const body = await parseJsonBody(request);
+          if (!body) return json({ error: 'JSONボディが不正です。' }, 400);
+          const targetIsSelf =
+            auth.adminUser.id === target.id || auth.adminUser.email === target.email;
+          if (target.role === 'owner' && auth.adminUser.role !== 'owner') {
+            return json({ error: 'オーナーアカウントはオーナーのみ変更できます。' }, 403);
+          }
+          let nextDisplayName = target.display_name;
+          if (typeof body.displayName === 'string') {
+            const cleaned = sanitizeHeaderLine(body.displayName).slice(0, 80);
+            if (!cleaned) return json({ error: '表示名を入力してください。' }, 400);
+            nextDisplayName = cleaned;
+          }
+          let nextRole: AdminUserRole = target.role === 'owner' ? 'owner' : 'admin';
+          if (body.role === 'owner' || body.role === 'admin') {
+            if (body.role === 'owner' && auth.adminUser.role !== 'owner') {
+              return json({ error: 'オーナー権限の付与はオーナーのみ実行できます。' }, 403);
+            }
+            nextRole = body.role;
+          }
+          let nextIsActive = Number(target.is_active) === 1;
+          if (typeof body.isActive === 'boolean') {
+            if (targetIsSelf && !body.isActive) {
+              return json({ error: '現在ログイン中の自分自身のアカウントは無効化できません。' }, 400);
+            }
+            nextIsActive = body.isActive;
+          }
+          if (target.role === 'owner' && (nextRole !== 'owner' || !nextIsActive)) {
+            const activeOwners = await env.DB.prepare(
+              'SELECT COUNT(*) AS count FROM admin_users WHERE role = ? AND is_active = 1 AND id != ?'
+            )
+              .bind('owner', target.id)
+              .first<{ count: number }>();
+            if (Number(activeOwners?.count ?? 0) === 0) {
+              return json(
+                { error: '最後の有効なオーナーアカウントは停止または権限変更できません。' },
+                400
+              );
+            }
+          }
+          let nextHash = target.password_hash;
+          let passwordChanged = false;
+          if (typeof body.password === 'string' && body.password.length > 0) {
+            if (body.password.length < 8 || body.password.length > 128) {
+              return json({ error: 'パスワードは8〜128文字で入力してください。' }, 400);
+            }
+            nextHash = await hashPasswordPbkdf2(body.password);
+            passwordChanged = true;
+          }
+          const now = new Date().toISOString();
+          await env.DB.prepare(
+            `UPDATE admin_users SET display_name = ?, role = ?, is_active = ?, password_hash = ?, updated_at = ? WHERE id = ?`
+          )
+            .bind(nextDisplayName, nextRole, nextIsActive ? 1 : 0, nextHash, now, target.id)
+            .run();
+          if (passwordChanged && target.email === INITIAL_ADMIN_EMAIL) {
+            await env.DB.prepare(
+              `INSERT INTO admin_config (key, value, updated_at) VALUES (?, ?, ?)
+               ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+            )
+              .bind('initial_admin_password_overridden', '1', now)
+              .run();
+          }
+          const updated = await env.DB.prepare('SELECT * FROM admin_users WHERE id = ?')
+            .bind(target.id)
+            .first<AdminUserRow>();
+          return json({ user: mapAdminUserRow(updated!) });
+        }
+
+        if (userItemMatch && request.method === 'DELETE') {
+          const targetId = decodeURIComponent(userItemMatch[1]);
+          const target = await env.DB.prepare('SELECT * FROM admin_users WHERE id = ?')
+            .bind(targetId)
+            .first<AdminUserRow>();
+          if (!target) return json({ error: '対象ユーザーが見つかりませんでした。' }, 404);
+          if (auth.adminUser.id === target.id || auth.adminUser.email === target.email) {
+            return json({ error: '現在ログイン中の自分自身のアカウントは削除できません。' }, 400);
+          }
+          if (target.role === 'owner') {
+            if (auth.adminUser.role !== 'owner') {
+              return json({ error: 'オーナーアカウントはオーナーのみ削除できます。' }, 403);
+            }
+            const otherOwners = await env.DB.prepare(
+              'SELECT COUNT(*) AS count FROM admin_users WHERE role = ? AND is_active = 1 AND id != ?'
+            )
+              .bind('owner', target.id)
+              .first<{ count: number }>();
+            if (Number(otherOwners?.count ?? 0) === 0) {
+              return json({ error: '最後のオーナーアカウントは削除できません。' }, 400);
+            }
+          }
+          await env.DB.prepare('DELETE FROM admin_users WHERE id = ?').bind(target.id).run();
+          return json({ deleted: true });
         }
 
         if (pathname === '/api/admin/smtp' && request.method === 'GET') {

@@ -1,4 +1,6 @@
 import type {
+  AdminUserRole,
+  AdminUserView,
   AnswerValue,
   AuthStatus,
   PublicSurveyAvailability,
@@ -70,18 +72,77 @@ export const api = {
     return requestJson<AuthStatus>('/api/auth/status', { method: 'GET' }, token);
   },
 
-  setupAdminPassword(password: string) {
-    return requestJson<{ token: string; authMode: string }>('/api/auth/setup', {
+  setupAdminAccount(payload: { email: string; displayName?: string; password: string }) {
+    return requestJson<{
+      token: string;
+      authMode: string;
+      userEmail: string;
+      userRole: AdminUserRole;
+    }>('/api/auth/setup', {
       method: 'POST',
-      body: JSON.stringify({ password }),
+      body: JSON.stringify(payload),
     });
   },
 
-  loginAdmin(password: string) {
-    return requestJson<{ token: string; authMode: string }>('/api/auth/login', {
+  loginAdmin(email: string, password: string) {
+    return requestJson<{
+      token: string;
+      authMode: string;
+      userEmail: string;
+      userRole: AdminUserRole;
+    }>('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ email, password }),
     });
+  },
+
+  listAdminUsers(token: string | null) {
+    return requestJson<{
+      users: AdminUserView[];
+      currentUserId: string | null;
+      currentUserEmail: string | null;
+    }>('/api/admin/users', { method: 'GET' }, token);
+  },
+
+  createAdminUser(
+    token: string | null,
+    payload: {
+      email: string;
+      displayName?: string;
+      role: AdminUserRole;
+      password: string;
+    }
+  ) {
+    return requestJson<{ user: AdminUserView }>(
+      '/api/admin/users',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  updateAdminUser(
+    token: string | null,
+    id: string,
+    payload: {
+      displayName?: string;
+      role?: AdminUserRole;
+      isActive?: boolean;
+      password?: string;
+    }
+  ) {
+    return requestJson<{ user: AdminUserView }>(
+      `/api/admin/users/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  deleteAdminUser(token: string | null, id: string) {
+    return requestJson<{ deleted: boolean }>(
+      `/api/admin/users/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      token
+    );
   },
 
   getPublicSurvey(slug: string) {

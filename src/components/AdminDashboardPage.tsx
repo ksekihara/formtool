@@ -12,23 +12,33 @@ import {
   Plus,
   Search,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { normalizeSlug, validateSlugFormat } from '../lib/surveyUtils';
-import type { SmtpSettingsView, Survey, SurveyStatus } from '../types/survey';
+import type { AuthStatus, SmtpSettingsView, Survey, SurveyStatus } from '../types/survey';
 import { AdminDashboardSkeleton } from './Skeletons';
 import { SmtpSettingsModal } from './SmtpSettingsModal';
 import { formatJaDateTime, StatusLabel } from './StatusLabel';
+import { UserManagementModal } from './UserManagementModal';
 
 interface AdminDashboardPageProps {
   token: string | null;
+  authStatus: AuthStatus | null;
   onNavigate: (path: string) => void;
   onLogout: () => void;
+  onAuthRefresh?: () => void;
 }
 
 const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
-export function AdminDashboardPage({ token, onNavigate, onLogout }: AdminDashboardPageProps) {
+export function AdminDashboardPage({
+  token,
+  authStatus,
+  onNavigate,
+  onLogout,
+  onAuthRefresh,
+}: AdminDashboardPageProps) {
   const [surveys, setSurveys] = useState<Survey[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,6 +56,7 @@ export function AdminDashboardPage({ token, onNavigate, onLogout }: AdminDashboa
   const [deleting, setDeleting] = useState(false);
   const [smtpOpen, setSmtpOpen] = useState(false);
   const [smtpStatus, setSmtpStatus] = useState<SmtpSettingsView | null>(null);
+  const [usersOpen, setUsersOpen] = useState(false);
 
   const refreshSmtpStatus = () => {
     api
@@ -181,10 +192,27 @@ export function AdminDashboardPage({ token, onNavigate, onLogout }: AdminDashboa
             <span>公開中 {publishedCount} 件</span>
             <span aria-hidden="true">·</span>
             <span>累計回答 {totalResponsesAll} 件</span>
+            {authStatus?.userEmail && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono text-[13px] font-semibold text-slate-800">
+                  {authStatus.userEmail}
+                </span>
+              </>
+            )}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.97 }}
+            onClick={() => setUsersOpen(true)}
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap"
+          >
+            <Users className="w-4 h-4 text-blue-700" aria-hidden="true" />
+            <span>ユーザー管理</span>
+          </motion.button>
           <motion.button
             type="button"
             whileTap={{ scale: 0.97 }}
@@ -272,6 +300,16 @@ export function AdminDashboardPage({ token, onNavigate, onLogout }: AdminDashboa
       {error && (
         <div className="mt-4 p-4 rounded-2xl border border-red-300 bg-red-50 text-sm font-semibold text-red-800">
           {error}
+        </div>
+      )}
+
+      {authStatus?.storageWarning && (
+        <div
+          role="alert"
+          className="mt-4 p-4 rounded-2xl border border-amber-300 bg-amber-50/90 text-sm font-semibold text-amber-950 flex items-start gap-2.5"
+        >
+          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>{authStatus.storageWarning}</span>
         </div>
       )}
 
@@ -730,6 +768,14 @@ export function AdminDashboardPage({ token, onNavigate, onLogout }: AdminDashboa
         token={token}
         onClose={() => setSmtpOpen(false)}
         onStatusUpdated={refreshSmtpStatus}
+      />
+      <UserManagementModal
+        open={usersOpen}
+        token={token}
+        currentUserEmail={authStatus?.userEmail}
+        currentUserRole={authStatus?.userRole}
+        onClose={() => setUsersOpen(false)}
+        onUsersUpdated={onAuthRefresh}
       />
     </main>
   );

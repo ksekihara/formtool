@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertCircle, KeyRound, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff, KeyRound, Mail, ShieldCheck, User } from 'lucide-react';
 import { api } from '../lib/api';
 import type { AuthStatus } from '../types/survey';
 
@@ -10,18 +10,29 @@ interface AdminAuthGateProps {
 }
 
 const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
+const STRICT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function AdminAuthGate({ authStatus, onAuthenticated }: AdminAuthGateProps) {
+  const isSetup = authStatus.authMode === 'unclaimed';
+  const defaultInitialEmail = authStatus.initialEmail || 'sekihara@sekihara-k.jp';
+
+  const [email, setEmail] = useState(() => (isSetup ? defaultInitialEmail : ''));
+  const [displayName, setDisplayName] = useState('関原 賢樹');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  const isSetup = authStatus.authMode === 'unclaimed';
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !STRICT_EMAIL_RE.test(normalizedEmail)) {
+      setError('有効なメールアドレスを入力してください。');
+      return;
+    }
 
     if (isSetup) {
       if (password.length < 8) {
@@ -34,7 +45,11 @@ export function AdminAuthGate({ authStatus, onAuthenticated }: AdminAuthGateProp
       }
       setSubmitting(true);
       try {
-        const res = await api.setupAdminPassword(password);
+        const res = await api.setupAdminAccount({
+          email: normalizedEmail,
+          displayName: displayName.trim() || undefined,
+          password,
+        });
         onAuthenticated(res.token);
       } catch (err) {
         setError(err instanceof Error ? err.message : '初期設定に失敗しました。');
@@ -45,12 +60,12 @@ export function AdminAuthGate({ authStatus, onAuthenticated }: AdminAuthGateProp
     }
 
     if (!password) {
-      setError('管理者パスワードを入力してください。');
+      setError('パスワードを入力してください。');
       return;
     }
     setSubmitting(true);
     try {
-      const res = await api.loginAdmin(password);
+      const res = await api.loginAdmin(normalizedEmail, password);
       onAuthenticated(res.token);
     } catch (err) {
       setError(err instanceof Error ? err.message : '認証に失敗しました。');
@@ -76,32 +91,100 @@ export function AdminAuthGate({ authStatus, onAuthenticated }: AdminAuthGateProp
         </div>
 
         <h1 className="mt-4 text-xl font-bold text-slate-900">
-          {isSetup ? '管理者パスワードの初期設定' : '管理画面へのログイン'}
+          {isSetup ? '初期管理者アカウント設定' : '管理画面へのログイン'}
         </h1>
-        {isSetup && (
+        {isSetup ? (
           <p className="mt-2 text-sm text-slate-700 leading-relaxed">
-            最初に使用する管理者パスワードを8文字以上で設定してください。
+            最初にログインするオーナーアカウントのメールアドレスとパスワード（8文字以上）を設定してください。
+          </p>
+        ) : (
+          <p className="mt-2 text-sm text-slate-700 leading-relaxed">
+            登録済みのメールアドレスとパスワードを入力してサインインしてください。
           </p>
         )}
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div>
             <label
+              htmlFor="admin-email"
+              className="block text-sm font-semibold text-slate-800 mb-1.5"
+            >
+              メールアドレス
+            </label>
+            <div className="relative">
+              <Mail
+                className="w-4 h-4 text-slate-600 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                id="admin-email"
+                type="email"
+                autoFocus
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder={defaultInitialEmail}
+                className="glass-input w-full h-12 pl-10 pr-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
+              />
+            </div>
+          </div>
+
+          {isSetup && (
+            <div>
+              <label
+                htmlFor="admin-display-name"
+                className="block text-sm font-semibold text-slate-800 mb-1.5"
+              >
+                表示名
+              </label>
+              <div className="relative">
+                <User
+                  className="w-4 h-4 text-slate-600 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  id="admin-display-name"
+                  type="text"
+                  autoComplete="name"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="関原 賢樹"
+                  className="glass-input w-full h-12 pl-10 pr-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
+                />
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label
               htmlFor="admin-password"
               className="block text-sm font-semibold text-slate-800 mb-1.5"
             >
-              {isSetup ? '新しい管理者パスワード（8文字以上）' : '管理者パスワード'}
+              {isSetup ? 'パスワード（8文字以上）' : 'パスワード'}
             </label>
-            <input
-              id="admin-password"
-              type="password"
-              autoFocus
-              autoComplete={isSetup ? 'new-password' : 'current-password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="パスワードを入力"
-              className="glass-input w-full h-12 px-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
-            />
+            <div className="relative">
+              <input
+                id="admin-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete={isSetup ? 'new-password' : 'current-password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="パスワードを入力"
+                className="glass-input w-full h-12 pl-4 pr-12 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'パスワードを隠す' : 'パスワードを表示'}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+              >
+                {showPassword ? (
+                  <EyeOff className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Eye className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
+            </div>
           </div>
 
           {isSetup && (
@@ -114,7 +197,7 @@ export function AdminAuthGate({ authStatus, onAuthenticated }: AdminAuthGateProp
               </label>
               <input
                 id="admin-password-confirm"
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 autoComplete="new-password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
@@ -127,6 +210,7 @@ export function AdminAuthGate({ authStatus, onAuthenticated }: AdminAuthGateProp
           <AnimatePresence>
             {error && (
               <motion.p
+                role="alert"
                 initial={{ opacity: 0, y: -4 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
@@ -148,7 +232,7 @@ export function AdminAuthGate({ authStatus, onAuthenticated }: AdminAuthGateProp
             {submitting
               ? '確認中...'
               : isSetup
-                ? 'パスワードを設定してログイン'
+                ? 'オーナーアカウントを作成してログイン'
                 : 'ログインする'}
           </motion.button>
         </form>
