@@ -19,7 +19,7 @@ run_worker_first = ["/api/*"]
 binding = "DB"
 database_name = "kikuform-db"
 # Replace with your actual D1 database_id from `npx wrangler d1 create kikuform-db`
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "278e0ad6-eca2-4acc-bb65-9cc4295c3721"
 
 # Non-secret environment variables (optional)
 [vars]
