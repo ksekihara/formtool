@@ -36,7 +36,13 @@ import type {
   SurveyStatus,
 } from '../src/types/survey.js';
 import { broadcastCollaboratorsUpdated, broadcastRoomUpdate } from './collab.js';
-import { classifyDbError, DbInitError, getDb, type DbAdapter } from './db.js';
+import {
+  classifyDbError,
+  DbInitError,
+  getDb,
+  getDbEnvDiagnostics,
+  type DbAdapter,
+} from './db.js';
 import {
   canUserAccessSurvey,
   getAuthState,
@@ -823,6 +829,24 @@ export function createApiApp(): express.Express {
     }
   );
 
+  app.get('/api/health', async (_req, res) => {
+    const env = getDbEnvDiagnostics();
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const db = await getDb();
+      await ensureBootstrapped(db);
+      res.json({ ok: true, mode: db.mode, env });
+    } catch (err) {
+      const classified = err instanceof DbInitError ? err : null;
+      res.status(500).json({
+        ok: false,
+        env,
+        error: classified?.safeMessage || 'データベース初期化エラーが発生しました。',
+        code: classified?.code || 'UNKNOWN',
+      });
+    }
+  });
+
   // Ensure DB & initial migrations run on every cold-start invocation
   app.use('/api', async (_req, res, next) => {
     let db: DbAdapter | null = null;
@@ -832,6 +856,11 @@ export function createApiApp(): express.Express {
       next();
     } catch (err) {
       console.error('Database bootstrap failed:', err);
+      const rawErrCode =
+        err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
+          ? (err as { code: string }).code
+          : '';
+      const safeRawCode = /^[A-Za-z0-9_]{2,32}$/.test(rawErrCode) ? rawErrCode : '';
       const classified =
         err instanceof DbInitError
           ? err
@@ -839,8 +868,10 @@ export function createApiApp(): express.Express {
             ? classifyDbError(db.mode === 'ephemeral-tmp' ? 'sqlite' : db.mode, err)
             : null;
       res.status(500).json({
-        error: classified?.safeMessage || 'データベース初期化エラーが発生しました。',
-        ...(classified ? { code: classified.code } : {}),
+        error:
+          classified?.safeMessage ||
+          `データベースの初期化に失敗しました${safeRawCode ? `（コード: ${safeRawCode}）` : ''}。Vercelの環境変数設定を確認してください。`,
+        ...(classified ? { code: classified.code } : safeRawCode ? { code: safeRawCode } : {}),
       });
     }
   });

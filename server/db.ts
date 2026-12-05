@@ -194,15 +194,18 @@ export function classifyDbError(mode: StorageMode | 'postgres' | 'turso' | 'sqli
       rawCode === 'ECONNREFUSED' ||
       rawCode === 'ENOTFOUND' ||
       rawCode === 'ETIMEDOUT' ||
+      rawCode === 'ENETUNREACH' ||
+      rawCode === 'EHOSTUNREACH' ||
       rawCode === 'EAI_AGAIN' ||
       lower.includes('timeout') ||
       lower.includes('econnrefused') ||
       lower.includes('enotfound') ||
+      lower.includes('enetunreach') ||
       lower.includes('connection terminated')
     ) {
       return new DbInitError(
         'POSTGRES_CONNECTION_ERROR',
-        'Postgresデータベースへ接続できませんでした（接続先が見つからないかタイムアウトしました）。DBが起動中か、接続URLが正しいか確認してください。',
+        'Postgresデータベースへ接続できませんでした（接続先が見つからないかネットワーク/タイムアウトエラーです）。DBが起動中か、Supabaseの場合はPooler接続（Transaction / Session Pooler）のURLになっているか確認してください。',
         err
       );
     }
@@ -213,9 +216,10 @@ export function classifyDbError(mode: StorageMode | 'postgres' | 'turso' | 'sqli
         err
       );
     }
+    const safeCode = /^[A-Za-z0-9_]{2,32}$/.test(rawCode) ? rawCode : '';
     return new DbInitError(
       'POSTGRES_CONNECTION_ERROR',
-      'Postgresデータベースの初期化に失敗しました。Vercelの環境変数（POSTGRES_URL / DATABASE_URL）とDBの状態を確認してください。',
+      `Postgresデータベースの初期化に失敗しました${safeCode ? `（コード: ${safeCode}）` : ''}。Vercelの環境変数（POSTGRES_URL / DATABASE_URL）とDBの状態を確認してください。`,
       err
     );
   }
@@ -274,7 +278,11 @@ function isStandardPostgresUrl(val: string | undefined): val is string {
   return Boolean(val && /^postgres(ql)?:\/\//i.test(val.trim()));
 }
 
-function resolvePostgresUrl(): { url: string | null; unsupportedPrismaAccelerate: boolean } {
+function resolvePostgresUrl(): {
+  url: string | null;
+  keyName: string | null;
+  unsupportedPrismaAccelerate: boolean;
+} {
   const priorityKeys = [
     'POSTGRES_URL',
     'DATABASE_URL',
@@ -289,14 +297,14 @@ function resolvePostgresUrl(): { url: string | null; unsupportedPrismaAccelerate
   for (const key of priorityKeys) {
     const val = process.env[key]?.trim();
     if (isStandardPostgresUrl(val)) {
-      return { url: val, unsupportedPrismaAccelerate: false };
+      return { url: val, keyName: key, unsupportedPrismaAccelerate: false };
     }
   }
 
   // Detect Vercel Marketplace custom-prefixed DB variables (e.g. STORAGE_POSTGRES_URL, KIKUFORM_DATABASE_URL)
   const envKeys = Object.keys(process.env).sort();
-  const pooledMatches: string[] = [];
-  const unpooledMatches: string[] = [];
+  const pooledMatches: { key: string; val: string }[] = [];
+  const unpooledMatches: { key: string; val: string }[] = [];
 
   for (const key of envKeys) {
     if (!/(_POSTGRES_URL|_DATABASE_URL|_POSTGRES_PRISMA_URL|_POSTGRES_URL_NON_POOLING|_DATABASE_URL_UNPOOLED)$/.test(key)) {
@@ -305,17 +313,17 @@ function resolvePostgresUrl(): { url: string | null; unsupportedPrismaAccelerate
     const val = process.env[key]?.trim();
     if (!isStandardPostgresUrl(val)) continue;
     if (key.includes('NON_POOLING') || key.includes('UNPOOLED')) {
-      unpooledMatches.push(val);
+      unpooledMatches.push({ key, val });
     } else {
-      pooledMatches.push(val);
+      pooledMatches.push({ key, val });
     }
   }
 
   if (pooledMatches.length > 0) {
-    return { url: pooledMatches[0], unsupportedPrismaAccelerate: false };
+    return { url: pooledMatches[0].val, keyName: pooledMatches[0].key, unsupportedPrismaAccelerate: false };
   }
   if (unpooledMatches.length > 0) {
-    return { url: unpooledMatches[0], unsupportedPrismaAccelerate: false };
+    return { url: unpooledMatches[0].val, keyName: unpooledMatches[0].key, unsupportedPrismaAccelerate: false };
   }
 
   const accelerateCandidate =
@@ -324,10 +332,23 @@ function resolvePostgresUrl(): { url: string | null; unsupportedPrismaAccelerate
     process.env.POSTGRES_URL?.trim() ||
     '';
   if (/^prisma\+postgres:\/\//i.test(accelerateCandidate)) {
-    return { url: null, unsupportedPrismaAccelerate: true };
+    return { url: null, keyName: null, unsupportedPrismaAccelerate: true };
   }
 
-  return { url: null, unsupportedPrismaAccelerate: false };
+  return { url: null, keyName: null, unsupportedPrismaAccelerate: false };
+}
+
+export function getDbEnvDiagnostics() {
+  const pg = resolvePostgresUrl();
+  return {
+    vercel: process.env.VERCEL === '1',
+    nodeVersion: process.version,
+    hasPostgresUrl: Boolean(pg.url),
+    postgresEnvKey: pg.keyName,
+    unsupportedPrismaAccelerate: pg.unsupportedPrismaAccelerate,
+    hasTursoUrl: Boolean(process.env.TURSO_DATABASE_URL?.trim()),
+    hasAdminPasscodeEnv: Boolean(process.env.ADMIN_PASSCODE?.trim()),
+  };
 }
 
 function preparePostgresPoolConfig(rawUrl: string): {
@@ -364,6 +385,12 @@ function preparePostgresPoolConfig(rawUrl: string): {
         parsed.searchParams.delete('uselibpqcompat');
       }
       connectionString = parsed.toString();
+    } else {
+      connectionString = rawUrl
+        .replace(/([?&])(channel_binding|uselibpqcompat)=[^&]*/gi, '$1')
+        .replace(/([?&])sslmode=(?!verify-full|disable)[^&]*/gi, '$1')
+        .replace(/\?&/, '?')
+        .replace(/[?&]$/, '');
     }
     ssl = rawSslMode === 'verify-full' ? { rejectUnauthorized: true } : { rejectUnauthorized: false };
   }
