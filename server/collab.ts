@@ -8,7 +8,7 @@ import {
   validateSurveyQuestions,
   validateSurveySections,
   validateSlugFormat,
-} from '../src/lib/surveyUtils';
+} from '../src/lib/surveyUtils.js';
 import type {
   CollaboratorPresence,
   Question,
@@ -16,14 +16,14 @@ import type {
   SurveyNotificationConfig,
   SurveySection,
   SurveyStatus,
-} from '../src/types/survey';
-import { getDb, type DbAdapter } from './db';
+} from '../src/types/survey.js';
+import { getDb, type DbAdapter } from './db.js';
 import {
   canUserAccessSurvey,
   resolveAuthenticatedAdmin,
   resolveSessionSecret,
   type AuthenticatedAdmin,
-} from './security';
+} from './security.js';
 
 export interface SurveyEditableSnapshot {
   title: string;

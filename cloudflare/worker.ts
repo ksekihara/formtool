@@ -1164,6 +1164,7 @@ export default {
           initialEmail: auth.initialEmail,
           storageMode: 'd1',
           storageWarning: null,
+          realtimeCollab: false,
         });
       }
 

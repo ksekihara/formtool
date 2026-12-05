@@ -295,6 +295,7 @@ export default function App() {
                   <SurveyEditorPage
                     token={adminToken}
                     surveyId={route.view === 'admin_edit' ? route.id : undefined}
+                    realtimeCollab={authStatus?.realtimeCollab !== false}
                     onNavigate={navigate}
                     onSurveyCreated={handleSurveyCreatedInPlace}
                     onAuthExpired={handleLogout}

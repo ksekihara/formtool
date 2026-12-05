@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type express from 'express';
-import type { AdminUserRole } from '../src/types/survey';
-import type { DbAdapter } from './db';
+import type { AdminUserRole } from '../src/types/survey.js';
+import type { DbAdapter } from './db.js';
 
 export const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
 export const INITIAL_ADMIN_EMAIL = 'sekihara@sekihara-k.jp';

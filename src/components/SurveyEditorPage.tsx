@@ -60,6 +60,7 @@ import { SurveyShareModal } from './SurveyShareModal';
 interface SurveyEditorPageProps {
   token: string | null;
   surveyId?: string;
+  realtimeCollab?: boolean;
   onNavigate: (path: string) => void;
   onSurveyCreated?: (createdId: string) => void;
   onAuthExpired?: () => void;
@@ -223,6 +224,7 @@ function describeFocusedField(field: string | null, questions: Question[]): stri
 export function SurveyEditorPage({
   token,
   surveyId,
+  realtimeCollab = true,
   onNavigate,
   onSurveyCreated,
   onAuthExpired,
@@ -256,6 +258,8 @@ export function SurveyEditorPage({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [autoSaveStatus, setAutoSaveStatus] = useState<AutoSaveStatus>('idle');
+  const autoSaveStatusRef = useRef<AutoSaveStatus>('idle');
+  autoSaveStatusRef.current = autoSaveStatus;
   const [autoSaveNote, setAutoSaveNote] = useState<string | null>(null);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
 
@@ -479,10 +483,63 @@ export function SurveyEditorPage({
   const applyRemoteRef = useRef(applyRemoteCollabState);
   applyRemoteRef.current = applyRemoteCollabState;
 
-  // Real WebSocket collaborative editing connection
+  // Real WebSocket collaborative editing connection (or clean REST polling on Vercel serverless)
   useEffect(() => {
     if (!internalId || loading) return;
-    if (typeof window === 'undefined' || typeof WebSocket === 'undefined') return;
+    if (typeof window === 'undefined') return;
+
+    if (!realtimeCollab || typeof WebSocket === 'undefined') {
+      let active = true;
+      const timer = setInterval(() => {
+        if (!active || document.visibilityState !== 'visible') return;
+        if (!initializedRef.current || inFlightSaveRef.current) return;
+        if (autoSaveStatusRef.current === 'pending' || autoSaveStatusRef.current === 'saving') return;
+        api
+          .getAdminSurvey(token, internalId)
+          .then((res) => {
+            if (!active || inFlightSaveRef.current) return;
+            if (autoSaveStatusRef.current === 'pending' || autoSaveStatusRef.current === 'saving') return;
+            const s = res.survey;
+            const localClose = toDatetimeLocalValue(s.closesAt);
+            const closesAtIso = localClose ? new Date(localClose).toISOString() : null;
+            const remoteSections =
+              s.sections && s.sections.length > 0
+                ? s.sections
+                : [{ id: 'sec_1', title: 'セクション 1' }];
+            const remoteQuestions = s.questions.map((q) => ({
+              ...q,
+              type: toCanonicalType(q.type),
+              sectionId: q.sectionId || remoteSections[0].id,
+            }));
+            const remoteSnap = createPayloadSnapshotKey({
+              title: s.title.trim(),
+              description: s.description.trim(),
+              slug: s.slug,
+              status: s.status,
+              closesAt: closesAtIso,
+              sections: remoteSections,
+              questions: remoteQuestions,
+              notification: {
+                enabled: s.notification ? s.notification.enabled !== false : true,
+                recipientEmails: s.notification?.recipientEmails ?? [],
+                sendRespondentCopy: Boolean(s.notification?.sendRespondentCopy),
+              },
+            });
+            if (remoteSnap !== lastSavedSnapshotRef.current) {
+              applyRemoteRef.current(s);
+              setCollabBanner('最新の保存内容を同期しました');
+              setTimeout(() => {
+                if (mountedRef.current) setCollabBanner(null);
+              }, 2400);
+            }
+          })
+          .catch(() => undefined);
+      }, 10000);
+      return () => {
+        active = false;
+        clearInterval(timer);
+      };
+    }
 
     let stopped = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -601,7 +658,7 @@ export function SurveyEditorPage({
         wsRef.current = null;
       }
     };
-  }, [internalId, loading, token]);
+  }, [internalId, loading, token, realtimeCollab]);
 
   const emitCollabFocus = useCallback((focusedField: string | null) => {
     const ws = wsRef.current;

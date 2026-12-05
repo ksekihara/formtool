@@ -21,8 +21,8 @@ import {
   validateSurveyNotification,
   validateSurveyQuestions,
   validateSurveySections,
-} from '../src/lib/surveyUtils';
-import { buildSurveyXlsx } from '../src/lib/xlsxExport';
+} from '../src/lib/surveyUtils.js';
+import { buildSurveyXlsx } from '../src/lib/xlsxExport.js';
 import type {
   AdminUserRole,
   AdminUserView,
@@ -34,9 +34,9 @@ import type {
   SurveyCollaboratorView,
   SurveyResponseRecord,
   SurveyStatus,
-} from '../src/types/survey';
-import { broadcastCollaboratorsUpdated, broadcastRoomUpdate } from './collab';
-import { getDb, type DbAdapter } from './db';
+} from '../src/types/survey.js';
+import { broadcastCollaboratorsUpdated, broadcastRoomUpdate } from './collab.js';
+import { getDb, type DbAdapter } from './db.js';
 import {
   canUserAccessSurvey,
   getAuthState,
@@ -49,7 +49,7 @@ import {
   verifyPasswordScrypt,
   type AdminUserRow,
   type AuthenticatedAdmin,
-} from './security';
+} from './security.js';
 
 interface SurveyRow {
   id: string;
@@ -863,6 +863,7 @@ export function createApiApp(): express.Express {
       initialEmail: auth.initialEmail,
       storageMode: auth.storageMode,
       storageWarning: auth.storageWarning,
+      realtimeCollab: process.env.VERCEL !== '1',
     });
   });
 

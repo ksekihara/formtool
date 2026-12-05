@@ -262,6 +262,7 @@ export interface AuthStatus {
   initialEmail?: string;
   storageMode?: 'postgres' | 'turso' | 'sqlite' | 'ephemeral-tmp';
   storageWarning?: string | null;
+  realtimeCollab?: boolean;
 }
 
 export interface SlugCheckResult {

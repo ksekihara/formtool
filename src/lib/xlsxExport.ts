@@ -1,12 +1,12 @@
 import { strToU8, zipSync } from 'fflate';
-import type { Survey, SurveyResponseRecord } from '../types/survey';
+import type { Survey, SurveyResponseRecord } from '../types/survey.js';
 import {
   buildDailyTrend,
   buildSurveyAnalytics,
   formatAnswerDisplay,
   QUESTION_TYPE_LABELS,
   toCanonicalType,
-} from './surveyUtils';
+} from './surveyUtils.js';
 
 type CellValue = string | number;
 
