@@ -133,6 +133,117 @@ CREATE INDEX IF NOT EXISTS idx_survey_collaborators_survey ON survey_collaborato
 CREATE INDEX IF NOT EXISTS idx_survey_collaborators_user ON survey_collaborators(user_id);
 `;
 
+export type DbInitErrorCode =
+  | 'SQLITE_UNAVAILABLE_ON_VERCEL'
+  | 'SQLITE_UNAVAILABLE'
+  | 'POSTGRES_CONNECTION_ERROR'
+  | 'TURSO_CONNECTION_ERROR';
+
+export class DbInitError extends Error {
+  code: DbInitErrorCode;
+  safeMessage: string;
+
+  constructor(code: DbInitErrorCode, safeMessage: string, cause?: unknown) {
+    super(safeMessage);
+    this.name = 'DbInitError';
+    this.code = code;
+    this.safeMessage = safeMessage;
+    if (cause !== undefined) {
+      (this as Error & { cause?: unknown }).cause = cause;
+    }
+  }
+}
+
+export function classifyDbError(mode: StorageMode | 'postgres' | 'turso' | 'sqlite', err: unknown): DbInitError {
+  if (err instanceof DbInitError) return err;
+
+  const errObj = err && typeof err === 'object' ? (err as Record<string, unknown>) : {};
+  const rawCode = typeof errObj.code === 'string' ? errObj.code : '';
+  const rawMsg =
+    err instanceof Error
+      ? err.message
+      : typeof errObj.message === 'string'
+        ? errObj.message
+        : String(err ?? '');
+  const lower = `${rawCode} ${rawMsg}`.toLowerCase();
+
+  if (mode === 'postgres') {
+    if (rawCode === '28P01' || rawCode === '28000' || lower.includes('password authentication failed')) {
+      return new DbInitError(
+        'POSTGRES_CONNECTION_ERROR',
+        'Postgresデータベースの認証に失敗しました。Vercelの環境変数（POSTGRES_URL / DATABASE_URL）のユーザー名・パスワードを確認してください。',
+        err
+      );
+    }
+    if (
+      rawCode.includes('CERT') ||
+      lower.includes('self_signed') ||
+      lower.includes('self-signed') ||
+      lower.includes('unable to verify') ||
+      lower.includes('certificate') ||
+      lower.includes('ssl') ||
+      lower.includes('tls')
+    ) {
+      return new DbInitError(
+        'POSTGRES_CONNECTION_ERROR',
+        'PostgresデータベースとのSSL/TLS接続に失敗しました。接続URL（sslmode設定）やデータベース側のSSL要件を確認してください。',
+        err
+      );
+    }
+    if (
+      rawCode === 'ECONNREFUSED' ||
+      rawCode === 'ENOTFOUND' ||
+      rawCode === 'ETIMEDOUT' ||
+      rawCode === 'EAI_AGAIN' ||
+      lower.includes('timeout') ||
+      lower.includes('econnrefused') ||
+      lower.includes('enotfound') ||
+      lower.includes('connection terminated')
+    ) {
+      return new DbInitError(
+        'POSTGRES_CONNECTION_ERROR',
+        'Postgresデータベースへ接続できませんでした（接続先が見つからないかタイムアウトしました）。DBが起動中か、接続URLが正しいか確認してください。',
+        err
+      );
+    }
+    if (rawCode === '3D000' || lower.includes('does not exist')) {
+      return new DbInitError(
+        'POSTGRES_CONNECTION_ERROR',
+        '指定されたPostgresデータベースまたはスキーマが見つかりません。接続URLのデータベース名を確認してください。',
+        err
+      );
+    }
+    return new DbInitError(
+      'POSTGRES_CONNECTION_ERROR',
+      'Postgresデータベースの初期化に失敗しました。Vercelの環境変数（POSTGRES_URL / DATABASE_URL）とDBの状態を確認してください。',
+      err
+    );
+  }
+
+  if (mode === 'turso') {
+    if (lower.includes('401') || lower.includes('403') || lower.includes('unauthorized') || lower.includes('token')) {
+      return new DbInitError(
+        'TURSO_CONNECTION_ERROR',
+        'Tursoデータベースの認証に失敗しました。TURSO_AUTH_TOKEN を確認してください。',
+        err
+      );
+    }
+    return new DbInitError(
+      'TURSO_CONNECTION_ERROR',
+      'Tursoデータベースの初期化に失敗しました。TURSO_DATABASE_URL と TURSO_AUTH_TOKEN を確認してください。',
+      err
+    );
+  }
+
+  return new DbInitError(
+    process.env.VERCEL === '1' ? 'SQLITE_UNAVAILABLE_ON_VERCEL' : 'SQLITE_UNAVAILABLE',
+    process.env.VERCEL === '1'
+      ? 'Vercel環境に永続データベース（Postgres または Turso）が接続されていないため、一時領域フォールバックを起動できませんでした。Vercelの「Storage」からNeon等のPostgresを追加するか、Environment Variablesに POSTGRES_URL（または DATABASE_URL）を設定して再デプロイしてください。'
+      : 'ローカルSQLiteデータベースの初期化に失敗しました。Node.js 22.13以降を使用するか、POSTGRES_URL / TURSO_DATABASE_URL を設定してください。',
+    err
+  );
+}
+
 function toPgPlaceholders(sql: string): string {
   let idx = 0;
   let out = '';
@@ -159,133 +270,276 @@ function toPgPlaceholders(sql: string): string {
   return out;
 }
 
+function isStandardPostgresUrl(val: string | undefined): val is string {
+  return Boolean(val && /^postgres(ql)?:\/\//i.test(val.trim()));
+}
+
+function resolvePostgresUrl(): { url: string | null; unsupportedPrismaAccelerate: boolean } {
+  const priorityKeys = [
+    'POSTGRES_URL',
+    'DATABASE_URL',
+    'POSTGRES_PRISMA_URL',
+    'POSTGRES_URL_NON_POOLING',
+    'DATABASE_URL_UNPOOLED',
+    'NEON_DATABASE_URL',
+    'SUPABASE_POSTGRES_URL',
+    'SUPABASE_DB_URL',
+  ];
+
+  for (const key of priorityKeys) {
+    const val = process.env[key]?.trim();
+    if (isStandardPostgresUrl(val)) {
+      return { url: val, unsupportedPrismaAccelerate: false };
+    }
+  }
+
+  // Detect Vercel Marketplace custom-prefixed DB variables (e.g. STORAGE_POSTGRES_URL, KIKUFORM_DATABASE_URL)
+  const envKeys = Object.keys(process.env).sort();
+  const pooledMatches: string[] = [];
+  const unpooledMatches: string[] = [];
+
+  for (const key of envKeys) {
+    if (!/(_POSTGRES_URL|_DATABASE_URL|_POSTGRES_PRISMA_URL|_POSTGRES_URL_NON_POOLING|_DATABASE_URL_UNPOOLED)$/.test(key)) {
+      continue;
+    }
+    const val = process.env[key]?.trim();
+    if (!isStandardPostgresUrl(val)) continue;
+    if (key.includes('NON_POOLING') || key.includes('UNPOOLED')) {
+      unpooledMatches.push(val);
+    } else {
+      pooledMatches.push(val);
+    }
+  }
+
+  if (pooledMatches.length > 0) {
+    return { url: pooledMatches[0], unsupportedPrismaAccelerate: false };
+  }
+  if (unpooledMatches.length > 0) {
+    return { url: unpooledMatches[0], unsupportedPrismaAccelerate: false };
+  }
+
+  const accelerateCandidate =
+    process.env.PRISMA_DATABASE_URL?.trim() ||
+    process.env.DATABASE_URL?.trim() ||
+    process.env.POSTGRES_URL?.trim() ||
+    '';
+  if (/^prisma\+postgres:\/\//i.test(accelerateCandidate)) {
+    return { url: null, unsupportedPrismaAccelerate: true };
+  }
+
+  return { url: null, unsupportedPrismaAccelerate: false };
+}
+
+function preparePostgresPoolConfig(rawUrl: string): {
+  connectionString: string;
+  ssl: false | { rejectUnauthorized: boolean } | undefined;
+} {
+  let parsed: URL | null = null;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    parsed = null;
+  }
+
+  const hostname = parsed?.hostname?.toLowerCase() ?? '';
+  const isLocalhost =
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '::1' ||
+    rawUrl.includes('localhost') ||
+    rawUrl.includes('127.0.0.1');
+
+  const rawSslMode = parsed?.searchParams.get('sslmode')?.toLowerCase() ?? '';
+  const isSslDisabled = rawSslMode === 'disable' || isLocalhost;
+
+  let connectionString = rawUrl;
+  let ssl: false | { rejectUnauthorized: boolean } | undefined = undefined;
+
+  if (!isSslDisabled) {
+    if (parsed) {
+      // Strip channel_binding & sslmode unless verify-full so pg v8 doesn't overwrite rejectUnauthorized: false
+      parsed.searchParams.delete('channel_binding');
+      if (rawSslMode !== 'verify-full') {
+        parsed.searchParams.delete('sslmode');
+        parsed.searchParams.delete('uselibpqcompat');
+      }
+      connectionString = parsed.toString();
+    }
+    ssl = rawSslMode === 'verify-full' ? { rejectUnauthorized: true } : { rejectUnauthorized: false };
+  }
+
+  return { connectionString, ssl };
+}
+
 let cachedAdapterPromise: Promise<DbAdapter> | null = null;
 
 async function buildAdapter(): Promise<DbAdapter> {
-  const pgUrl =
-    process.env.POSTGRES_URL?.trim() ||
-    process.env.DATABASE_URL?.trim() ||
-    process.env.POSTGRES_PRISMA_URL?.trim();
+  const { url: pgUrl, unsupportedPrismaAccelerate } = resolvePostgresUrl();
+
+  if (unsupportedPrismaAccelerate) {
+    throw new DbInitError(
+      'POSTGRES_CONNECTION_ERROR',
+      'Prisma Accelerate形式（prisma+postgres://）のURLが設定されていますが、標準のPostgres接続URL（POSTGRES_URL または DATABASE_URL: postgres://...）を設定して再デプロイしてください。'
+    );
+  }
 
   if (pgUrl) {
-    const pgMod = await import('pg');
-    const Pool = pgMod.Pool || pgMod.default?.Pool;
-    const pool = new Pool({
-      connectionString: pgUrl,
-      max: process.env.VERCEL === '1' ? 5 : 10,
-      ssl:
-        pgUrl.includes('localhost') || pgUrl.includes('127.0.0.1') || pgUrl.includes('sslmode=disable')
-          ? undefined
-          : { rejectUnauthorized: false },
-    });
+    try {
+      const pgMod = await import('pg');
+      const Pool = pgMod.Pool || pgMod.default?.Pool;
+      const poolConfig = preparePostgresPoolConfig(pgUrl);
+      const pool = new Pool({
+        connectionString: poolConfig.connectionString,
+        max: process.env.VERCEL === '1' ? 5 : 10,
+        connectionTimeoutMillis: 10000,
+        idleTimeoutMillis: 10000,
+        ssl: poolConfig.ssl,
+      });
 
-    const adapter: DbAdapter = {
-      mode: 'postgres',
-      storageWarning: null,
-      async queryAll<T>(sql: string, params: unknown[] = []): Promise<T[]> {
-        const res = await pool.query(toPgPlaceholders(sql), params);
-        return res.rows as T[];
-      },
-      async queryOne<T>(sql: string, params: unknown[] = []): Promise<T | undefined> {
-        const res = await pool.query(toPgPlaceholders(sql), params);
-        return (res.rows[0] as T | undefined) ?? undefined;
-      },
-      async execute(sql: string, params: unknown[] = []): Promise<DbRunResult> {
-        const res = await pool.query(toPgPlaceholders(sql), params);
-        return { changes: res.rowCount ?? 0 };
-      },
-      async execSchema(): Promise<void> {
-        await pool.query(POSTGRES_SCHEMA_SQL);
-      },
-    };
-    await adapter.execSchema();
-    return adapter;
+      pool.on('error', (poolErr) => {
+        console.error('Unexpected Postgres pool error:', poolErr);
+      });
+
+      const adapter: DbAdapter = {
+        mode: 'postgres',
+        storageWarning: null,
+        async queryAll<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+          const res = await pool.query(toPgPlaceholders(sql), params);
+          return res.rows as T[];
+        },
+        async queryOne<T>(sql: string, params: unknown[] = []): Promise<T | undefined> {
+          const res = await pool.query(toPgPlaceholders(sql), params);
+          return (res.rows[0] as T | undefined) ?? undefined;
+        },
+        async execute(sql: string, params: unknown[] = []): Promise<DbRunResult> {
+          const res = await pool.query(toPgPlaceholders(sql), params);
+          return { changes: res.rowCount ?? 0 };
+        },
+        async execSchema(): Promise<void> {
+          const statements = POSTGRES_SCHEMA_SQL.split(';')
+            .map((s) => s.trim())
+            .filter(Boolean);
+          for (const stmt of statements) {
+            await pool.query(stmt);
+          }
+        },
+      };
+      await adapter.execSchema();
+      return adapter;
+    } catch (err) {
+      throw classifyDbError('postgres', err);
+    }
   }
 
   const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
   if (tursoUrl) {
-    const { createClient } = await import('@libsql/client/web');
-    const client = createClient({
-      url: tursoUrl,
-      authToken: process.env.TURSO_AUTH_TOKEN?.trim(),
-    });
+    try {
+      const { createClient } = await import('@libsql/client/web');
+      const client = createClient({
+        url: tursoUrl,
+        authToken: process.env.TURSO_AUTH_TOKEN?.trim(),
+      });
+
+      const adapter: DbAdapter = {
+        mode: 'turso',
+        storageWarning: null,
+        async queryAll<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+          const res = await client.execute({ sql, args: params as (string | number | null)[] });
+          return res.rows.map((r) => ({ ...r })) as unknown as T[];
+        },
+        async queryOne<T>(sql: string, params: unknown[] = []): Promise<T | undefined> {
+          const res = await client.execute({ sql, args: params as (string | number | null)[] });
+          return res.rows[0] ? ({ ...res.rows[0] } as unknown as T) : undefined;
+        },
+        async execute(sql: string, params: unknown[] = []): Promise<DbRunResult> {
+          const res = await client.execute({ sql, args: params as (string | number | null)[] });
+          return { changes: Number(res.rowsAffected ?? 0) };
+        },
+        async execSchema(): Promise<void> {
+          const statements = SQLITE_SCHEMA_SQL.split(';')
+            .map((s) => s.trim())
+            .filter((s) => s && !s.toUpperCase().startsWith('PRAGMA'));
+          for (const stmt of statements) {
+            await client.execute(stmt);
+          }
+        },
+      };
+      await adapter.execSchema();
+      return adapter;
+    } catch (err) {
+      throw classifyDbError('turso', err);
+    }
+  }
+
+  // Fallback to node:sqlite (persistent local file, or /tmp ephemeral fallback on Vercel if supported by Node)
+  const isVercel = process.env.VERCEL === '1';
+  let DatabaseSync: typeof import('node:sqlite').DatabaseSync;
+  try {
+    ({ DatabaseSync } = await import('node:sqlite'));
+  } catch (err) {
+    if (isVercel) {
+      throw new DbInitError(
+        'SQLITE_UNAVAILABLE_ON_VERCEL',
+        'Vercel環境に永続データベース（Postgres または Turso）が接続されておらず、Node.jsバージョンが組み込みSQLiteに対応していないため起動できません。Vercelの「Storage」からNeon等のPostgresを追加（またはPOSTGRES_URLを設定）し、Project Settings → General → Node.js Version を「22.x」にして再デプロイしてください。',
+        err
+      );
+    }
+    throw new DbInitError(
+      'SQLITE_UNAVAILABLE',
+      '組み込みSQLite（node:sqlite）を利用できません。Node.js 22.13以降を使用するか、POSTGRES_URL / TURSO_DATABASE_URL を設定してください。',
+      err
+    );
+  }
+
+  try {
+    const dbPath = process.env.SQLITE_DB_PATH?.trim()
+      ? path.resolve(process.env.SQLITE_DB_PATH.trim())
+      : isVercel
+        ? '/tmp/kikuform-surveys.db'
+        : path.join(path.resolve(process.cwd(), 'data'), 'surveys.db');
+
+    const dataDir = path.dirname(dbPath);
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+
+    const sqliteDb = new DatabaseSync(dbPath);
+    sqliteDb.exec('PRAGMA journal_mode = WAL;');
+    sqliteDb.exec('PRAGMA synchronous = NORMAL;');
+    sqliteDb.exec('PRAGMA busy_timeout = 5000;');
+    sqliteDb.exec('PRAGMA foreign_keys = ON;');
 
     const adapter: DbAdapter = {
-      mode: 'turso',
-      storageWarning: null,
+      mode: isVercel ? 'ephemeral-tmp' : 'sqlite',
+      storageWarning: isVercel
+        ? 'Vercel上で永続データベース（POSTGRES_URL / DATABASE_URL / TURSO_DATABASE_URL）が未設定のため一時領域で動作しています。再起動時にデータが初期化されるため、Vercel Storage から Postgres または Turso を接続してください。'
+        : null,
       async queryAll<T>(sql: string, params: unknown[] = []): Promise<T[]> {
-        const res = await client.execute({ sql, args: params as (string | number | null)[] });
-        return res.rows.map((r) => ({ ...r })) as unknown as T[];
+        return sqliteDb
+          .prepare(sql)
+          .all(...(params as (string | number | null | Uint8Array)[])) as unknown as T[];
       },
       async queryOne<T>(sql: string, params: unknown[] = []): Promise<T | undefined> {
-        const res = await client.execute({ sql, args: params as (string | number | null)[] });
-        return res.rows[0] ? ({ ...res.rows[0] } as unknown as T) : undefined;
+        return sqliteDb
+          .prepare(sql)
+          .get(...(params as (string | number | null | Uint8Array)[])) as unknown as T | undefined;
       },
       async execute(sql: string, params: unknown[] = []): Promise<DbRunResult> {
-        const res = await client.execute({ sql, args: params as (string | number | null)[] });
-        return { changes: Number(res.rowsAffected ?? 0) };
+        const info = sqliteDb
+          .prepare(sql)
+          .run(...(params as (string | number | null | Uint8Array)[]));
+        return { changes: Number(info.changes ?? 0) };
       },
       async execSchema(): Promise<void> {
-        const statements = SQLITE_SCHEMA_SQL.split(';')
-          .map((s) => s.trim())
-          .filter((s) => s && !s.toUpperCase().startsWith('PRAGMA'));
-        for (const stmt of statements) {
-          await client.execute(stmt);
-        }
+        sqliteDb.exec(SQLITE_SCHEMA_SQL);
       },
     };
+
     await adapter.execSchema();
     return adapter;
+  } catch (err) {
+    throw classifyDbError('sqlite', err);
   }
-
-  // Fallback to node:sqlite (persistent local file, or /tmp ephemeral fallback on Vercel)
-  const isVercel = process.env.VERCEL === '1';
-  const dbPath = process.env.SQLITE_DB_PATH?.trim()
-    ? path.resolve(process.env.SQLITE_DB_PATH.trim())
-    : isVercel
-      ? '/tmp/kikuform-surveys.db'
-      : path.join(path.resolve(process.cwd(), 'data'), 'surveys.db');
-
-  const dataDir = path.dirname(dbPath);
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
-  }
-
-  const { DatabaseSync } = await import('node:sqlite');
-  const sqliteDb = new DatabaseSync(dbPath);
-  sqliteDb.exec('PRAGMA journal_mode = WAL;');
-  sqliteDb.exec('PRAGMA synchronous = NORMAL;');
-  sqliteDb.exec('PRAGMA busy_timeout = 5000;');
-  sqliteDb.exec('PRAGMA foreign_keys = ON;');
-
-  const adapter: DbAdapter = {
-    mode: isVercel ? 'ephemeral-tmp' : 'sqlite',
-    storageWarning: isVercel
-      ? 'Vercel上で永続データベース（POSTGRES_URL / DATABASE_URL / TURSO_DATABASE_URL）が未設定のため一時領域で動作しています。再起動時にデータが初期化されるため、Vercel Storage から Postgres または Turso を接続してください。'
-      : null,
-    async queryAll<T>(sql: string, params: unknown[] = []): Promise<T[]> {
-      return sqliteDb
-        .prepare(sql)
-        .all(...(params as (string | number | null | Uint8Array)[])) as unknown as T[];
-    },
-    async queryOne<T>(sql: string, params: unknown[] = []): Promise<T | undefined> {
-      return sqliteDb
-        .prepare(sql)
-        .get(...(params as (string | number | null | Uint8Array)[])) as unknown as T | undefined;
-    },
-    async execute(sql: string, params: unknown[] = []): Promise<DbRunResult> {
-      const info = sqliteDb
-        .prepare(sql)
-        .run(...(params as (string | number | null | Uint8Array)[]));
-      return { changes: Number(info.changes ?? 0) };
-    },
-    async execSchema(): Promise<void> {
-      sqliteDb.exec(SQLITE_SCHEMA_SQL);
-    },
-  };
-
-  await adapter.execSchema();
-  return adapter;
 }
 
 export function getDb(): Promise<DbAdapter> {

@@ -1,18 +1,25 @@
 import { useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertCircle, Eye, EyeOff, KeyRound, Mail, ShieldCheck, User } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff, KeyRound, Mail, RefreshCw, ShieldCheck, User } from 'lucide-react';
 import { api } from '../lib/api';
 import type { AuthStatus } from '../types/survey';
 
 interface AdminAuthGateProps {
   authStatus: AuthStatus;
+  initError?: string | null;
+  onRetryInit?: () => void;
   onAuthenticated: (token: string) => void;
 }
 
 const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
 const STRICT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function AdminAuthGate({ authStatus, onAuthenticated }: AdminAuthGateProps) {
+export function AdminAuthGate({
+  authStatus,
+  initError,
+  onRetryInit,
+  onAuthenticated,
+}: AdminAuthGateProps) {
   const isSetup = authStatus.authMode === 'unclaimed';
   const defaultInitialEmail = authStatus.initialEmail || 'sekihara@sekihara-k.jp';
 
@@ -101,6 +108,28 @@ export function AdminAuthGate({ authStatus, onAuthenticated }: AdminAuthGateProp
           <p className="mt-2 text-sm text-slate-700 leading-relaxed">
             登録済みのメールアドレスとパスワードを入力してサインインしてください。
           </p>
+        )}
+
+        {initError && (
+          <div
+            role="alert"
+            className="mt-4 rounded-2xl border border-red-200 bg-red-50/90 px-4 py-3 text-sm text-red-800 space-y-2"
+          >
+            <div className="flex items-start gap-2 font-semibold">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" aria-hidden="true" />
+              <span className="leading-relaxed">{initError}</span>
+            </div>
+            {onRetryInit && (
+              <button
+                type="button"
+                onClick={onRetryInit}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-800 bg-white border border-red-200 rounded-lg hover:bg-red-100/70 transition-colors cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                接続を再確認する
+              </button>
+            )}
+          </div>
         )}
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">

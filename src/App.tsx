@@ -60,6 +60,7 @@ export default function App() {
   // Bearer token kept strictly in React memory (never persisted in localStorage/sessionStorage)
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
+  const [authLoadError, setAuthLoadError] = useState<string | null>(null);
   const [noticeReady, setNoticeReady] = useState(false);
   const [inPlaceCreatedId, setInPlaceCreatedId] = useState<string | null>(null);
   const [newEditorNonce, setNewEditorNonce] = useState(0);
@@ -115,10 +116,16 @@ export default function App() {
       return api
         .getAuthStatus(effectiveToken)
         .then((status) => {
+          setAuthLoadError(null);
           setAuthStatus(status);
           return status;
         })
-        .catch(() => {
+        .catch((err) => {
+          setAuthLoadError(
+            err instanceof Error
+              ? err.message
+              : 'データベースまたはサーバーへの接続に失敗しました。'
+          );
           setAuthStatus({ configured: true, authenticated: false, authMode: 'env' });
           return null;
         });
@@ -264,7 +271,15 @@ export default function App() {
                 {!authStatus ? (
                   <AdminAuthSkeleton />
                 ) : (
-                  <AdminAuthGate authStatus={authStatus} onAuthenticated={handleAuthenticated} />
+                  <AdminAuthGate
+                    authStatus={authStatus}
+                    initError={authLoadError}
+                    onRetryInit={() => {
+                      setAuthStatus(null);
+                      refreshAuthStatus();
+                    }}
+                    onAuthenticated={handleAuthenticated}
+                  />
                 )}
               </motion.div>
             )}

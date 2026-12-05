@@ -36,7 +36,7 @@ import type {
   SurveyStatus,
 } from '../src/types/survey.js';
 import { broadcastCollaboratorsUpdated, broadcastRoomUpdate } from './collab.js';
-import { getDb, type DbAdapter } from './db.js';
+import { classifyDbError, DbInitError, getDb, type DbAdapter } from './db.js';
 import {
   canUserAccessSurvey,
   getAuthState,
@@ -202,7 +202,7 @@ async function seedInitialSurveys(db: DbAdapter): Promise<void> {
     },
   ];
 
-  await db.execute(
+  const insertSurvey1 = await db.execute(
     `INSERT INTO surveys (id, slug, title, description, questions_json, status, closes_at, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (slug) DO NOTHING`,
@@ -219,46 +219,48 @@ async function seedInitialSurveys(db: DbAdapter): Promise<void> {
     ]
   );
 
-  const sampleAnswers = [
-    {
-      q_satisfaction: 5,
-      q_usage: '毎日',
-      q_features: ['フォーム作成', '回答集計・CSV出力'],
-      q_feedback: 'シンプルで迷わず回答できました。',
-    },
-    {
-      q_satisfaction: 4,
-      q_usage: '週に数回',
-      q_features: ['フォーム作成', 'パーマリンク管理'],
-      q_feedback: 'URLをあとから変更できるのが便利です。',
-    },
-    {
-      q_satisfaction: 5,
-      q_usage: '毎日',
-      q_features: ['回答集計・CSV出力', 'API連携'],
-      q_feedback: '',
-    },
-    {
-      q_satisfaction: 3,
-      q_usage: '月に数回',
-      q_features: ['フォーム作成'],
-      q_feedback: '下書きプレビューがあるとさらに良いです。',
-    },
-  ];
+  if (insertSurvey1.changes > 0) {
+    const sampleAnswers = [
+      {
+        q_satisfaction: 5,
+        q_usage: '毎日',
+        q_features: ['フォーム作成', '回答集計・CSV出力'],
+        q_feedback: 'シンプルで迷わず回答できました。',
+      },
+      {
+        q_satisfaction: 4,
+        q_usage: '週に数回',
+        q_features: ['フォーム作成', 'パーマリンク管理'],
+        q_feedback: 'URLをあとから変更できるのが便利です。',
+      },
+      {
+        q_satisfaction: 5,
+        q_usage: '毎日',
+        q_features: ['回答集計・CSV出力', 'API連携'],
+        q_feedback: '',
+      },
+      {
+        q_satisfaction: 3,
+        q_usage: '月に数回',
+        q_features: ['フォーム作成'],
+        q_feedback: '下書きプレビューがあるとさらに良いです。',
+      },
+    ];
 
-  for (let idx = 0; idx < sampleAnswers.length; idx++) {
-    const submitted = new Date(now.getTime() - (idx + 1) * 18 * 60 * 60 * 1000).toISOString();
-    await db.execute(
-      `INSERT INTO responses (id, survey_id, answers_json, submitted_at, user_agent_or_meta)
-       VALUES (?, ?, ?, ?, ?)`,
-      [
-        crypto.randomUUID(),
-        survey1Id,
-        JSON.stringify(sampleAnswers[idx]),
-        submitted,
-        'Mozilla/5.0 (Sample Seed)',
-      ]
-    );
+    for (let idx = 0; idx < sampleAnswers.length; idx++) {
+      const submitted = new Date(now.getTime() - (idx + 1) * 18 * 60 * 60 * 1000).toISOString();
+      await db.execute(
+        `INSERT INTO responses (id, survey_id, answers_json, submitted_at, user_agent_or_meta)
+         VALUES (?, ?, ?, ?, ?)`,
+        [
+          crypto.randomUUID(),
+          survey1Id,
+          JSON.stringify(sampleAnswers[idx]),
+          submitted,
+          'Mozilla/5.0 (Sample Seed)',
+        ]
+      );
+    }
   }
 
   const survey2Id = crypto.randomUUID();
@@ -823,13 +825,23 @@ export function createApiApp(): express.Express {
 
   // Ensure DB & initial migrations run on every cold-start invocation
   app.use('/api', async (_req, res, next) => {
+    let db: DbAdapter | null = null;
     try {
-      const db = await getDb();
+      db = await getDb();
       await ensureBootstrapped(db);
       next();
     } catch (err) {
       console.error('Database bootstrap failed:', err);
-      res.status(500).json({ error: 'データベース初期化エラーが発生しました。' });
+      const classified =
+        err instanceof DbInitError
+          ? err
+          : db
+            ? classifyDbError(db.mode === 'ephemeral-tmp' ? 'sqlite' : db.mode, err)
+            : null;
+      res.status(500).json({
+        error: classified?.safeMessage || 'データベース初期化エラーが発生しました。',
+        ...(classified ? { code: classified.code } : {}),
+      });
     }
   });
 
@@ -2125,6 +2137,23 @@ export function createApiApp(): express.Express {
     res.setHeader('Cache-Control', 'no-store');
     res.send(Buffer.from(xlsxBytes));
   });
+
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      console.error('Unhandled API error:', err);
+      if (res.headersSent) return;
+      if (err instanceof DbInitError) {
+        res.status(500).json({ error: err.safeMessage, code: err.code });
+        return;
+      }
+      res.status(500).json({ error: 'サーバー処理中にエラーが発生しました。' });
+    }
+  );
 
   globalThis.__kikuformApp = app;
   return app;
