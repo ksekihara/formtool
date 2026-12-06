@@ -14,6 +14,7 @@ import type { AuthStatus } from './types/survey';
 
 type RouteMatch =
   | { view: 'permalink_required' }
+  | { view: 'not_found' }
   | { view: 'public_survey'; slug: string }
   | { view: 'admin_list' }
   | { view: 'admin_new' }
@@ -41,9 +42,7 @@ function matchRoute(pathname: string): RouteMatch {
   const resultsMatch = clean.match(/^\/admin\/surveys\/([^/]+)\/results$/);
   if (resultsMatch) return { view: 'admin_results', id: decodeURIComponent(resultsMatch[1]) };
 
-  if (clean.startsWith('/admin/')) return { view: 'admin_list' };
-
-  return { view: 'permalink_required' };
+  return { view: 'not_found' };
 }
 
 function getInitialPathname(): string {
@@ -141,7 +140,7 @@ export default function App() {
     route.view === 'admin_results';
 
   useEffect(() => {
-    if (route.view === 'permalink_required') {
+    if (route.view === 'permalink_required' || route.view === 'not_found') {
       setNoticeReady(false);
       const timer = setTimeout(() => setNoticeReady(true), 160);
       return () => clearTimeout(timer);
@@ -215,41 +214,15 @@ export default function App() {
               </a>
 
               {isAdminAuthenticated && (
-                <div className="flex items-center gap-3 sm:gap-5">
-                  <nav className="hidden sm:flex items-center gap-5 text-sm font-medium text-slate-700">
-                    <a
-                      href="/admin"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        navigate('/admin');
-                      }}
-                      className={`min-h-[44px] inline-flex items-center hover:text-blue-700 transition-colors whitespace-nowrap shrink-0 ${
-                        route.view === 'admin_list'
-                          ? 'text-blue-700 font-bold underline underline-offset-4'
-                          : ''
-                      }`}
-                    >
-                      アンケート一覧
-                    </a>
-                  </nav>
-
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.97 }}
-                    onClick={() => navigate('/admin/new')}
-                    className="min-h-[40px] sm:min-h-[44px] px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-600 rounded-xl hover:bg-blue-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
-                  >
-                    新規アンケート作成
-                  </motion.button>
-
+                <div className="flex items-center">
                   {/* Top-right logged-in round user icon & dropdown */}
-                  <div ref={accountMenuRef} className="relative shrink-0">
+                  <div ref={accountMenuRef} className="relative shrink-0 leading-none">
                     <button
                       type="button"
                       onClick={() => setAccountMenuOpen((prev) => !prev)}
                       aria-label="ログイン中のアカウントメニュー"
                       aria-expanded={accountMenuOpen}
-                      className="rounded-full p-0.5 hover:ring-2 hover:ring-blue-400/70 focus-visible:ring-2 focus-visible:ring-blue-600 transition-all cursor-pointer"
+                      className="inline-flex items-center justify-center shrink-0 aspect-square leading-none rounded-full p-0 hover:ring-2 hover:ring-blue-400/70 focus-visible:ring-2 focus-visible:ring-blue-600 transition-all cursor-pointer"
                       title={authStatus?.displayName || authStatus?.userEmail || 'アカウント'}
                     >
                       <UserAvatar
@@ -322,9 +295,9 @@ export default function App() {
 
         <div className="flex-1">
           <AnimatePresence mode="wait">
-            {route.view === 'permalink_required' && (
+            {(route.view === 'permalink_required' || route.view === 'not_found') && (
               <motion.div
-                key="permalink-required"
+                key={route.view}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
@@ -409,7 +382,6 @@ export default function App() {
                     token={adminToken}
                     authStatus={authStatus}
                     onNavigate={navigate}
-                    onLogout={handleLogout}
                     onAuthRefresh={() => refreshAuthStatus()}
                   />
                 )}

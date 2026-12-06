@@ -427,8 +427,11 @@ export function SurveyEditorPage({
     hasRestoredNewDraft ? '前回の未保存の編集内容を復元しました。' : null
   );
 
-  // Floating bottom-right "+ 質問を追加" palette state
+  // Floating bottom-right "+ 質問を追加" palette & inline insert between questions
   const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [inlineInsertAt, setInlineInsertAt] = useState<number | null>(null);
+  const [canEditSurvey, setCanEditSurvey] = useState(true);
+  const [canViewResultsSurvey, setCanViewResultsSurvey] = useState(true);
   const floatingDockRef = useRef<HTMLDivElement | null>(null);
 
   // Sharing & real-time WebSocket collaboration state
@@ -484,16 +487,25 @@ export function SurveyEditorPage({
     };
   }, []);
 
-  // Close floating add-question palette on Escape or outside click
+  // Close floating or inline add-question palette on Escape or outside click
   useEffect(() => {
-    if (!addMenuOpen) return;
+    if (!addMenuOpen && inlineInsertAt === null) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setAddMenuOpen(false);
+      if (e.key === 'Escape') {
+        setAddMenuOpen(false);
+        setInlineInsertAt(null);
+      }
     };
     const onPointerDown = (e: PointerEvent) => {
-      if (floatingDockRef.current && !floatingDockRef.current.contains(e.target as Node)) {
-        setAddMenuOpen(false);
+      const target = e.target as HTMLElement | null;
+      if (floatingDockRef.current && floatingDockRef.current.contains(target)) {
+        return;
       }
+      if (target?.closest('[data-inline-insert-area="true"]')) {
+        return;
+      }
+      setAddMenuOpen(false);
+      setInlineInsertAt(null);
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('pointerdown', onPointerDown);
@@ -501,7 +513,7 @@ export function SurveyEditorPage({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [addMenuOpen]);
+  }, [addMenuOpen, inlineInsertAt]);
 
   useEffect(() => {
     if (!surveyId) return;
@@ -516,6 +528,8 @@ export function SurveyEditorPage({
       .then((res) => {
         if (!active) return;
         const s = res.survey;
+        setCanEditSurvey(s.myPermissions?.canEdit ?? true);
+        setCanViewResultsSurvey(s.myPermissions?.canViewResults ?? true);
         internalIdRef.current = s.id;
         initialLoadedSlugRef.current = s.slug;
         serverUpdatedAtRef.current = s.updatedAt ?? null;
@@ -1225,11 +1239,27 @@ export function SurveyEditorPage({
     });
   };
 
-  const handleQuickAddQuestion = (type: CanonicalQuestionType) => {
-    const nextQ = createEmptyQuestion(type, sections[sections.length - 1]?.id || 'sec_1');
-    setQuestions((prev) => [...prev, nextQ]);
+  const insertQuestionAt = (insertIndex: number, type: CanonicalQuestionType) => {
+    if (!canEditSurvey) return;
+    const clampedIdx = Math.max(0, Math.min(insertIndex, questions.length));
+    const fallbackSection =
+      questions[clampedIdx - 1]?.sectionId ||
+      questions[clampedIdx]?.sectionId ||
+      sections[sections.length - 1]?.id ||
+      'sec_1';
+    const nextQ = createEmptyQuestion(type, fallbackSection);
+    setQuestions((prev) => {
+      const next = [...prev];
+      next.splice(clampedIdx, 0, nextQ);
+      return next;
+    });
     setAddMenuOpen(false);
+    setInlineInsertAt(null);
     scrollToElement(`question-label-${nextQ.id}`, true);
+  };
+
+  const handleQuickAddQuestion = (type: CanonicalQuestionType) => {
+    insertQuestionAt(questions.length, type);
   };
 
   const performSave = useCallback(
@@ -1338,7 +1368,7 @@ export function SurveyEditorPage({
 
   // Automatic debounced save + immediate localStorage draft backup whenever changes occur
   useEffect(() => {
-    if (!initializedRef.current) return;
+    if (!initializedRef.current || !canEditSurvey) return;
 
     if (autoSaveTimerRef.current) {
       clearTimeout(autoSaveTimerRef.current);
@@ -1516,6 +1546,7 @@ export function SurveyEditorPage({
     checkingSlug,
     slugCheck,
     slugCheckError,
+    canEditSurvey,
     performSave,
   ]);
 
@@ -1747,7 +1778,7 @@ export function SurveyEditorPage({
                     <button
                       type="button"
                       aria-label={`${p.displayName}（${p.email}）: ${statusText}`}
-                      className="relative rounded-full p-0.5 bg-white cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      className="inline-flex items-center justify-center shrink-0 aspect-square leading-none relative rounded-full p-0 bg-white cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                       style={{ boxShadow: `0 0 0 2px ${p.color}` }}
                     >
                       <UserAvatar
@@ -1786,7 +1817,7 @@ export function SurveyEditorPage({
                   <button
                     type="button"
                     aria-label={`ほか ${otherCollaborators.length - 5} 人が共同編集中`}
-                    className="w-7 h-7 rounded-full bg-slate-800 text-white text-[11px] font-bold inline-flex items-center justify-center border-2 border-white cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                    className="w-7 h-7 rounded-full bg-slate-800 text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0 aspect-square leading-none border-2 border-white cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                   >
                     +{otherCollaborators.length - 5}
                   </button>
@@ -1822,7 +1853,7 @@ export function SurveyEditorPage({
             <span>共有</span>
           </button>
 
-          {isEditing && internalId && (
+          {isEditing && internalId && canViewResultsSurvey && (
             <button
               type="button"
               onClick={() => void flushAndNavigate(`/admin/surveys/${internalId}/results`)}
@@ -1833,6 +1864,24 @@ export function SurveyEditorPage({
           )}
         </div>
       </div>
+
+      {!canEditSurvey && (
+        <div
+          role="status"
+          className="mt-4 p-4 rounded-xl border border-blue-200 bg-blue-50/90 text-sm font-semibold text-blue-950 flex flex-wrap items-center justify-between gap-3"
+        >
+          <span>このアンケートは「閲覧のみ」の権限で共有されているため、内容の変更はできません。</span>
+          {internalId && canViewResultsSurvey && (
+            <button
+              type="button"
+              onClick={() => onNavigate(`/admin/surveys/${internalId}/results`)}
+              className="px-3.5 py-1.5 rounded-lg bg-white border border-blue-200 text-xs font-bold text-blue-800 hover:bg-blue-100/60 cursor-pointer"
+            >
+              集計結果を見る
+            </button>
+          )}
+        </div>
+      )}
 
       {storageWarning && (
         <div
@@ -2043,33 +2092,103 @@ export function SurveyEditorPage({
               </h2>
             </div>
 
-            <div className="space-y-4">
+            <div className="space-y-1">
               {questions.length === 0 && (
                 <div className="glass-subcard rounded-xl px-5 py-8 text-center space-y-3">
                   <p className="text-sm font-medium text-slate-700">
-                    設問はまだありません（0問）。右下の「＋ 質問を追加」ボタンから質問を追加できます。
+                    設問はまだありません（0問）。下の「＋」ボタンから質問を追加できます。
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => setAddMenuOpen(true)}
-                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-bold text-blue-800 bg-white border border-blue-200 rounded-xl hover:bg-blue-50 cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" aria-hidden="true" />
-                    <span>質問一覧を開く</span>
-                  </button>
+                  {canEditSurvey && (
+                    <button
+                      type="button"
+                      onClick={() => setAddMenuOpen(true)}
+                      className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-bold text-blue-800 bg-white border border-blue-200 rounded-xl hover:bg-blue-50 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" aria-hidden="true" />
+                      <span>質問一覧を開く</span>
+                    </button>
+                  )}
                 </div>
               )}
+
+              {questions.length > 0 && canEditSurvey && (
+                <div data-inline-insert-area="true" className="relative py-1.5 flex items-center justify-center group">
+                  <div className="absolute inset-x-4 top-1/2 -translate-y-1/2 h-px bg-slate-200/80 group-hover:bg-blue-300/80 transition-colors" />
+                  <button
+                    type="button"
+                    onClick={() => setInlineInsertAt((prev) => (prev === 0 ? null : 0))}
+                    aria-label="先頭に質問を追加"
+                    aria-expanded={inlineInsertAt === 0}
+                    className={`relative z-10 inline-flex items-center gap-1.5 h-8 rounded-full border text-xs font-bold transition-all cursor-pointer ${
+                      inlineInsertAt === 0
+                        ? 'px-3 bg-blue-600 border-blue-600 text-white shadow-sm'
+                        : 'px-2.5 bg-white border-slate-300 text-slate-500 hover:border-blue-500 hover:text-blue-700 hover:bg-blue-50 hover:px-3 shadow-xs'
+                    }`}
+                  >
+                    <Plus
+                      className={`w-3.5 h-3.5 transition-transform ${inlineInsertAt === 0 ? 'rotate-45' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span className={inlineInsertAt === 0 ? '' : 'hidden group-hover:inline'}>
+                      ここに質問を追加
+                    </span>
+                  </button>
+
+                  {inlineInsertAt === 0 && (
+                    <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 w-[min(92vw,400px)] max-h-[60dvh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-4 z-40 space-y-3">
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                        <span className="text-xs font-bold text-slate-900">
+                          先頭に挿入する質問タイプ
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setInlineInsertAt(null)}
+                          className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                          aria-label="閉じる"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                      {QUESTION_TYPE_GROUPS.map((grp) => (
+                        <div key={grp.group} className="space-y-1.5">
+                          <div className="text-[11px] font-bold text-slate-500">{grp.group}</div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {grp.items.map((item) => {
+                              const Icon = item.icon;
+                              return (
+                                <button
+                                  key={item.type}
+                                  type="button"
+                                  onClick={() => insertQuestionAt(0, item.type)}
+                                  className="min-h-[38px] px-2.5 py-1.5 flex items-center gap-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-400 text-left text-xs font-semibold text-slate-900 hover:text-blue-800 transition-colors cursor-pointer"
+                                >
+                                  <Icon className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                                  <span className="truncate">{item.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <Reorder.Group
                 as="ul"
                 axis="y"
                 values={questions}
-                onReorder={setQuestions}
-                className="space-y-4 list-none p-0 m-0"
+                onReorder={(next) => {
+                  if (canEditSurvey) setQuestions(next);
+                }}
+                className="space-y-0 list-none p-0 m-0"
               >
                 <AnimatePresence initial={false}>
                   {questions.map((q, index) => {
                     const cType = toCanonicalType(q.type);
                     const qFocusUsers = focusedCollaboratorByField.get(`q:${q.id}`) ?? [];
+                    const isInlineOpenHere = inlineInsertAt === index + 1;
                     return (
                       <QuestionReorderItem
                         key={q.id}
@@ -2080,30 +2199,35 @@ export function SurveyEditorPage({
                             emitCollabFocus(null);
                           }
                         }}
-                        className={`glass-card rounded-2xl p-5 sm:p-6 space-y-4 transition-shadow focus-within:ring-2 focus-within:ring-blue-200 ${
-                          fieldErrors[q.id]
-                            ? 'border-red-500 ring-2 ring-red-200'
-                            : qFocusUsers.length > 0
-                              ? 'ring-2 ring-blue-300'
-                              : ''
-                        }`}
+                        className="list-none"
                       >
                         {(startDrag) => (
-                          <>
+                          <div>
+                            <div
+                              className={`glass-card rounded-2xl p-5 sm:p-6 space-y-4 transition-shadow focus-within:ring-2 focus-within:ring-blue-200 ${
+                                fieldErrors[q.id]
+                                  ? 'border-red-500 ring-2 ring-red-200'
+                                  : qFocusUsers.length > 0
+                                    ? 'ring-2 ring-blue-300'
+                                    : ''
+                              }`}
+                            >
                             <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-200">
                               <div className="flex flex-wrap items-center gap-2.5">
-                                <button
-                                  type="button"
-                                  onPointerDown={(e) => {
-                                    e.preventDefault();
-                                    startDrag(e);
-                                  }}
-                                  aria-label={`質問${index + 1}をドラッグして並び替え`}
-                                  title="ドラッグして順序を変更"
-                                  className="min-w-[32px] min-h-[32px] -ml-1 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 touch-none cursor-grab active:cursor-grabbing"
-                                >
-                                  <GripVertical className="w-4 h-4" aria-hidden="true" />
-                                </button>
+                                {canEditSurvey && (
+                                  <button
+                                    type="button"
+                                    onPointerDown={(e) => {
+                                      e.preventDefault();
+                                      startDrag(e);
+                                    }}
+                                    aria-label={`質問${index + 1}をドラッグして並び替え`}
+                                    title="ドラッグして順序を変更"
+                                    className="min-w-[32px] min-h-[32px] -ml-1 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 touch-none cursor-grab active:cursor-grabbing"
+                                  >
+                                    <GripVertical className="w-4 h-4" aria-hidden="true" />
+                                  </button>
+                                )}
                                 <span className="text-sm font-bold text-slate-800 tabular-nums">
                                   質問 {index + 1}
                                 </span>
@@ -2121,45 +2245,60 @@ export function SurveyEditorPage({
                               </span>
                             </span>
                           )}
-                          <select
-                            value={cType}
-                            onChange={(e) =>
-                              changeQuestionType(index, e.target.value as CanonicalQuestionType)
-                            }
-                            aria-label={`質問${index + 1}の形式`}
-                            className="glass-input h-11 px-3 text-sm font-semibold text-slate-900 rounded-xl"
-                          >
-                            {QUESTION_TYPE_GROUPS.map((grp) => (
-                              <optgroup key={grp.group} label={grp.group}>
-                                {grp.items.map((item) => (
-                                  <option key={item.type} value={item.type}>
-                                    {QUESTION_TYPE_LABELS[item.type]}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            ))}
-                          </select>
-
-                          {sections.length > 1 && (
+                          <div className="relative">
                             <select
-                              value={q.sectionId || sections[0].id}
+                              value={cType}
+                              disabled={!canEditSurvey}
                               onChange={(e) =>
-                                updateQuestion(index, { sectionId: e.target.value })
+                                changeQuestionType(index, e.target.value as CanonicalQuestionType)
                               }
-                              aria-label={`質問${index + 1}の所属セクション`}
-                              className="glass-input h-11 px-3 text-sm text-slate-800 rounded-xl"
+                              aria-label={`質問${index + 1}の形式`}
+                              className="glass-input appearance-none h-11 pl-3 pr-8 text-sm font-semibold text-slate-900 rounded-xl cursor-pointer disabled:opacity-70"
                             >
-                              {sections.map((sec, sIdx) => (
-                                <option key={sec.id} value={sec.id}>
-                                  S{sIdx + 1}: {sec.title}
-                                </option>
+                              {QUESTION_TYPE_GROUPS.map((grp) => (
+                                <optgroup key={grp.group} label={grp.group}>
+                                  {grp.items.map((item) => (
+                                    <option key={item.type} value={item.type}>
+                                      {QUESTION_TYPE_LABELS[item.type]}
+                                    </option>
+                                  ))}
+                                </optgroup>
                               ))}
                             </select>
+                            <ChevronDown
+                              className="w-4 h-4 text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                              aria-hidden="true"
+                            />
+                          </div>
+
+                          {sections.length > 1 && (
+                            <div className="relative">
+                              <select
+                                value={q.sectionId || sections[0].id}
+                                disabled={!canEditSurvey}
+                                onChange={(e) =>
+                                  updateQuestion(index, { sectionId: e.target.value })
+                                }
+                                aria-label={`質問${index + 1}の所属セクション`}
+                                className="glass-input appearance-none h-11 pl-3 pr-8 text-sm text-slate-800 rounded-xl cursor-pointer disabled:opacity-70"
+                              >
+                                {sections.map((sec, sIdx) => (
+                                  <option key={sec.id} value={sec.id}>
+                                    S{sIdx + 1}: {sec.title}
+                                  </option>
+                                ))}
+                              </select>
+                              <ChevronDown
+                                className="w-4 h-4 text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                                aria-hidden="true"
+                              />
+                            </div>
                           )}
 
                           <label className="min-h-[44px] inline-flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer px-1.5">
                             <input
                               type="checkbox"
+                              disabled={!canEditSurvey}
                               checked={q.required}
                               onChange={(e) => updateQuestion(index, { required: e.target.checked })}
                               className="w-4 h-4 rounded text-blue-600"
@@ -2393,7 +2532,18 @@ export function SurveyEditorPage({
                           <span className="block text-[13px] font-bold text-slate-800">選択肢</span>
                           <div className="space-y-2.5">
                             {(q.options ?? []).map((opt, optIdx) => (
-                              <div key={optIdx} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                              <div key={optIdx} className="flex flex-wrap sm:flex-nowrap items-center gap-2.5">
+                                <span className="shrink-0 flex items-center justify-center" aria-hidden="true">
+                                  {cType === 'radio' ? (
+                                    <span className="w-4 h-4 rounded-full border-2 border-slate-400 bg-white" />
+                                  ) : cType === 'checkbox' ? (
+                                    <span className="w-4 h-4 rounded border-2 border-slate-400 bg-white" />
+                                  ) : (
+                                    <span className="w-5 h-5 rounded-md bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-600 flex items-center justify-center tabular-nums">
+                                      {optIdx + 1}
+                                    </span>
+                                  )}
+                                </span>
                                 <input
                                   type="text"
                                   value={opt}
@@ -2421,28 +2571,34 @@ export function SurveyEditorPage({
                                         className="w-4 h-4 text-slate-600 shrink-0"
                                         aria-hidden="true"
                                       />
-                                      <select
-                                        value={q.nextSectionMap?.[opt] ?? ''}
-                                        onChange={(e) => {
-                                          const nextMap = { ...(q.nextSectionMap ?? {}) };
-                                          if (e.target.value) {
-                                            nextMap[opt] = e.target.value;
-                                          } else {
-                                            delete nextMap[opt];
-                                          }
-                                          updateQuestion(index, { nextSectionMap: nextMap });
-                                        }}
-                                        aria-label={`${opt} 選択時のセクション移動先`}
-                                        className="glass-input h-11 px-2.5 rounded-xl text-[13px] text-slate-800"
-                                      >
-                                        <option value="">標準（次のセクション）</option>
-                                        {sections.map((sec, sIdx) => (
-                                          <option key={sec.id} value={sec.id}>
-                                            S{sIdx + 1}: {sec.title} へ
-                                          </option>
-                                        ))}
-                                        <option value="__submit__">回答を送信</option>
-                                      </select>
+                                      <div className="relative">
+                                        <select
+                                          value={q.nextSectionMap?.[opt] ?? ''}
+                                          onChange={(e) => {
+                                            const nextMap = { ...(q.nextSectionMap ?? {}) };
+                                            if (e.target.value) {
+                                              nextMap[opt] = e.target.value;
+                                            } else {
+                                              delete nextMap[opt];
+                                            }
+                                            updateQuestion(index, { nextSectionMap: nextMap });
+                                          }}
+                                          aria-label={`${opt} 選択時のセクション移動先`}
+                                          className="glass-input appearance-none h-11 pl-3 pr-8 rounded-xl text-[13px] text-slate-800 cursor-pointer"
+                                        >
+                                          <option value="">標準（次のセクション）</option>
+                                          {sections.map((sec, sIdx) => (
+                                            <option key={sec.id} value={sec.id}>
+                                              S{sIdx + 1}: {sec.title} へ
+                                            </option>
+                                          ))}
+                                          <option value="__submit__">回答を送信</option>
+                                        </select>
+                                        <ChevronDown
+                                          className="w-3.5 h-3.5 text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                                          aria-hidden="true"
+                                        />
+                                      </div>
                                     </div>
                                   )}
 
@@ -2455,7 +2611,7 @@ export function SurveyEditorPage({
                                     );
                                     updateQuestion(index, { options: nextOpts });
                                   }}
-                                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-600 hover:text-red-700 disabled:opacity-30 cursor-pointer"
+                                  className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:text-red-700 hover:bg-red-50 disabled:opacity-30 cursor-pointer transition-colors"
                                   title="選択肢を削除"
                                 >
                                   <Trash2 className="w-4 h-4" />
@@ -2834,42 +2990,136 @@ export function SurveyEditorPage({
                               <label className="block text-[13px] font-semibold text-slate-800 mb-1">
                                 最大ファイル数
                               </label>
-                              <select
-                                value={q.maxFiles ?? 1}
-                                onChange={(e) =>
-                                  updateQuestion(index, { maxFiles: Number(e.target.value) })
-                                }
-                                className="glass-input w-full h-11 px-3 rounded-xl text-sm tabular-nums"
-                              >
-                                {[1, 2, 3, 4, 5].map((n) => (
-                                  <option key={n} value={n}>
-                                    {n} ファイル
-                                  </option>
-                                ))}
-                              </select>
+                              <div className="relative">
+                                <select
+                                  value={q.maxFiles ?? 1}
+                                  onChange={(e) =>
+                                    updateQuestion(index, { maxFiles: Number(e.target.value) })
+                                  }
+                                  className="glass-input appearance-none w-full h-11 pl-3 pr-8 rounded-xl text-sm tabular-nums cursor-pointer"
+                                >
+                                  {[1, 2, 3, 4, 5].map((n) => (
+                                    <option key={n} value={n}>
+                                      {n} ファイル
+                                    </option>
+                                  ))}
+                                </select>
+                                <ChevronDown
+                                  className="w-4 h-4 text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                                  aria-hidden="true"
+                                />
+                              </div>
                             </div>
                             <div>
                               <label className="block text-[13px] font-semibold text-slate-800 mb-1">
                                 1ファイル上限サイズ
                               </label>
-                              <select
-                                value={q.maxFileSizeMb ?? 25}
-                                onChange={(e) =>
-                                  updateQuestion(index, { maxFileSizeMb: Number(e.target.value) })
-                                }
-                                className="glass-input w-full h-11 px-3 rounded-xl text-sm tabular-nums"
-                              >
-                                {[1, 2, 5, 10, 15, 25].map((n) => (
-                                  <option key={n} value={n}>
-                                    {n} MB{n === 25 ? '（最大）' : ''}
-                                  </option>
-                                ))}
-                              </select>
+                              <div className="relative">
+                                <select
+                                  value={q.maxFileSizeMb ?? 25}
+                                  onChange={(e) =>
+                                    updateQuestion(index, { maxFileSizeMb: Number(e.target.value) })
+                                  }
+                                  className="glass-input appearance-none w-full h-11 pl-3 pr-8 rounded-xl text-sm tabular-nums cursor-pointer"
+                                >
+                                  {[1, 2, 5, 10, 15, 25].map((n) => (
+                                    <option key={n} value={n}>
+                                      {n} MB{n === 25 ? '（最大）' : ''}
+                                    </option>
+                                  ))}
+                                </select>
+                                <ChevronDown
+                                  className="w-4 h-4 text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                                  aria-hidden="true"
+                                />
+                              </div>
                             </div>
                           </div>
                         </div>
                       )}
-                          </>
+                            </div>
+
+                            {/* Smart inline + insert trigger between questions */}
+                            {canEditSurvey && (
+                              <div
+                                data-inline-insert-area="true"
+                                className="relative py-2 flex items-center justify-center group"
+                              >
+                                <div className="absolute inset-x-4 top-1/2 -translate-y-1/2 h-px bg-slate-200/80 group-hover:bg-blue-300/80 transition-colors" />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setInlineInsertAt((prev) =>
+                                      prev === index + 1 ? null : index + 1
+                                    )
+                                  }
+                                  aria-label={`質問 ${index + 1} の直後に新しい項目を追加`}
+                                  aria-expanded={isInlineOpenHere}
+                                  className={`relative z-10 inline-flex items-center gap-1.5 h-8 rounded-full border text-xs font-bold transition-all cursor-pointer ${
+                                    isInlineOpenHere
+                                      ? 'px-3 bg-blue-600 border-blue-600 text-white shadow-sm'
+                                      : 'px-2.5 bg-white border-slate-300 text-slate-500 hover:border-blue-500 hover:text-blue-700 hover:bg-blue-50 hover:px-3 shadow-xs'
+                                  }`}
+                                >
+                                  <Plus
+                                    className={`w-3.5 h-3.5 transition-transform ${
+                                      isInlineOpenHere ? 'rotate-45' : ''
+                                    }`}
+                                    aria-hidden="true"
+                                  />
+                                  <span className={isInlineOpenHere ? '' : 'hidden group-hover:inline'}>
+                                    ここに質問を追加
+                                  </span>
+                                </button>
+
+                                {isInlineOpenHere && (
+                                  <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 w-[min(92vw,400px)] max-h-[60dvh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-4 z-40 space-y-3">
+                                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                                      <span className="text-xs font-bold text-slate-900">
+                                        質問 {index + 1} の直後に挿入
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => setInlineInsertAt(null)}
+                                        className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                                        aria-label="閉じる"
+                                      >
+                                        <X className="w-4 h-4" />
+                                      </button>
+                                    </div>
+                                    {QUESTION_TYPE_GROUPS.map((grp) => (
+                                      <div key={grp.group} className="space-y-1.5">
+                                        <div className="text-[11px] font-bold text-slate-500">
+                                          {grp.group}
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-1.5">
+                                          {grp.items.map((item) => {
+                                            const Icon = item.icon;
+                                            return (
+                                              <button
+                                                key={item.type}
+                                                type="button"
+                                                onClick={() =>
+                                                  insertQuestionAt(index + 1, item.type)
+                                                }
+                                                className="min-h-[38px] px-2.5 py-1.5 flex items-center gap-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-400 text-left text-xs font-semibold text-slate-900 hover:text-blue-800 transition-colors cursor-pointer"
+                                              >
+                                                <Icon
+                                                  className="w-3.5 h-3.5 text-blue-700 shrink-0"
+                                                  aria-hidden="true"
+                                                />
+                                                <span className="truncate">{item.label}</span>
+                                              </button>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         )}
                       </QuestionReorderItem>
                     );
@@ -2968,16 +3218,23 @@ export function SurveyEditorPage({
               >
                 公開ステータス
               </label>
-              <select
-                id="survey-status"
-                value={status}
-                onChange={(e) => setStatus(e.target.value as SurveyStatus)}
-                className="glass-input w-full h-12 px-3.5 rounded-xl text-sm font-semibold text-slate-900 cursor-pointer"
-              >
-                <option value="draft">下書き（非公開・回答不可）</option>
-                <option value="published">公開中（回答を受け付ける）</option>
-                <option value="closed">受付終了（回答を締め切る）</option>
-              </select>
+              <div className="relative">
+                <select
+                  id="survey-status"
+                  value={status}
+                  disabled={!canEditSurvey}
+                  onChange={(e) => setStatus(e.target.value as SurveyStatus)}
+                  className="glass-input appearance-none w-full h-12 pl-3.5 pr-9 rounded-xl text-sm font-semibold text-slate-900 cursor-pointer disabled:opacity-70"
+                >
+                  <option value="draft">下書き（非公開・回答不可）</option>
+                  <option value="published">公開中（回答を受け付ける）</option>
+                  <option value="closed">受付終了（回答を締め切る）</option>
+                </select>
+                <ChevronDown
+                  className="w-4 h-4 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+              </div>
             </div>
 
             <div>
@@ -3141,60 +3398,66 @@ export function SurveyEditorPage({
           )}
         </AnimatePresence>
 
-        <div className="bg-white rounded-2xl p-2 pl-3.5 flex items-center gap-2.5 shadow-lg shadow-slate-900/15 border border-slate-300">
+        {canEditSurvey && (
           <div
-            role="status"
-            aria-live="polite"
-            className="flex text-[13px] font-semibold items-center gap-1.5 min-w-0 max-w-[180px] sm:max-w-[220px] truncate"
-          >
-            {autoSaveStatus === 'saving' ? (
-              <span className="inline-flex items-center gap-1.5 text-blue-700">
-                <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
-                <span>自動保存中...</span>
-              </span>
-            ) : autoSaveStatus === 'pending' ? (
-              <span className="inline-flex items-center gap-1.5 text-slate-700">
-                <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>保存待機中...</span>
-              </span>
-            ) : autoSaveStatus === 'saved' ? (
-              <span className="inline-flex items-center gap-1.5 text-emerald-800">
-                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span className="tabular-nums">
-                  {lastSavedAt ? `保存済み ${lastSavedAt}` : '自動保存済み'}
-                </span>
-              </span>
-            ) : autoSaveStatus === 'error' ? (
-              <span className="inline-flex items-center gap-1.5 text-red-700 truncate">
-                <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span className="truncate">{autoSaveNote || '自動保存エラー'}</span>
-              </span>
-            ) : autoSaveStatus === 'paused' && autoSaveNote ? (
-              <span className="text-slate-700 truncate">{autoSaveNote}</span>
-            ) : (
-              <span className="text-slate-700">自動保存有効</span>
-            )}
-          </div>
-
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.96 }}
-            aria-expanded={addMenuOpen}
-            aria-controls="floating-question-palette"
-            onClick={() => setAddMenuOpen((prev) => !prev)}
-            className={`min-h-[46px] px-3.5 sm:px-4 rounded-xl font-bold text-sm inline-flex items-center justify-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-              addMenuOpen
-                ? 'bg-slate-900 text-white border-slate-900'
-                : 'bg-white text-blue-800 border-blue-200 hover:bg-blue-50'
+            className={`bg-white rounded-2xl p-2 flex items-center gap-2.5 shadow-lg shadow-slate-900/15 border border-slate-300 ${
+              autoSaveStatus !== 'idle' ? 'pl-3.5' : ''
             }`}
           >
-            <Plus
-              className={`w-4 h-4 transition-transform duration-200 ${addMenuOpen ? 'rotate-45' : ''}`}
-              aria-hidden="true"
-            />
-            <span>質問を追加</span>
-          </motion.button>
-        </div>
+            {autoSaveStatus !== 'idle' && (autoSaveStatus !== 'paused' || Boolean(autoSaveNote)) && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex text-[13px] font-semibold items-center gap-1.5 min-w-0 max-w-[180px] sm:max-w-[220px] truncate"
+              >
+                {autoSaveStatus === 'saving' ? (
+                  <span className="inline-flex items-center gap-1.5 text-blue-700">
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                    <span>自動保存中...</span>
+                  </span>
+                ) : autoSaveStatus === 'pending' ? (
+                  <span className="inline-flex items-center gap-1.5 text-slate-700">
+                    <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>保存待機中...</span>
+                  </span>
+                ) : autoSaveStatus === 'saved' ? (
+                  <span className="inline-flex items-center gap-1.5 text-emerald-800">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span className="tabular-nums">
+                      {lastSavedAt ? `保存済み ${lastSavedAt}` : '自動保存済み'}
+                    </span>
+                  </span>
+                ) : autoSaveStatus === 'error' ? (
+                  <span className="inline-flex items-center gap-1.5 text-red-700 truncate">
+                    <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{autoSaveNote || '自動保存エラー'}</span>
+                  </span>
+                ) : (
+                  <span className="text-slate-700 truncate">{autoSaveNote}</span>
+                )}
+              </div>
+            )}
+
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.96 }}
+              aria-expanded={addMenuOpen}
+              aria-controls="floating-question-palette"
+              onClick={() => setAddMenuOpen((prev) => !prev)}
+              className={`min-h-[46px] px-3.5 sm:px-4 rounded-xl font-bold text-sm inline-flex items-center justify-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                addMenuOpen
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-blue-800 border-blue-200 hover:bg-blue-50'
+              }`}
+            >
+              <Plus
+                className={`w-4 h-4 transition-transform duration-200 ${addMenuOpen ? 'rotate-45' : ''}`}
+                aria-hidden="true"
+              />
+              <span>質問を追加</span>
+            </motion.button>
+          </div>
+        )}
       </div>
 
       {internalId && (

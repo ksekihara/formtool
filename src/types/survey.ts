@@ -101,7 +101,19 @@ export interface SurveyNotificationConfig {
   sendRespondentCopy?: boolean;
 }
 
-export type SurveyCollaboratorRole = 'owner' | 'editor';
+export type SurveyCollaboratorRole =
+  | 'owner'
+  | 'manager'
+  | 'editor'
+  | 'editor_only'
+  | 'viewer'
+  | 'custom';
+
+export interface SurveyCollaboratorPermissions {
+  canEdit: boolean;
+  canViewResults: boolean;
+  canManageShare: boolean;
+}
 
 export interface SurveyCollaboratorView {
   id: string;
@@ -111,6 +123,7 @@ export interface SurveyCollaboratorView {
   displayName: string;
   avatarUrl?: string | null;
   role: SurveyCollaboratorRole;
+  permissions: SurveyCollaboratorPermissions;
   createdAt: string;
 }
 
@@ -139,6 +152,7 @@ export interface Survey {
   responseCount?: number;
   collaboratorCount?: number;
   myCollaboratorRole?: SurveyCollaboratorRole;
+  myPermissions?: SurveyCollaboratorPermissions & { canDelete: boolean };
 }
 
 export interface OtherChoiceAnswer {

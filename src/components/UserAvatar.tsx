@@ -81,7 +81,7 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   return (
     <span
       title={title}
-      className={`inline-flex shrink-0 items-center justify-center rounded-full overflow-hidden font-bold text-white select-none ${SIZE_CLASSES[size]} ${className}`}
+      className={`inline-flex shrink-0 aspect-square leading-none items-center justify-center rounded-full overflow-hidden font-bold text-white select-none ${SIZE_CLASSES[size]} ${className}`}
       style={{
         backgroundColor: isImageData ? '#e2e8f0' : bgColor,
         boxShadow: ringColor ? `0 0 0 2px #ffffff, 0 0 0 4px ${ringColor}` : undefined,
@@ -91,10 +91,10 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
         <img
           src={avatarUrl!}
           alt={displayName || email || 'User avatar'}
-          className="w-full h-full object-cover"
+          className="block w-full h-full aspect-square object-cover object-center shrink-0"
         />
       ) : (
-        <span>{initials}</span>
+        <span className="leading-none">{initials}</span>
       )}
     </span>
   );

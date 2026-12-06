@@ -40,6 +40,7 @@ interface CollabClient {
   clientId: string;
   ws: WebSocket;
   user: AuthenticatedAdmin;
+  canEdit: boolean;
   color: string;
   focusedField: string | null;
 }
@@ -312,6 +313,7 @@ export function attachCollabWebSocketServer(httpServer: http.Server): WebSocketS
           clientId,
           ws,
           user: adminUser,
+          canEdit: access.permissions.canEdit,
           color,
           focusedField: null,
         };
@@ -371,6 +373,10 @@ export function attachCollabWebSocketServer(httpServer: http.Server): WebSocketS
       }
 
       if (msg.type === 'survey:patch' && msg.patch && typeof msg.patch === 'object') {
+        if (!joinedClient.canEdit) {
+          sendJson(ws, { type: 'error', error: '編集権限がありません。' });
+          return;
+        }
         const rawPatch = msg.patch as Record<string, unknown>;
         const appliedPatch: Partial<SurveyEditableSnapshot> = {};
 

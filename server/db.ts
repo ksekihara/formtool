@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS survey_collaborators (
   survey_id TEXT NOT NULL REFERENCES surveys(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
   role TEXT NOT NULL DEFAULT 'editor' CHECK (role IN ('owner', 'editor')),
+  permissions_json TEXT,
   invited_by_user_id TEXT,
   created_at TEXT NOT NULL,
   UNIQUE(survey_id, user_id)
@@ -158,6 +159,7 @@ CREATE TABLE IF NOT EXISTS survey_collaborators (
   survey_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'editor' CHECK (role IN ('owner', 'editor')),
+  permissions_json TEXT,
   invited_by_user_id TEXT,
   created_at TEXT NOT NULL,
   UNIQUE(survey_id, user_id),
@@ -521,6 +523,7 @@ async function buildAdapter(): Promise<DbAdapter> {
             await pool.query(stmt);
           }
           await pool.query('ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS avatar_url TEXT');
+          await pool.query('ALTER TABLE survey_collaborators ADD COLUMN IF NOT EXISTS permissions_json TEXT');
         },
       };
       await adapter.execSchema();
@@ -565,6 +568,11 @@ async function buildAdapter(): Promise<DbAdapter> {
           const hasAvatar = cols.rows.some((r) => String(r.name) === 'avatar_url');
           if (!hasAvatar) {
             await client.execute('ALTER TABLE admin_users ADD COLUMN avatar_url TEXT');
+          }
+          const collabCols = await client.execute('PRAGMA table_info(survey_collaborators)');
+          const hasPermissionsJson = collabCols.rows.some((r) => String(r.name) === 'permissions_json');
+          if (!hasPermissionsJson) {
+            await client.execute('ALTER TABLE survey_collaborators ADD COLUMN permissions_json TEXT');
           }
         },
       };
@@ -639,6 +647,12 @@ async function buildAdapter(): Promise<DbAdapter> {
         const cols = sqliteDb.prepare('PRAGMA table_info(admin_users)').all() as Array<{ name?: string }>;
         if (!cols.some((c) => c.name === 'avatar_url')) {
           sqliteDb.exec('ALTER TABLE admin_users ADD COLUMN avatar_url TEXT');
+        }
+        const collabCols = sqliteDb.prepare('PRAGMA table_info(survey_collaborators)').all() as Array<{
+          name?: string;
+        }>;
+        if (!collabCols.some((c) => c.name === 'permissions_json')) {
+          sqliteDb.exec('ALTER TABLE survey_collaborators ADD COLUMN permissions_json TEXT');
         }
       },
     };

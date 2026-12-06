@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 import type express from 'express';
-import type { AdminUserRole } from '../src/types/survey.js';
+import { parseStoredCollaboratorPermissions } from '../src/lib/surveyUtils.js';
+import type {
+  AdminUserRole,
+  SurveyCollaboratorPermissions,
+  SurveyCollaboratorRole,
+} from '../src/types/survey.js';
 import type { DbAdapter } from './db.js';
 
 export const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
@@ -362,21 +367,48 @@ export async function getAuthState(db: DbAdapter, req: express.Request) {
   };
 }
 
+export interface SurveyAccessResult {
+  allowed: boolean;
+  isSurveyOwner: boolean;
+  collaboratorRole: SurveyCollaboratorRole;
+  permissions: SurveyCollaboratorPermissions & { canDelete: boolean };
+}
+
 export async function canUserAccessSurvey(
   db: DbAdapter,
   user: AuthenticatedAdmin,
   surveyId: string
-): Promise<{ allowed: boolean; isSurveyOwner: boolean }> {
+): Promise<SurveyAccessResult> {
   if (user.role === 'owner') {
-    return { allowed: true, isSurveyOwner: true };
+    return {
+      allowed: true,
+      isSurveyOwner: true,
+      collaboratorRole: 'owner',
+      permissions: {
+        canEdit: true,
+        canViewResults: true,
+        canManageShare: true,
+        canDelete: true,
+      },
+    };
   }
 
-  const membership = await db.queryOne<{ role: 'owner' | 'editor' }>(
-    'SELECT role FROM survey_collaborators WHERE survey_id = ? AND user_id = ?',
+  const membership = await db.queryOne<{ role: string; permissions_json?: string | null }>(
+    'SELECT role, permissions_json FROM survey_collaborators WHERE survey_id = ? AND user_id = ?',
     [surveyId, user.id]
   );
   if (membership) {
-    return { allowed: true, isSurveyOwner: membership.role === 'owner' };
+    const parsed = parseStoredCollaboratorPermissions(membership.role, membership.permissions_json);
+    const isOwner = parsed.role === 'owner';
+    return {
+      allowed: true,
+      isSurveyOwner: isOwner,
+      collaboratorRole: parsed.role,
+      permissions: {
+        ...parsed.permissions,
+        canDelete: isOwner,
+      },
+    };
   }
 
   // Legacy surveys with zero collaborator entries are accessible to existing admins
@@ -385,8 +417,28 @@ export async function canUserAccessSurvey(
     [surveyId]
   );
   if (Number(countRow?.count ?? 0) === 0) {
-    return { allowed: true, isSurveyOwner: true };
+    return {
+      allowed: true,
+      isSurveyOwner: true,
+      collaboratorRole: 'owner',
+      permissions: {
+        canEdit: true,
+        canViewResults: true,
+        canManageShare: true,
+        canDelete: true,
+      },
+    };
   }
 
-  return { allowed: false, isSurveyOwner: false };
+  return {
+    allowed: false,
+    isSurveyOwner: false,
+    collaboratorRole: 'viewer',
+    permissions: {
+      canEdit: false,
+      canViewResults: false,
+      canManageShare: false,
+      canDelete: false,
+    },
+  };
 }

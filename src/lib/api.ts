@@ -11,6 +11,7 @@ import type {
   SmtpSettingsView,
   Survey,
   SurveyAnalyticsPayload,
+  SurveyCollaboratorPermissions,
   SurveyCollaboratorView,
   SurveyNotificationConfig,
   SurveySection,
@@ -395,7 +396,7 @@ export const api = {
   addSurveyCollaborator(
     token: string | null,
     surveyId: string,
-    payload: { email?: string; userId?: string }
+    payload: { email?: string; userId?: string; permissions?: SurveyCollaboratorPermissions }
   ) {
     return requestJson<{
       collaborator: SurveyCollaboratorView;
@@ -404,6 +405,34 @@ export const api = {
     }>(
       `/api/admin/surveys/${encodeURIComponent(surveyId)}/collaborators`,
       { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  syncSurveyCollaborators(
+    token: string | null,
+    surveyId: string,
+    payload: {
+      additions?: { userId?: string; email?: string; permissions: SurveyCollaboratorPermissions }[];
+      updates?: { userId: string; permissions: SurveyCollaboratorPermissions }[];
+      removals?: string[];
+    }
+  ) {
+    return requestJson<{
+      collaborators: SurveyCollaboratorView[];
+      canManage: boolean;
+      availableUsers: {
+        id: string;
+        email: string;
+        displayName: string;
+        avatarUrl?: string | null;
+        role: AdminUserRole;
+      }[];
+      emailsSent: number;
+      emailNotes: string[];
+    }>(
+      `/api/admin/surveys/${encodeURIComponent(surveyId)}/collaborators/sync`,
+      { method: 'PUT', body: JSON.stringify(payload) },
       token
     );
   },

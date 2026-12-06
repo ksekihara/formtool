@@ -16,44 +16,66 @@ async function compressImageToAvatarDataUrl(file: File): Promise<string> {
   if (!/^image\/(png|jpeg|jpg|webp|gif)$/i.test(file.type)) {
     throw new Error('PNG、JPEG、WebP、GIF形式の画像ファイルを選択してください。');
   }
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('画像の読み込みに失敗しました。'));
-      el.src = objectUrl;
-    });
-
-    const size = 160;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('画像処理コンテキストを取得できませんでした。');
-    }
-
-    const srcSide = Math.min(img.width, img.height);
-    const sx = Math.max(0, (img.width - srcSide) / 2);
-    const sy = Math.max(0, (img.height - srcSide) / 2);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, size, size);
-    ctx.drawImage(img, sx, sy, srcSide, srcSide, 0, 0, size, size);
-
-    const pngUrl = canvas.toDataURL('image/png');
-    if (pngUrl.length <= 180_000) {
-      return pngUrl;
-    }
-    const jpegUrl = canvas.toDataURL('image/jpeg', 0.85);
-    if (jpegUrl.length <= 180_000) {
-      return jpegUrl;
-    }
-    return canvas.toDataURL('image/jpeg', 0.72);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
+  const size = 160;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('画像処理コンテキストを取得できませんでした。');
   }
+
+  let bitmap: ImageBitmap | null = null;
+  if (typeof createImageBitmap === 'function') {
+    try {
+      bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    } catch {
+      bitmap = null;
+    }
+  }
+
+  if (bitmap) {
+    try {
+      const srcSide = Math.min(bitmap.width, bitmap.height);
+      const sx = Math.max(0, (bitmap.width - srcSide) / 2);
+      const sy = Math.max(0, (bitmap.height - srcSide) / 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(bitmap, sx, sy, srcSide, srcSide, 0, 0, size, size);
+    } finally {
+      bitmap.close();
+    }
+  } else {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('画像の読み込みに失敗しました。'));
+        el.src = objectUrl;
+      });
+      const width = img.naturalWidth || img.width;
+      const height = img.naturalHeight || img.height;
+      const srcSide = Math.min(width, height);
+      const sx = Math.max(0, (width - srcSide) / 2);
+      const sy = Math.max(0, (height - srcSide) / 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(img, sx, sy, srcSide, srcSide, 0, 0, size, size);
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  const pngUrl = canvas.toDataURL('image/png');
+  if (pngUrl.length <= 180_000) {
+    return pngUrl;
+  }
+  const jpegUrl = canvas.toDataURL('image/jpeg', 0.85);
+  if (jpegUrl.length <= 180_000) {
+    return jpegUrl;
+  }
+  return canvas.toDataURL('image/jpeg', 0.72);
 }
 
 export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
@@ -149,7 +171,7 @@ export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
 
           {/* Avatar preview & upload */}
           <div className="flex items-center gap-4">
-            <div className="relative">
+            <div className="relative shrink-0 aspect-square w-16 h-16">
               <UserAvatar
                 displayName={displayName}
                 email={userEmail}

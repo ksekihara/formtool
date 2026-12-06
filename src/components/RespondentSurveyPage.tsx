@@ -13,6 +13,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   FileEdit,
   FileText,
@@ -559,25 +560,21 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
         className="glass-card rounded-2xl p-5 sm:p-8"
       >
         <header className="pb-6 border-b border-slate-200">
-          <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-700 tabular-nums">
-            <span>全 {totalQuestions} 問</span>
-            {sections.length > 1 && (
-              <>
-                <span aria-hidden="true">·</span>
+          {(sections.length > 1 || survey.closesAt) && (
+            <div className="mb-3 flex flex-wrap items-center gap-2 text-sm font-medium text-slate-700 tabular-nums">
+              {sections.length > 1 && (
                 <span>
                   ステップ {currentSectionIdx + 1} / {sections.length}
                 </span>
-              </>
-            )}
-            {survey.closesAt && (
-              <>
-                <span aria-hidden="true">·</span>
+              )}
+              {sections.length > 1 && survey.closesAt && <span aria-hidden="true">·</span>}
+              {survey.closesAt && (
                 <span>回答期限: {formatJaDateTime(survey.closesAt)}</span>
-              </>
-            )}
-          </div>
+              )}
+            </div>
+          )}
 
-          <h1 className="mt-3 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
             {survey.title}
           </h1>
           {survey.description && (
@@ -782,31 +779,36 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             <motion.label
                               key={opt}
                               whileTap={{ scale: 0.99 }}
-                              className={`flex items-center gap-3.5 min-h-[52px] px-4 py-3 rounded-xl border text-[15px] cursor-pointer transition-colors ${
+                              className={`flex items-center justify-between gap-3.5 min-h-[52px] px-4 py-3 rounded-xl border text-[15px] cursor-pointer transition-all ${
                                 checked
-                                  ? 'border-blue-600 ring-2 ring-blue-100 bg-blue-50/90 text-slate-900 font-bold'
-                                  : 'border-slate-300 bg-white text-slate-800 hover:border-slate-400 hover:bg-slate-50/60'
+                                  ? 'border-blue-600 ring-2 ring-blue-100 bg-blue-50/90 text-slate-900 font-bold shadow-xs'
+                                  : 'border-slate-200 bg-white text-slate-800 hover:border-blue-300 hover:bg-slate-50/80 shadow-2xs'
                               }`}
                             >
-                              <input
-                                type="radio"
-                                name={q.id}
-                                value={opt}
-                                checked={checked}
-                                onChange={() => handleRadioOther(q.id, opt)}
-                                className="sr-only"
-                              />
-                              <span
-                                className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
-                                  checked
-                                    ? 'border-blue-600 bg-blue-600'
-                                    : 'border-slate-400 bg-white'
-                                }`}
-                                aria-hidden="true"
-                              >
-                                {checked && <span className="w-2 h-2 rounded-full bg-white" />}
-                              </span>
-                              <span className="leading-snug">{opt}</span>
+                              <div className="flex items-center gap-3.5 min-w-0">
+                                <input
+                                  type="radio"
+                                  name={q.id}
+                                  value={opt}
+                                  checked={checked}
+                                  onChange={() => handleRadioOther(q.id, opt)}
+                                  className="sr-only"
+                                />
+                                <span
+                                  className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                                    checked
+                                      ? 'border-blue-600 bg-blue-600'
+                                      : 'border-slate-400 bg-white'
+                                  }`}
+                                  aria-hidden="true"
+                                >
+                                  {checked && <span className="w-2 h-2 rounded-full bg-white" />}
+                                </span>
+                                <span className="leading-snug">{opt}</span>
+                              </div>
+                              {checked && (
+                                <Check className="w-4 h-4 text-blue-600 shrink-0" aria-hidden="true" />
+                              )}
                             </motion.label>
                           );
                         })}
@@ -895,30 +897,32 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                               <motion.label
                                 key={opt}
                                 whileTap={{ scale: 0.99 }}
-                                className={`flex items-center gap-3.5 min-h-[52px] px-4 py-3 rounded-xl border text-[15px] cursor-pointer transition-colors ${
+                                className={`flex items-center justify-between gap-3.5 min-h-[52px] px-4 py-3 rounded-xl border text-[15px] cursor-pointer transition-all ${
                                   checked
-                                    ? 'border-blue-600 ring-2 ring-blue-100 bg-blue-50/90 text-slate-900 font-bold'
-                                    : 'border-slate-300 bg-white text-slate-800 hover:border-slate-400 hover:bg-slate-50/60'
+                                    ? 'border-blue-600 ring-2 ring-blue-100 bg-blue-50/90 text-slate-900 font-bold shadow-xs'
+                                    : 'border-slate-200 bg-white text-slate-800 hover:border-blue-300 hover:bg-slate-50/80 shadow-2xs'
                                 }`}
                               >
-                                <input
-                                  type="checkbox"
-                                  value={opt}
-                                  checked={checked}
-                                  onChange={() => toggleCheckboxOption(q, opt)}
-                                  className="sr-only"
-                                />
-                                <span
-                                  className={`w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${
-                                    checked
-                                      ? 'border-blue-600 bg-blue-600 text-white'
-                                      : 'border-slate-400 bg-white'
-                                  }`}
-                                  aria-hidden="true"
-                                >
-                                  {checked && <Check className="w-3.5 h-3.5 stroke-[2.8]" />}
-                                </span>
-                                <span className="leading-snug">{opt}</span>
+                                <div className="flex items-center gap-3.5 min-w-0">
+                                  <input
+                                    type="checkbox"
+                                    value={opt}
+                                    checked={checked}
+                                    onChange={() => toggleCheckboxOption(q, opt)}
+                                    className="sr-only"
+                                  />
+                                  <span
+                                    className={`w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition-colors ${
+                                      checked
+                                        ? 'border-blue-600 bg-blue-600 text-white'
+                                        : 'border-slate-400 bg-white'
+                                    }`}
+                                    aria-hidden="true"
+                                  >
+                                    {checked && <Check className="w-3.5 h-3.5 stroke-[2.8]" />}
+                                  </span>
+                                  <span className="leading-snug">{opt}</span>
+                                </div>
                               </motion.label>
                             );
                           })}
@@ -968,22 +972,33 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                     })()}
 
                     {/* 5. Dropdown */}
-                    {cType === 'dropdown' && (
-                      <div className="pt-1">
-                        <select
-                          value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
-                          onChange={(e) => setAnswer(q.id, e.target.value)}
-                          className="glass-input w-full h-12 px-4 rounded-xl text-[15px] text-slate-900 cursor-pointer"
-                        >
-                          <option value="">一覧から1つ選択してください</option>
-                          {(q.options ?? []).map((opt) => (
-                            <option key={opt} value={opt}>
-                              {opt}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
+                    {cType === 'dropdown' && (() => {
+                      const currentVal = typeof answers[q.id] === 'string' ? (answers[q.id] as string) : '';
+                      return (
+                        <div className="pt-1 relative">
+                          <select
+                            value={currentVal}
+                            onChange={(e) => setAnswer(q.id, e.target.value)}
+                            className={`glass-input appearance-none w-full h-12 pl-4 pr-11 rounded-xl text-[15px] font-medium cursor-pointer transition-colors ${
+                              currentVal
+                                ? 'border-blue-500 ring-2 ring-blue-100 bg-blue-50/30 text-slate-900 font-semibold'
+                                : 'text-slate-700'
+                            }`}
+                          >
+                            <option value="">一覧から1つ選択してください</option>
+                            {(q.options ?? []).map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown
+                            className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                            aria-hidden="true"
+                          />
+                        </div>
+                      );
+                    })()}
 
                     {/* 6. Linear Scale */}
                     {cType === 'linear_scale' && (
@@ -1103,10 +1118,10 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             {rows.map((rowLabel) => (
                               <div
                                 key={rowLabel}
-                                className="rounded-xl border border-slate-300 bg-white p-3.5 space-y-2.5"
+                                className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 shadow-2xs"
                               >
                                 <div className="text-sm font-bold text-slate-900">{rowLabel}</div>
-                                <div className="flex flex-wrap gap-2">
+                                <div className="grid grid-cols-1 gap-2">
                                   {cols.map((colLabel) => {
                                     const selected = gridVal[rowLabel] === colLabel;
                                     return (
@@ -1114,13 +1129,23 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                         key={colLabel}
                                         type="button"
                                         onClick={() => setChoiceGridCell(q, rowLabel, colLabel)}
-                                        className={`min-h-[44px] px-3.5 rounded-xl border text-sm font-semibold transition-colors cursor-pointer ${
+                                        className={`min-h-[44px] px-3.5 rounded-xl border text-sm font-semibold inline-flex items-center gap-2.5 transition-colors cursor-pointer ${
                                           selected
-                                            ? 'border-blue-600 bg-blue-600 text-white'
-                                            : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                                            ? 'border-blue-600 bg-blue-50 text-blue-900 ring-1 ring-blue-200'
+                                            : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
                                         }`}
                                       >
-                                        {colLabel}
+                                        <span
+                                          className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                                            selected
+                                              ? 'border-blue-600 bg-blue-600'
+                                              : 'border-slate-400 bg-white'
+                                          }`}
+                                          aria-hidden="true"
+                                        >
+                                          {selected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                                        </span>
+                                        <span>{colLabel}</span>
                                       </button>
                                     );
                                   })}
@@ -1130,17 +1155,17 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           </div>
 
                           {/* Desktop matrix table */}
-                          <div className="hidden sm:block overflow-x-auto">
+                          <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
                             <table className="w-full text-sm border-collapse">
                               <thead>
-                                <tr className="border-b border-slate-300">
-                                  <th className="py-3 pr-4 text-left font-semibold text-slate-700">
+                                <tr className="border-b border-slate-200 bg-slate-50/90">
+                                  <th className="py-3 px-4 text-left font-bold text-slate-700">
                                     項目
                                   </th>
                                   {cols.map((colLabel) => (
                                     <th
                                       key={colLabel}
-                                      className="py-3 px-2 text-center font-bold text-slate-800"
+                                      className="py-3 px-3 text-center font-bold text-slate-800 border-l border-slate-200/70"
                                     >
                                       {colLabel}
                                     </th>
@@ -1148,24 +1173,36 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-200">
-                                {rows.map((rowLabel) => (
-                                  <tr key={rowLabel} className="hover:bg-slate-50/70">
-                                    <td className="py-3 pr-4 font-semibold text-slate-900">
+                                {rows.map((rowLabel, rIdx) => (
+                                  <tr
+                                    key={rowLabel}
+                                    className={
+                                      rIdx % 2 === 1
+                                        ? 'bg-slate-50/40 hover:bg-blue-50/30'
+                                        : 'bg-white hover:bg-blue-50/30'
+                                    }
+                                  >
+                                    <td className="py-3 px-4 font-semibold text-slate-900">
                                       {rowLabel}
                                     </td>
                                     {cols.map((colLabel) => {
                                       const selected = gridVal[rowLabel] === colLabel;
                                       return (
-                                        <td key={colLabel} className="py-2 px-2 text-center">
+                                        <td
+                                          key={colLabel}
+                                          className={`py-2 px-2 text-center border-l border-slate-200/60 transition-colors ${
+                                            selected ? 'bg-blue-50/70' : ''
+                                          }`}
+                                        >
                                           <button
                                             type="button"
                                             onClick={() => setChoiceGridCell(q, rowLabel, colLabel)}
                                             aria-label={`${rowLabel}: ${colLabel}`}
                                             aria-pressed={selected}
-                                            className="w-11 h-11 inline-flex items-center justify-center rounded-full hover:bg-blue-50 cursor-pointer"
+                                            className="w-11 h-11 inline-flex items-center justify-center rounded-full hover:bg-blue-100/70 cursor-pointer"
                                           >
                                             <span
-                                              className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                                              className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${
                                                 selected
                                                   ? 'border-blue-600 bg-blue-600'
                                                   : 'border-slate-400 bg-white'
@@ -1204,10 +1241,10 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                               return (
                                 <div
                                   key={rowLabel}
-                                  className="rounded-xl border border-slate-300 bg-white p-3.5 space-y-2.5"
+                                  className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 shadow-2xs"
                                 >
                                   <div className="text-sm font-bold text-slate-900">{rowLabel}</div>
-                                  <div className="flex flex-wrap gap-2">
+                                  <div className="grid grid-cols-1 gap-2">
                                     {cols.map((colLabel) => {
                                       const selected = rowCols.includes(colLabel);
                                       return (
@@ -1215,13 +1252,23 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                           key={colLabel}
                                           type="button"
                                           onClick={() => toggleCheckboxGridCell(q.id, rowLabel, colLabel)}
-                                          className={`min-h-[44px] px-3.5 rounded-xl border text-sm font-semibold transition-colors cursor-pointer ${
+                                          className={`min-h-[44px] px-3.5 rounded-xl border text-sm font-semibold inline-flex items-center gap-2.5 transition-colors cursor-pointer ${
                                             selected
-                                              ? 'border-blue-600 bg-blue-600 text-white'
-                                              : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                                              ? 'border-blue-600 bg-blue-50 text-blue-900 ring-1 ring-blue-200'
+                                              : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
                                           }`}
                                         >
-                                          {colLabel}
+                                          <span
+                                            className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 ${
+                                              selected
+                                                ? 'border-blue-600 bg-blue-600 text-white'
+                                                : 'border-slate-400 bg-white'
+                                            }`}
+                                            aria-hidden="true"
+                                          >
+                                            {selected && <Check className="w-3 h-3 stroke-[2.8]" />}
+                                          </span>
+                                          <span>{colLabel}</span>
                                         </button>
                                       );
                                     })}
@@ -1231,17 +1278,17 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             })}
                           </div>
 
-                          <div className="hidden sm:block overflow-x-auto">
+                          <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
                             <table className="w-full text-sm border-collapse">
                               <thead>
-                                <tr className="border-b border-slate-300">
-                                  <th className="py-3 pr-4 text-left font-semibold text-slate-700">
+                                <tr className="border-b border-slate-200 bg-slate-50/90">
+                                  <th className="py-3 px-4 text-left font-bold text-slate-700">
                                     項目
                                   </th>
                                   {cols.map((colLabel) => (
                                     <th
                                       key={colLabel}
-                                      className="py-3 px-2 text-center font-bold text-slate-800"
+                                      className="py-3 px-3 text-center font-bold text-slate-800 border-l border-slate-200/70"
                                     >
                                       {colLabel}
                                     </th>
@@ -1249,19 +1296,31 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-200">
-                                {rows.map((rowLabel) => {
+                                {rows.map((rowLabel, rIdx) => {
                                   const rowCols = Array.isArray(gridVal[rowLabel])
                                     ? gridVal[rowLabel]
                                     : [];
                                   return (
-                                    <tr key={rowLabel} className="hover:bg-slate-50/70">
-                                      <td className="py-3 pr-4 font-semibold text-slate-900">
+                                    <tr
+                                      key={rowLabel}
+                                      className={
+                                        rIdx % 2 === 1
+                                          ? 'bg-slate-50/40 hover:bg-blue-50/30'
+                                          : 'bg-white hover:bg-blue-50/30'
+                                      }
+                                    >
+                                      <td className="py-3 px-4 font-semibold text-slate-900">
                                         {rowLabel}
                                       </td>
                                       {cols.map((colLabel) => {
                                         const selected = rowCols.includes(colLabel);
                                         return (
-                                          <td key={colLabel} className="py-2 px-2 text-center">
+                                          <td
+                                            key={colLabel}
+                                            className={`py-2 px-2 text-center border-l border-slate-200/60 transition-colors ${
+                                              selected ? 'bg-blue-50/70' : ''
+                                            }`}
+                                          >
                                             <button
                                               type="button"
                                               onClick={() =>
@@ -1269,10 +1328,10 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                               }
                                               aria-label={`${rowLabel}: ${colLabel}`}
                                               aria-pressed={selected}
-                                              className="w-11 h-11 inline-flex items-center justify-center rounded-lg hover:bg-blue-50 cursor-pointer"
+                                              className="w-11 h-11 inline-flex items-center justify-center rounded-lg hover:bg-blue-100/70 cursor-pointer"
                                             >
                                               <span
-                                                className={`w-5 h-5 rounded border-2 flex items-center justify-center ${
+                                                className={`w-5 h-5 rounded-md border-2 flex items-center justify-center transition-colors ${
                                                   selected
                                                     ? 'border-blue-600 bg-blue-600 text-white'
                                                     : 'border-slate-400 bg-white'

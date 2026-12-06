@@ -8,6 +8,7 @@ import {
   buildSurveyCsv,
   deserializeSurveyPayload,
   generateRandomSlug,
+  getPermissionsForRolePreset,
   isSurveyExpired,
   normalizePublicOrigin,
   parseRecipientEmailList,
@@ -1870,6 +1871,7 @@ export default {
               email: c.email,
               displayName: c.display_name || c.email,
               role: c.role === 'owner' ? 'owner' : 'editor',
+              permissions: getPermissionsForRolePreset(c.role === 'owner' ? 'owner' : 'editor'),
               createdAt: c.created_at,
             }));
 
@@ -1981,6 +1983,7 @@ export default {
                   email: targetUser.email,
                   displayName: targetUser.display_name || targetUser.email,
                   role: 'editor',
+                  permissions: getPermissionsForRolePreset('editor'),
                   createdAt: now,
                 } satisfies SurveyCollaboratorView,
                 emailSent: mailResult.emailSent,

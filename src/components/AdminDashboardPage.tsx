@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   BarChart3,
   Check,
+  ChevronDown,
   Copy,
   ExternalLink,
   Link2,
@@ -26,7 +27,6 @@ interface AdminDashboardPageProps {
   token: string | null;
   authStatus: AuthStatus | null;
   onNavigate: (path: string) => void;
-  onLogout: () => void;
   onAuthRefresh?: () => void;
 }
 
@@ -36,7 +36,6 @@ export function AdminDashboardPage({
   token,
   authStatus,
   onNavigate,
-  onLogout,
   onAuthRefresh,
 }: AdminDashboardPageProps) {
   const [surveys, setSurveys] = useState<Survey[]>([]);
@@ -198,35 +197,29 @@ export function AdminDashboardPage({
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <motion.button
             type="button"
-            whileTap={{ scale: 0.97 }}
+            whileTap={{ scale: 0.96 }}
             onClick={() => setUsersOpen(true)}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap"
+            title="ユーザー管理"
+            aria-label="ユーザー管理"
+            className="w-11 h-11 inline-flex items-center justify-center text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer shrink-0"
           >
-            <Users className="w-4 h-4 text-blue-700" aria-hidden="true" />
-            <span>ユーザー管理</span>
+            <Users className="w-5 h-5 text-blue-700" aria-hidden="true" />
           </motion.button>
           <motion.button
             type="button"
-            whileTap={{ scale: 0.97 }}
+            whileTap={{ scale: 0.96 }}
             onClick={() => setSmtpOpen(true)}
-            className="relative min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap"
+            title="SMTP・メール通知設定"
+            aria-label="SMTP・メール通知設定"
+            className="relative w-11 h-11 inline-flex items-center justify-center text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer shrink-0"
           >
-            <Mail className="w-4 h-4 text-blue-700" aria-hidden="true" />
-            <span>SMTP・メール通知</span>
+            <Mail className="w-5 h-5 text-blue-700" aria-hidden="true" />
             {(smtpStatus?.lastDeliveryError || smtpStatus?.passwordUnreadable) && (
               <span
-                className="w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-white"
+                className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-white"
                 aria-label="要確認"
               />
             )}
-          </motion.button>
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.97 }}
-            onClick={onLogout}
-            className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap"
-          >
-            ログアウト
           </motion.button>
           <motion.button
             type="button"
@@ -351,7 +344,11 @@ export function AdminDashboardPage({
         <>
           {/* Mobile stacked cards */}
           <section className="mt-5 space-y-4 md:hidden">
-            {filteredSurveys.map((s, idx) => (
+            {filteredSurveys.map((s, idx) => {
+              const canEdit = s.myPermissions?.canEdit ?? true;
+              const canViewResults = s.myPermissions?.canViewResults ?? true;
+              const canDelete = s.myPermissions?.canDelete ?? true;
+              return (
               <motion.article
                 key={s.id}
                 initial={{ opacity: 0, y: 10 }}
@@ -367,14 +364,22 @@ export function AdminDashboardPage({
                   <div className="min-w-0">
                     <button
                       type="button"
-                      onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
+                      onClick={() =>
+                        onNavigate(
+                          canEdit
+                            ? `/admin/surveys/${s.id}/edit`
+                            : `/admin/surveys/${s.id}/results`
+                        )
+                      }
                       className="group inline-flex items-center gap-1.5 text-left text-base font-bold text-slate-900 hover:text-blue-700 leading-snug cursor-pointer"
                     >
                       <span className="group-hover:underline underline-offset-4">{s.title}</span>
-                      <Pencil
-                        className="w-3.5 h-3.5 text-blue-600/70 shrink-0 opacity-75 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all"
-                        aria-hidden="true"
-                      />
+                      {canEdit && (
+                        <Pencil
+                          className="w-3.5 h-3.5 text-blue-600/70 shrink-0 opacity-75 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all"
+                          aria-hidden="true"
+                        />
+                      )}
                     </button>
                     <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px] font-medium text-slate-700 tabular-nums">
                       <span>質問 {s.questions.length} 問</span>
@@ -404,18 +409,20 @@ export function AdminDashboardPage({
                     /s/{s.slug}
                   </code>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingSlugSurvey(s);
-                        setSlugDraft(s.slug);
-                        setSlugError(null);
-                      }}
-                      className="min-h-[44px] px-3 inline-flex items-center gap-1 rounded-xl text-[13px] font-semibold text-slate-700 glass-subcard hover:bg-white cursor-pointer"
-                    >
-                      <Link2 className="w-3.5 h-3.5" />
-                      <span>URL変更</span>
-                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSlugSurvey(s);
+                          setSlugDraft(s.slug);
+                          setSlugError(null);
+                        }}
+                        className="min-h-[44px] px-3 inline-flex items-center gap-1 rounded-xl text-[13px] font-semibold text-slate-700 glass-subcard hover:bg-white cursor-pointer"
+                      >
+                        <Link2 className="w-3.5 h-3.5" />
+                        <span>URL変更</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => handleCopyPermalink(s)}
@@ -445,46 +452,65 @@ export function AdminDashboardPage({
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 pt-1">
-                  <select
-                    aria-label={`${s.title} のステータスを変更`}
-                    value={s.status}
-                    onChange={(e) => handleStatusChange(s, e.target.value as SurveyStatus)}
-                    className="glass-input h-11 px-2.5 rounded-xl text-[13px] font-semibold text-slate-800 cursor-pointer"
-                  >
-                    <option value="draft">下書き</option>
-                    <option value="published">公開中</option>
-                    <option value="closed">受付終了</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate(`/admin/surveys/${s.id}/results`)}
-                    className="min-h-[44px] inline-flex items-center justify-center gap-1 text-[13px] font-bold text-blue-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
-                  >
-                    <BarChart3 className="w-4 h-4" aria-hidden="true" />
-                    <span>集計を見る</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
-                    className="min-h-[44px] inline-flex items-center justify-center gap-1 text-[13px] font-bold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
-                  >
-                    <Pencil className="w-4 h-4" aria-hidden="true" />
-                    <span>編集する</span>
-                  </button>
+                  {canEdit ? (
+                    <div className="relative">
+                      <select
+                        aria-label={`${s.title} のステータスを変更`}
+                        value={s.status}
+                        onChange={(e) => handleStatusChange(s, e.target.value as SurveyStatus)}
+                        className="glass-input appearance-none w-full h-11 pl-3 pr-7 rounded-xl text-[13px] font-semibold text-slate-800 cursor-pointer"
+                      >
+                        <option value="draft">下書き</option>
+                        <option value="published">公開中</option>
+                        <option value="closed">受付終了</option>
+                      </select>
+                      <ChevronDown
+                        className="w-3.5 h-3.5 text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  ) : (
+                    <div className="h-11 px-2.5 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center text-xs font-semibold text-slate-500">
+                      閲覧のみ
+                    </div>
+                  )}
+                  {canViewResults && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate(`/admin/surveys/${s.id}/results`)}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1 text-[13px] font-bold text-blue-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
+                    >
+                      <BarChart3 className="w-4 h-4" aria-hidden="true" />
+                      <span>集計を見る</span>
+                    </button>
+                  )}
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1 text-[13px] font-bold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
+                    >
+                      <Pencil className="w-4 h-4" aria-hidden="true" />
+                      <span>編集する</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-between text-[13px] text-slate-700 pt-1">
                   <span className="tabular-nums">更新: {formatJaDateTime(s.updatedAt)}</span>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(s)}
-                    className="min-h-[40px] px-2.5 text-red-700 hover:text-red-800 font-semibold cursor-pointer"
-                  >
-                    削除する
-                  </button>
+                  {canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(s)}
+                      className="min-h-[40px] px-2.5 text-red-700 hover:text-red-800 font-semibold cursor-pointer"
+                    >
+                      削除する
+                    </button>
+                  )}
                 </div>
               </motion.article>
-            ))}
+              );
+            })}
           </section>
 
           {/* Desktop table view */}
@@ -501,21 +527,33 @@ export function AdminDashboardPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {filteredSurveys.map((s) => (
+                {filteredSurveys.map((s) => {
+                  const canEdit = s.myPermissions?.canEdit ?? true;
+                  const canViewResults = s.myPermissions?.canViewResults ?? true;
+                  const canDelete = s.myPermissions?.canDelete ?? true;
+                  return (
                   <tr key={s.id} className="hover:bg-white/75 transition-colors">
                     <td className="py-4 px-5 max-w-[290px]">
                       <button
                         type="button"
-                        onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
+                        onClick={() =>
+                          onNavigate(
+                            canEdit
+                              ? `/admin/surveys/${s.id}/edit`
+                              : `/admin/surveys/${s.id}/results`
+                          )
+                        }
                         className="group inline-flex items-center gap-1.5 max-w-full text-left font-bold text-[15px] text-slate-900 hover:text-blue-700 cursor-pointer transition-colors"
                       >
                         <span className="truncate group-hover:underline underline-offset-4">
                           {s.title}
                         </span>
-                        <Pencil
-                          className="w-3.5 h-3.5 text-blue-600/70 shrink-0 opacity-70 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all"
-                          aria-hidden="true"
-                        />
+                        {canEdit && (
+                          <Pencil
+                            className="w-3.5 h-3.5 text-blue-600/70 shrink-0 opacity-70 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all"
+                            aria-hidden="true"
+                          />
+                        )}
                       </button>
                       <div className="mt-1 text-[13px] text-slate-700 tabular-nums">
                         質問 {s.questions.length} 問
@@ -532,19 +570,21 @@ export function AdminDashboardPage({
                         <code className="font-mono text-[13px] font-semibold text-slate-800 mr-1">
                           /s/{s.slug}
                         </code>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingSlugSurvey(s);
-                            setSlugDraft(s.slug);
-                            setSlugError(null);
-                          }}
-                          title="パーマリンクを変更"
-                          className="min-h-[38px] px-2.5 inline-flex items-center gap-1 rounded-lg text-[13px] font-medium text-slate-700 hover:text-blue-700 hover:bg-blue-50 cursor-pointer"
-                        >
-                          <Link2 className="w-3.5 h-3.5" />
-                          <span>変更</span>
-                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingSlugSurvey(s);
+                              setSlugDraft(s.slug);
+                              setSlugError(null);
+                            }}
+                            title="パーマリンクを変更"
+                            className="min-h-[38px] px-2.5 inline-flex items-center gap-1 rounded-lg text-[13px] font-medium text-slate-700 hover:text-blue-700 hover:bg-blue-50 cursor-pointer"
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                            <span>変更</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleCopyPermalink(s)}
@@ -577,16 +617,24 @@ export function AdminDashboardPage({
                     <td className="py-4 px-4 whitespace-nowrap">
                       <div className="flex items-center gap-2">
                         <StatusLabel status={s.status} closesAt={s.closesAt} />
-                        <select
-                          aria-label={`${s.title} のステータスを変更`}
-                          value={s.status}
-                          onChange={(e) => handleStatusChange(s, e.target.value as SurveyStatus)}
-                          className="glass-input h-9 px-2.5 rounded-lg text-[13px] font-semibold text-slate-800 cursor-pointer"
-                        >
-                          <option value="draft">下書き</option>
-                          <option value="published">公開中</option>
-                          <option value="closed">受付終了</option>
-                        </select>
+                        {canEdit && (
+                          <div className="relative">
+                            <select
+                              aria-label={`${s.title} のステータスを変更`}
+                              value={s.status}
+                              onChange={(e) => handleStatusChange(s, e.target.value as SurveyStatus)}
+                              className="glass-input appearance-none h-9 pl-2.5 pr-7 rounded-lg text-[13px] font-semibold text-slate-800 cursor-pointer"
+                            >
+                              <option value="draft">下書き</option>
+                              <option value="published">公開中</option>
+                              <option value="closed">受付終了</option>
+                            </select>
+                            <ChevronDown
+                              className="w-3.5 h-3.5 text-slate-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"
+                              aria-hidden="true"
+                            />
+                          </div>
+                        )}
                       </div>
                     </td>
 
@@ -600,36 +648,43 @@ export function AdminDashboardPage({
 
                     <td className="py-4 px-5 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-2">
-                        <motion.button
-                          type="button"
-                          whileTap={{ scale: 0.96 }}
-                          onClick={() => onNavigate(`/admin/surveys/${s.id}/results`)}
-                          className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 text-[13px] font-bold text-blue-800 glass-subcard rounded-lg hover:bg-white cursor-pointer"
-                        >
-                          <BarChart3 className="w-4 h-4" aria-hidden="true" />
-                          <span>集計を見る</span>
-                        </motion.button>
-                        <motion.button
-                          type="button"
-                          whileTap={{ scale: 0.96 }}
-                          onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
-                          className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 text-[13px] font-bold text-slate-800 glass-subcard rounded-lg hover:bg-white cursor-pointer"
-                        >
-                          <Pencil className="w-4 h-4" aria-hidden="true" />
-                          <span>編集</span>
-                        </motion.button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDelete(s)}
-                          title="削除する"
-                          className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {canViewResults && (
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.96 }}
+                            onClick={() => onNavigate(`/admin/surveys/${s.id}/results`)}
+                            className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 text-[13px] font-bold text-blue-800 glass-subcard rounded-lg hover:bg-white cursor-pointer"
+                          >
+                            <BarChart3 className="w-4 h-4" aria-hidden="true" />
+                            <span>集計を見る</span>
+                          </motion.button>
+                        )}
+                        {canEdit && (
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.96 }}
+                            onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
+                            className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 text-[13px] font-bold text-slate-800 glass-subcard rounded-lg hover:bg-white cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" aria-hidden="true" />
+                            <span>編集</span>
+                          </motion.button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDelete(s)}
+                            title="削除する"
+                            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </section>

@@ -9,6 +9,8 @@ import type {
   QuestionAnalytics,
   QuestionType,
   Survey,
+  SurveyCollaboratorPermissions,
+  SurveyCollaboratorRole,
   SurveyNotificationConfig,
   SurveyResponseRecord,
   SurveySection,
@@ -1454,6 +1456,147 @@ export interface EmailAttachmentPayload {
   size: number;
 }
 
+export function escapeHtml(raw: unknown): string {
+  const str = raw === null || raw === undefined ? '' : String(raw);
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function sanitizeHttpUrl(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /[\r\n\x00-\x1f\x7f]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function getPermissionsForRolePreset(
+  role: SurveyCollaboratorRole
+): SurveyCollaboratorPermissions {
+  switch (role) {
+    case 'owner':
+    case 'manager':
+      return { canEdit: true, canViewResults: true, canManageShare: true };
+    case 'editor':
+      return { canEdit: true, canViewResults: true, canManageShare: false };
+    case 'editor_only':
+      return { canEdit: true, canViewResults: false, canManageShare: false };
+    case 'viewer':
+      return { canEdit: false, canViewResults: true, canManageShare: false };
+    default:
+      return { canEdit: true, canViewResults: true, canManageShare: false };
+  }
+}
+
+export function sanitizeCollaboratorPermissions(
+  raw: unknown,
+  fallbackRole: SurveyCollaboratorRole = 'editor'
+): SurveyCollaboratorPermissions {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return getPermissionsForRolePreset(fallbackRole);
+  }
+  const obj = raw as Record<string, unknown>;
+  const canEdit = Boolean(obj.canEdit);
+  const canViewResults = Boolean(obj.canViewResults);
+  const canManageShare = Boolean(obj.canManageShare);
+  if (!canEdit && !canViewResults && !canManageShare) {
+    return { canEdit: false, canViewResults: true, canManageShare: false };
+  }
+  return { canEdit, canViewResults, canManageShare };
+}
+
+export function resolveRoleFromPermissions(
+  dbRole: string,
+  permissions: SurveyCollaboratorPermissions
+): SurveyCollaboratorRole {
+  if (dbRole === 'owner') return 'owner';
+  if (permissions.canEdit && permissions.canViewResults && permissions.canManageShare) {
+    return 'manager';
+  }
+  if (permissions.canEdit && permissions.canViewResults && !permissions.canManageShare) {
+    return 'editor';
+  }
+  if (permissions.canEdit && !permissions.canViewResults && !permissions.canManageShare) {
+    return 'editor_only';
+  }
+  if (!permissions.canEdit && permissions.canViewResults && !permissions.canManageShare) {
+    return 'viewer';
+  }
+  return 'custom';
+}
+
+export function parseStoredCollaboratorPermissions(
+  dbRole: string,
+  permissionsJson?: string | null
+): {
+  role: SurveyCollaboratorRole;
+  permissions: SurveyCollaboratorPermissions;
+} {
+  if (dbRole === 'owner') {
+    return {
+      role: 'owner',
+      permissions: { canEdit: true, canViewResults: true, canManageShare: true },
+    };
+  }
+  if (permissionsJson) {
+    try {
+      const parsed = JSON.parse(permissionsJson) as Partial<SurveyCollaboratorPermissions>;
+      const perms = sanitizeCollaboratorPermissions(parsed, 'editor');
+      return {
+        role: resolveRoleFromPermissions(dbRole, perms),
+        permissions: perms,
+      };
+    } catch {
+      // fall through to legacy editor defaults
+    }
+  }
+  const fallback = getPermissionsForRolePreset('editor');
+  return { role: 'editor', permissions: fallback };
+}
+
+export function formatCollaboratorRoleLabel(
+  role: SurveyCollaboratorRole,
+  permissions?: SurveyCollaboratorPermissions
+): string {
+  switch (role) {
+    case 'owner':
+      return 'オーナー';
+    case 'manager':
+      return '共同管理者';
+    case 'editor':
+      return '編集者';
+    case 'editor_only':
+      return '編集のみ';
+    case 'viewer':
+      return '閲覧のみ';
+    case 'custom': {
+      if (!permissions) return 'カスタム権限';
+      const parts: string[] = [];
+      if (permissions.canEdit) parts.push('編集');
+      if (permissions.canViewResults) parts.push('集計閲覧');
+      if (permissions.canManageShare) parts.push('共有管理');
+      return parts.length > 0 ? parts.join('・') : 'カスタム権限';
+    }
+  }
+}
+
+export function listPermissionLabels(permissions: SurveyCollaboratorPermissions): string[] {
+  const list: string[] = [];
+  if (permissions.canEdit) list.push('設問・フォーム設定の編集');
+  if (permissions.canViewResults) list.push('回答・集計結果の閲覧および出力');
+  if (permissions.canManageShare) list.push('共有メンバーの管理');
+  return list;
+}
+
 export function normalizePublicOrigin(raw: string | null | undefined): string | null {
   if (!raw || typeof raw !== 'string') return null;
   const trimmed = raw.trim();
@@ -1469,6 +1612,74 @@ export function normalizePublicOrigin(raw: string | null | undefined): string | 
   }
 }
 
+function renderHtmlEmailShell(options: {
+  badge: string;
+  heading: string;
+  leadHtml: string;
+  metaRows: { label: string; value: string; mono?: boolean }[];
+  bodyHtml: string;
+  cta?: { label: string; url: string };
+}): string {
+  const safeCtaUrl = options.cta ? sanitizeHttpUrl(options.cta.url) : null;
+  const metaRowsHtml = options.metaRows
+    .map(
+      (row) => `
+        <tr>
+          <td style="padding:8px 12px;font-size:12px;font-weight:700;color:#475569;width:130px;vertical-align:top;border-bottom:1px solid #e2e8f0;background-color:#f8fafc;">${escapeHtml(row.label)}</td>
+          <td style="padding:8px 12px;font-size:13px;color:#0f172a;vertical-align:top;border-bottom:1px solid #e2e8f0;${row.mono ? "font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all;" : ''}">${escapeHtml(row.value)}</td>
+        </tr>`
+    )
+    .join('');
+
+  const ctaHtml =
+    options.cta && safeCtaUrl
+      ? `<div style="margin:24px 0 8px;text-align:center;">
+          <a href="${escapeHtml(safeCtaUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:12px 26px;background-color:#2563eb;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;border-radius:10px;">${escapeHtml(options.cta.label)}</a>
+        </div>`
+      : '';
+
+  return `<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <title>${escapeHtml(options.heading)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Yu Gothic UI','Meiryo',sans-serif;color:#0f172a;line-height:1.6;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f1f5f9;padding:28px 14px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;background-color:#ffffff;border:1px solid #cbd5e1;border-radius:14px;overflow:hidden;">
+          <tr>
+            <td style="background-color:#0f172a;padding:20px 24px;color:#ffffff;">
+              <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;color:#93c5fd;margin-bottom:6px;">${escapeHtml(options.badge)}</div>
+              <div style="font-size:18px;font-weight:700;line-height:1.4;color:#ffffff;">${escapeHtml(options.heading)}</div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:24px;">
+              <p style="margin:0 0 18px;font-size:14px;color:#334155;">${options.leadHtml}</p>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #e2e8f0;border-radius:10px;border-collapse:separate;border-spacing:0;overflow:hidden;margin-bottom:20px;">
+                ${metaRowsHtml}
+              </table>
+              ${options.bodyHtml}
+              ${ctaHtml}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:16px 24px;background-color:#f8fafc;border-top:1px solid #e2e8f0;text-align:center;font-size:12px;color:#64748b;">
+              <div style="font-weight:700;color:#334155;margin-bottom:2px;">関原賢樹　統計システム</div>
+              <div>©Kenki Sekihara All Rights Reserved</div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
 export function buildPlainTextNotificationEmail(
   survey: Survey,
   responseId: string,
@@ -1478,6 +1689,7 @@ export function buildPlainTextNotificationEmail(
 ): {
   subject: string;
   text: string;
+  html: string;
   attachments: EmailAttachmentPayload[];
 } {
   const submittedJa = (() => {
@@ -1510,6 +1722,7 @@ export function buildPlainTextNotificationEmail(
 
   const attachments: EmailAttachmentPayload[] = [];
   const usedNames = new Set<string>();
+  const qaHtmlBlocks: string[] = [];
 
   survey.questions.forEach((q, idx) => {
     const cType = toCanonicalType(q.type);
@@ -1518,6 +1731,14 @@ export function buildPlainTextNotificationEmail(
     lines.push(`[${idx + 1}] ${q.label}`);
     lines.push(display);
     lines.push('');
+
+    const escapedVal = escapeHtml(display).replace(/\r?\n/g, '<br />');
+    qaHtmlBlocks.push(`
+      <div style="padding:12px 14px;border:1px solid #e2e8f0;border-radius:10px;background-color:#ffffff;margin-bottom:10px;">
+        <div style="font-size:12px;font-weight:700;color:#2563eb;margin-bottom:4px;">Q${idx + 1}. ${escapeHtml(q.label)}</div>
+        <div style="font-size:14px;color:#0f172a;word-break:break-word;">${escapedVal}</div>
+      </div>
+    `);
 
     if (cType === 'file_upload' && Array.isArray(val)) {
       for (const item of val as UploadedFileItem[]) {
@@ -1550,25 +1771,55 @@ export function buildPlainTextNotificationEmail(
     }
   });
 
+  let attachmentsHtml = '';
   if (attachments.length > 0) {
     lines.push('----------------------------------------');
     lines.push(`添付ファイル (${attachments.length}件)`);
+    const attItemsHtml: string[] = [];
     attachments.forEach((att, idx) => {
       const sizeLabel =
         att.size >= 1024 * 1024
           ? `${(att.size / (1024 * 1024)).toFixed(1)}MB`
           : `${Math.max(1, Math.ceil(att.size / 1024))}KB`;
       lines.push(`- [${idx + 1}] ${att.filename} (${sizeLabel})`);
+      attItemsHtml.push(
+        `<li style="margin:4px 0;font-size:13px;color:#1e293b;">${escapeHtml(att.filename)} <span style="color:#64748b;">(${escapeHtml(sizeLabel)})</span></li>`
+      );
     });
     lines.push('');
+    attachmentsHtml = `
+      <div style="margin-top:16px;padding:12px 14px;border:1px solid #cbd5e1;border-radius:10px;background-color:#f8fafc;">
+        <div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:6px;">添付ファイル（${attachments.length}件）</div>
+        <ul style="margin:0;padding-left:18px;">${attItemsHtml.join('')}</ul>
+      </div>
+    `;
   }
 
   lines.push('----------------------------------------');
   lines.push('関原賢樹　統計システム');
 
+  const html = renderHtmlEmailShell({
+    badge: '回答受信通知',
+    heading: cleanTitle,
+    leadHtml: '新しいアンケート回答を受信しました。回答内容は以下のとおりです。',
+    metaRows: [
+      { label: 'アンケート名', value: survey.title || cleanTitle },
+      { label: '回答日時', value: submittedJa },
+      { label: '受付番号', value: responseId, mono: true },
+      { label: '回答用URL', value: surveyUrl, mono: true },
+    ],
+    bodyHtml: `
+      <div style="font-size:13px;font-weight:700;color:#334155;margin-bottom:10px;">回答内容</div>
+      ${qaHtmlBlocks.join('')}
+      ${attachmentsHtml}
+    `,
+    cta: origin ? { label: '集計結果を確認する', url: resultsUrl } : undefined,
+  });
+
   return {
     subject,
     text: lines.join('\r\n'),
+    html,
     attachments,
   };
 }
@@ -1582,6 +1833,7 @@ export function buildRespondentCopyEmail(
 ): {
   subject: string;
   text: string;
+  html: string;
 } {
   const submittedJa = (() => {
     const d = new Date(submittedAtIso);
@@ -1608,19 +1860,45 @@ export function buildRespondentCopyEmail(
     '----------------------------------------',
   ];
 
+  const qaHtmlBlocks: string[] = [];
   survey.questions.forEach((q, idx) => {
     const display = formatAnswerDisplay(q, answers[q.id]) || '（未回答）';
     lines.push(`[${idx + 1}] ${q.label}`);
     lines.push(display);
     lines.push('');
+
+    const escapedVal = escapeHtml(display).replace(/\r?\n/g, '<br />');
+    qaHtmlBlocks.push(`
+      <div style="padding:12px 14px;border:1px solid #e2e8f0;border-radius:10px;background-color:#ffffff;margin-bottom:10px;">
+        <div style="font-size:12px;font-weight:700;color:#2563eb;margin-bottom:4px;">Q${idx + 1}. ${escapeHtml(q.label)}</div>
+        <div style="font-size:14px;color:#0f172a;word-break:break-word;">${escapedVal}</div>
+      </div>
+    `);
   });
 
   lines.push('----------------------------------------');
   lines.push('関原賢樹　統計システム');
 
+  const html = renderHtmlEmailShell({
+    badge: 'ご回答内容の控え',
+    heading: cleanTitle,
+    leadHtml: `「<strong>${escapeHtml(survey.title || cleanTitle)}</strong>」へのご回答ありがとうございました。ご入力いただいた内容の控えをお送りいたします。`,
+    metaRows: [
+      { label: 'アンケート名', value: survey.title || cleanTitle },
+      { label: '回答日時', value: submittedJa },
+      { label: '受付番号', value: responseId, mono: true },
+    ],
+    bodyHtml: `
+      <div style="font-size:13px;font-weight:700;color:#334155;margin-bottom:10px;">ご回答内容</div>
+      ${qaHtmlBlocks.join('')}
+    `,
+    cta: origin ? { label: 'アンケートページを見る', url: surveyUrl } : undefined,
+  });
+
   return {
     subject,
     text: lines.join('\r\n'),
+    html,
   };
 }
 
@@ -1631,32 +1909,110 @@ export function buildShareNotificationEmail(params: {
   inviterEmail: string;
   editorUrl: string;
   publicOrigin?: string | null;
+  roleLabel?: string;
+  permissionDetails?: string[];
+  ctaLabel?: string;
 }): {
   subject: string;
   text: string;
+  html: string;
 } {
   const cleanTitle = sanitizeHeaderLine(params.surveyTitle || 'アンケート');
   const cleanInviter = sanitizeHeaderLine(params.inviterName || params.inviterEmail);
-  const subject = sanitizeHeaderLine(`【共有招待】「${cleanTitle}」の共同編集に招待されました`);
+  const roleLabel = sanitizeHeaderLine(params.roleLabel || '編集者');
+  const subject = sanitizeHeaderLine(`【共有招待】「${cleanTitle}」（${roleLabel}）へのアクセスが共有されました`);
   const origin =
     normalizePublicOrigin(params.publicOrigin) || normalizePublicOrigin(params.editorUrl);
   const surveyUrl = origin ? `${origin}/s/${params.surveySlug}` : `/s/${params.surveySlug}`;
+  const permDetails =
+    params.permissionDetails && params.permissionDetails.length > 0
+      ? params.permissionDetails
+      : ['設問・フォーム設定の編集', '回答・集計結果の閲覧および出力'];
 
   const lines: string[] = [
-    `${cleanInviter} (${params.inviterEmail}) さんから、アンケートの共有・同時共同編集に招待されました。`,
+    `${cleanInviter} (${params.inviterEmail}) さんから、アンケートの共有招待が届いています。`,
     '',
     `アンケート名: ${params.surveyTitle}`,
+    `付与された権限: ${roleLabel}`,
+    ...permDetails.map((d) => `  - ${d}`),
     `回答用URL: ${surveyUrl}`,
-    `共同編集画面URL: ${params.editorUrl}`,
+    `アクセスURL: ${params.editorUrl}`,
     '',
-    '管理画面へログインのうえ、上記URLまたはアンケート管理一覧から編集に参加できます。',
+    '管理画面へログインのうえ、上記URLまたはアンケート管理一覧からアクセスできます。',
     '',
     '----------------------------------------',
     '関原賢樹　統計システム',
   ];
 
+  const permListHtml = permDetails
+    .map((d) => `<li style="margin:4px 0;font-size:13px;color:#1e293b;">${escapeHtml(d)}</li>`)
+    .join('');
+
+  const html = renderHtmlEmailShell({
+    badge: 'アンケート共有招待',
+    heading: cleanTitle,
+    leadHtml: `<strong>${escapeHtml(cleanInviter)}</strong>（${escapeHtml(params.inviterEmail)}）さんから、アンケート「<strong>${escapeHtml(params.surveyTitle || cleanTitle)}</strong>」へのアクセスが共有されました。`,
+    metaRows: [
+      { label: 'アンケート名', value: params.surveyTitle || cleanTitle },
+      { label: '付与された権限', value: roleLabel },
+      { label: '招待者', value: `${cleanInviter} (${params.inviterEmail})` },
+      { label: '回答用URL', value: surveyUrl, mono: true },
+    ],
+    bodyHtml: `
+      <div style="padding:14px 16px;border:1px solid #bfdbfe;border-radius:10px;background-color:#eff6ff;">
+        <div style="font-size:12px;font-weight:700;color:#1d4ed8;margin-bottom:6px;">許可されている操作</div>
+        <ul style="margin:0;padding-left:18px;">${permListHtml}</ul>
+      </div>
+    `,
+    cta: {
+      label: params.ctaLabel || 'アンケートを開く',
+      url: params.editorUrl,
+    },
+  });
+
   return {
     subject,
     text: lines.join('\r\n'),
+    html,
   };
+}
+
+export function buildSmtpTestEmail(params: {
+  host: string;
+  port: number;
+  security: string;
+  sentAtJa: string;
+}): {
+  subject: string;
+  text: string;
+  html: string;
+} {
+  const subject = '【テスト送信】関原賢樹　統計システム SMTP連携確認';
+  const text = [
+    'このメールは「関原賢樹　統計システム」のSMTP設定テスト送信です。',
+    '',
+    `送信日時: ${params.sentAtJa}`,
+    `SMTPホスト: ${params.host}:${params.port}`,
+    `暗号化方式: ${params.security.toUpperCase()}`,
+    '',
+    '回答受信時・共有招待時にはデザイン済みHTMLメールと添付ファイルが送信されます。',
+  ].join('\r\n');
+
+  const html = renderHtmlEmailShell({
+    badge: 'SMTP連携テスト',
+    heading: 'メール送信設定の確認が完了しました',
+    leadHtml: 'このメールは「関原賢樹　統計システム」のSMTP設定テスト送信です。メール配信は正常に動作しています。',
+    metaRows: [
+      { label: '送信日時', value: params.sentAtJa },
+      { label: 'SMTPホスト', value: `${params.host}:${params.port}`, mono: true },
+      { label: '暗号化方式', value: params.security.toUpperCase(), mono: true },
+    ],
+    bodyHtml: `
+      <div style="padding:12px 14px;border:1px solid #bbf7d0;border-radius:10px;background-color:#f0fdf4;font-size:13px;color:#166534;">
+        アンケートの回答通知・回答者控え・共同編集の招待メールは、こちらの設定を使用してデザイン済みHTMLメールで送信されます。
+      </div>
+    `,
+  });
+
+  return { subject, text, html };
 }
