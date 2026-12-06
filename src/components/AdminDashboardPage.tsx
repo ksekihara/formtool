@@ -192,14 +192,6 @@ export function AdminDashboardPage({
             <span>公開中 {publishedCount} 件</span>
             <span aria-hidden="true">·</span>
             <span>累計回答 {totalResponsesAll} 件</span>
-            {authStatus?.userEmail && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono text-[13px] font-semibold text-slate-800">
-                  {authStatus.userEmail}
-                </span>
-              </>
-            )}
           </div>
         </div>
 
@@ -208,7 +200,7 @@ export function AdminDashboardPage({
             type="button"
             whileTap={{ scale: 0.97 }}
             onClick={() => setUsersOpen(true)}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-none hover:bg-white cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap"
           >
             <Users className="w-4 h-4 text-blue-700" aria-hidden="true" />
             <span>ユーザー管理</span>
@@ -217,7 +209,7 @@ export function AdminDashboardPage({
             type="button"
             whileTap={{ scale: 0.97 }}
             onClick={() => setSmtpOpen(true)}
-            className="relative min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-none hover:bg-white cursor-pointer whitespace-nowrap"
+            className="relative min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap"
           >
             <Mail className="w-4 h-4 text-blue-700" aria-hidden="true" />
             <span>SMTP・メール通知</span>
@@ -232,7 +224,7 @@ export function AdminDashboardPage({
             type="button"
             whileTap={{ scale: 0.97 }}
             onClick={onLogout}
-            className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-none hover:bg-white cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap"
           >
             ログアウト
           </motion.button>
@@ -240,7 +232,7 @@ export function AdminDashboardPage({
             type="button"
             whileTap={{ scale: 0.97 }}
             onClick={() => onNavigate('/admin/new')}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-5 text-sm font-bold text-white bg-blue-600 rounded-none hover:bg-blue-700 transition-colors cursor-pointer whitespace-nowrap shadow-sm"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-5 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 transition-colors cursor-pointer whitespace-nowrap shadow-sm"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             <span>新しくアンケートを作る</span>
@@ -260,11 +252,11 @@ export function AdminDashboardPage({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="アンケート名やスラッグで検索..."
-            className="glass-input w-full h-12 pl-10 pr-4 rounded-none text-sm text-slate-900 placeholder:text-slate-600"
+            className="glass-input w-full h-12 pl-10 pr-4 rounded-xl text-sm text-slate-900 placeholder:text-slate-600"
           />
         </div>
 
-        <div className="glass-segmented grid grid-cols-4 sm:inline-flex items-center gap-1 p-1 rounded-none">
+        <div className="glass-segmented grid grid-cols-4 sm:inline-flex items-center gap-1 p-1 rounded-xl">
           {(
             [
               ['all', 'すべて'],
@@ -279,7 +271,7 @@ export function AdminDashboardPage({
                 key={val}
                 type="button"
                 onClick={() => setStatusFilter(val)}
-                className={`relative min-h-[40px] px-3.5 text-sm font-semibold rounded-none transition-colors cursor-pointer whitespace-nowrap ${
+                className={`relative min-h-[40px] px-3.5 text-sm font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                   active ? 'text-slate-900' : 'text-slate-700 hover:text-slate-900'
                 }`}
               >
@@ -287,7 +279,7 @@ export function AdminDashboardPage({
                   <motion.span
                     layoutId="admin-status-filter-indicator"
                     transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 bg-white rounded-none shadow-xs"
+                    className="absolute inset-0 bg-white rounded-lg shadow-xs"
                   />
                 )}
                 <span className="relative z-10">{label}</span>
@@ -298,7 +290,7 @@ export function AdminDashboardPage({
       </div>
 
       {error && (
-        <div className="mt-4 p-4 rounded-none border border-red-300 bg-red-50 text-sm font-semibold text-red-800">
+        <div className="mt-4 p-4 rounded-xl border border-red-300 bg-red-50 text-sm font-semibold text-red-800">
           {error}
         </div>
       )}
@@ -306,7 +298,7 @@ export function AdminDashboardPage({
       {authStatus?.storageWarning && (
         <div
           role="alert"
-          className="mt-4 p-4 rounded-none border border-amber-300 bg-amber-50/90 text-sm font-semibold text-amber-950 flex items-start gap-2.5"
+          className="mt-4 p-4 rounded-xl border border-amber-300 bg-amber-50/90 text-sm font-semibold text-amber-950 flex items-start gap-2.5"
         >
           <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{authStatus.storageWarning}</span>
@@ -316,7 +308,7 @@ export function AdminDashboardPage({
       {(smtpStatus?.passwordUnreadable || smtpStatus?.lastDeliveryError) && (
         <div
           role="alert"
-          className="mt-4 p-4 rounded-none border border-amber-300 bg-amber-50/90 text-sm text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="mt-4 p-4 rounded-xl border border-amber-300 bg-amber-50/90 text-sm text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <div className="flex items-start gap-2.5 font-semibold">
             <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
@@ -329,7 +321,7 @@ export function AdminDashboardPage({
           <button
             type="button"
             onClick={() => setSmtpOpen(true)}
-            className="min-h-[40px] px-3.5 text-sm font-bold text-amber-950 bg-white border border-amber-300 rounded-none hover:bg-amber-100 cursor-pointer shrink-0"
+            className="min-h-[40px] px-3.5 text-sm font-bold text-amber-950 bg-white border border-amber-300 rounded-xl hover:bg-amber-100 cursor-pointer shrink-0"
           >
             SMTP設定を確認
           </button>
@@ -340,7 +332,7 @@ export function AdminDashboardPage({
         <motion.section
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mt-6 glass-card rounded-none p-10 text-center space-y-3"
+          className="mt-6 glass-card rounded-2xl p-10 text-center space-y-3"
         >
           <p className="text-base font-bold text-slate-900">一致するアンケートがありません</p>
           <p className="text-sm text-slate-700">
@@ -350,7 +342,7 @@ export function AdminDashboardPage({
             type="button"
             whileTap={{ scale: 0.97 }}
             onClick={() => onNavigate('/admin/new')}
-            className="mt-2 min-h-[44px] px-5 text-sm font-bold text-white bg-blue-600 rounded-none hover:bg-blue-700 cursor-pointer"
+            className="mt-2 min-h-[44px] px-5 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 cursor-pointer"
           >
             新規アンケートを作成する
           </motion.button>
@@ -369,7 +361,7 @@ export function AdminDashboardPage({
                   delay: Math.min(idx * 0.04, 0.2),
                   ease: EASE_OUT_EXPO,
                 }}
-                className="glass-card rounded-none p-5 space-y-3.5"
+                className="glass-card rounded-2xl p-5 space-y-3.5"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -419,7 +411,7 @@ export function AdminDashboardPage({
                         setSlugDraft(s.slug);
                         setSlugError(null);
                       }}
-                      className="min-h-[44px] px-3 inline-flex items-center gap-1 rounded-none text-[13px] font-semibold text-slate-700 glass-subcard hover:bg-white cursor-pointer"
+                      className="min-h-[44px] px-3 inline-flex items-center gap-1 rounded-xl text-[13px] font-semibold text-slate-700 glass-subcard hover:bg-white cursor-pointer"
                     >
                       <Link2 className="w-3.5 h-3.5" />
                       <span>URL変更</span>
@@ -427,7 +419,7 @@ export function AdminDashboardPage({
                     <button
                       type="button"
                       onClick={() => handleCopyPermalink(s)}
-                      className="min-h-[44px] px-3 inline-flex items-center gap-1 rounded-none text-[13px] font-semibold text-slate-800 glass-subcard hover:bg-white cursor-pointer"
+                      className="min-h-[44px] px-3 inline-flex items-center gap-1 rounded-xl text-[13px] font-semibold text-slate-800 glass-subcard hover:bg-white cursor-pointer"
                     >
                       {copiedId === s.id ? (
                         <>
@@ -444,7 +436,7 @@ export function AdminDashboardPage({
                     <button
                       type="button"
                       onClick={() => onNavigate(`/s/${s.slug}`)}
-                      className="min-h-[44px] px-3 inline-flex items-center gap-1 rounded-none text-[13px] font-semibold text-slate-800 glass-subcard hover:bg-white cursor-pointer"
+                      className="min-h-[44px] px-3 inline-flex items-center gap-1 rounded-xl text-[13px] font-semibold text-slate-800 glass-subcard hover:bg-white cursor-pointer"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>開く</span>
@@ -457,7 +449,7 @@ export function AdminDashboardPage({
                     aria-label={`${s.title} のステータスを変更`}
                     value={s.status}
                     onChange={(e) => handleStatusChange(s, e.target.value as SurveyStatus)}
-                    className="glass-input h-11 px-2.5 rounded-none text-[13px] font-semibold text-slate-800 cursor-pointer"
+                    className="glass-input h-11 px-2.5 rounded-xl text-[13px] font-semibold text-slate-800 cursor-pointer"
                   >
                     <option value="draft">下書き</option>
                     <option value="published">公開中</option>
@@ -466,7 +458,7 @@ export function AdminDashboardPage({
                   <button
                     type="button"
                     onClick={() => onNavigate(`/admin/surveys/${s.id}/results`)}
-                    className="min-h-[44px] inline-flex items-center justify-center gap-1 text-[13px] font-bold text-blue-800 glass-subcard rounded-none hover:bg-white cursor-pointer"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1 text-[13px] font-bold text-blue-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
                   >
                     <BarChart3 className="w-4 h-4" aria-hidden="true" />
                     <span>集計を見る</span>
@@ -474,7 +466,7 @@ export function AdminDashboardPage({
                   <button
                     type="button"
                     onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
-                    className="min-h-[44px] inline-flex items-center justify-center gap-1 text-[13px] font-bold text-slate-800 glass-subcard rounded-none hover:bg-white cursor-pointer"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1 text-[13px] font-bold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
                   >
                     <Pencil className="w-4 h-4" aria-hidden="true" />
                     <span>編集する</span>
@@ -496,7 +488,7 @@ export function AdminDashboardPage({
           </section>
 
           {/* Desktop table view */}
-          <section className="mt-6 hidden md:block glass-card rounded-none overflow-x-auto">
+          <section className="mt-6 hidden md:block glass-card rounded-2xl overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-300/70 bg-white/60 text-slate-800">
@@ -548,7 +540,7 @@ export function AdminDashboardPage({
                             setSlugError(null);
                           }}
                           title="パーマリンクを変更"
-                          className="min-h-[38px] px-2.5 inline-flex items-center gap-1 rounded-none text-[13px] font-medium text-slate-700 hover:text-blue-700 hover:bg-blue-50 cursor-pointer"
+                          className="min-h-[38px] px-2.5 inline-flex items-center gap-1 rounded-lg text-[13px] font-medium text-slate-700 hover:text-blue-700 hover:bg-blue-50 cursor-pointer"
                         >
                           <Link2 className="w-3.5 h-3.5" />
                           <span>変更</span>
@@ -557,7 +549,7 @@ export function AdminDashboardPage({
                           type="button"
                           onClick={() => handleCopyPermalink(s)}
                           title="URLをコピー"
-                          className="min-h-[38px] px-2.5 inline-flex items-center gap-1 rounded-none text-[13px] font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                          className="min-h-[38px] px-2.5 inline-flex items-center gap-1 rounded-lg text-[13px] font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
                         >
                           {copiedId === s.id ? (
                             <>
@@ -575,7 +567,7 @@ export function AdminDashboardPage({
                           type="button"
                           onClick={() => onNavigate(`/s/${s.slug}`)}
                           title="回答画面を開く"
-                          className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-none text-slate-700 hover:text-blue-700 hover:bg-blue-50 cursor-pointer"
+                          className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg text-slate-700 hover:text-blue-700 hover:bg-blue-50 cursor-pointer"
                         >
                           <ExternalLink className="w-4 h-4" />
                         </button>
@@ -589,7 +581,7 @@ export function AdminDashboardPage({
                           aria-label={`${s.title} のステータスを変更`}
                           value={s.status}
                           onChange={(e) => handleStatusChange(s, e.target.value as SurveyStatus)}
-                          className="glass-input h-9 px-2.5 rounded-none text-[13px] font-semibold text-slate-800 cursor-pointer"
+                          className="glass-input h-9 px-2.5 rounded-lg text-[13px] font-semibold text-slate-800 cursor-pointer"
                         >
                           <option value="draft">下書き</option>
                           <option value="published">公開中</option>
@@ -612,7 +604,7 @@ export function AdminDashboardPage({
                           type="button"
                           whileTap={{ scale: 0.96 }}
                           onClick={() => onNavigate(`/admin/surveys/${s.id}/results`)}
-                          className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 text-[13px] font-bold text-blue-800 glass-subcard rounded-none hover:bg-white cursor-pointer"
+                          className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 text-[13px] font-bold text-blue-800 glass-subcard rounded-lg hover:bg-white cursor-pointer"
                         >
                           <BarChart3 className="w-4 h-4" aria-hidden="true" />
                           <span>集計を見る</span>
@@ -621,7 +613,7 @@ export function AdminDashboardPage({
                           type="button"
                           whileTap={{ scale: 0.96 }}
                           onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
-                          className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 text-[13px] font-bold text-slate-800 glass-subcard rounded-none hover:bg-white cursor-pointer"
+                          className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 text-[13px] font-bold text-slate-800 glass-subcard rounded-lg hover:bg-white cursor-pointer"
                         >
                           <Pencil className="w-4 h-4" aria-hidden="true" />
                           <span>編集</span>
@@ -630,7 +622,7 @@ export function AdminDashboardPage({
                           type="button"
                           onClick={() => setConfirmDelete(s)}
                           title="削除する"
-                          className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-none text-slate-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                          className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -662,9 +654,9 @@ export function AdminDashboardPage({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 32, scale: 0.98 }}
               transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-              className="glass-card rounded-none max-w-md w-full p-6 pb-safe space-y-4"
+              className="glass-card rounded-2xl max-w-md w-full p-6 pb-safe space-y-4"
             >
-              <div className="w-10 h-1.5 bg-slate-300 rounded-none mx-auto sm:hidden" />
+              <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto sm:hidden" />
               <div className="flex items-center gap-2 text-slate-900">
                 <Link2 className="w-5 h-5 text-blue-700" aria-hidden="true" />
                 <h2 id="permalink-modal-title" className="text-lg font-bold">
@@ -681,7 +673,7 @@ export function AdminDashboardPage({
                 >
                   新しいスラッグ（半角英小文字・数字・ハイフン）
                 </label>
-                <div className="glass-input flex items-center rounded-none overflow-hidden">
+                <div className="glass-input flex items-center rounded-xl overflow-hidden">
                   <span className="px-3 text-sm font-mono text-slate-700 border-r border-slate-300 select-none">
                     /s/
                   </span>
@@ -704,7 +696,7 @@ export function AdminDashboardPage({
                 <button
                   type="button"
                   onClick={() => setEditingSlugSurvey(null)}
-                  className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-none hover:bg-white cursor-pointer"
+                  className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
                 >
                   キャンセル
                 </button>
@@ -713,7 +705,7 @@ export function AdminDashboardPage({
                   whileTap={{ scale: 0.97 }}
                   onClick={handleSaveQuickSlug}
                   disabled={savingSlug}
-                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-blue-600 rounded-none hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
                 >
                   {savingSlug ? '更新中...' : 'URLを更新する'}
                 </motion.button>
@@ -741,9 +733,9 @@ export function AdminDashboardPage({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 32, scale: 0.98 }}
               transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-              className="glass-card rounded-none max-w-md w-full p-6 pb-safe space-y-4"
+              className="glass-card rounded-2xl max-w-md w-full p-6 pb-safe space-y-4"
             >
-              <div className="w-10 h-1.5 bg-slate-300 rounded-none mx-auto sm:hidden" />
+              <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto sm:hidden" />
               <h2 id="delete-modal-title" className="text-lg font-bold text-slate-900">
                 アンケートを削除しますか？
               </h2>
@@ -754,7 +746,7 @@ export function AdminDashboardPage({
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(null)}
-                  className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-none hover:bg-white cursor-pointer"
+                  className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
                 >
                   キャンセル
                 </button>
@@ -763,7 +755,7 @@ export function AdminDashboardPage({
                   whileTap={{ scale: 0.97 }}
                   onClick={handleDelete}
                   disabled={deleting}
-                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-red-600 rounded-none hover:bg-red-700 disabled:opacity-60 cursor-pointer"
+                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-red-600 rounded-xl hover:bg-red-700 disabled:opacity-60 cursor-pointer"
                 >
                   {deleting ? '削除中...' : '完全に削除する'}
                 </motion.button>

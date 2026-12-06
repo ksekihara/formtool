@@ -445,9 +445,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           initial={{ opacity: 0, y: 14, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.35, ease: EASE_OUT_EXPO }}
-          className="glass-card rounded-none p-7 sm:p-9 text-center space-y-3"
+          className="glass-card rounded-2xl p-7 sm:p-9 text-center space-y-3"
         >
-          <div className="w-12 h-12 rounded-none bg-slate-100 border border-slate-200 flex items-center justify-center mx-auto text-slate-700">
+          <div className="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center mx-auto text-slate-700">
             <AlertCircle className="w-6 h-6" aria-hidden="true" />
           </div>
           <h1 className="text-xl font-bold text-slate-900">アンケートが見つかりません</h1>
@@ -489,9 +489,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           initial={{ opacity: 0, y: 14, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.35, ease: EASE_OUT_EXPO }}
-          className="glass-card rounded-none p-7 sm:p-9 text-center space-y-3"
+          className="glass-card rounded-2xl p-7 sm:p-9 text-center space-y-3"
         >
-          <div className="w-12 h-12 rounded-none bg-white border border-slate-200 flex items-center justify-center mx-auto">
+          <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center mx-auto">
             {icon}
           </div>
           <h1 className="text-xl font-bold text-slate-900">{data.survey.title}</h1>
@@ -509,13 +509,13 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           initial={{ opacity: 0, y: 16, scale: 0.97 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.4, ease: EASE_OUT_EXPO }}
-          className="glass-card rounded-none p-7 sm:p-9 text-center"
+          className="glass-card rounded-2xl p-7 sm:p-9 text-center"
         >
           <motion.div
             initial={{ scale: 0.7, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             transition={{ type: 'spring', stiffness: 280, damping: 20, delay: 0.08 }}
-            className="w-14 h-14 rounded-none bg-emerald-50 border border-emerald-200 flex items-center justify-center mx-auto text-emerald-700"
+            className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center mx-auto text-emerald-700"
           >
             <svg viewBox="0 0 24 24" className="w-7 h-7" fill="none" stroke="currentColor" strokeWidth="2.5">
               <motion.path
@@ -533,7 +533,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             「{data.survey.title}」へのご協力ありがとうございました。このままブラウザを閉じて問題ありません。
           </p>
           {submittedInfo.copyRequested && submittedInfo.copyEmail && (
-            <p className="mt-3 text-sm font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-none px-4 py-2.5">
+            <p className="mt-3 text-sm font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5">
               回答内容のコピーを {submittedInfo.copyEmail} 宛に送信しました。
             </p>
           )}
@@ -556,7 +556,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35, ease: EASE_OUT_EXPO }}
-        className="glass-card rounded-none p-5 sm:p-8"
+        className="glass-card rounded-2xl p-5 sm:p-8"
       >
         <header className="pb-6 border-b border-slate-200">
           <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-700 tabular-nums">
@@ -597,7 +597,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
         </header>
 
         {totalQuestions === 0 ? (
-          <div className="mt-6 rounded-none border border-slate-200 bg-white/85 p-6 text-center space-y-2">
+          <div className="mt-6 rounded-xl border border-slate-200 bg-white/85 p-6 text-center space-y-2">
             <p className="text-base font-bold text-slate-900">このアンケートにはまだ設問がありません</p>
             <p className="text-sm text-slate-700">設問が登録されるまでしばらくお待ちください。</p>
           </div>
@@ -637,7 +637,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                       delay: Math.min(index * 0.03, 0.18),
                       ease: EASE_OUT_EXPO,
                     }}
-                    className={`glass-subcard rounded-none p-5 sm:p-6 space-y-3.5 transition-colors ${
+                    className={`glass-subcard rounded-xl p-5 sm:p-6 space-y-3.5 transition-colors ${
                       error
                         ? 'border-red-500 ring-2 ring-red-200 bg-red-50/30'
                         : isDone
@@ -684,7 +684,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                             onChange={(e) => setAnswer(q.id, e.target.value)}
                             placeholder={q.placeholder || '例: 山田 太郎'}
-                            className="glass-input w-full h-12 pl-10 pr-4 rounded-none text-[15px] text-slate-900 placeholder:text-slate-500"
+                            className="glass-input w-full h-12 pl-10 pr-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
                           />
                         </div>
                       </div>
@@ -704,7 +704,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                             onChange={(e) => setAnswer(q.id, e.target.value)}
                             placeholder={q.placeholder || 'name@example.com'}
-                            className="glass-input w-full h-12 pl-10 pr-4 rounded-none text-[15px] text-slate-900 placeholder:text-slate-500"
+                            className="glass-input w-full h-12 pl-10 pr-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
                           />
                         </div>
                       </div>
@@ -731,7 +731,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                               ? 'name@example.com'
                               : 'ここに入力してください')
                           }
-                          className="glass-input w-full h-12 px-4 rounded-none text-[15px] text-slate-900 placeholder:text-slate-500"
+                          className="glass-input w-full h-12 px-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
                         />
                         {(q.minLength || q.maxLength || (q.textFormat && q.textFormat !== 'any')) && (
                           <div className="text-[13px] text-slate-700 tabular-nums">
@@ -753,7 +753,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                           onChange={(e) => setAnswer(q.id, e.target.value)}
                           placeholder={q.placeholder || '自由にご記入ください'}
-                          className="glass-input w-full rounded-none px-4 py-3 text-[15px] text-slate-900 placeholder:text-slate-500 leading-relaxed"
+                          className="glass-input w-full rounded-xl px-4 py-3 text-[15px] text-slate-900 placeholder:text-slate-500 leading-relaxed"
                         />
                         <div className="flex justify-between text-[13px] text-slate-700 tabular-nums">
                           <span>
@@ -783,7 +783,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             <motion.label
                               key={opt}
                               whileTap={{ scale: 0.99 }}
-                              className={`flex items-center gap-3.5 min-h-[52px] px-4 py-3 rounded-none border text-[15px] cursor-pointer transition-colors ${
+                              className={`flex items-center gap-3.5 min-h-[52px] px-4 py-3 rounded-xl border text-[15px] cursor-pointer transition-colors ${
                                 checked
                                   ? 'border-blue-600 ring-2 ring-blue-100 bg-blue-50/90 text-slate-900 font-bold'
                                   : 'border-slate-300 bg-white text-slate-800 hover:border-slate-400 hover:bg-slate-50/60'
@@ -825,7 +825,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
                           return (
                             <div
-                              className={`rounded-none border p-3.5 transition-colors ${
+                              className={`rounded-xl border p-3.5 transition-colors ${
                                 isOther
                                   ? 'border-blue-600 ring-2 ring-blue-100 bg-blue-50/90'
                                   : 'border-slate-300 bg-white'
@@ -861,7 +861,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                     handleRadioOther(q.id, OTHER_OPTION_TOKEN, e.target.value)
                                   }
                                   placeholder="具体的な内容をご入力ください"
-                                  className="glass-input mt-2.5 w-full h-11 px-3.5 rounded-none text-[15px] text-slate-900 placeholder:text-slate-500"
+                                  className="glass-input mt-2.5 w-full h-11 px-3.5 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
                                 />
                               )}
                             </div>
@@ -896,7 +896,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                               <motion.label
                                 key={opt}
                                 whileTap={{ scale: 0.99 }}
-                                className={`flex items-center gap-3.5 min-h-[52px] px-4 py-3 rounded-none border text-[15px] cursor-pointer transition-colors ${
+                                className={`flex items-center gap-3.5 min-h-[52px] px-4 py-3 rounded-xl border text-[15px] cursor-pointer transition-colors ${
                                   checked
                                     ? 'border-blue-600 ring-2 ring-blue-100 bg-blue-50/90 text-slate-900 font-bold'
                                     : 'border-slate-300 bg-white text-slate-800 hover:border-slate-400 hover:bg-slate-50/60'
@@ -910,7 +910,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                   className="sr-only"
                                 />
                                 <span
-                                  className={`w-5 h-5 rounded-none border-2 flex items-center justify-center shrink-0 transition-colors ${
+                                  className={`w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${
                                     checked
                                       ? 'border-blue-600 bg-blue-600 text-white'
                                       : 'border-slate-400 bg-white'
@@ -928,7 +928,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             const hasOther = selectedList.includes(OTHER_OPTION_TOKEN);
                             return (
                               <div
-                                className={`rounded-none border p-3.5 transition-colors ${
+                                className={`rounded-xl border p-3.5 transition-colors ${
                                   hasOther
                                     ? 'border-blue-600 ring-2 ring-blue-100 bg-blue-50/90'
                                     : 'border-slate-300 bg-white'
@@ -942,7 +942,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                     className="sr-only"
                                   />
                                   <span
-                                    className={`w-5 h-5 rounded-none border-2 flex items-center justify-center shrink-0 ${
+                                    className={`w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 ${
                                       hasOther
                                         ? 'border-blue-600 bg-blue-600 text-white'
                                         : 'border-slate-400 bg-white'
@@ -958,7 +958,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                     value={otherText}
                                     onChange={(e) => setCheckboxOtherText(q.id, e.target.value)}
                                     placeholder="具体的な内容をご入力ください"
-                                    className="glass-input mt-2.5 w-full h-11 px-3.5 rounded-none text-[15px] text-slate-900 placeholder:text-slate-500"
+                                    className="glass-input mt-2.5 w-full h-11 px-3.5 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
                                   />
                                 )}
                               </div>
@@ -974,7 +974,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                         <select
                           value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                           onChange={(e) => setAnswer(q.id, e.target.value)}
-                          className="glass-input w-full h-12 px-4 rounded-none text-[15px] text-slate-900 cursor-pointer"
+                          className="glass-input w-full h-12 px-4 rounded-xl text-[15px] text-slate-900 cursor-pointer"
                         >
                           <option value="">一覧から1つ選択してください</option>
                           {(q.options ?? []).map((opt) => (
@@ -999,7 +999,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                 whileTap={{ scale: 0.94 }}
                                 onClick={() => setAnswer(q.id, val)}
                                 aria-pressed={selected}
-                                className={`flex-1 sm:flex-none sm:min-w-[52px] min-h-[50px] px-3 rounded-none border text-base font-bold tabular-nums transition-colors cursor-pointer ${
+                                className={`flex-1 sm:flex-none sm:min-w-[52px] min-h-[50px] px-3 rounded-xl border text-base font-bold tabular-nums transition-colors cursor-pointer ${
                                   selected
                                     ? 'border-blue-600 bg-blue-600 text-white shadow-sm ring-2 ring-blue-100'
                                     : 'border-slate-300 bg-white text-slate-800 hover:border-slate-400 hover:bg-slate-50'
@@ -1047,7 +1047,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                   onClick={() => setAnswer(q.id, val)}
                                   aria-label={`${val}点`}
                                   aria-pressed={currentScore === val}
-                                  className={`min-w-[48px] min-h-[54px] px-3 rounded-none border flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                                  className={`min-w-[48px] min-h-[54px] px-3 rounded-xl border flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
                                     filled
                                       ? activeColor
                                       : 'border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:text-slate-900'
@@ -1104,7 +1104,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             {rows.map((rowLabel) => (
                               <div
                                 key={rowLabel}
-                                className="rounded-none border border-slate-300 bg-white p-3.5 space-y-2.5"
+                                className="rounded-xl border border-slate-300 bg-white p-3.5 space-y-2.5"
                               >
                                 <div className="text-sm font-bold text-slate-900">{rowLabel}</div>
                                 <div className="flex flex-wrap gap-2">
@@ -1115,7 +1115,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                         key={colLabel}
                                         type="button"
                                         onClick={() => setChoiceGridCell(q, rowLabel, colLabel)}
-                                        className={`min-h-[44px] px-3.5 rounded-none border text-sm font-semibold transition-colors cursor-pointer ${
+                                        className={`min-h-[44px] px-3.5 rounded-xl border text-sm font-semibold transition-colors cursor-pointer ${
                                           selected
                                             ? 'border-blue-600 bg-blue-600 text-white'
                                             : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
@@ -1205,7 +1205,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                               return (
                                 <div
                                   key={rowLabel}
-                                  className="rounded-none border border-slate-300 bg-white p-3.5 space-y-2.5"
+                                  className="rounded-xl border border-slate-300 bg-white p-3.5 space-y-2.5"
                                 >
                                   <div className="text-sm font-bold text-slate-900">{rowLabel}</div>
                                   <div className="flex flex-wrap gap-2">
@@ -1216,7 +1216,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                           key={colLabel}
                                           type="button"
                                           onClick={() => toggleCheckboxGridCell(q.id, rowLabel, colLabel)}
-                                          className={`min-h-[44px] px-3.5 rounded-none border text-sm font-semibold transition-colors cursor-pointer ${
+                                          className={`min-h-[44px] px-3.5 rounded-xl border text-sm font-semibold transition-colors cursor-pointer ${
                                             selected
                                               ? 'border-blue-600 bg-blue-600 text-white'
                                               : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
@@ -1270,10 +1270,10 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                               }
                                               aria-label={`${rowLabel}: ${colLabel}`}
                                               aria-pressed={selected}
-                                              className="w-11 h-11 inline-flex items-center justify-center rounded-none hover:bg-blue-50 cursor-pointer"
+                                              className="w-11 h-11 inline-flex items-center justify-center rounded-lg hover:bg-blue-50 cursor-pointer"
                                             >
                                               <span
-                                                className={`w-5 h-5 rounded-none border-2 flex items-center justify-center ${
+                                                className={`w-5 h-5 rounded border-2 flex items-center justify-center ${
                                                   selected
                                                     ? 'border-blue-600 bg-blue-600 text-white'
                                                     : 'border-slate-400 bg-white'
@@ -1306,14 +1306,14 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                             onChange={(e) => setAnswer(q.id, e.target.value)}
                             placeholder={q.includeTime ? '04-15 14:30' : '04-15（月-日）'}
-                            className="glass-input w-full sm:w-64 h-12 px-4 rounded-none text-[15px] text-slate-900 placeholder:text-slate-500"
+                            className="glass-input w-full sm:w-64 h-12 px-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
                           />
                         ) : (
                           <input
                             type={q.includeTime ? 'datetime-local' : 'date'}
                             value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                             onChange={(e) => setAnswer(q.id, e.target.value)}
-                            className="glass-input w-full sm:w-72 h-12 px-4 rounded-none text-[15px] text-slate-900"
+                            className="glass-input w-full sm:w-72 h-12 px-4 rounded-xl text-[15px] text-slate-900"
                           />
                         )}
                       </div>
@@ -1328,14 +1328,14 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                             onChange={(e) => setAnswer(q.id, e.target.value)}
                             placeholder="00:15:30（時間:分:秒）"
-                            className="glass-input w-full sm:w-64 h-12 px-4 rounded-none text-[15px] text-slate-900 placeholder:text-slate-500"
+                            className="glass-input w-full sm:w-64 h-12 px-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
                           />
                         ) : (
                           <input
                             type="time"
                             value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                             onChange={(e) => setAnswer(q.id, e.target.value)}
-                            className="glass-input w-full sm:w-56 h-12 px-4 rounded-none text-[15px] text-slate-900"
+                            className="glass-input w-full sm:w-56 h-12 px-4 rounded-xl text-[15px] text-slate-900"
                           />
                         )}
                       </div>
@@ -1359,20 +1359,20 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             }}
                             onDragLeave={() => setDragOverQuestionId(null)}
                             onDrop={(e) => handleFileDrop(q, e)}
-                            className={`flex flex-col items-center justify-center min-h-[136px] px-4 py-6 rounded-none border-2 border-dashed transition-all cursor-pointer text-center ${
+                            className={`flex flex-col items-center justify-center min-h-[136px] px-4 py-6 rounded-xl border-2 border-dashed transition-all cursor-pointer text-center ${
                               isDragOver
                                 ? 'border-blue-600 bg-blue-50/90 scale-[1.01]'
                                 : 'border-slate-300 bg-white/85 hover:border-blue-500 hover:bg-white'
                             }`}
                           >
-                            <span className="w-11 h-11 rounded-none bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700 mb-3">
+                            <span className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700 mb-3">
                               {uploadStatus ? (
                                 <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
                               ) : (
                                 <Upload className="w-5 h-5" aria-hidden="true" />
                               )}
                             </span>
-                            <span className="inline-flex items-center px-4 py-2 rounded-none bg-white border border-slate-300 shadow-xs text-sm font-bold text-slate-900">
+                            <span className="inline-flex items-center px-4 py-2 rounded-xl bg-white border border-slate-300 shadow-xs text-sm font-bold text-slate-900">
                               {uploadStatus ? 'アップロード中...' : 'ファイルを選択 / ドロップ'}
                             </span>
                             <span className="mt-2 text-[13px] font-medium text-slate-700 tabular-nums">
@@ -1389,7 +1389,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           </label>
 
                           {uploadStatus && (
-                            <div className="rounded-none border border-blue-200 bg-blue-50 px-4 py-3 space-y-1.5">
+                            <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 space-y-1.5">
                               <div className="flex items-center justify-between text-xs font-bold text-blue-900 gap-2">
                                 <span className="truncate">{uploadStatus.fileName}</span>
                                 <span className="tabular-nums shrink-0">{uploadStatus.progress}%</span>
@@ -1411,14 +1411,14 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                 return (
                                   <div
                                     key={`${f.name}-${fIdx}`}
-                                    className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-none bg-white border border-slate-300 text-sm"
+                                    className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-white border border-slate-300 text-sm"
                                   >
                                     <div className="flex items-center gap-3 min-w-0">
                                       {thumbSrc && f.type.startsWith('image/') ? (
                                         <img
                                           src={thumbSrc}
                                           alt={f.name}
-                                          className="w-10 h-10 rounded-none object-cover shrink-0 border border-slate-200"
+                                          className="w-10 h-10 rounded-xl object-cover shrink-0 border border-slate-200"
                                         />
                                       ) : (
                                         <FileText className="w-5 h-5 text-blue-700 shrink-0" aria-hidden="true" />
@@ -1456,7 +1456,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: -4 }}
                           transition={{ duration: 0.18 }}
-                          className="text-sm font-bold text-red-700 flex items-center gap-2 bg-red-50 border border-red-200 rounded-none px-3.5 py-2.5"
+                          className="text-sm font-bold text-red-700 flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5"
                         >
                           <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                           <span>{error}</span>
@@ -1470,7 +1470,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           </AnimatePresence>
 
           {isLastStep && survey.allowRespondentCopy && (
-            <div className="glass-subcard rounded-none p-5 space-y-3">
+            <div className="glass-subcard rounded-xl p-5 space-y-3">
               <label className="flex items-center gap-2.5 text-[15px] font-bold text-slate-900 cursor-pointer select-none">
                 <input
                   id="respondent-want-copy"
@@ -1493,7 +1493,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                       }
                     }
                   }}
-                  className="w-5 h-5 rounded-none accent-blue-600 cursor-pointer shrink-0"
+                  className="w-5 h-5 rounded accent-blue-600 cursor-pointer shrink-0"
                 />
                 <span>回答内容のコピーを自分のメールアドレスに送信する（任意）</span>
               </label>
@@ -1521,7 +1521,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                         clearError('copyEmail');
                       }}
                       placeholder="name@example.com"
-                      className={`glass-input w-full h-12 pl-10 pr-4 rounded-none text-[15px] text-slate-900 placeholder:text-slate-500 ${
+                      className={`glass-input w-full h-12 pl-10 pr-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500 ${
                         fieldErrors.copyEmail ? 'border-red-500 ring-2 ring-red-200' : ''
                       }`}
                     />
@@ -1544,7 +1544,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.2 }}
-                className="p-4 rounded-none border border-red-300 bg-red-50 text-sm font-bold text-red-800 flex items-center gap-2"
+                className="p-4 rounded-xl border border-red-300 bg-red-50 text-sm font-bold text-red-800 flex items-center gap-2"
               >
                 <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
                 <span>{submitError}</span>
@@ -1559,7 +1559,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                 <button
                   type="button"
                   onClick={handleBackSection}
-                  className="h-12 px-5 inline-flex items-center gap-2 text-[15px] font-semibold text-slate-800 glass-subcard rounded-none hover:bg-white cursor-pointer"
+                  className="h-12 px-5 inline-flex items-center gap-2 text-[15px] font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                   <span>前のページへ戻る</span>
@@ -1570,7 +1570,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               type="submit"
               disabled={submitting || hasActiveUploads}
               whileTap={{ scale: 0.98 }}
-              className="h-12 px-7 inline-flex items-center gap-2 text-[15px] font-bold text-white bg-blue-600 rounded-none hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-md shadow-blue-600/20"
+              className="h-12 px-7 inline-flex items-center gap-2 text-[15px] font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-md shadow-blue-600/20"
             >
               {isLastStep && <Send className="w-4 h-4" aria-hidden="true" />}
               <span>
@@ -1598,7 +1598,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               type="button"
               onClick={handleBackSection}
               aria-label="前のページへ戻る"
-              className="h-12 px-4 inline-flex items-center justify-center gap-1 text-sm font-semibold text-slate-800 glass-subcard rounded-none shrink-0 cursor-pointer"
+              className="h-12 px-4 inline-flex items-center justify-center gap-1 text-sm font-semibold text-slate-800 glass-subcard rounded-xl shrink-0 cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" aria-hidden="true" />
               <span>戻る</span>
@@ -1609,7 +1609,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             form="respondent-survey-form"
             disabled={submitting || hasActiveUploads}
             whileTap={{ scale: 0.98 }}
-            className="flex-1 h-12 rounded-none bg-blue-600 text-white font-bold text-[15px] flex items-center justify-center gap-2 shadow-md shadow-blue-600/20 disabled:opacity-60 cursor-pointer"
+            className="flex-1 h-12 rounded-xl bg-blue-600 text-white font-bold text-[15px] flex items-center justify-center gap-2 shadow-md shadow-blue-600/20 disabled:opacity-60 cursor-pointer"
           >
             {isLastStep && <Send className="w-4 h-4" aria-hidden="true" />}
             <span>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
-import { ChevronDown, Link2, LogOut, Shield, UserCog } from 'lucide-react';
+import { Link2, LogOut, UserCog } from 'lucide-react';
 import { AccountProfileModal } from './components/AccountProfileModal';
 import { AdminAuthGate } from './components/AdminAuthGate';
 import { AdminDashboardPage } from './components/AdminDashboardPage';
@@ -237,32 +237,31 @@ export default function App() {
                     type="button"
                     whileTap={{ scale: 0.97 }}
                     onClick={() => navigate('/admin/new')}
-                    className="min-h-[40px] sm:min-h-[44px] px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-600 rounded-none hover:bg-blue-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+                    className="min-h-[40px] sm:min-h-[44px] px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-600 rounded-xl hover:bg-blue-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
                   >
                     新規アンケート作成
                   </motion.button>
 
-                  {/* Top-right logged-in user icon & dropdown */}
+                  {/* Top-right logged-in round user icon & dropdown */}
                   <div ref={accountMenuRef} className="relative shrink-0">
                     <button
                       type="button"
                       onClick={() => setAccountMenuOpen((prev) => !prev)}
                       aria-label="ログイン中のアカウントメニュー"
                       aria-expanded={accountMenuOpen}
-                      className="inline-flex items-center gap-1.5 p-1 pr-2 rounded-none border border-slate-300 bg-white hover:bg-slate-50 transition-colors cursor-pointer"
+                      className="rounded-full p-0.5 hover:ring-2 hover:ring-blue-400/70 focus-visible:ring-2 focus-visible:ring-blue-600 transition-all cursor-pointer"
                       title={authStatus?.displayName || authStatus?.userEmail || 'アカウント'}
                     >
                       <UserAvatar
                         displayName={authStatus?.displayName}
                         email={authStatus?.userEmail}
                         avatarUrl={authStatus?.avatarUrl}
-                        size="sm"
+                        size="md"
                       />
-                      <ChevronDown className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
                     </button>
 
                     {accountMenuOpen && (
-                      <div className="absolute right-0 mt-1.5 w-64 bg-white border border-slate-300 shadow-xl rounded-none z-50 overflow-hidden">
+                      <div className="absolute right-0 mt-1.5 w-64 bg-white border border-slate-200 shadow-xl rounded-2xl z-50 overflow-hidden">
                         <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center gap-3">
                           <UserAvatar
                             displayName={authStatus?.displayName}
@@ -317,17 +316,6 @@ export default function App() {
               <span className="text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap truncate">
                 {SYSTEM_TITLE}
               </span>
-              <a
-                href="/admin"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigate('/admin');
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-semibold text-slate-800 bg-white border border-slate-300 rounded-none hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
-              >
-                <Shield className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
-                <span>管理画面</span>
-              </a>
             </div>
           </header>
         )}
@@ -350,16 +338,16 @@ export default function App() {
                       initial={{ opacity: 0, y: 14, scale: 0.98 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       transition={{ duration: 0.35, ease: EASE_OUT_EXPO }}
-                      className="glass-card rounded-none p-7 sm:p-9 text-center space-y-4"
+                      className="glass-card rounded-2xl p-7 sm:p-9 text-center space-y-4"
                     >
-                      <div className="w-12 h-12 rounded-none bg-blue-50 border border-blue-200 flex items-center justify-center mx-auto text-blue-700">
+                      <div className="w-12 h-12 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center mx-auto text-blue-700">
                         <Link2 className="w-5 h-5" aria-hidden="true" />
                       </div>
                       <h1 className="text-xl font-bold text-slate-900 [text-wrap:balance]">
                         専用の回答URLからアクセスしてください
                       </h1>
                       <p className="text-[15px] text-slate-700 leading-relaxed">
-                        ご回答いただくには、案内された専用パーマリンク（<code className="font-mono text-slate-900 bg-slate-100 px-1.5 py-0.5 rounded-none">/s/スラッグ</code>）を直接開いてください。
+                        ご回答いただくには、案内された専用リンクを直接開いてください。
                       </p>
                     </motion.div>
                   </main>

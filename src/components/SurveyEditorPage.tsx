@@ -1,5 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent as ReactFocusEvent,
+  type FormEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
+import { AnimatePresence, motion, Reorder, useDragControls } from 'motion/react';
 import {
   AlignLeft,
   AlertCircle,
@@ -16,6 +26,7 @@ import {
   Copy,
   FileUp,
   GitBranch,
+  GripVertical,
   Grid,
   Layers,
   Loader2,
@@ -148,6 +159,44 @@ function clearLocalEditorDraft(id: string | null | undefined): void {
 type AutoSaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'paused' | 'error';
 
 const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
+
+function QuestionReorderItem({
+  question,
+  className,
+  onFocusCapture,
+  onBlurCapture,
+  children,
+}: {
+  question: Question;
+  className: string;
+  onFocusCapture: () => void;
+  onBlurCapture: (e: ReactFocusEvent<HTMLLIElement>) => void;
+  children: (startDrag: (e: ReactPointerEvent<HTMLButtonElement>) => void) => ReactNode;
+}) {
+  const dragControls = useDragControls();
+  return (
+    <Reorder.Item
+      as="li"
+      value={question}
+      dragListener={false}
+      dragControls={dragControls}
+      initial={{ opacity: 0, y: 12, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.96 }}
+      transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
+      whileDrag={{
+        scale: 1.01,
+        zIndex: 20,
+        boxShadow: '0 20px 36px -12px rgba(15, 23, 42, 0.22)',
+      }}
+      onFocusCapture={onFocusCapture}
+      onBlurCapture={onBlurCapture}
+      className={className}
+    >
+      {children((e) => dragControls.start(e))}
+    </Reorder.Item>
+  );
+}
 
 const QUESTION_TYPE_GROUPS: {
   group: string;
@@ -1662,7 +1711,7 @@ export function SurveyEditorPage({
   if (loadError) {
     return (
       <main className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
-        <div className="glass-card rounded-none p-6 text-base font-semibold text-red-700">
+        <div className="glass-card rounded-2xl p-6 text-base font-semibold text-red-700">
           {loadError}
         </div>
       </main>
@@ -1680,7 +1729,7 @@ export function SurveyEditorPage({
           <button
             type="button"
             onClick={() => void flushAndNavigate('/admin')}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-none hover:bg-white cursor-pointer"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             <span>一覧へ戻る</span>
@@ -1695,7 +1744,7 @@ export function SurveyEditorPage({
             <div
               aria-live="polite"
               aria-label={`現在 ${otherCollaborators.length} 人が共同編集中`}
-              className="flex items-center gap-2 px-2.5 py-1.5 rounded-none bg-white border border-slate-300"
+              className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-slate-300"
             >
               <div className="flex items-center -space-x-2">
                 {otherCollaborators.slice(0, 5).map((p) => {
@@ -1719,7 +1768,7 @@ export function SurveyEditorPage({
                         style={{ backgroundColor: p.color }}
                         aria-hidden="true"
                       />
-                      <div className="hidden group-hover:block absolute right-0 top-full mt-2 w-56 bg-slate-900 text-white px-3 py-2 text-xs shadow-xl rounded-none z-50 pointer-events-none">
+                      <div className="hidden group-hover:block absolute right-0 top-full mt-2 w-56 bg-slate-900 text-white px-3 py-2 text-xs shadow-xl rounded-lg z-50 pointer-events-none">
                         <div className="font-bold truncate">{p.displayName}</div>
                         <div className="text-[11px] text-slate-300 font-mono truncate">
                           {p.email}
@@ -1756,7 +1805,7 @@ export function SurveyEditorPage({
             type="button"
             disabled={sharePromptPending}
             onClick={handleOpenShare}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-blue-800 glass-subcard rounded-none hover:bg-white cursor-pointer whitespace-nowrap disabled:opacity-60"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-blue-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap disabled:opacity-60"
           >
             {sharePromptPending ? (
               <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -1770,7 +1819,7 @@ export function SurveyEditorPage({
             <button
               type="button"
               onClick={() => void flushAndNavigate(`/admin/surveys/${internalId}/results`)}
-              className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-none hover:bg-white cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap"
             >
               集計結果を見る
             </button>
@@ -1781,7 +1830,7 @@ export function SurveyEditorPage({
       {storageWarning && (
         <div
           role="alert"
-          className="mt-4 p-4 rounded-none border border-amber-300 bg-amber-50/90 text-sm font-semibold text-amber-950 flex items-start gap-2.5"
+          className="mt-4 p-4 rounded-xl border border-amber-300 bg-amber-50/90 text-sm font-semibold text-amber-950 flex items-start gap-2.5"
         >
           <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{storageWarning}</span>
@@ -1791,13 +1840,13 @@ export function SurveyEditorPage({
       {draftRestoredNotice && (
         <div
           role="status"
-          className="mt-4 px-4 py-3 rounded-none border border-blue-200 bg-blue-50/90 text-sm font-semibold text-blue-950 flex flex-wrap items-center justify-between gap-2"
+          className="mt-4 px-4 py-3 rounded-xl border border-blue-200 bg-blue-50/90 text-sm font-semibold text-blue-950 flex flex-wrap items-center justify-between gap-2"
         >
           <span>{draftRestoredNotice}</span>
           <button
             type="button"
             onClick={handleDiscardRestoredDraft}
-            className="px-3 py-1.5 text-xs font-bold text-blue-800 bg-white border border-blue-200 rounded-none hover:bg-blue-100/60 cursor-pointer"
+            className="px-3 py-1.5 text-xs font-bold text-blue-800 bg-white border border-blue-200 rounded-lg hover:bg-blue-100/60 cursor-pointer"
           >
             {isEditing ? 'サーバーの内容に戻す' : '下書きを破棄する'}
           </button>
@@ -1811,7 +1860,7 @@ export function SurveyEditorPage({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             role="status"
-            className="mt-4 px-4 py-2.5 rounded-none border border-blue-200 bg-blue-50/90 text-sm font-semibold text-blue-900 flex items-center gap-2"
+            className="mt-4 px-4 py-2.5 rounded-xl border border-blue-200 bg-blue-50/90 text-sm font-semibold text-blue-900 flex items-center gap-2"
           >
             <Users className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
             <span>{collabBanner}</span>
@@ -1823,7 +1872,7 @@ export function SurveyEditorPage({
         <div
           ref={saveErrorBannerRef}
           role="alert"
-          className="mt-5 p-4 rounded-none border border-red-300 bg-red-50 flex items-center gap-2.5 text-sm font-bold text-red-800"
+          className="mt-5 p-4 rounded-xl border border-red-300 bg-red-50 flex items-center gap-2.5 text-sm font-bold text-red-800"
         >
           <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
           <span>{saveError}</span>
@@ -1839,7 +1888,7 @@ export function SurveyEditorPage({
         {/* Main Column */}
         <div className="lg:col-span-8 space-y-6">
           {/* Step 1: Basic Info */}
-          <section className="glass-card rounded-none p-5 sm:p-6 space-y-4">
+          <section className="glass-card rounded-2xl p-5 sm:p-6 space-y-4">
             <h2 className="text-base font-bold text-slate-900">1. 基本情報</h2>
             <div>
               <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -1864,7 +1913,7 @@ export function SurveyEditorPage({
                   clearFieldError('title');
                 }}
                 placeholder="例: 2026年 サービス満足度調査"
-                className={`glass-input w-full h-12 px-4 rounded-none text-[15px] text-slate-900 placeholder:text-slate-500 ${
+                className={`glass-input w-full h-12 px-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500 ${
                   fieldErrors.title
                     ? 'border-red-500 ring-2 ring-red-200'
                     : titleFocusUsers.length > 0
@@ -1896,7 +1945,7 @@ export function SurveyEditorPage({
                 onBlur={() => emitCollabFocus(null)}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="所要時間の目安やアンケートの目的をご記入ください"
-                className={`glass-input w-full px-4 py-3 rounded-none text-[15px] text-slate-900 placeholder:text-slate-500 ${
+                className={`glass-input w-full px-4 py-3 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500 ${
                   descFocusUsers.length > 0 ? 'ring-2 ring-blue-300' : ''
                 }`}
               />
@@ -1904,7 +1953,7 @@ export function SurveyEditorPage({
           </section>
 
           {/* Section & Branching Management */}
-          <section className="glass-card rounded-none p-5 sm:p-6 space-y-4">
+          <section className="glass-card rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <Layers className="w-5 h-5 text-blue-700" aria-hidden="true" />
@@ -1915,7 +1964,7 @@ export function SurveyEditorPage({
               <button
                 type="button"
                 onClick={addSection}
-                className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 text-sm font-bold text-blue-800 glass-subcard rounded-none hover:bg-white cursor-pointer"
+                className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 text-sm font-bold text-blue-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
                 <span>セクションを追加</span>
@@ -1924,7 +1973,7 @@ export function SurveyEditorPage({
 
             <div className="space-y-3">
               {sections.map((sec, sIdx) => (
-                <div key={sec.id} className="glass-subcard rounded-none p-4 space-y-2.5">
+                <div key={sec.id} className="glass-subcard rounded-xl p-4 space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-bold text-slate-800 px-1 tabular-nums">
                       セクション {sIdx + 1}
@@ -1934,14 +1983,14 @@ export function SurveyEditorPage({
                       value={sec.title}
                       onChange={(e) => updateSection(sIdx, { title: e.target.value })}
                       placeholder={`セクション ${sIdx + 1} のタイトル`}
-                      className="glass-input flex-1 min-w-[160px] h-11 px-3.5 rounded-none text-sm font-semibold text-slate-900"
+                      className="glass-input flex-1 min-w-[160px] h-11 px-3.5 rounded-xl text-sm font-semibold text-slate-900"
                     />
                     {sections.length > 1 && (
                       <select
                         value={sec.nextSectionId ?? '__next__'}
                         onChange={(e) => updateSection(sIdx, { nextSectionId: e.target.value })}
                         aria-label={`${sec.title} 完了後の移動先`}
-                        className="glass-input h-11 px-3 rounded-none text-sm text-slate-800"
+                        className="glass-input h-11 px-3 rounded-xl text-sm text-slate-800"
                       >
                         <option value="__next__">このあと: 次のセクションへ</option>
                         {sections
@@ -1971,7 +2020,7 @@ export function SurveyEditorPage({
                       value={sec.description ?? ''}
                       onChange={(e) => updateSection(sIdx, { description: e.target.value })}
                       placeholder="このセクションの補足説明（任意）"
-                      className="glass-input w-full h-10 px-3.5 rounded-none text-sm text-slate-800 placeholder:text-slate-500"
+                      className="glass-input w-full h-10 px-3.5 rounded-xl text-sm text-slate-800 placeholder:text-slate-500"
                     />
                   )}
                 </div>
@@ -1989,54 +2038,71 @@ export function SurveyEditorPage({
 
             <div className="space-y-4">
               {questions.length === 0 && (
-                <div className="glass-subcard rounded-none px-5 py-8 text-center space-y-3">
+                <div className="glass-subcard rounded-xl px-5 py-8 text-center space-y-3">
                   <p className="text-sm font-medium text-slate-700">
                     設問はまだありません（0問）。右下の「＋ 質問を追加」ボタンから質問を追加できます。
                   </p>
                   <button
                     type="button"
                     onClick={() => setAddMenuOpen(true)}
-                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-bold text-blue-800 bg-white border border-blue-200 rounded-none hover:bg-blue-50 cursor-pointer"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-bold text-blue-800 bg-white border border-blue-200 rounded-xl hover:bg-blue-50 cursor-pointer"
                   >
                     <Plus className="w-4 h-4" aria-hidden="true" />
                     <span>質問一覧を開く</span>
                   </button>
                 </div>
               )}
-              <AnimatePresence initial={false}>
-                {questions.map((q, index) => {
-                  const cType = toCanonicalType(q.type);
-                  const qFocusUsers = focusedCollaboratorByField.get(`q:${q.id}`) ?? [];
-                  return (
-                    <motion.div
-                      key={q.id}
-                      layout
-                      initial={{ opacity: 0, y: 12, scale: 0.98 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.96 }}
-                      transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
-                      onFocusCapture={() => emitCollabFocus(`q:${q.id}`)}
-                      onBlurCapture={(e) => {
-                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                          emitCollabFocus(null);
-                        }
-                      }}
-                      className={`glass-card rounded-none p-5 sm:p-6 space-y-4 transition-shadow focus-within:ring-2 focus-within:ring-blue-200 ${
-                        fieldErrors[q.id]
-                          ? 'border-red-500 ring-2 ring-red-200'
-                          : qFocusUsers.length > 0
-                            ? 'ring-2 ring-blue-300'
-                            : ''
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-200">
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <span className="text-sm font-bold text-slate-800 tabular-nums">
-                            質問 {index + 1}
-                          </span>
+              <Reorder.Group
+                as="ul"
+                axis="y"
+                values={questions}
+                onReorder={setQuestions}
+                className="space-y-4 list-none p-0 m-0"
+              >
+                <AnimatePresence initial={false}>
+                  {questions.map((q, index) => {
+                    const cType = toCanonicalType(q.type);
+                    const qFocusUsers = focusedCollaboratorByField.get(`q:${q.id}`) ?? [];
+                    return (
+                      <QuestionReorderItem
+                        key={q.id}
+                        question={q}
+                        onFocusCapture={() => emitCollabFocus(`q:${q.id}`)}
+                        onBlurCapture={(e) => {
+                          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                            emitCollabFocus(null);
+                          }
+                        }}
+                        className={`glass-card rounded-2xl p-5 sm:p-6 space-y-4 transition-shadow focus-within:ring-2 focus-within:ring-blue-200 ${
+                          fieldErrors[q.id]
+                            ? 'border-red-500 ring-2 ring-red-200'
+                            : qFocusUsers.length > 0
+                              ? 'ring-2 ring-blue-300'
+                              : ''
+                        }`}
+                      >
+                        {(startDrag) => (
+                          <>
+                            <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-200">
+                              <div className="flex flex-wrap items-center gap-2.5">
+                                <button
+                                  type="button"
+                                  onPointerDown={(e) => {
+                                    e.preventDefault();
+                                    startDrag(e);
+                                  }}
+                                  aria-label={`質問${index + 1}をドラッグして並び替え`}
+                                  title="ドラッグして順序を変更"
+                                  className="min-w-[32px] min-h-[32px] -ml-1 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 touch-none cursor-grab active:cursor-grabbing"
+                                >
+                                  <GripVertical className="w-4 h-4" aria-hidden="true" />
+                                </button>
+                                <span className="text-sm font-bold text-slate-800 tabular-nums">
+                                  質問 {index + 1}
+                                </span>
                           {qFocusUsers.length > 0 && (
                             <span
-                              className="inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-none bg-blue-50 text-blue-800 border border-blue-200"
+                              className="inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-lg bg-blue-50 text-blue-800 border border-blue-200"
                             >
                               <span
                                 className="w-2 h-2 rounded-full"
@@ -2054,7 +2120,7 @@ export function SurveyEditorPage({
                               changeQuestionType(index, e.target.value as CanonicalQuestionType)
                             }
                             aria-label={`質問${index + 1}の形式`}
-                            className="glass-input h-11 px-3 text-sm font-semibold text-slate-900 rounded-none"
+                            className="glass-input h-11 px-3 text-sm font-semibold text-slate-900 rounded-xl"
                           >
                             {QUESTION_TYPE_GROUPS.map((grp) => (
                               <optgroup key={grp.group} label={grp.group}>
@@ -2074,7 +2140,7 @@ export function SurveyEditorPage({
                                 updateQuestion(index, { sectionId: e.target.value })
                               }
                               aria-label={`質問${index + 1}の所属セクション`}
-                              className="glass-input h-11 px-3 text-sm text-slate-800 rounded-none"
+                              className="glass-input h-11 px-3 text-sm text-slate-800 rounded-xl"
                             >
                               {sections.map((sec, sIdx) => (
                                 <option key={sec.id} value={sec.id}>
@@ -2089,7 +2155,7 @@ export function SurveyEditorPage({
                               type="checkbox"
                               checked={q.required}
                               onChange={(e) => updateQuestion(index, { required: e.target.checked })}
-                              className="w-4 h-4 rounded-none text-blue-600"
+                              className="w-4 h-4 rounded text-blue-600"
                             />
                             <span>回答必須</span>
                           </label>
@@ -2141,7 +2207,7 @@ export function SurveyEditorPage({
                             value={q.label}
                             onChange={(e) => updateQuestion(index, { label: e.target.value })}
                             placeholder="質問文を入力してください（必須）"
-                            className={`glass-input w-full h-12 px-4 rounded-none text-[15px] font-semibold text-slate-900 placeholder:text-slate-500 ${
+                            className={`glass-input w-full h-12 px-4 rounded-xl text-[15px] font-semibold text-slate-900 placeholder:text-slate-500 ${
                               fieldErrors[q.id] ? 'border-red-500 ring-2 ring-red-200' : ''
                             }`}
                           />
@@ -2156,13 +2222,13 @@ export function SurveyEditorPage({
                           value={q.description ?? ''}
                           onChange={(e) => updateQuestion(index, { description: e.target.value })}
                           placeholder="回答のヒントや補足説明（任意）"
-                          className="glass-input w-full h-11 px-4 rounded-none text-sm text-slate-800 placeholder:text-slate-500"
+                          className="glass-input w-full h-11 px-4 rounded-xl text-sm text-slate-800 placeholder:text-slate-500"
                         />
                       </div>
 
                       {/* Full Name / Email Configuration */}
                       {(cType === 'full_name' || cType === 'email') && (
-                        <div className="glass-subcard rounded-none p-4 space-y-2.5">
+                        <div className="glass-subcard rounded-xl p-4 space-y-2.5">
                           <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
                             {cType === 'full_name' ? (
                               <>
@@ -2189,7 +2255,7 @@ export function SurveyEditorPage({
                               placeholder={
                                 cType === 'email' ? 'name@example.com' : '例: 山田 太郎'
                               }
-                              className="glass-input w-full h-11 px-3 rounded-none text-sm"
+                              className="glass-input w-full h-11 px-3 rounded-xl text-sm"
                             />
                           </div>
                         </div>
@@ -2197,7 +2263,7 @@ export function SurveyEditorPage({
 
                       {/* Text Inputs Configuration */}
                       {(cType === 'short_text' || cType === 'paragraph') && (
-                        <div className="glass-subcard rounded-none p-4 space-y-3">
+                        <div className="glass-subcard rounded-xl p-4 space-y-3">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                               <label className="block text-[13px] font-semibold text-slate-800 mb-1">
@@ -2212,7 +2278,7 @@ export function SurveyEditorPage({
                                 placeholder={
                                   q.textFormat === 'email' ? 'name@example.com' : '例: 山田 太郎'
                                 }
-                                className="glass-input w-full h-11 px-3 rounded-none text-sm"
+                                className="glass-input w-full h-11 px-3 rounded-xl text-sm"
                               />
                             </div>
                             {cType === 'short_text' && (
@@ -2227,7 +2293,7 @@ export function SurveyEditorPage({
                                       textFormat: e.target.value as TextFormatRule,
                                     })
                                   }
-                                  className="glass-input w-full h-11 px-3 rounded-none text-sm"
+                                  className="glass-input w-full h-11 px-3 rounded-xl text-sm"
                                 >
                                   <option value="any">制限なし（テキスト）</option>
                                   <option value="email">メールアドレス</option>
@@ -2253,7 +2319,7 @@ export function SurveyEditorPage({
                                     })
                                   }
                                   placeholder="制限なし"
-                                  className="glass-input w-full h-11 px-3 rounded-none text-sm tabular-nums"
+                                  className="glass-input w-full h-11 px-3 rounded-xl text-sm tabular-nums"
                                 />
                               </div>
                               <div>
@@ -2269,7 +2335,7 @@ export function SurveyEditorPage({
                                     })
                                   }
                                   placeholder="制限なし"
-                                  className="glass-input w-full h-11 px-3 rounded-none text-sm tabular-nums"
+                                  className="glass-input w-full h-11 px-3 rounded-xl text-sm tabular-nums"
                                 />
                               </div>
                             </div>
@@ -2289,7 +2355,7 @@ export function SurveyEditorPage({
                                     })
                                   }
                                   placeholder="制限なし"
-                                  className="glass-input w-full h-11 px-3 rounded-none text-sm tabular-nums"
+                                  className="glass-input w-full h-11 px-3 rounded-xl text-sm tabular-nums"
                                 />
                               </div>
                               <div>
@@ -2306,7 +2372,7 @@ export function SurveyEditorPage({
                                     })
                                   }
                                   placeholder={cType === 'short_text' ? '500' : '10000'}
-                                  className="glass-input w-full h-11 px-3 rounded-none text-sm tabular-nums"
+                                  className="glass-input w-full h-11 px-3 rounded-xl text-sm tabular-nums"
                                 />
                               </div>
                             </div>
@@ -2316,7 +2382,7 @@ export function SurveyEditorPage({
 
                       {/* Choices & Branching Configuration */}
                       {(cType === 'radio' || cType === 'checkbox' || cType === 'dropdown') && (
-                        <div className="glass-subcard rounded-none p-4 space-y-3">
+                        <div className="glass-subcard rounded-xl p-4 space-y-3">
                           <span className="block text-[13px] font-bold text-slate-800">選択肢</span>
                           <div className="space-y-2.5">
                             {(q.options ?? []).map((opt, optIdx) => (
@@ -2338,7 +2404,7 @@ export function SurveyEditorPage({
                                     updateQuestion(index, patch);
                                   }}
                                   placeholder={`選択肢 ${optIdx + 1}`}
-                                  className="glass-input flex-1 min-w-[140px] h-11 px-3.5 rounded-none text-sm text-slate-900"
+                                  className="glass-input flex-1 min-w-[140px] h-11 px-3.5 rounded-xl text-sm text-slate-900"
                                 />
 
                                 {(cType === 'radio' || cType === 'dropdown') &&
@@ -2360,7 +2426,7 @@ export function SurveyEditorPage({
                                           updateQuestion(index, { nextSectionMap: nextMap });
                                         }}
                                         aria-label={`${opt} 選択時のセクション移動先`}
-                                        className="glass-input h-11 px-2.5 rounded-none text-[13px] text-slate-800"
+                                        className="glass-input h-11 px-2.5 rounded-xl text-[13px] text-slate-800"
                                       >
                                         <option value="">標準（次のセクション）</option>
                                         {sections.map((sec, sIdx) => (
@@ -2416,7 +2482,7 @@ export function SurveyEditorPage({
                                   onChange={(e) =>
                                     updateQuestion(index, { allowOther: e.target.checked })
                                   }
-                                  className="w-4 h-4 rounded-none text-blue-600"
+                                  className="w-4 h-4 rounded text-blue-600"
                                 />
                                 <span>「その他（自由記述）」を追加</span>
                               </label>
@@ -2439,7 +2505,7 @@ export function SurveyEditorPage({
                                     })
                                   }
                                   placeholder="制限なし"
-                                  className="glass-input w-full h-11 px-3 rounded-none text-sm tabular-nums"
+                                  className="glass-input w-full h-11 px-3 rounded-xl text-sm tabular-nums"
                                 />
                               </div>
                               <div>
@@ -2456,7 +2522,7 @@ export function SurveyEditorPage({
                                     })
                                   }
                                   placeholder="制限なし"
-                                  className="glass-input w-full h-11 px-3 rounded-none text-sm tabular-nums"
+                                  className="glass-input w-full h-11 px-3 rounded-xl text-sm tabular-nums"
                                 />
                               </div>
                             </div>
@@ -2466,7 +2532,7 @@ export function SurveyEditorPage({
 
                       {/* Linear Scale & Icon Rating Configuration */}
                       {(cType === 'linear_scale' || cType === 'icon_rating') && (
-                        <div className="glass-subcard rounded-none p-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div className="glass-subcard rounded-xl p-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
                           {cType === 'linear_scale' ? (
                             <div>
                               <label className="block text-[13px] font-semibold text-slate-800 mb-1">
@@ -2477,7 +2543,7 @@ export function SurveyEditorPage({
                                 onChange={(e) =>
                                   updateQuestion(index, { minRating: Number(e.target.value) })
                                 }
-                                className="glass-input w-full h-11 px-3 rounded-none text-sm tabular-nums"
+                                className="glass-input w-full h-11 px-3 rounded-xl text-sm tabular-nums"
                               >
                                 <option value={0}>0</option>
                                 <option value={1}>1</option>
@@ -2495,7 +2561,7 @@ export function SurveyEditorPage({
                                     ratingIcon: e.target.value as RatingIconType,
                                   })
                                 }
-                                className="glass-input w-full h-11 px-3 rounded-none text-sm"
+                                className="glass-input w-full h-11 px-3 rounded-xl text-sm"
                               >
                                 <option value="star">スター</option>
                                 <option value="heart">ハート</option>
@@ -2513,7 +2579,7 @@ export function SurveyEditorPage({
                               onChange={(e) =>
                                 updateQuestion(index, { maxRating: Number(e.target.value) })
                               }
-                              className="glass-input w-full h-11 px-3 rounded-none text-sm tabular-nums"
+                              className="glass-input w-full h-11 px-3 rounded-xl text-sm tabular-nums"
                             >
                               {Array.from(
                                 { length: cType === 'icon_rating' ? 8 : 9 },
@@ -2535,7 +2601,7 @@ export function SurveyEditorPage({
                               value={q.minLabel ?? ''}
                               onChange={(e) => updateQuestion(index, { minLabel: e.target.value })}
                               placeholder="例: 全くそう思わない"
-                              className="glass-input w-full h-11 px-3 rounded-none text-sm"
+                              className="glass-input w-full h-11 px-3 rounded-xl text-sm"
                             />
                           </div>
 
@@ -2548,7 +2614,7 @@ export function SurveyEditorPage({
                               value={q.maxLabel ?? ''}
                               onChange={(e) => updateQuestion(index, { maxLabel: e.target.value })}
                               placeholder="例: 強くそう思う"
-                              className="glass-input w-full h-11 px-3 rounded-none text-sm"
+                              className="glass-input w-full h-11 px-3 rounded-xl text-sm"
                             />
                           </div>
                         </div>
@@ -2556,7 +2622,7 @@ export function SurveyEditorPage({
 
                       {/* Choice Grid & Checkbox Grid Configuration */}
                       {(cType === 'choice_grid' || cType === 'checkbox_grid') && (
-                        <div className="glass-subcard rounded-none p-4 space-y-4">
+                        <div className="glass-subcard rounded-xl p-4 space-y-4">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div className="space-y-2">
                               <span className="block text-[13px] font-bold text-slate-800">
@@ -2572,7 +2638,7 @@ export function SurveyEditorPage({
                                       nextRows[rIdx] = e.target.value;
                                       updateQuestion(index, { rows: nextRows });
                                     }}
-                                    className="glass-input flex-1 h-10 px-3 rounded-none text-sm"
+                                    className="glass-input flex-1 h-10 px-3 rounded-xl text-sm"
                                   />
                                   <button
                                     type="button"
@@ -2616,7 +2682,7 @@ export function SurveyEditorPage({
                                       nextCols[cIdx] = e.target.value;
                                       updateQuestion(index, { columns: nextCols });
                                     }}
-                                    className="glass-input flex-1 h-10 px-3 rounded-none text-sm"
+                                    className="glass-input flex-1 h-10 px-3 rounded-xl text-sm"
                                   />
                                   <button
                                     type="button"
@@ -2658,7 +2724,7 @@ export function SurveyEditorPage({
                                 onChange={(e) =>
                                   updateQuestion(index, { limitOnePerColumn: e.target.checked })
                                 }
-                                className="w-4 h-4 rounded-none text-blue-600"
+                                className="w-4 h-4 rounded text-blue-600"
                               />
                               <span>1列につき1つの回答のみに制限する（重複不可）</span>
                             </label>
@@ -2668,7 +2734,7 @@ export function SurveyEditorPage({
 
                       {/* Date Configuration */}
                       {cType === 'date' && (
-                        <div className="glass-subcard rounded-none p-4 flex flex-wrap items-center gap-5">
+                        <div className="glass-subcard rounded-xl p-4 flex flex-wrap items-center gap-5">
                           <label className="min-h-[40px] inline-flex items-center gap-2 text-sm font-medium text-slate-800 cursor-pointer">
                             <input
                               type="checkbox"
@@ -2676,7 +2742,7 @@ export function SurveyEditorPage({
                               onChange={(e) =>
                                 updateQuestion(index, { includeYear: e.target.checked })
                               }
-                              className="w-4 h-4 rounded-none text-blue-600"
+                              className="w-4 h-4 rounded text-blue-600"
                             />
                             <span>年（YYYY）を含める</span>
                           </label>
@@ -2687,7 +2753,7 @@ export function SurveyEditorPage({
                               onChange={(e) =>
                                 updateQuestion(index, { includeTime: e.target.checked })
                               }
-                              className="w-4 h-4 rounded-none text-blue-600"
+                              className="w-4 h-4 rounded text-blue-600"
                             />
                             <span>時刻も入力させる</span>
                           </label>
@@ -2696,7 +2762,7 @@ export function SurveyEditorPage({
 
                       {/* Time Configuration */}
                       {cType === 'time' && (
-                        <div className="glass-subcard rounded-none p-4">
+                        <div className="glass-subcard rounded-xl p-4">
                           <label className="block text-[13px] font-semibold text-slate-800 mb-1.5">
                             入力形式
                           </label>
@@ -2705,7 +2771,7 @@ export function SurveyEditorPage({
                             onChange={(e) =>
                               updateQuestion(index, { timeMode: e.target.value as TimeMode })
                             }
-                            className="glass-input h-11 px-3 rounded-none text-sm text-slate-900"
+                            className="glass-input h-11 px-3 rounded-xl text-sm text-slate-900"
                           >
                             <option value="time">時刻（時・分 / HH:MM）</option>
                             <option value="duration">経過時間（時間・分・秒 / HH:MM:SS）</option>
@@ -2715,7 +2781,7 @@ export function SurveyEditorPage({
 
                       {/* File Upload Configuration (up to 25MB) */}
                       {cType === 'file_upload' && (
-                        <div className="glass-subcard rounded-none p-4 space-y-3">
+                        <div className="glass-subcard rounded-xl p-4 space-y-3">
                           <div>
                             <span className="block text-[13px] font-bold text-slate-800 mb-2">
                               許可するファイル形式
@@ -2747,7 +2813,7 @@ export function SurveyEditorPage({
                                           allowedFileTypes: next.length > 0 ? next : ['any'],
                                         });
                                       }}
-                                      className="w-4 h-4 rounded-none text-blue-600"
+                                      className="w-4 h-4 rounded text-blue-600"
                                     />
                                     <span>{cat.label}</span>
                                   </label>
@@ -2766,7 +2832,7 @@ export function SurveyEditorPage({
                                 onChange={(e) =>
                                   updateQuestion(index, { maxFiles: Number(e.target.value) })
                                 }
-                                className="glass-input w-full h-11 px-3 rounded-none text-sm tabular-nums"
+                                className="glass-input w-full h-11 px-3 rounded-xl text-sm tabular-nums"
                               >
                                 {[1, 2, 3, 4, 5].map((n) => (
                                   <option key={n} value={n}>
@@ -2784,7 +2850,7 @@ export function SurveyEditorPage({
                                 onChange={(e) =>
                                   updateQuestion(index, { maxFileSizeMb: Number(e.target.value) })
                                 }
-                                className="glass-input w-full h-11 px-3 rounded-none text-sm tabular-nums"
+                                className="glass-input w-full h-11 px-3 rounded-xl text-sm tabular-nums"
                               >
                                 {[1, 2, 5, 10, 15, 25].map((n) => (
                                   <option key={n} value={n}>
@@ -2796,17 +2862,20 @@ export function SurveyEditorPage({
                           </div>
                         </div>
                       )}
-                    </motion.div>
-                  );
-                })}
-              </AnimatePresence>
+                          </>
+                        )}
+                      </QuestionReorderItem>
+                    );
+                  })}
+                </AnimatePresence>
+              </Reorder.Group>
             </div>
           </section>
         </div>
 
         {/* Aside: Permalink & Publishing Controls */}
         <aside className="lg:col-span-4 space-y-6 lg:sticky lg:top-20">
-          <section className="glass-card rounded-none p-5 sm:p-6 space-y-4">
+          <section className="glass-card rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-bold text-slate-900">回答用URL（パーマリンク）</h2>
               <button
@@ -2827,7 +2896,7 @@ export function SurveyEditorPage({
                 URLスラッグ（半角英小文字・数字・ハイフン）
               </label>
               <div
-                className={`glass-input flex items-center rounded-none overflow-hidden ${
+                className={`glass-input flex items-center rounded-xl overflow-hidden ${
                   fieldErrors.slug ? 'border-red-500 ring-2 ring-red-200' : ''
                 }`}
               >
@@ -2871,7 +2940,7 @@ export function SurveyEditorPage({
             </div>
 
             <div className="pt-3 border-t border-slate-200 text-sm text-slate-700 space-y-1.5">
-              <div className="font-mono text-[13px] break-all text-slate-900 bg-slate-100/80 px-3 py-2 rounded-none">
+              <div className="font-mono text-[13px] break-all text-slate-900 bg-slate-100/80 px-3 py-2 rounded-xl">
                 {origin}/s/{slug || '...'}
               </div>
               {isEditing && internalId && (
@@ -2882,7 +2951,7 @@ export function SurveyEditorPage({
             </div>
           </section>
 
-          <section className="glass-card rounded-none p-5 sm:p-6 space-y-4">
+          <section className="glass-card rounded-2xl p-5 sm:p-6 space-y-4">
             <h2 className="text-base font-bold text-slate-900">公開設定・回答期限</h2>
 
             <div>
@@ -2896,7 +2965,7 @@ export function SurveyEditorPage({
                 id="survey-status"
                 value={status}
                 onChange={(e) => setStatus(e.target.value as SurveyStatus)}
-                className="glass-input w-full h-12 px-3.5 rounded-none text-sm font-semibold text-slate-900 cursor-pointer"
+                className="glass-input w-full h-12 px-3.5 rounded-xl text-sm font-semibold text-slate-900 cursor-pointer"
               >
                 <option value="draft">下書き（非公開・回答不可）</option>
                 <option value="published">公開中（回答を受け付ける）</option>
@@ -2916,7 +2985,7 @@ export function SurveyEditorPage({
                 type="datetime-local"
                 value={closesAtLocal}
                 onChange={(e) => setClosesAtLocal(e.target.value)}
-                className="glass-input w-full h-12 px-3.5 rounded-none text-sm text-slate-900"
+                className="glass-input w-full h-12 px-3.5 rounded-xl text-sm text-slate-900"
               />
               {closesAtLocal && (
                 <button
@@ -2930,7 +2999,7 @@ export function SurveyEditorPage({
             </div>
           </section>
 
-          <section className="glass-card rounded-none p-5 sm:p-6 space-y-4">
+          <section className="glass-card rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2">
               <Mail className="w-4 h-4 text-blue-700" aria-hidden="true" />
               <h2 className="text-base font-bold text-slate-900">メール通知設定</h2>
@@ -2941,7 +3010,7 @@ export function SurveyEditorPage({
                 type="checkbox"
                 checked={notifyEnabled}
                 onChange={(e) => setNotifyEnabled(e.target.checked)}
-                className="w-5 h-5 rounded-none accent-blue-600 cursor-pointer shrink-0"
+                className="w-5 h-5 rounded accent-blue-600 cursor-pointer shrink-0"
               />
               <span>回答受信時にメール通知を送信する</span>
             </label>
@@ -2963,7 +3032,7 @@ export function SurveyEditorPage({
                     clearFieldError('notifyRecipients');
                   }}
                   placeholder="name@example.com"
-                  className={`glass-input w-full h-12 px-3.5 rounded-none text-sm text-slate-900 placeholder:text-slate-500 ${
+                  className={`glass-input w-full h-12 px-3.5 rounded-xl text-sm text-slate-900 placeholder:text-slate-500 ${
                     fieldErrors.notifyRecipients ? 'border-red-500 ring-2 ring-red-200' : ''
                   }`}
                 />
@@ -2983,7 +3052,7 @@ export function SurveyEditorPage({
                   type="checkbox"
                   checked={sendRespondentCopy}
                   onChange={(e) => setSendRespondentCopy(e.target.checked)}
-                  className="mt-0.5 w-5 h-5 rounded-none accent-blue-600 cursor-pointer shrink-0"
+                  className="mt-0.5 w-5 h-5 rounded accent-blue-600 cursor-pointer shrink-0"
                 />
                 <span>回答者に回答内容のコピーを送信できるようにする（任意）</span>
               </label>
@@ -3010,7 +3079,7 @@ export function SurveyEditorPage({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 10, scale: 0.97 }}
               transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
-              className="mb-3 w-[min(92vw,412px)] max-h-[66dvh] overflow-y-auto bg-white rounded-none p-4 sm:p-5 shadow-2xl shadow-slate-900/25 border border-slate-300 space-y-3.5"
+              className="mb-3 w-[min(92vw,412px)] max-h-[66dvh] overflow-y-auto bg-white rounded-2xl p-4 sm:p-5 shadow-2xl shadow-slate-900/25 border border-slate-300 space-y-3.5"
             >
               <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
                 <span className="text-sm font-bold text-slate-900">質問タイプを選択</span>
@@ -3018,7 +3087,7 @@ export function SurveyEditorPage({
                   type="button"
                   onClick={() => setAddMenuOpen(false)}
                   aria-label="閉じる"
-                  className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-none text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                  className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
                 >
                   <X className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -3036,7 +3105,7 @@ export function SurveyEditorPage({
                             key={item.type}
                             type="button"
                             onClick={() => handleQuickAddQuestion(item.type)}
-                            className="min-h-[42px] px-2.5 py-2 flex items-center gap-2 rounded-none bg-slate-50 hover:bg-blue-50 border border-slate-300 hover:border-blue-500 text-left text-[13px] font-semibold text-slate-900 hover:text-blue-800 transition-colors cursor-pointer"
+                            className="min-h-[42px] px-2.5 py-2 flex items-center gap-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-300 hover:border-blue-500 text-left text-[13px] font-semibold text-slate-900 hover:text-blue-800 transition-colors cursor-pointer"
                           >
                             <Icon className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
                             <span className="truncate">{item.label}</span>
@@ -3055,7 +3124,7 @@ export function SurveyEditorPage({
                     addSection();
                     setAddMenuOpen(false);
                   }}
-                  className="w-full min-h-[42px] px-3 flex items-center justify-center gap-1.5 rounded-none bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-900 cursor-pointer transition-colors"
+                  className="w-full min-h-[42px] px-3 flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-900 cursor-pointer transition-colors"
                 >
                   <Layers className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
                   <span>新しいセクション（ページ分け）を追加</span>
@@ -3065,7 +3134,7 @@ export function SurveyEditorPage({
           )}
         </AnimatePresence>
 
-        <div className="bg-white rounded-none p-2 pl-3 flex items-center gap-2 sm:gap-2.5 shadow-lg shadow-slate-900/15 border border-slate-300">
+        <div className="bg-white rounded-2xl p-2 pl-3 flex items-center gap-2 sm:gap-2.5 shadow-lg shadow-slate-900/15 border border-slate-300">
           <div
             role="status"
             aria-live="polite"
@@ -3106,7 +3175,7 @@ export function SurveyEditorPage({
             aria-expanded={addMenuOpen}
             aria-controls="floating-question-palette"
             onClick={() => setAddMenuOpen((prev) => !prev)}
-            className={`min-h-[46px] px-3.5 sm:px-4 rounded-none font-bold text-sm inline-flex items-center justify-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`min-h-[46px] px-3.5 sm:px-4 rounded-xl font-bold text-sm inline-flex items-center justify-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               addMenuOpen
                 ? 'bg-slate-900 text-white border-slate-900'
                 : 'bg-white text-blue-800 border-blue-200 hover:bg-blue-50'
@@ -3124,7 +3193,7 @@ export function SurveyEditorPage({
             form="survey-editor-form"
             whileTap={{ scale: 0.97 }}
             disabled={saving}
-            className="min-h-[46px] px-4 sm:px-5 rounded-none bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm sm:text-[15px] inline-flex items-center justify-center gap-2 shadow-sm shadow-blue-600/20 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[46px] px-4 sm:px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm sm:text-[15px] inline-flex items-center justify-center gap-2 shadow-sm shadow-blue-600/20 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Save className="w-4 h-4" aria-hidden="true" />
             <span>{saving ? '保存中...' : '保存する'}</span>

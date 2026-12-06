@@ -111,7 +111,7 @@ function ResultUploadedFileChip({
           type="button"
           onClick={handleDownload}
           disabled={downloading}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-none bg-blue-50 text-blue-800 text-[13px] font-semibold hover:bg-blue-100 cursor-pointer disabled:opacity-60"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 text-[13px] font-semibold hover:bg-blue-100 cursor-pointer disabled:opacity-60"
         >
           <FileDown className="w-4 h-4 shrink-0" />
           <span>{downloading ? '取得中...' : file.name}</span>
@@ -123,7 +123,7 @@ function ResultUploadedFileChip({
         <a
           href={previewSrc}
           download={file.name}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-none bg-blue-50 text-blue-800 text-[13px] font-semibold hover:bg-blue-100"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 text-[13px] font-semibold hover:bg-blue-100"
         >
           <FileDown className="w-4 h-4 shrink-0" />
           <span>{file.name}</span>
@@ -134,12 +134,12 @@ function ResultUploadedFileChip({
   }
 
   return (
-    <div className="flex items-center gap-3 px-3.5 py-2.5 rounded-none bg-white border border-slate-300">
+    <div className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-white border border-slate-300">
       {previewSrc && isImage && (
         <img
           src={previewSrc}
           alt={file.name}
-          className="w-10 h-10 rounded-none object-cover border border-slate-200"
+          className="w-10 h-10 rounded-xl object-cover border border-slate-200"
         />
       )}
       <div className="text-sm">
@@ -241,7 +241,7 @@ function DailyTrendChart({ points }: { points: DailyTrendPoint[] }) {
   const recentPoints = points.slice(-14);
 
   return (
-    <section className="mt-5 glass-card rounded-none p-5 sm:p-6">
+    <section className="mt-5 glass-card rounded-2xl p-5 sm:p-6">
       <div className="flex items-center justify-between gap-2 mb-4">
         <div className="flex items-center gap-2">
           <TrendingUp className="w-5 h-5 text-blue-700" aria-hidden="true" />
@@ -267,7 +267,7 @@ function DailyTrendChart({ points }: { points: DailyTrendPoint[] }) {
                   animate={{ scaleY: 1 }}
                   transition={{ duration: 0.45, ease: EASE_OUT_EXPO }}
                   style={{ height: `${heightPct}%` }}
-                  className="w-full rounded-none bg-gradient-to-t from-blue-600 to-sky-400 origin-bottom"
+                  className="w-full rounded-t-md bg-gradient-to-t from-blue-600 to-sky-400 origin-bottom"
                 />
               </div>
               <span className="text-[13px] font-medium text-slate-700 tabular-nums">
@@ -394,7 +394,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
   if (error || !data) {
     return (
       <main className="max-w-4xl mx-auto px-4 sm:px-6 py-12">
-        <div className="glass-card rounded-none p-6 text-base font-semibold text-red-700">
+        <div className="glass-card rounded-2xl p-6 text-base font-semibold text-red-700">
           {error || 'データが見つかりませんでした。'}
         </div>
       </main>
@@ -430,7 +430,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
           <button
             type="button"
             onClick={() => onNavigate(`/s/${survey.slug}`)}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 text-sm font-semibold text-slate-800 glass-subcard rounded-none hover:bg-white cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap"
           >
             <ExternalLink className="w-4 h-4" aria-hidden="true" />
             <span>フォームを開く</span>
@@ -438,7 +438,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
           <button
             type="button"
             onClick={() => onNavigate(`/admin/surveys/${survey.id}/edit`)}
-            className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-none hover:bg-white cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap"
           >
             質問を編集
           </button>
@@ -447,7 +447,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
             whileTap={{ scale: 0.97 }}
             onClick={handleExportCsv}
             disabled={exportingCsv || totalResponses === 0}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-none hover:bg-white disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Download className="w-4 h-4" aria-hidden="true" />
             <span>{exportingCsv ? '出力中...' : 'CSV保存'}</span>
@@ -457,7 +457,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
             whileTap={{ scale: 0.97 }}
             onClick={handleExportXlsx}
             disabled={exportingXlsx || totalResponses === 0}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-bold text-white bg-emerald-600 rounded-none hover:bg-emerald-700 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shadow-sm"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-bold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shadow-sm"
           >
             <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
             <span>{exportingXlsx ? '作成中...' : 'Excel (.xlsx) を保存'}</span>
@@ -509,7 +509,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.28, delay: idx * 0.04, ease: EASE_OUT_EXPO }}
-            className="glass-card rounded-none p-4 sm:p-5"
+            className="glass-card rounded-2xl p-4 sm:p-5"
           >
             <div className="text-[13px] font-semibold text-slate-700">{kpi.label}</div>
             <div className="mt-1.5">{kpi.value}</div>
@@ -521,7 +521,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
 
       {/* Segmented tab control */}
       <div className="mt-7 flex flex-wrap items-center justify-between gap-4">
-        <div className="glass-segmented inline-flex items-center gap-1 p-1 rounded-none">
+        <div className="glass-segmented inline-flex items-center gap-1 p-1 rounded-xl">
           {(
             [
               { key: 'summary', label: '質問別の集計', icon: BarChart2 },
@@ -535,7 +535,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                 key={key}
                 type="button"
                 onClick={() => setTab(key)}
-                className={`relative min-h-[42px] px-4 inline-flex items-center gap-1.5 text-sm font-bold rounded-none transition-colors cursor-pointer whitespace-nowrap ${
+                className={`relative min-h-[42px] px-4 inline-flex items-center gap-1.5 text-sm font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                   active ? 'text-slate-900' : 'text-slate-700 hover:text-slate-900'
                 }`}
               >
@@ -543,7 +543,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                   <motion.span
                     layoutId="results-tab-indicator"
                     transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 bg-white rounded-none shadow-xs"
+                    className="absolute inset-0 bg-white rounded-lg shadow-xs"
                   />
                 )}
                 <Icon className="w-4 h-4 relative z-10 shrink-0" aria-hidden="true" />
@@ -555,7 +555,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
       </div>
 
       {totalResponses === 0 ? (
-        <section className="mt-6 glass-card rounded-none p-12 text-center space-y-2">
+        <section className="mt-6 glass-card rounded-2xl p-12 text-center space-y-2">
           <FileSpreadsheet className="w-9 h-9 text-slate-600 mx-auto" aria-hidden="true" />
           <h2 className="text-lg font-bold text-slate-900 pt-1">まだ回答が届いていません</h2>
           <p className="text-sm text-slate-700">
@@ -585,7 +585,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                       delay: Math.min(idx * 0.05, 0.25),
                       ease: EASE_OUT_EXPO,
                     }}
-                    className="glass-card rounded-none p-5 sm:p-6"
+                    className="glass-card rounded-2xl p-5 sm:p-6"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
                       <div>
@@ -601,13 +601,13 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                         {(q.type === 'radio' ||
                           q.type === 'checkbox' ||
                           q.type === 'dropdown') && (
-                          <div className="glass-segmented inline-flex p-1 rounded-none">
+                          <div className="glass-segmented inline-flex p-1 rounded-xl">
                             <button
                               type="button"
                               onClick={() =>
                                 setChartModes((p) => ({ ...p, [q.questionId]: 'bar' }))
                               }
-                              className={`min-h-[36px] px-3 inline-flex items-center gap-1.5 rounded-none text-[13px] font-bold cursor-pointer ${
+                              className={`min-h-[36px] px-3 inline-flex items-center gap-1.5 rounded-lg text-[13px] font-bold cursor-pointer ${
                                 mode === 'bar'
                                   ? 'bg-white text-slate-900 shadow-xs'
                                   : 'text-slate-700'
@@ -621,7 +621,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                               onClick={() =>
                                 setChartModes((p) => ({ ...p, [q.questionId]: 'donut' }))
                               }
-                              className={`min-h-[36px] px-3 inline-flex items-center gap-1.5 rounded-none text-[13px] font-bold cursor-pointer ${
+                              className={`min-h-[36px] px-3 inline-flex items-center gap-1.5 rounded-lg text-[13px] font-bold cursor-pointer ${
                                 mode === 'donut'
                                   ? 'bg-white text-slate-900 shadow-xs'
                                   : 'text-slate-700'
@@ -654,9 +654,9 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                       {item.count} 件 ({item.percentage.toFixed(1)}%)
                                     </span>
                                   </div>
-                                  <div className="w-full h-3 bg-slate-200 rounded-none overflow-hidden">
+                                  <div className="w-full h-3 bg-slate-200 rounded-full overflow-hidden">
                                     <motion.div
-                                      className="h-full rounded-none origin-left"
+                                      className="h-full rounded-full origin-left"
                                       style={{
                                         backgroundColor:
                                           CHART_PALETTE[cIdx % CHART_PALETTE.length],
@@ -680,7 +680,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                   >
                                     <div className="flex items-center gap-2.5 min-w-0">
                                       <span
-                                        className="w-3.5 h-3.5 rounded-none shrink-0"
+                                        className="w-3.5 h-3.5 rounded-sm shrink-0"
                                         style={{
                                           backgroundColor:
                                             CHART_PALETTE[cIdx % CHART_PALETTE.length],
@@ -700,7 +700,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                           )}
 
                           {q.otherTexts && q.otherTexts.length > 0 && (
-                            <div className="glass-subcard rounded-none p-4 space-y-2">
+                            <div className="glass-subcard rounded-xl p-4 space-y-2">
                               <div className="text-sm font-bold text-slate-900">
                                 「その他」の自由記述（{q.otherTexts.length}件）
                               </div>
@@ -724,7 +724,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                       q.ratingDistribution && (
                         <div className="mt-4 space-y-5">
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                            <div className="glass-subcard rounded-none p-3.5">
+                            <div className="glass-subcard rounded-xl p-3.5">
                               <div className="text-[13px] font-semibold text-slate-700">平均値</div>
                               <div className="mt-1 text-xl font-bold text-slate-900 tabular-nums">
                                 {q.ratingAverage !== null && q.ratingAverage !== undefined
@@ -732,7 +732,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                   : '—'}
                               </div>
                             </div>
-                            <div className="glass-subcard rounded-none p-3.5">
+                            <div className="glass-subcard rounded-xl p-3.5">
                               <div className="text-[13px] font-semibold text-slate-700">中央値</div>
                               <div className="mt-1 text-xl font-bold text-slate-900 tabular-nums">
                                 {q.ratingMedian !== null && q.ratingMedian !== undefined
@@ -740,7 +740,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                   : '—'}
                               </div>
                             </div>
-                            <div className="glass-subcard rounded-none p-3.5">
+                            <div className="glass-subcard rounded-xl p-3.5">
                               <div className="text-[13px] font-semibold text-slate-700">標準偏差</div>
                               <div className="mt-1 text-xl font-bold text-slate-900 tabular-nums">
                                 {q.ratingStdDev !== null && q.ratingStdDev !== undefined
@@ -748,7 +748,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                   : '—'}
                               </div>
                             </div>
-                            <div className="glass-subcard rounded-none p-3.5">
+                            <div className="glass-subcard rounded-xl p-3.5">
                               <div className="text-[13px] font-semibold text-slate-700">
                                 上位2段階率
                               </div>
@@ -766,9 +766,9 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                 <span className="w-8 font-bold text-slate-900 tabular-nums">
                                   {item.value}
                                 </span>
-                                <div className="flex-1 h-3.5 bg-slate-200 rounded-none overflow-hidden">
+                                <div className="flex-1 h-3.5 bg-slate-200 rounded-full overflow-hidden">
                                   <motion.div
-                                    className="h-full bg-slate-900 rounded-none origin-left"
+                                    className="h-full bg-slate-900 rounded-full origin-left"
                                     initial={{ scaleX: 0 }}
                                     animate={{ scaleX: Math.min(1, item.percentage / 100) }}
                                     transition={{ duration: 0.5, ease: EASE_OUT_EXPO }}
@@ -818,7 +818,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                             ? `rgba(37, 99, 235, ${Math.max(0.08, alpha)})`
                                             : undefined,
                                       }}
-                                      className="py-3 px-3 text-center tabular-nums text-slate-900 rounded-none"
+                                      className="py-3 px-3 text-center tabular-nums text-slate-900 rounded-md"
                                     >
                                       <span className="font-bold">{cell.count}</span>
                                       <span className="text-[13px] text-slate-700 block">
@@ -848,7 +848,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                           q.fileAnswers.map((item) => (
                             <div
                               key={item.responseId}
-                              className="glass-subcard rounded-none p-4 space-y-2.5"
+                              className="glass-subcard rounded-xl p-4 space-y-2.5"
                             >
                               <div className="text-[13px] font-medium text-slate-700 tabular-nums">
                                 送信日時: {formatJaDateTime(item.submittedAt)}
@@ -906,7 +906,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
-              className="mt-6 glass-card rounded-none p-5 sm:p-6 space-y-5"
+              className="mt-6 glass-card rounded-2xl p-5 sm:p-6 space-y-5"
             >
               <div className="flex items-center gap-2">
                 <Table2 className="w-5 h-5 text-blue-700" aria-hidden="true" />
@@ -929,7 +929,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                       <select
                         value={crossRowId}
                         onChange={(e) => setCrossRowId(e.target.value)}
-                        className="glass-input w-full h-12 px-3.5 rounded-none text-sm font-medium text-slate-900"
+                        className="glass-input w-full h-12 px-3.5 rounded-xl text-sm font-medium text-slate-900"
                       >
                         {categoricalQuestions.map((q) => (
                           <option key={q.id} value={q.id}>
@@ -945,7 +945,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                       <select
                         value={crossColId}
                         onChange={(e) => setCrossColId(e.target.value)}
-                        className="glass-input w-full h-12 px-3.5 rounded-none text-sm font-medium text-slate-900"
+                        className="glass-input w-full h-12 px-3.5 rounded-xl text-sm font-medium text-slate-900"
                       >
                         {categoricalQuestions.map((q) => (
                           <option key={q.id} value={q.id}>
@@ -1052,14 +1052,14 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                   value={responseQuery}
                   onChange={(e) => setResponseQuery(e.target.value)}
                   placeholder="回答内容や送信日時で絞り込み..."
-                  className="glass-input w-full h-12 pl-10 pr-4 rounded-none text-sm text-slate-900 placeholder:text-slate-600"
+                  className="glass-input w-full h-12 pl-10 pr-4 rounded-xl text-sm text-slate-900 placeholder:text-slate-600"
                 />
               </div>
 
               {/* Mobile cards */}
               <div className="space-y-4 md:hidden">
                 {filteredResponses.map((res) => (
-                  <div key={res.id} className="glass-card rounded-none p-5 space-y-3">
+                  <div key={res.id} className="glass-card rounded-2xl p-5 space-y-3">
                     <div className="text-[13px] font-bold text-slate-700 tabular-nums pb-2 border-b border-slate-200">
                       送信日時: {formatJaDateTime(res.submittedAt)}
                     </div>
@@ -1098,7 +1098,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
               </div>
 
               {/* Desktop table */}
-              <div className="hidden md:block glass-card rounded-none overflow-x-auto">
+              <div className="hidden md:block glass-card rounded-2xl overflow-x-auto">
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
                     <tr className="border-b border-slate-300 bg-white/60 text-slate-800">

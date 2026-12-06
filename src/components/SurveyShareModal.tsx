@@ -186,7 +186,7 @@ export function SurveyShareModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 18, scale: 0.98 }}
             transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
-            className="bg-white rounded-none border border-slate-300 shadow-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden"
           >
             {/* Google-style clean header */}
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
@@ -202,7 +202,7 @@ export function SurveyShareModal({
                 type="button"
                 onClick={onClose}
                 aria-label="閉じる"
-                className="w-9 h-9 inline-flex items-center justify-center rounded-none text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer shrink-0 transition-colors"
+                className="w-9 h-9 inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer shrink-0 transition-colors"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
@@ -212,7 +212,7 @@ export function SurveyShareModal({
               {error && (
                 <div
                   role="alert"
-                  className="p-3 rounded-none border border-red-300 bg-red-50 text-xs sm:text-sm font-semibold text-red-800 flex items-center gap-2"
+                  className="p-3 rounded-xl border border-red-300 bg-red-50 text-xs sm:text-sm font-semibold text-red-800 flex items-center gap-2"
                 >
                   <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>{error}</span>
@@ -222,7 +222,7 @@ export function SurveyShareModal({
               {notice && (
                 <div
                   role="status"
-                  className="p-3 rounded-none border border-emerald-300 bg-emerald-50 text-xs sm:text-sm font-semibold text-emerald-900 flex items-center gap-2"
+                  className="p-3 rounded-xl border border-emerald-300 bg-emerald-50 text-xs sm:text-sm font-semibold text-emerald-900 flex items-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>{notice}</span>
@@ -248,13 +248,13 @@ export function SurveyShareModal({
                           setError(null);
                         }}
                         placeholder="ユーザー名またはメールアドレスを追加..."
-                        className="glass-input w-full h-11 pl-10 pr-3 rounded-none text-sm text-slate-900 placeholder:text-slate-500"
+                        className="glass-input w-full h-11 pl-10 pr-3 rounded-xl text-sm text-slate-900 placeholder:text-slate-500"
                       />
                     </div>
                     <button
                       type="submit"
                       disabled={submitting || !query.trim()}
-                      className="h-11 px-4 rounded-none bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-500 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                      className="h-11 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-500 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
                     >
                       {submitting ? (
                         <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -266,7 +266,7 @@ export function SurveyShareModal({
                   </div>
 
                   {dropdownOpen && filteredSuggestions.length > 0 && (
-                    <div className="absolute left-0 right-0 mt-1 bg-white border border-slate-300 shadow-xl z-20 max-h-52 overflow-y-auto divide-y divide-slate-100">
+                    <div className="absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-xl z-20 max-h-52 overflow-y-auto divide-y divide-slate-100">
                       {filteredSuggestions.map((u) => (
                         <button
                           key={u.id}
@@ -317,7 +317,7 @@ export function SurveyShareModal({
                     システムオーナーおよび作成者がアクセスできます。上の欄から共同編集者を追加してください。
                   </div>
                 ) : (
-                  <div className="divide-y divide-slate-200 border border-slate-200 bg-white">
+                  <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl bg-white overflow-hidden">
                     {collaborators.map((collab) => {
                       const isSelf =
                         currentUserEmail &&
@@ -367,7 +367,7 @@ export function SurveyShareModal({
                                 disabled={busyId === collab.userId}
                                 onClick={() => handleRemoveCollaborator(collab)}
                                 title="アクセス権を削除"
-                                className="w-8 h-8 inline-flex items-center justify-center rounded-none text-slate-500 hover:text-rose-700 hover:bg-rose-50 disabled:opacity-50 cursor-pointer transition-colors"
+                                className="w-8 h-8 inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50 disabled:opacity-50 cursor-pointer transition-colors"
                               >
                                 {busyId === collab.userId ? (
                                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -389,7 +389,7 @@ export function SurveyShareModal({
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
                   一般的なアクセス
                 </h3>
-                <div className="border border-slate-200 bg-slate-50 px-4 py-3 flex items-center gap-3">
+                <div className="border border-slate-200 rounded-xl bg-slate-50 px-4 py-3 flex items-center gap-3">
                   <div
                     className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
                       isPublished
@@ -427,7 +427,7 @@ export function SurveyShareModal({
                 <button
                   type="button"
                   onClick={() => handleCopy('editor')}
-                  className="min-h-[40px] px-3.5 rounded-none border border-blue-600 bg-white hover:bg-blue-50 text-xs sm:text-sm font-bold text-blue-700 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="min-h-[40px] px-3.5 rounded-xl border border-blue-600 bg-white hover:bg-blue-50 text-xs sm:text-sm font-bold text-blue-700 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   {copiedTarget === 'editor' ? (
                     <>
@@ -445,7 +445,7 @@ export function SurveyShareModal({
                   <button
                     type="button"
                     onClick={() => handleCopy('respondent')}
-                    className="min-h-[40px] px-3.5 rounded-none border border-slate-300 bg-white hover:bg-slate-100 text-xs sm:text-sm font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className="min-h-[40px] px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs sm:text-sm font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     {copiedTarget === 'respondent' ? (
                       <>
@@ -465,7 +465,7 @@ export function SurveyShareModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[40px] px-6 rounded-none bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold cursor-pointer transition-colors ml-auto"
+                className="min-h-[40px] px-6 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold cursor-pointer transition-colors ml-auto"
               >
                 完了
               </button>
