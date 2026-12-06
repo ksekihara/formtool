@@ -109,6 +109,7 @@ export interface SurveyCollaboratorView {
   userId: string;
   email: string;
   displayName: string;
+  avatarUrl?: string | null;
   role: SurveyCollaboratorRole;
   createdAt: string;
 }
@@ -118,6 +119,7 @@ export interface CollaboratorPresence {
   userId: string;
   email: string;
   displayName: string;
+  avatarUrl?: string | null;
   color: string;
   focusedField: string | null;
 }
@@ -150,10 +152,13 @@ export interface OtherMultiChoiceAnswer {
 }
 
 export interface UploadedFileItem {
+  id?: string;
+  uploadToken?: string;
+  fileUrl?: string;
   name: string;
   type: string;
   size: number;
-  dataUrl: string;
+  dataUrl?: string;
 }
 
 export type AnswerValue =
@@ -245,6 +250,7 @@ export interface AdminUserView {
   id: string;
   email: string;
   displayName: string;
+  avatarUrl?: string | null;
   role: AdminUserRole;
   isActive: boolean;
   createdAt: string;
@@ -256,9 +262,11 @@ export interface AuthStatus {
   configured: boolean;
   authenticated: boolean;
   authMode: 'env' | 'claimed' | 'cf-access' | 'unclaimed';
+  userId?: string;
   userEmail?: string;
   userRole?: AdminUserRole;
   displayName?: string;
+  avatarUrl?: string | null;
   initialEmail?: string;
   storageMode?: 'postgres' | 'turso' | 'sqlite' | 'ephemeral-tmp';
   storageWarning?: string | null;

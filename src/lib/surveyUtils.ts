@@ -836,8 +836,9 @@ export function validateQuestionAnswer(q: Question, raw: unknown): {
         !f ||
         typeof f !== 'object' ||
         typeof f.name !== 'string' ||
-        typeof f.dataUrl !== 'string' ||
-        typeof f.size !== 'number'
+        typeof f.size !== 'number' ||
+        !Number.isFinite(f.size) ||
+        f.size < 0
       ) {
         return { provided: true, error: 'ファイル形式が不正です。' };
       }
@@ -847,15 +848,41 @@ export function validateQuestionAnswer(q: Question, raw: unknown): {
           error: `ファイル「${f.name}」が上限サイズ（${maxMb}MB）を超えています。`,
         };
       }
-      if (!f.dataUrl.startsWith('data:')) {
-        return { provided: true, error: '無効なファイルデータです。' };
+      const hasChunkRef =
+        typeof f.id === 'string' &&
+        f.id.trim().length > 0 &&
+        f.id.trim().length <= 100 &&
+        typeof f.uploadToken === 'string' &&
+        f.uploadToken.trim().length > 0;
+      const hasInlineDataUrl = typeof f.dataUrl === 'string' && f.dataUrl.startsWith('data:');
+      const hasFileUrl =
+        typeof f.id === 'string' &&
+        f.id.trim().length > 0 &&
+        typeof f.fileUrl === 'string' &&
+        f.fileUrl.startsWith('/api/');
+
+      if (!hasChunkRef && !hasInlineDataUrl && !hasFileUrl) {
+        return { provided: true, error: '無効なファイルデータです。再度アップロードしてください。' };
       }
-      sanitizedFiles.push({
+
+      const item: UploadedFileItem = {
         name: f.name.slice(0, 160),
-        type: typeof f.type === 'string' ? f.type.slice(0, 120) : 'application/octet-stream',
+        type: typeof f.type === 'string' && f.type ? f.type.slice(0, 120) : 'application/octet-stream',
         size: f.size,
-        dataUrl: f.dataUrl,
-      });
+      };
+      if (hasChunkRef || hasFileUrl) {
+        item.id = f.id!.trim();
+      }
+      if (hasChunkRef && f.uploadToken) {
+        item.uploadToken = f.uploadToken.trim();
+      }
+      if (hasFileUrl && f.fileUrl) {
+        item.fileUrl = f.fileUrl;
+      }
+      if (hasInlineDataUrl && f.dataUrl) {
+        item.dataUrl = f.dataUrl;
+      }
+      sanitizedFiles.push(item);
     }
     return { provided: true, value: sanitizedFiles };
   }

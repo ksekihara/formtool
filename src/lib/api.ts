@@ -3,6 +3,7 @@ import type {
   AdminUserView,
   AnswerValue,
   AuthStatus,
+  CollaboratorPresence,
   PublicSurveyAvailability,
   Question,
   SlugCheckResult,
@@ -14,7 +15,19 @@ import type {
   SurveyNotificationConfig,
   SurveySection,
   SurveyStatus,
+  UploadedFileItem,
 } from '../types/survey';
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const blockSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += blockSize) {
+    const slice = bytes.subarray(i, Math.min(i + blockSize, bytes.length));
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
 
 export class ApiError extends Error {
   status: number;
@@ -40,7 +53,12 @@ async function requestJson<T>(
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(url, { cache: 'no-store', ...options, headers });
+  const res = await fetch(url, {
+    cache: 'no-store',
+    credentials: 'same-origin',
+    ...options,
+    headers,
+  });
   const text = await res.text();
   let data: Record<string, unknown> = {};
   if (text) {
@@ -97,6 +115,21 @@ export const api = {
     });
   },
 
+  logoutAdmin() {
+    return requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' });
+  },
+
+  updateMyProfile(
+    token: string | null,
+    payload: { displayName?: string; avatarUrl?: string | null }
+  ) {
+    return requestJson<{ user: AdminUserView }>(
+      '/api/auth/profile',
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
   listAdminUsers(token: string | null) {
     return requestJson<{
       users: AdminUserView[];
@@ -150,6 +183,75 @@ export const api = {
     return requestJson<PublicSurveyAvailability>(`/api/s/${encodeURIComponent(slug)}`);
   },
 
+  async uploadSurveyFile(
+    slug: string,
+    questionId: string,
+    file: File,
+    onProgress?: (percent: number) => void
+  ): Promise<UploadedFileItem> {
+    const initRes = await requestJson<{
+      fileId: string;
+      chunkSize: number;
+      totalChunks: number;
+      uploadToken: string;
+    }>(`/api/s/${encodeURIComponent(slug)}/uploads/init`, {
+      method: 'POST',
+      body: JSON.stringify({
+        questionId,
+        fileName: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        fileSize: file.size,
+      }),
+    });
+
+    const { fileId, chunkSize, totalChunks, uploadToken } = initRes;
+    for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+      const start = chunkIndex * chunkSize;
+      const end = Math.min(file.size, start + chunkSize);
+      const buf = file.size === 0 ? new ArrayBuffer(0) : await file.slice(start, end).arrayBuffer();
+      const dataBase64 = file.size === 0 ? '' : arrayBufferToBase64(buf);
+
+      let uploaded = false;
+      let lastErr: unknown;
+      for (let attempt = 0; attempt < 2 && !uploaded; attempt++) {
+        try {
+          await requestJson<{ ok: boolean }>(
+            `/api/s/${encodeURIComponent(slug)}/uploads/${encodeURIComponent(fileId)}/chunk`,
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                uploadToken,
+                chunkIndex,
+                dataBase64,
+              }),
+            }
+          );
+          uploaded = true;
+        } catch (err) {
+          lastErr = err;
+          if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+            throw err;
+          }
+          await new Promise((r) => setTimeout(r, 350));
+        }
+      }
+      if (!uploaded) {
+        throw lastErr instanceof Error ? lastErr : new Error('チャンクアップロードに失敗しました。');
+      }
+      if (onProgress) {
+        onProgress(Math.round(((chunkIndex + 1) / totalChunks) * 100));
+      }
+    }
+
+    return {
+      id: fileId,
+      uploadToken,
+      name: file.name,
+      type: file.type || 'application/octet-stream',
+      size: file.size,
+    };
+  },
+
   submitSurveyResponse(slug: string, answers: Record<string, AnswerValue>, copyEmail?: string) {
     return requestJson<{
       id: string;
@@ -198,11 +300,12 @@ export const api = {
       sections?: SurveySection[];
       questions: Question[];
       notification?: SurveyNotificationConfig;
-    }
+    },
+    requestOptions?: { keepalive?: boolean }
   ) {
     return requestJson<{ survey: Survey }>(
       '/api/admin/surveys',
-      { method: 'POST', body: JSON.stringify(payload) },
+      { method: 'POST', body: JSON.stringify(payload), keepalive: requestOptions?.keepalive },
       token
     );
   },
@@ -220,11 +323,12 @@ export const api = {
       questions: Question[];
       notification?: SurveyNotificationConfig;
       collabClientId?: string;
-    }
+    },
+    requestOptions?: { keepalive?: boolean }
   ) {
     return requestJson<{ survey: Survey }>(
       `/api/admin/surveys/${encodeURIComponent(id)}`,
-      { method: 'PUT', body: JSON.stringify(payload) },
+      { method: 'PUT', body: JSON.stringify(payload), keepalive: requestOptions?.keepalive },
       token
     );
   },
@@ -261,9 +365,31 @@ export const api = {
         id: string;
         email: string;
         displayName: string;
+        avatarUrl?: string | null;
         role: AdminUserRole;
       }[];
     }>(`/api/admin/surveys/${encodeURIComponent(surveyId)}/collaborators`, { method: 'GET' }, token);
+  },
+
+  heartbeatPresence(
+    token: string | null,
+    surveyId: string,
+    payload: { clientId: string; focusedField: string | null }
+  ) {
+    return requestJson<{ presence: CollaboratorPresence[] }>(
+      `/api/admin/surveys/${encodeURIComponent(surveyId)}/presence`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  leavePresence(token: string | null, surveyId: string, clientId: string) {
+    const params = new URLSearchParams({ clientId });
+    return requestJson<{ ok: boolean }>(
+      `/api/admin/surveys/${encodeURIComponent(surveyId)}/presence?${params.toString()}`,
+      { method: 'DELETE', keepalive: true },
+      token
+    );
   },
 
   addSurveyCollaborator(
@@ -318,6 +444,7 @@ export const api = {
     if (token) headers.set('Authorization', `Bearer ${token}`);
     const res = await fetch(`/api/admin/surveys/${encodeURIComponent(id)}/export.csv`, {
       method: 'GET',
+      credentials: 'same-origin',
       headers,
     });
     if (!res.ok) {
@@ -334,11 +461,49 @@ export const api = {
     URL.revokeObjectURL(objectUrl);
   },
 
+  async downloadUploadedFile(token: string | null, fileUrl: string, fileName: string) {
+    const headers = new Headers();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    const res = await fetch(fileUrl, {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers,
+    });
+    if (!res.ok) {
+      throw new ApiError('ファイルのダウンロードに失敗しました。', res.status);
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = fileName || 'download';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(objectUrl);
+  },
+
+  async fetchUploadedFileBlobUrl(token: string | null, fileUrl: string): Promise<string> {
+    const headers = new Headers();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    const res = await fetch(fileUrl, {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers,
+    });
+    if (!res.ok) {
+      throw new ApiError('ファイルの取得に失敗しました。', res.status);
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
+
   async downloadResponsesXlsx(token: string | null, id: string, slug: string) {
     const headers = new Headers();
     if (token) headers.set('Authorization', `Bearer ${token}`);
     const res = await fetch(`/api/admin/surveys/${encodeURIComponent(id)}/export.xlsx`, {
       method: 'GET',
+      credentials: 'same-origin',
       headers,
     });
     if (!res.ok) {

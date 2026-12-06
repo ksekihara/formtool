@@ -141,6 +141,7 @@ function listPresence(room: CollabRoom): CollaboratorPresence[] {
     userId: c.user.id,
     email: c.user.email,
     displayName: c.user.displayName,
+    avatarUrl: c.user.avatarUrl ?? null,
     color: c.color,
     focusedField: c.focusedField,
   }));

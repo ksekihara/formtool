@@ -4,13 +4,70 @@ import type { AdminUserRole } from '../src/types/survey.js';
 import type { DbAdapter } from './db.js';
 
 export const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
+export const ADMIN_SESSION_COOKIE = 'kikuform_admin_session';
 export const INITIAL_ADMIN_EMAIL = 'sekihara@sekihara-k.jp';
 export const INITIAL_ADMIN_NAME = '関原 賢樹';
+
+function isHttpsRequest(req: express.Request): boolean {
+  const xfProto = req.header('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  if (xfProto === 'https') return true;
+  return Boolean(req.secure);
+}
+
+export function extractCookieValue(req: express.Request, name: string): string | undefined {
+  const rawCookie = req.header('cookie');
+  if (!rawCookie) return undefined;
+  const parts = rawCookie.split(';');
+  for (const part of parts) {
+    const eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    const key = part.slice(0, eq).trim();
+    if (key === name) {
+      const rawVal = part.slice(eq + 1).trim();
+      try {
+        return decodeURIComponent(rawVal);
+      } catch {
+        return rawVal;
+      }
+    }
+  }
+  return undefined;
+}
+
+export function buildAdminSessionCookieHeader(token: string, req: express.Request): string {
+  const maxAgeSec = Math.floor(TOKEN_TTL_MS / 1000);
+  const parts = [
+    `${ADMIN_SESSION_COOKIE}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    `Max-Age=${maxAgeSec}`,
+    'SameSite=Lax',
+  ];
+  if (isHttpsRequest(req)) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+export function buildClearAdminSessionCookieHeader(req: express.Request): string {
+  const parts = [
+    `${ADMIN_SESSION_COOKIE}=`,
+    'Path=/',
+    'HttpOnly',
+    'Max-Age=0',
+    'SameSite=Lax',
+  ];
+  if (isHttpsRequest(req)) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
 
 export interface AdminUserRow {
   id: string;
   email: string;
   display_name: string;
+  avatar_url?: string | null;
   password_hash: string;
   role: AdminUserRole;
   is_active: number | boolean;
@@ -23,6 +80,7 @@ export interface AuthenticatedAdmin {
   id: string;
   email: string;
   displayName: string;
+  avatarUrl?: string | null;
   role: AdminUserRole;
 }
 
@@ -130,6 +188,69 @@ export function verifyAdminTokenSignature(
   }
 }
 
+export interface UploadTokenClaims {
+  fileId: string;
+  surveyId: string;
+  questionId: string;
+  size: number;
+}
+
+export function signUploadToken(sessionSecret: string, claims: UploadTokenClaims): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      typ: 'upload',
+      fileId: claims.fileId,
+      surveyId: claims.surveyId,
+      questionId: claims.questionId,
+      size: claims.size,
+      exp: Date.now() + 2 * 60 * 60 * 1000,
+    }),
+    'utf-8'
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', sessionSecret).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+export function verifyUploadToken(sessionSecret: string, token: string): UploadTokenClaims | null {
+  const dot = token.indexOf('.');
+  if (dot <= 0) return null;
+  const payload = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  const expected = crypto.createHmac('sha256', sessionSecret).update(payload).digest('base64url');
+  const a = Buffer.from(sig, 'utf-8');
+  const b = Buffer.from(expected, 'utf-8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8')) as {
+      typ?: string;
+      fileId?: string;
+      surveyId?: string;
+      questionId?: string;
+      size?: number;
+      exp?: number;
+    };
+    if (
+      parsed.typ !== 'upload' ||
+      typeof parsed.fileId !== 'string' ||
+      typeof parsed.surveyId !== 'string' ||
+      typeof parsed.questionId !== 'string' ||
+      typeof parsed.size !== 'number' ||
+      typeof parsed.exp !== 'number' ||
+      parsed.exp <= Date.now()
+    ) {
+      return null;
+    }
+    return {
+      fileId: parsed.fileId,
+      surveyId: parsed.surveyId,
+      questionId: parsed.questionId,
+      size: parsed.size,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveAuthenticatedAdmin(
   db: DbAdapter,
   sessionSecret: string,
@@ -146,6 +267,7 @@ export async function resolveAuthenticatedAdmin(
         id: matched.id,
         email: matched.email,
         displayName: matched.display_name || matched.email,
+        avatarUrl: matched.avatar_url ?? null,
         role: matched.role === 'owner' ? 'owner' : 'admin',
       };
     }
@@ -153,6 +275,7 @@ export async function resolveAuthenticatedAdmin(
       id: 'cf-access',
       email: cfEmail,
       displayName: cfEmail,
+      avatarUrl: null,
       role: cfEmail === INITIAL_ADMIN_EMAIL ? 'owner' : 'admin',
     };
   }
@@ -172,6 +295,7 @@ export async function resolveAuthenticatedAdmin(
         id: userRow.id,
         email: userRow.email,
         displayName: userRow.display_name || userRow.email,
+        avatarUrl: userRow.avatar_url ?? null,
         role: userRow.role === 'owner' ? 'owner' : 'admin',
       };
     }
@@ -183,6 +307,7 @@ export async function resolveAuthenticatedAdmin(
       id: claims.sub || 'legacy-env',
       email: claims.email,
       displayName: claims.email,
+      avatarUrl: null,
       role: claims.userRole || 'owner',
     };
   }
@@ -210,7 +335,9 @@ export async function getAuthState(db: DbAdapter, req: express.Request) {
         : 'unclaimed';
 
   const authHeader = req.header('Authorization') ?? '';
-  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+  const bearerToken = authHeader.startsWith('Bearer ')
+    ? authHeader.slice(7).trim()
+    : extractCookieValue(req, ADMIN_SESSION_COOKIE);
 
   const adminUser = await resolveAuthenticatedAdmin(db, sessionSecret, {
     cfEmailRaw,
@@ -222,9 +349,11 @@ export async function getAuthState(db: DbAdapter, req: express.Request) {
     authenticated: Boolean(adminUser),
     authMode,
     adminUser,
+    userId: adminUser?.id,
     userEmail: adminUser?.email ?? cfEmailRaw ?? undefined,
     userRole: adminUser?.role,
     displayName: adminUser?.displayName,
+    avatarUrl: adminUser?.avatarUrl ?? null,
     initialEmail: INITIAL_ADMIN_EMAIL,
     envPass,
     sessionSecret,

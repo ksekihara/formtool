@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS admin_users (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,
   display_name TEXT NOT NULL DEFAULT '',
+  avatar_url TEXT,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('owner', 'admin')),
   is_active INTEGER NOT NULL DEFAULT 1,
@@ -70,6 +71,39 @@ CREATE TABLE IF NOT EXISTS survey_collaborators (
 );
 CREATE INDEX IF NOT EXISTS idx_survey_collaborators_survey ON survey_collaborators(survey_id);
 CREATE INDEX IF NOT EXISTS idx_survey_collaborators_user ON survey_collaborators(user_id);
+
+CREATE TABLE IF NOT EXISTS uploaded_files (
+  id TEXT PRIMARY KEY,
+  survey_id TEXT NOT NULL REFERENCES surveys(id) ON DELETE CASCADE,
+  question_id TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  file_size INTEGER NOT NULL,
+  total_chunks INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_uploaded_files_survey ON uploaded_files(survey_id);
+
+CREATE TABLE IF NOT EXISTS uploaded_file_chunks (
+  file_id TEXT NOT NULL REFERENCES uploaded_files(id) ON DELETE CASCADE,
+  chunk_index INTEGER NOT NULL,
+  data_base64 TEXT NOT NULL,
+  PRIMARY KEY (file_id, chunk_index)
+);
+
+CREATE TABLE IF NOT EXISTS survey_presence (
+  survey_id TEXT NOT NULL REFERENCES surveys(id) ON DELETE CASCADE,
+  client_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  email TEXT NOT NULL,
+  display_name TEXT NOT NULL,
+  avatar_url TEXT,
+  color TEXT NOT NULL,
+  focused_field TEXT,
+  last_seen_at TEXT NOT NULL,
+  PRIMARY KEY (survey_id, client_id)
+);
+CREATE INDEX IF NOT EXISTS idx_survey_presence_survey ON survey_presence(survey_id, last_seen_at DESC);
 `;
 
 const SQLITE_SCHEMA_SQL = `
@@ -109,6 +143,7 @@ CREATE TABLE IF NOT EXISTS admin_users (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,
   display_name TEXT NOT NULL DEFAULT '',
+  avatar_url TEXT,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('owner', 'admin')),
   is_active INTEGER NOT NULL DEFAULT 1,
@@ -131,6 +166,42 @@ CREATE TABLE IF NOT EXISTS survey_collaborators (
 );
 CREATE INDEX IF NOT EXISTS idx_survey_collaborators_survey ON survey_collaborators(survey_id);
 CREATE INDEX IF NOT EXISTS idx_survey_collaborators_user ON survey_collaborators(user_id);
+
+CREATE TABLE IF NOT EXISTS uploaded_files (
+  id TEXT PRIMARY KEY,
+  survey_id TEXT NOT NULL,
+  question_id TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  file_size INTEGER NOT NULL,
+  total_chunks INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_uploaded_files_survey ON uploaded_files(survey_id);
+
+CREATE TABLE IF NOT EXISTS uploaded_file_chunks (
+  file_id TEXT NOT NULL,
+  chunk_index INTEGER NOT NULL,
+  data_base64 TEXT NOT NULL,
+  PRIMARY KEY (file_id, chunk_index),
+  FOREIGN KEY (file_id) REFERENCES uploaded_files(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS survey_presence (
+  survey_id TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  email TEXT NOT NULL,
+  display_name TEXT NOT NULL,
+  avatar_url TEXT,
+  color TEXT NOT NULL,
+  focused_field TEXT,
+  last_seen_at TEXT NOT NULL,
+  PRIMARY KEY (survey_id, client_id),
+  FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_survey_presence_survey ON survey_presence(survey_id, last_seen_at DESC);
 `;
 
 export type DbInitErrorCode =
@@ -449,6 +520,7 @@ async function buildAdapter(): Promise<DbAdapter> {
           for (const stmt of statements) {
             await pool.query(stmt);
           }
+          await pool.query('ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS avatar_url TEXT');
         },
       };
       await adapter.execSchema();
@@ -488,6 +560,11 @@ async function buildAdapter(): Promise<DbAdapter> {
             .filter((s) => s && !s.toUpperCase().startsWith('PRAGMA'));
           for (const stmt of statements) {
             await client.execute(stmt);
+          }
+          const cols = await client.execute('PRAGMA table_info(admin_users)');
+          const hasAvatar = cols.rows.some((r) => String(r.name) === 'avatar_url');
+          if (!hasAvatar) {
+            await client.execute('ALTER TABLE admin_users ADD COLUMN avatar_url TEXT');
           }
         },
       };
@@ -559,6 +636,10 @@ async function buildAdapter(): Promise<DbAdapter> {
       },
       async execSchema(): Promise<void> {
         sqliteDb.exec(SQLITE_SCHEMA_SQL);
+        const cols = sqliteDb.prepare('PRAGMA table_info(admin_users)').all() as Array<{ name?: string }>;
+        if (!cols.some((c) => c.name === 'avatar_url')) {
+          sqliteDb.exec('ALTER TABLE admin_users ADD COLUMN avatar_url TEXT');
+        }
       },
     };
 

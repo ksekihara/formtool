@@ -16,6 +16,7 @@ import {
   sanitizeHeaderLine,
   serializeSurveyPayload,
   STRICT_EMAIL_RE,
+  toCanonicalType,
   validateSlugFormat,
   validateSubmittedAnswers,
   validateSurveyNotification,
@@ -27,6 +28,7 @@ import type {
   AdminUserRole,
   AdminUserView,
   AnswerValue,
+  CollaboratorPresence,
   Question,
   SmtpSecurityMode,
   SmtpSettingsView,
@@ -34,6 +36,7 @@ import type {
   SurveyCollaboratorView,
   SurveyResponseRecord,
   SurveyStatus,
+  UploadedFileItem,
 } from '../src/types/survey.js';
 import { broadcastCollaboratorsUpdated, broadcastRoomUpdate } from './collab.js';
 import {
@@ -44,6 +47,8 @@ import {
   type DbAdapter,
 } from './db.js';
 import {
+  buildAdminSessionCookieHeader,
+  buildClearAdminSessionCookieHeader,
   canUserAccessSurvey,
   getAuthState,
   hashPasswordScrypt,
@@ -51,8 +56,10 @@ import {
   INITIAL_ADMIN_NAME,
   resolveSessionSecret,
   signAdminToken,
+  signUploadToken,
   timingSafeCompareText,
   verifyPasswordScrypt,
+  verifyUploadToken,
   type AdminUserRow,
   type AuthenticatedAdmin,
 } from './security.js';
@@ -308,16 +315,130 @@ async function seedInitialSurveys(db: DbAdapter): Promise<void> {
   );
 }
 
+const ALLOWED_AVATAR_PRESETS = new Set([
+  'preset:#2563eb',
+  'preset:#059669',
+  'preset:#d97706',
+  'preset:#7c3aed',
+  'preset:#db2777',
+  'preset:#0284c7',
+  'preset:#0f172a',
+  'preset:#4f46e5',
+  'preset:#be123c',
+  'preset:#0d9488',
+]);
+
+const HTTP_PRESENCE_COLORS = [
+  '#2563EB',
+  '#059669',
+  '#D97706',
+  '#7C3AED',
+  '#DB2777',
+  '#0284C7',
+];
+
+function pickPresenceColor(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return HTTP_PRESENCE_COLORS[hash % HTTP_PRESENCE_COLORS.length];
+}
+
+function validateAvatarUrl(raw: unknown): {
+  valid: boolean;
+  value?: string | null;
+  error?: string;
+} {
+  if (raw === null || raw === '') {
+    return { valid: true, value: null };
+  }
+  if (typeof raw !== 'string') {
+    return { valid: false, error: 'アイコン画像の形式が不正です。' };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { valid: true, value: null };
+  }
+  const lower = trimmed.toLowerCase();
+  if (ALLOWED_AVATAR_PRESETS.has(lower)) {
+    return { valid: true, value: lower };
+  }
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+    if (trimmed.length > 220_000) {
+      return { valid: false, error: 'アイコン画像サイズが大きすぎます（最大約150KB）。' };
+    }
+    return { valid: true, value: trimmed };
+  }
+  return {
+    valid: false,
+    error: 'アイコン画像はPNG・JPEG・WebP・GIF画像またはプリセットカラーのみ指定できます。',
+  };
+}
+
 function mapAdminUserRow(row: AdminUserRow): AdminUserView {
   return {
     id: row.id,
     email: row.email,
     displayName: row.display_name || row.email,
+    avatarUrl: row.avatar_url ?? null,
     role: row.role === 'owner' ? 'owner' : 'admin',
     isActive: Number(row.is_active) === 1 || row.is_active === true,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     lastLoginAt: row.last_login_at ?? null,
+  };
+}
+
+async function loadUploadedFileBuffer(
+  db: DbAdapter,
+  fileId: string,
+  surveyId?: string
+): Promise<{
+  id: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  buffer: Buffer;
+} | null> {
+  const fileRow = surveyId
+    ? await db.queryOne<{
+        id: string;
+        file_name: string;
+        mime_type: string;
+        file_size: number | string;
+        total_chunks: number | string;
+      }>(
+        'SELECT id, file_name, mime_type, file_size, total_chunks FROM uploaded_files WHERE id = ? AND survey_id = ?',
+        [fileId, surveyId]
+      )
+    : await db.queryOne<{
+        id: string;
+        file_name: string;
+        mime_type: string;
+        file_size: number | string;
+        total_chunks: number | string;
+      }>(
+        'SELECT id, file_name, mime_type, file_size, total_chunks FROM uploaded_files WHERE id = ?',
+        [fileId]
+      );
+  if (!fileRow) return null;
+
+  const chunks = await db.queryAll<{ chunk_index: number | string; data_base64: string }>(
+    'SELECT chunk_index, data_base64 FROM uploaded_file_chunks WHERE file_id = ? ORDER BY chunk_index ASC',
+    [fileRow.id]
+  );
+  if (chunks.length !== Number(fileRow.total_chunks)) {
+    return null;
+  }
+
+  const buffers = chunks.map((c) => Buffer.from(c.data_base64, 'base64'));
+  return {
+    id: fileRow.id,
+    fileName: fileRow.file_name,
+    mimeType: fileRow.mime_type || 'application/octet-stream',
+    fileSize: Number(fileRow.file_size),
+    buffer: Buffer.concat(buffers),
   };
 }
 
@@ -612,12 +733,34 @@ async function dispatchSurveyNotificationEmail(
       : cfg.defaultRecipients;
   if (recipients.length === 0) return;
 
+  const resolvedAnswers: Record<string, AnswerValue> = { ...answers };
+  for (const q of survey.questions) {
+    if (toCanonicalType(q.type) !== 'file_upload') continue;
+    const rawVal = answers[q.id];
+    if (!Array.isArray(rawVal)) continue;
+    const hydrated: UploadedFileItem[] = [];
+    for (const item of rawVal as UploadedFileItem[]) {
+      if (item && item.id && !item.dataUrl) {
+        const loaded = await loadUploadedFileBuffer(db, item.id, survey.id);
+        if (loaded) {
+          hydrated.push({
+            ...item,
+            dataUrl: `data:${loaded.mimeType};base64,${loaded.buffer.toString('base64')}`,
+          });
+          continue;
+        }
+      }
+      hydrated.push(item);
+    }
+    resolvedAnswers[q.id] = hydrated;
+  }
+
   const sessionSecret = await resolveSessionSecret(db);
   const { subject, text, attachments } = buildPlainTextNotificationEmail(
     survey,
     responseId,
     submittedAt,
-    answers,
+    resolvedAnswers,
     publicOrigin
   );
 
@@ -801,6 +944,7 @@ export function createApiApp(): express.Express {
   if (globalThis.__kikuformApp) return globalThis.__kikuformApp;
 
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '45mb' }));
   app.use('/api', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -900,14 +1044,66 @@ export function createApiApp(): express.Express {
       configured: auth.configured,
       authenticated: auth.authenticated,
       authMode: auth.authMode,
+      userId: auth.userId,
       userEmail: auth.userEmail,
       userRole: auth.userRole,
       displayName: auth.displayName,
+      avatarUrl: auth.avatarUrl ?? null,
       initialEmail: auth.initialEmail,
       storageMode: auth.storageMode,
       storageWarning: auth.storageWarning,
       realtimeCollab: process.env.VERCEL !== '1',
     });
+  });
+
+  app.patch('/api/auth/profile', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+
+    let target =
+      caller.id && caller.id !== 'legacy-env' && caller.id !== 'cf-access'
+        ? await db.queryOne<AdminUserRow>('SELECT * FROM admin_users WHERE id = ?', [caller.id])
+        : await db.queryOne<AdminUserRow>('SELECT * FROM admin_users WHERE email = ?', [
+            caller.email,
+          ]);
+
+    if (!target) {
+      res.status(404).json({ error: '更新対象のユーザーアカウントが見つかりませんでした。' });
+      return;
+    }
+
+    let nextDisplayName = target.display_name || target.email;
+    if (typeof req.body?.displayName === 'string') {
+      const cleaned = sanitizeHeaderLine(req.body.displayName).slice(0, 80);
+      if (!cleaned) {
+        res.status(400).json({ error: '表示名を入力してください。' });
+        return;
+      }
+      nextDisplayName = cleaned;
+    }
+
+    let nextAvatarUrl = target.avatar_url ?? null;
+    if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'avatarUrl')) {
+      const check = validateAvatarUrl(req.body.avatarUrl);
+      if (!check.valid) {
+        res.status(400).json({ error: check.error || 'アイコン画像の形式が不正です。' });
+        return;
+      }
+      nextAvatarUrl = check.value ?? null;
+    }
+
+    const now = new Date().toISOString();
+    await db.execute(
+      `UPDATE admin_users
+       SET display_name = ?, avatar_url = ?, updated_at = ?
+       WHERE id = ?`,
+      [nextDisplayName, nextAvatarUrl, now, target.id]
+    );
+
+    const updated = await db.queryOne<AdminUserRow>('SELECT * FROM admin_users WHERE id = ?', [
+      target.id,
+    ]);
+    res.json({ user: mapAdminUserRow(updated!) });
   });
 
   app.post('/api/auth/setup', async (req, res) => {
@@ -965,7 +1161,13 @@ export function createApiApp(): express.Express {
       email: emailRaw,
       role: 'owner',
     });
+    res.setHeader('Set-Cookie', buildAdminSessionCookieHeader(token, req));
     res.status(201).json({ token, authMode: 'claimed', userEmail: emailRaw, userRole: 'owner' });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    res.setHeader('Set-Cookie', buildClearAdminSessionCookieHeader(req));
+    res.json({ ok: true });
   });
 
   app.post('/api/auth/login', async (req, res) => {
@@ -981,6 +1183,7 @@ export function createApiApp(): express.Express {
         email: auth.adminUser.email,
         role: auth.adminUser.role,
       });
+      res.setHeader('Set-Cookie', buildAdminSessionCookieHeader(token, req));
       res.json({
         token,
         authMode: 'cf-access',
@@ -1039,6 +1242,7 @@ export function createApiApp(): express.Express {
           email: userRow.email,
           role: userRow.role === 'owner' ? 'owner' : 'admin',
         });
+        res.setHeader('Set-Cookie', buildAdminSessionCookieHeader(token, req));
         res.json({
           token,
           authMode: auth.authMode,
@@ -1071,6 +1275,7 @@ export function createApiApp(): express.Express {
         email: INITIAL_ADMIN_EMAIL,
         role: 'owner',
       });
+      res.setHeader('Set-Cookie', buildAdminSessionCookieHeader(token, req));
       res.json({
         token,
         authMode: auth.authMode,
@@ -1122,6 +1327,157 @@ export function createApiApp(): express.Express {
     });
   });
 
+  const UPLOAD_CHUNK_SIZE = 1572864; // 1.5 MiB (divisible by 3 -> ~2.0 MB Base64 JSON per request)
+
+  app.post('/api/s/:slug/uploads/init', async (req, res) => {
+    const db = await getDb();
+    const slug = String(req.params.slug ?? '').trim().toLowerCase();
+    const row = await db.queryOne<SurveyRow>(
+      `SELECT id, slug, title, description, questions_json, status, closes_at, created_at, updated_at
+       FROM surveys WHERE slug = ?`,
+      [slug]
+    );
+    if (!row) {
+      res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
+      return;
+    }
+
+    const survey = mapSurveyRow(row);
+    if (survey.status !== 'published') {
+      res.status(403).json({ error: 'このアンケートは現在回答を受け付けていません。' });
+      return;
+    }
+    if (isSurveyExpired(survey.closesAt)) {
+      res.status(403).json({ error: 'このアンケートの回答期限は終了しました。' });
+      return;
+    }
+
+    const questionId = typeof req.body?.questionId === 'string' ? req.body.questionId.trim() : '';
+    const q = survey.questions.find((item) => item.id === questionId);
+    if (!q || toCanonicalType(q.type) !== 'file_upload') {
+      res.status(400).json({ error: '対象のファイルアップロード質問が見つかりません。' });
+      return;
+    }
+
+    const fileNameRaw = typeof req.body?.fileName === 'string' ? req.body.fileName.trim() : '';
+    if (!fileNameRaw) {
+      res.status(400).json({ error: 'ファイル名が指定されていません。' });
+      return;
+    }
+    const fileName = sanitizeHeaderLine(fileNameRaw).slice(0, 160) || 'file';
+    const mimeType =
+      typeof req.body?.mimeType === 'string' && req.body.mimeType.trim()
+        ? sanitizeHeaderLine(req.body.mimeType.trim()).slice(0, 120)
+        : 'application/octet-stream';
+    const fileSize = Number(req.body?.fileSize);
+
+    const maxMb = Math.min(25, Math.max(1, q.maxFileSizeMb ?? 25));
+    const maxBytes = maxMb * 1024 * 1024;
+    if (!Number.isInteger(fileSize) || fileSize < 0) {
+      res.status(400).json({ error: 'ファイルサイズが不正です。' });
+      return;
+    }
+    if (fileSize > maxBytes) {
+      res.status(400).json({
+        error: `ファイル「${fileName}」が上限サイズ（${maxMb}MB）を超えています。`,
+      });
+      return;
+    }
+
+    const fileId = crypto.randomUUID();
+    const totalChunks = fileSize === 0 ? 1 : Math.ceil(fileSize / UPLOAD_CHUNK_SIZE);
+    const now = new Date().toISOString();
+
+    await db.execute(
+      `INSERT INTO uploaded_files (id, survey_id, question_id, file_name, mime_type, file_size, total_chunks, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [fileId, survey.id, q.id, fileName, mimeType, fileSize, totalChunks, now]
+    );
+
+    const sessionSecret = await resolveSessionSecret(db);
+    const uploadToken = signUploadToken(sessionSecret, {
+      fileId,
+      surveyId: survey.id,
+      questionId: q.id,
+      size: fileSize,
+    });
+
+    res.status(201).json({
+      fileId,
+      chunkSize: UPLOAD_CHUNK_SIZE,
+      totalChunks,
+      uploadToken,
+    });
+  });
+
+  app.post('/api/s/:slug/uploads/:fileId/chunk', async (req, res) => {
+    const db = await getDb();
+    const slug = String(req.params.slug ?? '').trim().toLowerCase();
+    const fileId = String(req.params.fileId ?? '').trim();
+    const uploadToken = typeof req.body?.uploadToken === 'string' ? req.body.uploadToken.trim() : '';
+    const chunkIndex = Number(req.body?.chunkIndex);
+    const dataBase64Raw = typeof req.body?.dataBase64 === 'string' ? req.body.dataBase64.trim() : '';
+
+    if (!uploadToken) {
+      res.status(401).json({ error: 'アップロード認証トークンがありません。' });
+      return;
+    }
+
+    const sessionSecret = await resolveSessionSecret(db);
+    const claims = verifyUploadToken(sessionSecret, uploadToken);
+    if (!claims || claims.fileId !== fileId) {
+      res.status(403).json({ error: 'アップロードトークンが無効または期限切れです。' });
+      return;
+    }
+
+    const row = await db.queryOne<{ id: string; status: SurveyStatus; closes_at: string | null }>(
+      'SELECT id, status, closes_at FROM surveys WHERE slug = ?',
+      [slug]
+    );
+    if (!row || row.id !== claims.surveyId) {
+      res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
+      return;
+    }
+    if (row.status !== 'published' || isSurveyExpired(row.closes_at)) {
+      res.status(403).json({ error: 'このアンケートは現在アップロードを受け付けていません。' });
+      return;
+    }
+
+    const fileRow = await db.queryOne<{ id: string; total_chunks: number | string; file_size: number | string }>(
+      'SELECT id, total_chunks, file_size FROM uploaded_files WHERE id = ? AND survey_id = ?',
+      [fileId, row.id]
+    );
+    if (!fileRow) {
+      res.status(404).json({ error: 'アップロードセッションが見つかりません。' });
+      return;
+    }
+
+    const totalChunks = Number(fileRow.total_chunks);
+    if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= totalChunks) {
+      res.status(400).json({ error: 'チャンク番号が不正です。' });
+      return;
+    }
+
+    const cleanBase64 = dataBase64Raw.replace(/\s+/g, '');
+    if (Number(fileRow.file_size) > 0 && cleanBase64.length === 0) {
+      res.status(400).json({ error: 'チャンクデータが空です。' });
+      return;
+    }
+    if (cleanBase64.length > 2_300_000 || (cleanBase64.length > 0 && !/^[A-Za-z0-9+/=]+$/.test(cleanBase64))) {
+      res.status(400).json({ error: 'チャンクデータの形式が不正です。' });
+      return;
+    }
+
+    await db.execute(
+      `INSERT INTO uploaded_file_chunks (file_id, chunk_index, data_base64)
+       VALUES (?, ?, ?)
+       ON CONFLICT (file_id, chunk_index) DO UPDATE SET data_base64 = excluded.data_base64`,
+      [fileId, chunkIndex, cleanBase64]
+    );
+
+    res.json({ ok: true, chunkIndex });
+  });
+
   app.post('/api/s/:slug/responses', async (req, res) => {
     const db = await getDb();
     const slug = String(req.params.slug ?? '').trim().toLowerCase();
@@ -1153,6 +1509,73 @@ export function createApiApp(): express.Express {
         fieldErrors: validation.fieldErrors,
       });
       return;
+    }
+
+    // Verify chunked uploaded files and replace upload tokens with authenticated file URLs
+    const sessionSecret = await resolveSessionSecret(db);
+    for (const q of survey.questions) {
+      if (toCanonicalType(q.type) !== 'file_upload') continue;
+      const ans = validation.answers[q.id];
+      if (!Array.isArray(ans)) continue;
+
+      const finalizedFiles: UploadedFileItem[] = [];
+      for (const f of ans as UploadedFileItem[]) {
+        if (f.id && f.uploadToken) {
+          const claims = verifyUploadToken(sessionSecret, f.uploadToken);
+          if (!claims || claims.fileId !== f.id || claims.surveyId !== survey.id || claims.questionId !== q.id) {
+            res.status(400).json({
+              error: `ファイル「${f.name}」のアップロード認証に失敗しました。再度アップロードしてください。`,
+              fieldErrors: { [q.id]: 'アップロードの再実行が必要です。' },
+            });
+            return;
+          }
+          const fileRow = await db.queryOne<{
+            id: string;
+            file_name: string;
+            mime_type: string;
+            file_size: number | string;
+            total_chunks: number | string;
+          }>(
+            'SELECT id, file_name, mime_type, file_size, total_chunks FROM uploaded_files WHERE id = ? AND survey_id = ? AND question_id = ?',
+            [f.id, survey.id, q.id]
+          );
+          if (!fileRow) {
+            res.status(400).json({
+              error: `ファイル「${f.name}」のデータが見つかりません。再度アップロードしてください。`,
+              fieldErrors: { [q.id]: 'ファイルが見つかりません。再度アップロードしてください。' },
+            });
+            return;
+          }
+          const chunkCountRow = await db.queryOne<{ count: number | string }>(
+            'SELECT COUNT(*) AS count FROM uploaded_file_chunks WHERE file_id = ?',
+            [fileRow.id]
+          );
+          if (Number(chunkCountRow?.count ?? 0) !== Number(fileRow.total_chunks)) {
+            res.status(400).json({
+              error: `ファイル「${f.name}」のアップロードが完了していません。再度お試しください。`,
+              fieldErrors: { [q.id]: 'アップロードが途中で中断されました。再度お試しください。' },
+            });
+            return;
+          }
+
+          finalizedFiles.push({
+            id: fileRow.id,
+            name: fileRow.file_name,
+            type: fileRow.mime_type,
+            size: Number(fileRow.file_size),
+            fileUrl: `/api/admin/surveys/${survey.id}/files/${fileRow.id}`,
+          });
+        } else if (f.dataUrl) {
+          finalizedFiles.push(f);
+        } else {
+          res.status(400).json({
+            error: `ファイル「${f.name}」の形式が不正です。`,
+            fieldErrors: { [q.id]: '無効なファイルデータです。' },
+          });
+          return;
+        }
+      }
+      validation.answers[q.id] = finalizedFiles;
     }
 
     const copyEmailRaw =
@@ -1355,6 +1778,16 @@ export function createApiApp(): express.Express {
       }
     }
 
+    let nextAvatarUrl = target.avatar_url ?? null;
+    if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'avatarUrl')) {
+      const check = validateAvatarUrl(req.body.avatarUrl);
+      if (!check.valid) {
+        res.status(400).json({ error: check.error || 'アイコン画像の形式が不正です。' });
+        return;
+      }
+      nextAvatarUrl = check.value ?? null;
+    }
+
     let nextHash = target.password_hash;
     let passwordChanged = false;
     if (typeof req.body?.password === 'string' && req.body.password.length > 0) {
@@ -1369,9 +1802,9 @@ export function createApiApp(): express.Express {
     const now = new Date().toISOString();
     await db.execute(
       `UPDATE admin_users
-       SET display_name = ?, role = ?, is_active = ?, password_hash = ?, updated_at = ?
+       SET display_name = ?, avatar_url = ?, role = ?, is_active = ?, password_hash = ?, updated_at = ?
        WHERE id = ?`,
-      [nextDisplayName, nextRole, nextIsActive ? 1 : 0, nextHash, now, target.id]
+      [nextDisplayName, nextAvatarUrl, nextRole, nextIsActive ? 1 : 0, nextHash, now, target.id]
     );
 
     if (passwordChanged && target.email === INITIAL_ADMIN_EMAIL) {
@@ -1625,8 +2058,9 @@ export function createApiApp(): express.Express {
       created_at: string;
       email: string;
       display_name: string;
+      avatar_url: string | null;
     }>(
-      `SELECT sc.id, sc.survey_id, sc.user_id, sc.role, sc.created_at, u.email, u.display_name
+      `SELECT sc.id, sc.survey_id, sc.user_id, sc.role, sc.created_at, u.email, u.display_name, u.avatar_url
        FROM survey_collaborators sc
        INNER JOIN admin_users u ON u.id = sc.user_id
        WHERE sc.survey_id = ?
@@ -1640,6 +2074,7 @@ export function createApiApp(): express.Express {
       userId: c.user_id,
       email: c.email,
       displayName: c.display_name || c.email,
+      avatarUrl: c.avatar_url ?? null,
       role: c.role === 'owner' ? 'owner' : 'editor',
       createdAt: c.created_at,
     }));
@@ -1648,9 +2083,10 @@ export function createApiApp(): express.Express {
       id: string;
       email: string;
       display_name: string;
+      avatar_url: string | null;
       role: AdminUserRole;
     }>(
-      'SELECT id, email, display_name, role FROM admin_users WHERE is_active = 1 ORDER BY email ASC'
+      'SELECT id, email, display_name, avatar_url, role FROM admin_users WHERE is_active = 1 ORDER BY email ASC'
     );
 
     res.json({
@@ -1660,9 +2096,109 @@ export function createApiApp(): express.Express {
         id: u.id,
         email: u.email,
         displayName: u.display_name || u.email,
+        avatarUrl: u.avatar_url ?? null,
         role: u.role === 'owner' ? 'owner' : 'admin',
       })),
     });
+  });
+
+  app.post('/api/admin/surveys/:id/presence', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed) {
+      res.status(403).json({ error: 'このアンケートへのアクセス権限がありません。' });
+      return;
+    }
+
+    const clientId =
+      typeof req.body?.clientId === 'string' && req.body.clientId.trim()
+        ? req.body.clientId.trim().slice(0, 80)
+        : `http_${caller.id}`;
+    const focusedField =
+      typeof req.body?.focusedField === 'string' && req.body.focusedField.trim()
+        ? req.body.focusedField.trim().slice(0, 120)
+        : null;
+    const nowIso = new Date().toISOString();
+    const cutoffIso = new Date(Date.now() - 25_000).toISOString();
+    const color = pickPresenceColor(caller.id || caller.email);
+
+    await db.execute(
+      `INSERT INTO survey_presence (survey_id, client_id, user_id, email, display_name, avatar_url, color, focused_field, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (survey_id, client_id) DO UPDATE SET
+         user_id = excluded.user_id,
+         email = excluded.email,
+         display_name = excluded.display_name,
+         avatar_url = excluded.avatar_url,
+         color = excluded.color,
+         focused_field = excluded.focused_field,
+         last_seen_at = excluded.last_seen_at`,
+      [
+        surveyId,
+        clientId,
+        caller.id,
+        caller.email,
+        caller.displayName || caller.email,
+        caller.avatarUrl ?? null,
+        color,
+        focusedField,
+        nowIso,
+      ]
+    );
+
+    await db.execute('DELETE FROM survey_presence WHERE survey_id = ? AND last_seen_at < ?', [
+      surveyId,
+      cutoffIso,
+    ]);
+
+    const rows = await db.queryAll<{
+      client_id: string;
+      user_id: string;
+      email: string;
+      display_name: string;
+      avatar_url: string | null;
+      color: string;
+      focused_field: string | null;
+    }>(
+      `SELECT p.client_id, p.user_id, p.email, p.display_name,
+              COALESCE(u.avatar_url, p.avatar_url) AS avatar_url,
+              p.color, p.focused_field
+       FROM survey_presence p
+       LEFT JOIN admin_users u ON u.id = p.user_id
+       WHERE p.survey_id = ? AND p.last_seen_at >= ?
+       ORDER BY p.last_seen_at DESC`,
+      [surveyId, cutoffIso]
+    );
+
+    const presence: CollaboratorPresence[] = rows.map((r) => ({
+      clientId: r.client_id,
+      userId: r.user_id,
+      email: r.email,
+      displayName: r.display_name || r.email,
+      avatarUrl: r.avatar_url ?? null,
+      color: r.color,
+      focusedField: r.focused_field ?? null,
+    }));
+
+    res.json({ presence });
+  });
+
+  app.delete('/api/admin/surveys/:id/presence', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const clientId =
+      typeof req.query.clientId === 'string' && req.query.clientId.trim()
+        ? req.query.clientId.trim().slice(0, 80)
+        : `http_${caller.id}`;
+
+    await db.execute(
+      'DELETE FROM survey_presence WHERE survey_id = ? AND client_id = ? AND user_id = ?',
+      [surveyId, clientId, caller.id]
+    );
+    res.json({ ok: true });
   });
 
   app.post('/api/admin/surveys/:id/collaborators', requireAdmin, async (req, res) => {
@@ -1768,6 +2304,7 @@ export function createApiApp(): express.Express {
       userId: targetUser.id,
       email: targetUser.email,
       displayName: targetUser.display_name || targetUser.email,
+      avatarUrl: targetUser.avatar_url ?? null,
       role: 'editor',
       createdAt: now,
     };
@@ -2106,6 +2643,40 @@ export function createApiApp(): express.Express {
       questions,
       responses,
     });
+  });
+
+  app.get('/api/admin/surveys/:id/files/:fileId', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const fileId = String(req.params.fileId ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed) {
+      res.status(403).json({ error: 'このファイルにアクセスする権限がありません。' });
+      return;
+    }
+
+    const loaded = await loadUploadedFileBuffer(db, fileId, surveyId);
+    if (!loaded) {
+      res.status(404).json({ error: '添付ファイルが見つかりませんでした。' });
+      return;
+    }
+
+    const safeRasterInline =
+      req.query.inline === '1' &&
+      /^image\/(png|jpeg|jpg|gif|webp)$/i.test(loaded.mimeType);
+    const encodedName = encodeURIComponent(loaded.fileName);
+    const asciiFallback =
+      loaded.fileName.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_') || 'download';
+
+    res.setHeader('Content-Type', loaded.mimeType || 'application/octet-stream');
+    res.setHeader(
+      'Content-Disposition',
+      `${safeRasterInline ? 'inline' : 'attachment'}; filename="${asciiFallback}"; filename*=UTF-8''${encodedName}`
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(loaded.buffer);
   });
 
   app.get('/api/admin/surveys/:id/export.csv', requireAdmin, async (req, res) => {

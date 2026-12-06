@@ -87,9 +87,9 @@ export function AdminAuthGate({
         initial={{ opacity: 0, y: 16, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.35, ease: EASE_OUT_EXPO }}
-        className="glass-card rounded-3xl p-6 sm:p-8"
+        className="glass-card rounded-none p-6 sm:p-8"
       >
-        <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700">
+        <div className="w-12 h-12 rounded-none bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700">
           {isSetup ? (
             <ShieldCheck className="w-6 h-6" aria-hidden="true" />
           ) : (
@@ -113,7 +113,7 @@ export function AdminAuthGate({
         {initError && (
           <div
             role="alert"
-            className="mt-4 rounded-2xl border border-red-200 bg-red-50/90 px-4 py-3 text-sm text-red-800 space-y-2"
+            className="mt-4 rounded-none border border-red-200 bg-red-50/90 px-4 py-3 text-sm text-red-800 space-y-2"
           >
             <div className="flex items-start gap-2 font-semibold">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" aria-hidden="true" />
@@ -123,7 +123,7 @@ export function AdminAuthGate({
               <button
                 type="button"
                 onClick={onRetryInit}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-800 bg-white border border-red-200 rounded-lg hover:bg-red-100/70 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-800 bg-white border border-red-200 rounded-none hover:bg-red-100/70 transition-colors cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                 接続を再確認する
@@ -153,7 +153,7 @@ export function AdminAuthGate({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@example.com"
-                className="glass-input w-full h-12 pl-10 pr-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
+                className="glass-input w-full h-12 pl-10 pr-4 rounded-none text-[15px] text-slate-900 placeholder:text-slate-500"
               />
             </div>
           </div>
@@ -178,7 +178,7 @@ export function AdminAuthGate({
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="関原 賢樹"
-                  className="glass-input w-full h-12 pl-10 pr-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
+                  className="glass-input w-full h-12 pl-10 pr-4 rounded-none text-[15px] text-slate-900 placeholder:text-slate-500"
                 />
               </div>
             </div>
@@ -199,13 +199,13 @@ export function AdminAuthGate({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="パスワードを入力"
-                className="glass-input w-full h-12 pl-4 pr-12 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
+                className="glass-input w-full h-12 pl-4 pr-12 rounded-none text-[15px] text-slate-900 placeholder:text-slate-500"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'パスワードを隠す' : 'パスワードを表示'}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[38px] min-h-[38px] flex items-center justify-center rounded-none text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
               >
                 {showPassword ? (
                   <EyeOff className="w-4 h-4" aria-hidden="true" />
@@ -231,7 +231,7 @@ export function AdminAuthGate({
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="同じパスワードを再入力"
-                className="glass-input w-full h-12 px-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500"
+                className="glass-input w-full h-12 px-4 rounded-none text-[15px] text-slate-900 placeholder:text-slate-500"
               />
             </div>
           )}
@@ -244,7 +244,7 @@ export function AdminAuthGate({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.18 }}
-                className="text-sm font-semibold text-red-700 flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5"
+                className="text-sm font-semibold text-red-700 flex items-center gap-2 bg-red-50 border border-red-200 rounded-none px-3.5 py-2.5"
               >
                 <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{error}</span>
@@ -256,7 +256,7 @@ export function AdminAuthGate({
             type="submit"
             disabled={submitting}
             whileTap={{ scale: 0.98 }}
-            className="w-full h-12 text-[15px] font-bold text-white bg-blue-600 rounded-2xl hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer shadow-sm"
+            className="w-full h-12 text-[15px] font-bold text-white bg-blue-600 rounded-none hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer shadow-sm"
           >
             {submitting
               ? '確認中...'
