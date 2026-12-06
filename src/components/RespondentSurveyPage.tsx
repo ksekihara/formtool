@@ -645,25 +645,24 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           : ''
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 text-[13px] tabular-nums">
-                      <div className="flex items-center gap-2">
-                        {q.required ? (
-                          <span className="font-bold text-red-700">入力必須</span>
-                        ) : (
-                          <span className="font-medium text-slate-700">任意回答</span>
-                        )}
-                      </div>
+                    <legend className="w-full flex items-start justify-between gap-3 pt-0.5">
+                      <span className="flex items-baseline gap-2.5 text-base sm:text-lg font-bold text-slate-900 leading-snug">
+                        <span className="tabular-nums shrink-0">{index + 1}</span>
+                        <span>
+                          {q.label}
+                          {q.required ? (
+                            <span className="ml-1 text-red-600 font-bold">（必須）</span>
+                          ) : (
+                            <span className="ml-1 text-slate-500 font-medium">（任意）</span>
+                          )}
+                        </span>
+                      </span>
                       {isDone && (
-                        <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                        <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-emerald-700 shrink-0 pt-1">
                           <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                           <span>入力済み</span>
                         </span>
                       )}
-                    </div>
-
-                    <legend className="flex items-baseline gap-2.5 text-base sm:text-lg font-bold text-slate-900 leading-snug pt-0.5">
-                      <span className="tabular-nums shrink-0">{index + 1}</span>
-                      <span>{q.label}</span>
                     </legend>
 
                     {q.description && (

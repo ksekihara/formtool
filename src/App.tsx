@@ -443,7 +443,7 @@ export default function App() {
         </div>
 
         <footer className="border-t border-slate-300/80 bg-white/95 py-4 px-4 sm:px-6 text-center text-xs sm:text-sm text-slate-700">
-          🄫Kenki Sekihara All Rights Reserved
+          ©Kenki Sekihara All Rights Reserved
         </footer>
 
         {profileModalOpen && authStatus?.userEmail && (

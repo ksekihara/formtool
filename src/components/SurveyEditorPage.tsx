@@ -33,7 +33,6 @@ import {
   Mail,
   Plus,
   RefreshCw,
-  Save,
   Share2,
   SlidersHorizontal,
   Star,
@@ -417,7 +416,6 @@ export function SurveyEditorPage({
   const [slugCheckError, setSlugCheckError] = useState(false);
   const [checkingSlug, setCheckingSlug] = useState(false);
 
-  const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [autoSaveStatus, setAutoSaveStatus] = useState<AutoSaveStatus>('idle');
@@ -1258,7 +1256,6 @@ export function SurveyEditorPage({
 
       const task = (async () => {
         if (mountedRef.current) {
-          if (options.isManual) setSaving(true);
           setAutoSaveStatus('saving');
           setAutoSaveNote(null);
         }
@@ -1324,10 +1321,6 @@ export function SurveyEditorPage({
             }
           }
           return false;
-        } finally {
-          if (mountedRef.current && options.isManual) {
-            setSaving(false);
-          }
         }
       })();
 
@@ -1744,60 +1737,74 @@ export function SurveyEditorPage({
             <div
               aria-live="polite"
               aria-label={`現在 ${otherCollaborators.length} 人が共同編集中`}
-              className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-slate-300"
+              className="flex items-center -space-x-2"
             >
-              <div className="flex items-center -space-x-2">
-                {otherCollaborators.slice(0, 5).map((p) => {
-                  const area = describeFocusedField(p.focusedField, questions);
-                  const statusText = area ? `${area} を編集中` : '編集中';
-                  return (
-                    <div key={p.clientId} className="relative group">
-                      <div
-                        className="rounded-full p-0.5 bg-white"
-                        style={{ boxShadow: `0 0 0 2px ${p.color}` }}
-                      >
-                        <UserAvatar
-                          displayName={p.displayName}
-                          email={p.email}
-                          avatarUrl={p.avatarUrl}
-                          size="sm"
-                        />
-                      </div>
-                      <span
-                        className="w-2.5 h-2.5 rounded-full border-2 border-white absolute -bottom-0.5 -right-0.5"
-                        style={{ backgroundColor: p.color }}
-                        aria-hidden="true"
+              {otherCollaborators.slice(0, 5).map((p) => {
+                const area = describeFocusedField(p.focusedField, questions);
+                const statusText = area ? `${area} を編集中` : '編集中';
+                return (
+                  <div key={p.clientId} className="relative group hover:z-20 focus-within:z-20">
+                    <button
+                      type="button"
+                      aria-label={`${p.displayName}（${p.email}）: ${statusText}`}
+                      className="relative rounded-full p-0.5 bg-white cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      style={{ boxShadow: `0 0 0 2px ${p.color}` }}
+                    >
+                      <UserAvatar
+                        displayName={p.displayName}
+                        email={p.email}
+                        avatarUrl={p.avatarUrl}
+                        size="sm"
                       />
-                      <div className="hidden group-hover:block absolute right-0 top-full mt-2 w-56 bg-slate-900 text-white px-3 py-2 text-xs shadow-xl rounded-lg z-50 pointer-events-none">
-                        <div className="font-bold truncate">{p.displayName}</div>
-                        <div className="text-[11px] text-slate-300 font-mono truncate">
-                          {p.email}
-                        </div>
-                        <div
-                          className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-semibold"
-                          style={{ color: '#93c5fd' }}
-                        >
-                          <span
-                            className="w-1.5 h-1.5 rounded-full shrink-0"
-                            style={{ backgroundColor: p.color }}
-                          />
-                          <span>{statusText}</span>
-                        </div>
+                    </button>
+                    <span
+                      className="w-2.5 h-2.5 rounded-full border-2 border-white absolute -bottom-0.5 -right-0.5 pointer-events-none"
+                      style={{ backgroundColor: p.color }}
+                      aria-hidden="true"
+                    />
+                    <div className="hidden group-hover:block group-focus-within:block absolute right-0 top-full mt-2 w-56 bg-slate-900 text-white px-3 py-2 text-xs shadow-xl rounded-lg z-50 pointer-events-none">
+                      <div className="font-bold truncate">{p.displayName}</div>
+                      <div className="text-[11px] text-slate-300 font-mono truncate">
+                        {p.email}
+                      </div>
+                      <div
+                        className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-semibold"
+                        style={{ color: '#93c5fd' }}
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: p.color }}
+                        />
+                        <span>{statusText}</span>
                       </div>
                     </div>
-                  );
-                })}
-                {otherCollaborators.length > 5 && (
-                  <span className="w-7 h-7 rounded-full bg-slate-800 text-white text-[11px] font-bold inline-flex items-center justify-center border-2 border-white">
+                  </div>
+                );
+              })}
+              {otherCollaborators.length > 5 && (
+                <div className="relative group hover:z-20 focus-within:z-20">
+                  <button
+                    type="button"
+                    aria-label={`ほか ${otherCollaborators.length - 5} 人が共同編集中`}
+                    className="w-7 h-7 rounded-full bg-slate-800 text-white text-[11px] font-bold inline-flex items-center justify-center border-2 border-white cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
                     +{otherCollaborators.length - 5}
-                  </span>
-                )}
-              </div>
-              <span className="hidden sm:inline text-xs font-semibold text-slate-800 whitespace-nowrap">
-                {otherCollaborators.length === 1
-                  ? `${otherCollaborators[0].displayName} さんが編集中`
-                  : `${otherCollaborators.length}人が共同編集中`}
-              </span>
+                  </button>
+                  <div className="hidden group-hover:block group-focus-within:block absolute right-0 top-full mt-2 w-56 bg-slate-900 text-white px-3 py-2 text-xs shadow-xl rounded-lg z-50 pointer-events-none space-y-1">
+                    {otherCollaborators.slice(5).map((p) => {
+                      const area = describeFocusedField(p.focusedField, questions);
+                      return (
+                        <div key={p.clientId} className="truncate">
+                          <span className="font-bold">{p.displayName}</span>
+                          <span className="text-slate-300 ml-1.5">
+                            {area ? `${area} を編集中` : '編集中'}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -3134,11 +3141,11 @@ export function SurveyEditorPage({
           )}
         </AnimatePresence>
 
-        <div className="bg-white rounded-2xl p-2 pl-3 flex items-center gap-2 sm:gap-2.5 shadow-lg shadow-slate-900/15 border border-slate-300">
+        <div className="bg-white rounded-2xl p-2 pl-3.5 flex items-center gap-2.5 shadow-lg shadow-slate-900/15 border border-slate-300">
           <div
             role="status"
             aria-live="polite"
-            className="hidden sm:flex text-[13px] font-semibold items-center gap-1.5 min-w-0 max-w-[200px] truncate"
+            className="flex text-[13px] font-semibold items-center gap-1.5 min-w-0 max-w-[180px] sm:max-w-[220px] truncate"
           >
             {autoSaveStatus === 'saving' ? (
               <span className="inline-flex items-center gap-1.5 text-blue-700">
@@ -3186,17 +3193,6 @@ export function SurveyEditorPage({
               aria-hidden="true"
             />
             <span>質問を追加</span>
-          </motion.button>
-
-          <motion.button
-            type="submit"
-            form="survey-editor-form"
-            whileTap={{ scale: 0.97 }}
-            disabled={saving}
-            className="min-h-[46px] px-4 sm:px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm sm:text-[15px] inline-flex items-center justify-center gap-2 shadow-sm shadow-blue-600/20 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Save className="w-4 h-4" aria-hidden="true" />
-            <span>{saving ? '保存中...' : '保存する'}</span>
           </motion.button>
         </div>
       </div>
