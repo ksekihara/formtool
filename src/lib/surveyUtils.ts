@@ -5,6 +5,7 @@ import type {
   DailyTrendPoint,
   OtherChoiceAnswer,
   OtherMultiChoiceAnswer,
+  PublishedSurveySnapshot,
   Question,
   QuestionAnalytics,
   QuestionType,
@@ -121,26 +122,91 @@ export function isSurveyExpired(closesAt: string | null | undefined, now = new D
   return parsed.getTime() <= now.getTime();
 }
 
-// Pack sections, questions & optional notification settings inside questions_json cleanly without breaking D1 schema
+// Pack sections, questions, notification, publishedSnapshot & draftSlug inside questions_json cleanly without breaking SQL/D1 schemas
 export function serializeSurveyPayload(
   questions: Question[],
   sections?: SurveySection[],
-  notification?: SurveyNotificationConfig
+  notification?: SurveyNotificationConfig,
+  publishedSnapshot?: PublishedSurveySnapshot | null,
+  draftSlug?: string | null
 ): string {
-  if ((sections && sections.length > 0) || notification) {
+  if (
+    (sections && sections.length > 0) ||
+    notification ||
+    publishedSnapshot !== undefined ||
+    (typeof draftSlug === 'string' && draftSlug.trim().length > 0)
+  ) {
     return JSON.stringify({
       sections: sections && sections.length > 0 ? sections : [{ id: 'sec_1', title: 'セクション 1' }],
       questions,
       ...(notification ? { notification } : {}),
+      ...(publishedSnapshot !== undefined ? { publishedSnapshot } : {}),
+      ...(typeof draftSlug === 'string' && draftSlug.trim() ? { draftSlug: draftSlug.trim() } : {}),
     });
   }
   return JSON.stringify(questions);
+}
+
+function normalizeNotificationForCompare(n?: SurveyNotificationConfig): SurveyNotificationConfig {
+  return {
+    enabled: n ? n.enabled !== false : true,
+    recipientEmails: Array.isArray(n?.recipientEmails) ? n.recipientEmails : [],
+    sendRespondentCopy: Boolean(n?.sendRespondentCopy),
+    emailFormat: n?.emailFormat === 'html' || n?.emailFormat === 'plain' ? n.emailFormat : 'default',
+  };
+}
+
+export function computeHasUnpublishedChanges(
+  working: {
+    slug: string;
+    title: string;
+    description: string;
+    sections?: SurveySection[];
+    questions: Question[];
+    notification?: SurveyNotificationConfig;
+    status: Survey['status'];
+    closesAt: string | null;
+  },
+  publishedSnapshot: PublishedSurveySnapshot | null | undefined
+): boolean {
+  if (publishedSnapshot === undefined) return false;
+  if (publishedSnapshot === null) return true;
+
+  const workingNormalized = {
+    slug: working.slug.trim().toLowerCase(),
+    title: working.title.trim(),
+    description: (working.description ?? '').trim(),
+    sections:
+      working.sections && working.sections.length > 0
+        ? working.sections
+        : [{ id: 'sec_1', title: 'セクション 1' }],
+    questions: working.questions ?? [],
+    notification: normalizeNotificationForCompare(working.notification),
+    status: working.status,
+    closesAt: working.closesAt ?? null,
+  };
+  const publishedNormalized = {
+    slug: (publishedSnapshot.slug || '').trim().toLowerCase(),
+    title: (publishedSnapshot.title || '').trim(),
+    description: (publishedSnapshot.description ?? '').trim(),
+    sections:
+      publishedSnapshot.sections && publishedSnapshot.sections.length > 0
+        ? publishedSnapshot.sections
+        : [{ id: 'sec_1', title: 'セクション 1' }],
+    questions: publishedSnapshot.questions ?? [],
+    notification: normalizeNotificationForCompare(publishedSnapshot.notification),
+    status: publishedSnapshot.status,
+    closesAt: publishedSnapshot.closesAt ?? null,
+  };
+  return JSON.stringify(workingNormalized) !== JSON.stringify(publishedNormalized);
 }
 
 export function deserializeSurveyPayload(questionsJson: string): {
   sections: SurveySection[];
   questions: Question[];
   notification?: SurveyNotificationConfig;
+  publishedSnapshot?: PublishedSurveySnapshot | null;
+  draftSlug?: string;
 } {
   try {
     const parsed = JSON.parse(questionsJson) as
@@ -149,6 +215,8 @@ export function deserializeSurveyPayload(questionsJson: string): {
           sections?: SurveySection[];
           questions?: Question[];
           notification?: SurveyNotificationConfig;
+          publishedSnapshot?: PublishedSurveySnapshot | null;
+          draftSlug?: string;
         };
     if (Array.isArray(parsed)) {
       return {
@@ -164,14 +232,52 @@ export function deserializeSurveyPayload(questionsJson: string): {
       const fallbackSecId = secs[0].id;
       let notification: SurveyNotificationConfig | undefined;
       if (parsed.notification && typeof parsed.notification === 'object') {
+        const rawFmt = parsed.notification.emailFormat;
         notification = {
           enabled: parsed.notification.enabled !== false,
           recipientEmails: Array.isArray(parsed.notification.recipientEmails)
             ? parsed.notification.recipientEmails.filter((e): e is string => typeof e === 'string')
             : [],
           sendRespondentCopy: Boolean(parsed.notification.sendRespondentCopy),
+          emailFormat: rawFmt === 'html' || rawFmt === 'plain' ? rawFmt : 'default',
         };
       }
+      let publishedSnapshot: PublishedSurveySnapshot | null | undefined = undefined;
+      if (Object.prototype.hasOwnProperty.call(parsed, 'publishedSnapshot')) {
+        if (parsed.publishedSnapshot === null) {
+          publishedSnapshot = null;
+        } else if (
+          parsed.publishedSnapshot &&
+          typeof parsed.publishedSnapshot === 'object' &&
+          Array.isArray(parsed.publishedSnapshot.questions)
+        ) {
+          const ps = parsed.publishedSnapshot;
+          const psSecs =
+            Array.isArray(ps.sections) && ps.sections.length > 0
+              ? ps.sections
+              : [{ id: 'sec_1', title: 'セクション 1' }];
+          const psFallback = psSecs[0].id;
+          publishedSnapshot = {
+            slug: typeof ps.slug === 'string' ? ps.slug : '',
+            title: typeof ps.title === 'string' ? ps.title : '',
+            description: typeof ps.description === 'string' ? ps.description : '',
+            sections: psSecs,
+            questions: ps.questions.map((q) => ({
+              ...q,
+              sectionId: q.sectionId || psFallback,
+            })),
+            notification: ps.notification ? normalizeNotificationForCompare(ps.notification) : undefined,
+            status: ps.status === 'draft' || ps.status === 'closed' ? ps.status : 'published',
+            closesAt: typeof ps.closesAt === 'string' ? ps.closesAt : null,
+            publishedAt: typeof ps.publishedAt === 'string' ? ps.publishedAt : '',
+          };
+        }
+      }
+      const draftSlug =
+        typeof parsed.draftSlug === 'string' && parsed.draftSlug.trim()
+          ? parsed.draftSlug.trim().toLowerCase()
+          : undefined;
+
       return {
         sections: secs,
         questions: parsed.questions.map((q) => ({
@@ -179,6 +285,8 @@ export function deserializeSurveyPayload(questionsJson: string): {
           sectionId: q.sectionId || fallbackSecId,
         })),
         notification,
+        publishedSnapshot,
+        draftSlug,
       };
     }
   } catch {
@@ -485,7 +593,7 @@ export function validateSurveyQuestions(
         validCats.includes(c as AllowedFileCategory)
       );
       const maxFiles =
-        typeof item.maxFiles === 'number' ? Math.min(5, Math.max(1, Math.trunc(item.maxFiles))) : 1;
+        typeof item.maxFiles === 'number' ? Math.min(10, Math.max(1, Math.trunc(item.maxFiles))) : 5;
       const maxFileSizeMb =
         typeof item.maxFileSizeMb === 'number'
           ? Math.min(25, Math.max(1, Math.trunc(item.maxFileSizeMb)))
@@ -826,7 +934,7 @@ export function validateQuestionAnswer(q: Question, raw: unknown): {
         ? { provided: false, error: 'ファイルをアップロードしてください。' }
         : { provided: false };
     }
-    const maxFiles = q.maxFiles ?? 1;
+    const maxFiles = q.maxFiles ?? 5;
     const maxMb = Math.min(25, Math.max(1, q.maxFileSizeMb ?? 25));
     const maxBytes = maxMb * 1024 * 1024;
     if (files.length > maxFiles) {
@@ -1432,6 +1540,9 @@ export function validateSurveyNotification(raw: unknown): {
   const obj = raw as Record<string, unknown>;
   const enabled = obj.enabled !== false;
   const sendRespondentCopy = Boolean(obj.sendRespondentCopy);
+  const rawFormat = obj.emailFormat;
+  const emailFormat =
+    rawFormat === 'html' || rawFormat === 'plain' ? rawFormat : 'default';
   const parsed = parseRecipientEmailList(obj.recipientEmails);
   if (parsed.invalid.length > 0) {
     return {
@@ -1445,6 +1556,7 @@ export function validateSurveyNotification(raw: unknown): {
       enabled,
       recipientEmails: parsed.emails,
       sendRespondentCopy,
+      emailFormat,
     },
   };
 }

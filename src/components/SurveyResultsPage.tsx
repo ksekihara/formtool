@@ -1,16 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   BarChart2,
   Download,
   ExternalLink,
+  File as FileIcon,
   FileDown,
   FileSpreadsheet,
   FileText,
+  FolderOpen,
+  Image as ImageIcon,
+  Loader2,
   PieChart,
   Search,
   Table2,
+  Trash2,
   TrendingUp,
 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -22,6 +27,7 @@ import {
 } from '../lib/surveyUtils';
 import type {
   ChoiceCount,
+  CollectedFileRecord,
   DailyTrendPoint,
   Question,
   SurveyAnalyticsPayload,
@@ -54,6 +60,64 @@ function formatFileSize(bytes: number): string {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
   return `${Math.max(1, Math.ceil(bytes / 1024))} KB`;
+}
+
+function CollectedFileThumb({
+  file,
+  token,
+}: {
+  file: CollectedFileRecord;
+  token: string | null;
+}) {
+  const isImage = file.mimeType.startsWith('image/');
+  const [thumbUrl, setThumbUrl] = useState('');
+
+  useEffect(() => {
+    if (!isImage || !file.fileUrl) {
+      setThumbUrl('');
+      return;
+    }
+    let active = true;
+    let objectUrl = '';
+    api
+      .fetchUploadedFileBlobUrl(token, `${file.fileUrl}?inline=1`)
+      .then((url) => {
+        if (!active) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        objectUrl = url;
+        setThumbUrl(url);
+      })
+      .catch(() => {
+        if (active) setThumbUrl('');
+      });
+
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [isImage, file.fileUrl, token]);
+
+  if (isImage && thumbUrl) {
+    return (
+      <img
+        src={thumbUrl}
+        alt={file.fileName}
+        className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0 bg-white"
+      />
+    );
+  }
+
+  return (
+    <div className="w-12 h-12 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center shrink-0">
+      {isImage ? (
+        <ImageIcon className="w-5 h-5 text-blue-600" aria-hidden="true" />
+      ) : (
+        <FileIcon className="w-5 h-5 text-slate-600" aria-hidden="true" />
+      )}
+    </div>
+  );
 }
 
 function ResultUploadedFileChip({
@@ -111,10 +175,10 @@ function ResultUploadedFileChip({
           type="button"
           onClick={handleDownload}
           disabled={downloading}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 text-[13px] font-semibold hover:bg-blue-100 cursor-pointer disabled:opacity-60"
+          className="max-w-full min-w-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 text-[13px] font-semibold hover:bg-blue-100 cursor-pointer disabled:opacity-60"
         >
           <FileDown className="w-4 h-4 shrink-0" />
-          <span>{downloading ? '取得中...' : file.name}</span>
+          <span className="truncate min-w-0">{downloading ? '取得中...' : file.name}</span>
         </button>
       );
     }
@@ -123,10 +187,10 @@ function ResultUploadedFileChip({
         <a
           href={previewSrc}
           download={file.name}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 text-[13px] font-semibold hover:bg-blue-100"
+          className="max-w-full min-w-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 text-[13px] font-semibold hover:bg-blue-100"
         >
           <FileDown className="w-4 h-4 shrink-0" />
-          <span>{file.name}</span>
+          <span className="truncate min-w-0">{file.name}</span>
         </a>
       );
     }
@@ -134,16 +198,18 @@ function ResultUploadedFileChip({
   }
 
   return (
-    <div className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-white border border-slate-300">
+    <div className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 max-w-full min-w-0">
       {previewSrc && isImage && (
         <img
           src={previewSrc}
           alt={file.name}
-          className="w-10 h-10 rounded-xl object-cover border border-slate-200"
+          className="w-10 h-10 rounded-xl object-cover border border-slate-200 shrink-0"
         />
       )}
-      <div className="text-sm">
-        <div className="font-semibold text-slate-900">{file.name}</div>
+      <div className="text-sm min-w-0 flex-1">
+        <div className="font-semibold text-slate-900 break-words [overflow-wrap:anywhere]">
+          {file.name}
+        </div>
         <div className="text-[13px] text-slate-700 tabular-nums">{formatFileSize(file.size)}</div>
       </div>
       {fileUrl ? (
@@ -151,7 +217,7 @@ function ResultUploadedFileChip({
           type="button"
           onClick={handleDownload}
           disabled={downloading}
-          className="min-w-[40px] min-h-[40px] flex items-center justify-center text-blue-700 hover:text-blue-800 cursor-pointer disabled:opacity-50"
+          className="min-w-[40px] min-h-[40px] flex items-center justify-center text-blue-700 hover:text-blue-800 cursor-pointer disabled:opacity-50 shrink-0"
           title="ファイルをダウンロード"
         >
           <FileDown className="w-5 h-5" />
@@ -160,7 +226,7 @@ function ResultUploadedFileChip({
         <a
           href={previewSrc}
           download={file.name}
-          className="min-w-[40px] min-h-[40px] flex items-center justify-center text-blue-700 hover:text-blue-800"
+          className="min-w-[40px] min-h-[40px] flex items-center justify-center text-blue-700 hover:text-blue-800 shrink-0"
           title="ファイルをダウンロード"
         >
           <FileDown className="w-5 h-5" />
@@ -294,45 +360,64 @@ function isCategoricalQuestion(q: Question): boolean {
 
 export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResultsPageProps) {
   const [data, setData] = useState<SurveyAnalyticsPayload | null>(null);
+  const [surveyFiles, setSurveyFiles] = useState<CollectedFileRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'summary' | 'crosstab' | 'responses'>('summary');
+  const [tab, setTab] = useState<'summary' | 'crosstab' | 'responses' | 'files'>('summary');
   const [exportingCsv, setExportingCsv] = useState(false);
   const [exportingXlsx, setExportingXlsx] = useState(false);
 
   const [chartModes, setChartModes] = useState<Record<string, 'bar' | 'donut'>>({});
   const [responseQuery, setResponseQuery] = useState('');
+  const [fileQuery, setFileQuery] = useState('');
+  const [downloadingFileId, setDownloadingFileId] = useState<string | null>(null);
+
+  const [selectedResponseIds, setSelectedResponseIds] = useState<Set<string>>(() => new Set());
+  const [deleteResponseTarget, setDeleteResponseTarget] = useState<
+    | { mode: 'single'; responseId: string; submittedAt: string }
+    | { mode: 'bulk'; ids: string[] }
+    | null
+  >(null);
+  const [deletingResponses, setDeletingResponses] = useState(false);
+  const [deleteFileTarget, setDeleteFileTarget] = useState<CollectedFileRecord | null>(null);
+  const [deletingFile, setDeletingFile] = useState(false);
+
   const [crossRowId, setCrossRowId] = useState('');
   const [crossColId, setCrossColId] = useState('');
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    api
-      .getSurveyResponses(token, surveyId)
-      .then((res) => {
-        if (!active) return;
+  const loadAnalyticsAndFiles = useCallback(
+    async (showSkeleton = false) => {
+      if (showSkeleton) setLoading(true);
+      try {
+        const [res, filesRes] = await Promise.all([
+          api.getSurveyResponses(token, surveyId),
+          api.listCollectedFiles(token, surveyId).catch(() => ({ files: [], totalBytes: 0 })),
+        ]);
         setData(res);
+        setSurveyFiles(filesRes.files);
         setError(null);
         const cats = res.survey.questions.filter(isCategoricalQuestion);
-        if (cats.length >= 2) {
-          setCrossRowId(cats[0].id);
-          setCrossColId(cats[1].id);
-        } else if (cats.length === 1) {
-          setCrossRowId(cats[0].id);
-          setCrossColId(cats[0].id);
-        }
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : '集計データの取得に失敗しました。');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [token, surveyId]);
+        setCrossRowId((prev) => {
+          if (prev && cats.some((c) => c.id === prev)) return prev;
+          return cats[0]?.id ?? '';
+        });
+        setCrossColId((prev) => {
+          if (prev && cats.some((c) => c.id === prev)) return prev;
+          return cats[1]?.id ?? cats[0]?.id ?? '';
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '集計データの取得に失敗しました。');
+      } finally {
+        if (showSkeleton) setLoading(false);
+      }
+    },
+    [token, surveyId]
+  );
+
+  useEffect(() => {
+    setSelectedResponseIds(new Set());
+    void loadAnalyticsAndFiles(true);
+  }, [loadAnalyticsAndFiles]);
 
   const handleExportCsv = async () => {
     if (!data) return;
@@ -387,6 +472,96 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
     });
   }, [data, responseQuery]);
 
+  const filteredFiles = useMemo(() => {
+    const q = fileQuery.trim().toLowerCase();
+    if (!q) return surveyFiles;
+    return surveyFiles.filter(
+      (f) => f.fileName.toLowerCase().includes(q) || f.questionLabel.toLowerCase().includes(q)
+    );
+  }, [surveyFiles, fileQuery]);
+
+  const totalFileBytes = useMemo(
+    () => surveyFiles.reduce((sum, f) => sum + f.fileSize, 0),
+    [surveyFiles]
+  );
+
+  const toggleResponseSelection = (id: string) => {
+    setSelectedResponseIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const filteredIds = useMemo(() => filteredResponses.map((r) => r.id), [filteredResponses]);
+  const allFilteredSelected =
+    filteredIds.length > 0 && filteredIds.every((id) => selectedResponseIds.has(id));
+
+  const toggleSelectAllFiltered = () => {
+    setSelectedResponseIds((prev) => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        for (const id of filteredIds) next.delete(id);
+      } else {
+        for (const id of filteredIds) next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const handleConfirmDeleteResponses = async () => {
+    if (!deleteResponseTarget) return;
+    setDeletingResponses(true);
+    try {
+      if (deleteResponseTarget.mode === 'single') {
+        await api.deleteSurveyResponse(token, surveyId, deleteResponseTarget.responseId);
+        setSelectedResponseIds((prev) => {
+          const next = new Set(prev);
+          next.delete(deleteResponseTarget.responseId);
+          return next;
+        });
+      } else {
+        await api.deleteSurveyResponsesBulk(token, surveyId, deleteResponseTarget.ids);
+        setSelectedResponseIds(new Set());
+      }
+      setDeleteResponseTarget(null);
+      await loadAnalyticsAndFiles(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '回答の削除に失敗しました。');
+    } finally {
+      setDeletingResponses(false);
+    }
+  };
+
+  const handleConfirmDeleteFile = async () => {
+    if (!deleteFileTarget) return;
+    setDeletingFile(true);
+    try {
+      await api.deleteCollectedFile(token, deleteFileTarget.surveyId, deleteFileTarget.id);
+      setDeleteFileTarget(null);
+      await loadAnalyticsAndFiles(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'ファイルの削除に失敗しました。');
+    } finally {
+      setDeletingFile(false);
+    }
+  };
+
+  const handleDownloadSurveyFile = async (file: CollectedFileRecord) => {
+    setDownloadingFileId(file.id);
+    try {
+      await api.downloadUploadedFile(token, file.fileUrl, file.fileName);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'ファイルのダウンロードに失敗しました。');
+    } finally {
+      setDownloadingFileId(null);
+    }
+  };
+
   if (loading) {
     return <SurveyResultsSkeleton />;
   }
@@ -402,54 +577,70 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
   }
 
   const { survey, totalResponses, lastSubmittedAt, dailyTrend, questions } = data;
+  const canEditSurvey = survey.myPermissions ? survey.myPermissions.canEdit : true;
+  const canDeleteResults = survey.myPermissions
+    ? Boolean(
+        survey.myPermissions.canDelete ||
+          (survey.myPermissions.canEdit && survey.myPermissions.canViewResults)
+      )
+    : true;
 
   return (
     <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-300/70">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2.5 text-sm text-slate-700">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2.5 text-sm text-slate-700 min-w-0">
             <button
               type="button"
               onClick={() => onNavigate('/admin')}
-              className="min-h-[40px] inline-flex items-center gap-1.5 font-semibold text-slate-800 hover:text-blue-700 cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-1.5 font-semibold text-slate-800 hover:text-blue-700 cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-4 h-4" aria-hidden="true" />
               <span>管理一覧へ戻る</span>
             </button>
-            <span aria-hidden="true" className="text-slate-400">
+            <span aria-hidden="true" className="text-slate-400 shrink-0">
               /
             </span>
-            <span className="font-mono text-[13px] truncate">/s/{survey.slug}</span>
+            <span className="font-notosans text-[13px] truncate min-w-0">
+              /s/{survey.publishedSlug || survey.slug}
+            </span>
           </div>
-          <h1 className="mt-1.5 text-xl sm:text-2xl font-bold text-slate-900 truncate">
+          <h1 className="mt-1.5 text-xl sm:text-2xl font-bold text-slate-900 break-words [overflow-wrap:anywhere]">
             {survey.title}
           </h1>
+          {survey.hasUnpublishedChanges && (
+            <p className="mt-1.5 text-xs font-semibold text-amber-800">
+              編集画面に未公開の下書き変更があります（現在は公開中のフォームの集計を表示しています）
+            </p>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 shrink-0 w-full sm:w-auto">
           <button
             type="button"
-            onClick={() => onNavigate(`/s/${survey.slug}`)}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap"
+            onClick={() => onNavigate(`/s/${survey.publishedSlug || survey.slug}`)}
+            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 text-xs sm:text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap"
           >
-            <ExternalLink className="w-4 h-4" aria-hidden="true" />
+            <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>フォームを開く</span>
           </button>
-          <button
-            type="button"
-            onClick={() => onNavigate(`/admin/surveys/${survey.id}/edit`)}
-            className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap"
-          >
-            質問を編集
-          </button>
+          {canEditSurvey && (
+            <button
+              type="button"
+              onClick={() => onNavigate(`/admin/surveys/${survey.id}/edit`)}
+              className="min-h-[44px] px-3 sm:px-4 text-xs sm:text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap"
+            >
+              質問を編集
+            </button>
+          )}
           <motion.button
             type="button"
             whileTap={{ scale: 0.97 }}
             onClick={handleExportCsv}
             disabled={exportingCsv || totalResponses === 0}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 text-xs sm:text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Download className="w-4 h-4" aria-hidden="true" />
+            <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{exportingCsv ? '出力中...' : 'CSV保存'}</span>
           </motion.button>
           <motion.button
@@ -457,10 +648,10 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
             whileTap={{ scale: 0.97 }}
             onClick={handleExportXlsx}
             disabled={exportingXlsx || totalResponses === 0}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-bold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shadow-sm"
+            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 text-xs sm:text-sm font-bold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shadow-sm"
           >
-            <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
-            <span>{exportingXlsx ? '作成中...' : 'Excel (.xlsx) を保存'}</span>
+            <FileSpreadsheet className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{exportingXlsx ? '作成中...' : 'Excel (.xlsx)'}</span>
           </motion.button>
         </div>
       </div>
@@ -519,14 +710,15 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
 
       {totalResponses > 0 && <DailyTrendChart points={dailyTrend} />}
 
-      {/* Segmented tab control */}
+      {/* Segmented tab control (2x2 clean grid on mobile, inline on sm+) */}
       <div className="mt-7 flex flex-wrap items-center justify-between gap-4">
-        <div className="glass-segmented inline-flex items-center gap-1 p-1 rounded-xl">
+        <div className="glass-segmented grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 rounded-xl w-full sm:w-auto">
           {(
             [
               { key: 'summary', label: '質問別の集計', icon: BarChart2 },
               { key: 'crosstab', label: 'クロス集計', icon: Table2 },
               { key: 'responses', label: `回答一覧（${totalResponses}件）`, icon: FileText },
+              { key: 'files', label: `ファイル（${surveyFiles.length}件）`, icon: FolderOpen },
             ] as const
           ).map(({ key, label, icon: Icon }) => {
             const active = tab === key;
@@ -535,7 +727,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                 key={key}
                 type="button"
                 onClick={() => setTab(key)}
-                className={`relative min-h-[42px] px-4 inline-flex items-center gap-1.5 text-sm font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                className={`relative min-h-[44px] sm:min-h-[42px] px-3 sm:px-4 inline-flex items-center justify-center sm:justify-start gap-1.5 text-xs sm:text-sm font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                   active ? 'text-slate-900' : 'text-slate-700 hover:text-slate-900'
                 }`}
               >
@@ -547,19 +739,23 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                   />
                 )}
                 <Icon className="w-4 h-4 relative z-10 shrink-0" aria-hidden="true" />
-                <span className="relative z-10 tabular-nums">{label}</span>
+                <span className="relative z-10 tabular-nums truncate">{label}</span>
               </button>
             );
           })}
         </div>
       </div>
 
-      {totalResponses === 0 ? (
-        <section className="mt-6 glass-card rounded-2xl p-12 text-center space-y-2">
+      {totalResponses === 0 && tab !== 'files' ? (
+        <section className="mt-6 glass-card rounded-2xl p-8 sm:p-12 text-center space-y-2">
           <FileSpreadsheet className="w-9 h-9 text-slate-600 mx-auto" aria-hidden="true" />
           <h2 className="text-lg font-bold text-slate-900 pt-1">まだ回答が届いていません</h2>
-          <p className="text-sm text-slate-700">
-            パーマリンク <code className="font-mono text-slate-900">/s/{survey.slug}</code> を回答者に共有してください。
+          <p className="text-sm text-slate-700 break-words [overflow-wrap:anywhere]">
+            パーマリンク{' '}
+            <code className="font-notosans text-slate-900">
+              /s/{survey.publishedSlug || survey.slug}
+            </code>{' '}
+            を回答者に共有してください。
           </p>
         </section>
       ) : (
@@ -588,11 +784,11 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                     className="glass-card rounded-2xl p-5 sm:p-6"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <span className="text-[13px] font-bold text-blue-700">
                           質問 {idx + 1} · {QUESTION_TYPE_LABELS[q.type]}
                         </span>
-                        <h2 className="text-base sm:text-lg font-bold text-slate-900 mt-1">
+                        <h2 className="text-base sm:text-lg font-bold text-slate-900 mt-1 break-words [overflow-wrap:anywhere]">
                           {q.label}
                         </h2>
                       </div>
@@ -646,8 +842,8 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                             <div className="space-y-3.5">
                               {q.choiceCounts.map((item, cIdx) => (
                                 <div key={item.label} className="space-y-1.5">
-                                  <div className="flex items-center justify-between text-sm gap-3">
-                                    <span className="font-semibold text-slate-900">
+                                  <div className="flex items-start justify-between text-sm gap-3">
+                                    <span className="font-semibold text-slate-900 min-w-0 break-words [overflow-wrap:anywhere]">
                                       {item.label}
                                     </span>
                                     <span className="font-bold text-slate-800 tabular-nums shrink-0">
@@ -1042,88 +1238,112 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
               transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
               className="mt-6 space-y-4"
             >
-              <div className="relative max-w-md">
-                <Search
-                  className="w-4 h-4 text-slate-600 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  type="search"
-                  value={responseQuery}
-                  onChange={(e) => setResponseQuery(e.target.value)}
-                  placeholder="回答内容や送信日時で絞り込み..."
-                  className="glass-input w-full h-12 pl-10 pr-4 rounded-xl text-sm text-slate-900 placeholder:text-slate-600"
-                />
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="relative flex-1 max-w-md">
+                  <Search
+                    className="w-4 h-4 text-slate-600 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={responseQuery}
+                    onChange={(e) => setResponseQuery(e.target.value)}
+                    placeholder="回答内容や送信日時で絞り込み..."
+                    className="glass-input w-full h-12 pl-10 pr-4 rounded-xl text-sm text-slate-900 placeholder:text-slate-600"
+                  />
+                </div>
+
+                {canDeleteResults && filteredResponses.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={toggleSelectAllFiltered}
+                      className="md:hidden min-h-[40px] px-3 text-xs font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
+                    >
+                      {allFilteredSelected ? 'すべて解除' : '表示中をすべて選択'}
+                    </button>
+                    {selectedResponseIds.size > 0 && (
+                      <>
+                        <span className="text-xs font-bold text-slate-700 tabular-nums px-1">
+                          {selectedResponseIds.size} 件選択中
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteResponseTarget({
+                              mode: 'bulk',
+                              ids: Array.from(selectedResponseIds),
+                            })
+                          }
+                          className="min-h-[40px] px-3.5 inline-flex items-center gap-1.5 text-xs font-bold text-white bg-red-600 rounded-xl hover:bg-red-700 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>選択した回答を削除</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedResponseIds(new Set())}
+                          className="min-h-[40px] px-3 text-xs font-semibold text-slate-700 glass-subcard rounded-xl hover:bg-white cursor-pointer"
+                        >
+                          選択解除
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Mobile cards */}
               <div className="space-y-4 md:hidden">
-                {filteredResponses.map((res) => (
-                  <div key={res.id} className="glass-card rounded-2xl p-5 space-y-3">
-                    <div className="text-[13px] font-bold text-slate-700 tabular-nums pb-2 border-b border-slate-200">
-                      送信日時: {formatJaDateTime(res.submittedAt)}
-                    </div>
-                    <div className="space-y-3">
-                      {survey.questions.map((q, idx) => {
-                        const cType = toCanonicalType(q.type);
-                        const val = res.answers[q.id];
-                        const formatted = formatAnswerDisplay(q, val) || '—';
-                        return (
-                          <div key={q.id}>
-                            <div className="text-[13px] font-semibold text-slate-700">
-                              質問 {idx + 1}. {q.label}
-                            </div>
-                            {cType === 'file_upload' && Array.isArray(val) ? (
-                              <div className="mt-1.5 flex flex-wrap gap-2">
-                                {(val as UploadedFileItem[]).map((f, fIdx) => (
-                                  <ResultUploadedFileChip
-                                    key={fIdx}
-                                    file={f}
-                                    token={token}
-                                    compact
-                                  />
-                                ))}
-                              </div>
-                            ) : (
-                              <div className="mt-1 text-[15px] text-slate-900 font-semibold">
-                                {formatted}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Desktop table */}
-              <div className="hidden md:block glass-card rounded-2xl overflow-x-auto">
-                <table className="w-full text-left border-collapse text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-300 bg-white/60 text-slate-800">
-                      <th className="py-4 px-5 font-bold whitespace-nowrap">送信日時</th>
-                      {survey.questions.map((q, idx) => (
-                        <th key={q.id} className="py-4 px-4 font-bold min-w-[180px]">
-                          質問 {idx + 1}. {q.label}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {filteredResponses.map((res) => (
-                      <tr key={res.id} className="hover:bg-white/75 transition-colors">
-                        <td className="py-4 px-5 font-medium text-slate-800 tabular-nums whitespace-nowrap align-top">
-                          {formatJaDateTime(res.submittedAt)}
-                        </td>
-                        {survey.questions.map((q) => {
+                {filteredResponses.map((res) => {
+                  const selected = selectedResponseIds.has(res.id);
+                  return (
+                    <div key={res.id} className="glass-card rounded-2xl p-5 space-y-3">
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {canDeleteResults && (
+                            <input
+                              type="checkbox"
+                              aria-label={`${formatJaDateTime(res.submittedAt)} の回答を選択`}
+                              checked={selected}
+                              onChange={() => toggleResponseSelection(res.id)}
+                              className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
+                            />
+                          )}
+                          <span className="text-[13px] font-bold text-slate-700 tabular-nums truncate">
+                            送信日時: {formatJaDateTime(res.submittedAt)}
+                          </span>
+                        </div>
+                        {canDeleteResults && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeleteResponseTarget({
+                                mode: 'single',
+                                responseId: res.id,
+                                submittedAt: res.submittedAt,
+                              })
+                            }
+                            aria-label="この回答を削除"
+                            title="この回答を削除"
+                            className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-slate-600 hover:text-red-700 hover:bg-red-50 cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                      <div className="space-y-3 min-w-0">
+                        {survey.questions.map((q, idx) => {
                           const cType = toCanonicalType(q.type);
                           const val = res.answers[q.id];
                           const formatted = formatAnswerDisplay(q, val) || '—';
                           return (
-                            <td key={q.id} className="py-4 px-4 text-slate-900 align-top">
+                            <div key={q.id} className="min-w-0">
+                              <div className="text-[13px] font-semibold text-slate-700 break-words [overflow-wrap:anywhere]">
+                                質問 {idx + 1}. {q.label}
+                              </div>
                               {cType === 'file_upload' && Array.isArray(val) ? (
-                                <div className="flex flex-wrap gap-2">
+                                <div className="mt-1.5 flex flex-wrap gap-2 min-w-0">
                                   {(val as UploadedFileItem[]).map((f, fIdx) => (
                                     <ResultUploadedFileChip
                                       key={fIdx}
@@ -1134,20 +1354,329 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                   ))}
                                 </div>
                               ) : (
-                                formatted
+                                <div className="mt-1 text-[15px] text-slate-900 font-semibold break-words [overflow-wrap:anywhere]">
+                                  {formatted}
+                                </div>
                               )}
-                            </td>
+                            </div>
                           );
                         })}
-                      </tr>
-                    ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop table */}
+              <div className="hidden md:block glass-card rounded-2xl overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-300 bg-white/60 text-slate-800">
+                      {canDeleteResults && (
+                        <th className="py-4 pl-5 pr-2 w-10">
+                          <input
+                            type="checkbox"
+                            aria-label="表示中の回答をすべて選択"
+                            checked={allFilteredSelected}
+                            onChange={toggleSelectAllFiltered}
+                            className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                          />
+                        </th>
+                      )}
+                      <th className="py-4 px-5 font-bold whitespace-nowrap">送信日時</th>
+                      {survey.questions.map((q, idx) => (
+                        <th key={q.id} className="py-4 px-4 font-bold min-w-[180px]">
+                          質問 {idx + 1}. {q.label}
+                        </th>
+                      ))}
+                      {canDeleteResults && (
+                        <th className="py-4 px-4 font-bold text-right whitespace-nowrap">操作</th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {filteredResponses.map((res) => {
+                      const selected = selectedResponseIds.has(res.id);
+                      return (
+                        <tr
+                          key={res.id}
+                          className={`transition-colors ${
+                            selected ? 'bg-blue-50/60' : 'hover:bg-white/75'
+                          }`}
+                        >
+                          {canDeleteResults && (
+                            <td className="py-4 pl-5 pr-2 align-top">
+                              <input
+                                type="checkbox"
+                                aria-label={`${formatJaDateTime(res.submittedAt)} の回答を選択`}
+                                checked={selected}
+                                onChange={() => toggleResponseSelection(res.id)}
+                                className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer mt-0.5"
+                              />
+                            </td>
+                          )}
+                          <td className="py-4 px-5 font-medium text-slate-800 tabular-nums whitespace-nowrap align-top">
+                            {formatJaDateTime(res.submittedAt)}
+                          </td>
+                          {survey.questions.map((q) => {
+                            const cType = toCanonicalType(q.type);
+                            const val = res.answers[q.id];
+                            const formatted = formatAnswerDisplay(q, val) || '—';
+                            return (
+                              <td key={q.id} className="py-4 px-4 text-slate-900 align-top">
+                                {cType === 'file_upload' && Array.isArray(val) ? (
+                                  <div className="flex flex-wrap gap-2">
+                                    {(val as UploadedFileItem[]).map((f, fIdx) => (
+                                      <ResultUploadedFileChip
+                                        key={fIdx}
+                                        file={f}
+                                        token={token}
+                                        compact
+                                      />
+                                    ))}
+                                  </div>
+                                ) : (
+                                  formatted
+                                )}
+                              </td>
+                            );
+                          })}
+                          {canDeleteResults && (
+                            <td className="py-4 px-4 text-right align-top whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeleteResponseTarget({
+                                    mode: 'single',
+                                    responseId: res.id,
+                                    submittedAt: res.submittedAt,
+                                  })
+                                }
+                                title="この回答を削除"
+                                aria-label={`${formatJaDateTime(res.submittedAt)} の回答を削除`}
+                                className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-slate-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             </motion.section>
           )}
+
+          {tab === 'files' && (
+            <motion.section
+              key="tab-files"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
+              className="mt-6 space-y-4"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="relative flex-1 max-w-md">
+                  <Search
+                    className="w-4 h-4 text-slate-600 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={fileQuery}
+                    onChange={(e) => setFileQuery(e.target.value)}
+                    placeholder="ファイル名・質問名で絞り込み..."
+                    className="glass-input w-full h-12 pl-10 pr-4 rounded-xl text-sm text-slate-900 placeholder:text-slate-600"
+                  />
+                </div>
+                <span className="text-sm font-semibold text-slate-700 tabular-nums">
+                  全 {surveyFiles.length} 件 · 合計 {formatFileSize(totalFileBytes)}
+                </span>
+              </div>
+
+              {filteredFiles.length === 0 ? (
+                <div className="glass-card rounded-2xl p-10 text-center space-y-2">
+                  <FolderOpen className="w-9 h-9 text-slate-500 mx-auto" aria-hidden="true" />
+                  <p className="text-base font-bold text-slate-900">
+                    {surveyFiles.length === 0
+                      ? 'このアンケートに添付されたファイルはまだありません'
+                      : '条件に一致するファイルが見つかりません'}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredFiles.map((file) => (
+                    <div
+                      key={file.id}
+                      className="glass-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <CollectedFileThumb file={file} token={token} />
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm sm:text-base font-bold text-slate-900 break-all">
+                              {file.fileName}
+                            </span>
+                            <span className="text-xs font-semibold text-slate-600 tabular-nums shrink-0">
+                              {formatFileSize(file.fileSize)}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
+                            <span>{file.questionLabel}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">
+                              {formatJaDateTime(file.submittedAt ?? file.createdAt)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadSurveyFile(file)}
+                          disabled={downloadingFileId === file.id}
+                          className="min-h-[40px] px-3.5 inline-flex items-center gap-1.5 rounded-xl bg-blue-50 text-blue-800 text-xs sm:text-sm font-bold hover:bg-blue-100 cursor-pointer disabled:opacity-50"
+                        >
+                          {downloadingFileId === file.id ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <FileDown className="w-4 h-4" />
+                          )}
+                          <span>ダウンロード</span>
+                        </button>
+                        {file.canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => setDeleteFileTarget(file)}
+                            aria-label={`${file.fileName} を削除`}
+                            title="ファイルを削除"
+                            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl text-slate-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </motion.section>
+          )}
         </AnimatePresence>
       )}
+
+      {/* Delete Response Confirmation Modal */}
+      <AnimatePresence>
+        {deleteResponseTarget && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-response-modal-title"
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 36, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 28, scale: 0.98 }}
+              transition={{ duration: 0.25, ease: EASE_OUT_EXPO }}
+              className="glass-card rounded-t-2xl sm:rounded-2xl max-w-md w-full p-6 space-y-4"
+            >
+              <h2
+                id="delete-response-modal-title"
+                className="text-lg font-bold text-slate-900"
+              >
+                {deleteResponseTarget.mode === 'single'
+                  ? 'この回答を削除しますか？'
+                  : `選択した ${deleteResponseTarget.ids.length} 件の回答を削除しますか？`}
+              </h2>
+              <p className="text-sm text-slate-700 leading-relaxed">
+                {deleteResponseTarget.mode === 'single'
+                  ? `${formatJaDateTime(deleteResponseTarget.submittedAt)} の回答データおよび紐づく添付ファイルを完全に削除します。この操作は取り消せません。`
+                  : '選択した回答データおよび紐づく添付ファイルを完全に削除します。この操作は取り消せません。'}
+              </p>
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteResponseTarget(null)}
+                  disabled={deletingResponses}
+                  className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer disabled:opacity-50"
+                >
+                  キャンセル
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleConfirmDeleteResponses()}
+                  disabled={deletingResponses}
+                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-red-600 rounded-xl hover:bg-red-700 cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5"
+                >
+                  {deletingResponses && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>{deletingResponses ? '削除中...' : '完全に削除する'}</span>
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Delete File Confirmation Modal */}
+      <AnimatePresence>
+        {deleteFileTarget && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-survey-file-modal-title"
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 36, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 28, scale: 0.98 }}
+              transition={{ duration: 0.25, ease: EASE_OUT_EXPO }}
+              className="glass-card rounded-t-2xl sm:rounded-2xl max-w-md w-full p-6 space-y-4"
+            >
+              <h2
+                id="delete-survey-file-modal-title"
+                className="text-lg font-bold text-slate-900"
+              >
+                ファイルを削除しますか？
+              </h2>
+              <p className="text-sm text-slate-700 leading-relaxed">
+                「<span className="font-semibold text-slate-900 break-all">{deleteFileTarget.fileName}</span>
+                」を完全に削除し、該当回答からのファイル参照も解除します。この操作は取り消せません。
+              </p>
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteFileTarget(null)}
+                  disabled={deletingFile}
+                  className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer disabled:opacity-50"
+                >
+                  キャンセル
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleConfirmDeleteFile()}
+                  disabled={deletingFile}
+                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-red-600 rounded-xl hover:bg-red-700 cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5"
+                >
+                  {deletingFile && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>{deletingFile ? '削除中...' : '完全に削除する'}</span>
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </main>
   );
 }

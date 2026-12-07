@@ -11,6 +11,7 @@ import {
 } from '../src/lib/surveyUtils.js';
 import type {
   CollaboratorPresence,
+  PublishedSurveySnapshot,
   Question,
   Survey,
   SurveyNotificationConfig,
@@ -102,11 +103,11 @@ async function loadRoomSnapshotFromDb(
     [surveyId]
   );
   if (!row) return null;
-  const { sections, questions, notification } = deserializeSurveyPayload(row.questions_json);
+  const { sections, questions, notification, draftSlug } = deserializeSurveyPayload(row.questions_json);
   return {
     title: row.title,
     description: row.description ?? '',
-    slug: row.slug,
+    slug: draftSlug || row.slug,
     status: row.status,
     closesAt: row.closes_at ?? null,
     sections,
@@ -184,15 +185,67 @@ function scheduleRoomDbPersist(room: CollabRoom) {
         const notifCheck = validateSurveyNotification(snap.notification);
         if (!notifCheck.valid) return;
 
+        const existingRow = await db.queryOne<{
+          slug: string;
+          title: string;
+          description: string;
+          questions_json: string;
+          status: SurveyStatus;
+          closes_at: string | null;
+          updated_at: string;
+        }>(
+          'SELECT slug, title, description, questions_json, status, closes_at, updated_at FROM surveys WHERE id = ?',
+          [room.surveyId]
+        );
+        if (!existingRow) return;
+
+        const existingPayload = deserializeSurveyPayload(existingRow.questions_json);
+        let preservedPublishedSnapshot: PublishedSurveySnapshot | null | undefined =
+          existingPayload.publishedSnapshot;
+        if (preservedPublishedSnapshot === undefined) {
+          preservedPublishedSnapshot = {
+            slug: existingRow.slug,
+            title: existingRow.title,
+            description: existingRow.description ?? '',
+            sections: existingPayload.sections,
+            questions: existingPayload.questions,
+            notification: existingPayload.notification,
+            status: existingRow.status,
+            closesAt: existingRow.closes_at ?? null,
+            publishedAt: existingRow.updated_at,
+          };
+        }
+
+        let targetLiveSlug = existingRow.slug;
+        let nextDraftSlug: string | undefined;
+        if (preservedPublishedSnapshot === null) {
+          if (slugFmt.normalized !== existingRow.slug) {
+            const dup = await db.queryOne<{ id: string }>(
+              'SELECT id FROM surveys WHERE slug = ? AND id != ?',
+              [slugFmt.normalized, room.surveyId]
+            );
+            if (!dup) targetLiveSlug = slugFmt.normalized;
+          }
+        } else {
+          nextDraftSlug = slugFmt.normalized !== existingRow.slug ? slugFmt.normalized : undefined;
+        }
+
         const now = new Date().toISOString();
         await db.execute(
           `UPDATE surveys
-           SET title = ?, description = ?, questions_json = ?, status = ?, closes_at = ?, updated_at = ?
+           SET slug = ?, title = ?, description = ?, questions_json = ?, status = ?, closes_at = ?, updated_at = ?
            WHERE id = ?`,
           [
+            targetLiveSlug,
             trimmedTitle,
             snap.description.trim(),
-            serializeSurveyPayload(qCheck.sanitized, sections, notifCheck.notification),
+            serializeSurveyPayload(
+              qCheck.sanitized,
+              sections,
+              notifCheck.notification,
+              preservedPublishedSnapshot,
+              nextDraftSlug
+            ),
             snap.status,
             snap.closesAt,
             now,

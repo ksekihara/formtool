@@ -256,7 +256,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     const fileArray = Array.from(filesInput);
     if (fileArray.length === 0) return;
 
-    const maxFiles = q.maxFiles ?? 1;
+    const maxFiles = q.maxFiles ?? 5;
     const maxMb = Math.min(25, Math.max(1, q.maxFileSizeMb ?? 25));
     const maxBytes = maxMb * 1024 * 1024;
     const existing = Array.isArray(answers[q.id]) ? (answers[q.id] as UploadedFileItem[]) : [];
@@ -265,7 +265,8 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
     clearError(q.id);
 
-    for (const file of fileArray) {
+    for (let i = 0; i < fileArray.length; i++) {
+      const file = fileArray[i];
       if (nextFiles.length >= maxFiles) {
         errorMsg = `最大 ${maxFiles} ファイルまでアップロードできます。`;
         break;
@@ -274,15 +275,17 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
         errorMsg = `「${file.name}」が上限サイズ（${maxMb}MB）を超えています。`;
         continue;
       }
+      const displayLabel =
+        fileArray.length > 1 ? `(${i + 1}/${fileArray.length}) ${file.name}` : file.name;
       try {
         setUploadingByQuestion((prev) => ({
           ...prev,
-          [q.id]: { fileName: file.name, progress: 0 },
+          [q.id]: { fileName: displayLabel, progress: 0 },
         }));
         const uploaded = await api.uploadSurveyFile(slug, q.id, file, (progress) => {
           setUploadingByQuestion((prev) => ({
             ...prev,
-            [q.id]: { fileName: file.name, progress },
+            [q.id]: { fileName: displayLabel, progress },
           }));
         });
         if (uploaded.id && file.type.startsWith('image/')) {
@@ -495,9 +498,13 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center mx-auto">
             {icon}
           </div>
-          <h1 className="text-xl font-bold text-slate-900">{data.survey.title}</h1>
+          <h1 className="text-xl font-bold text-slate-900 break-words [overflow-wrap:anywhere]">
+            {data.survey.title}
+          </h1>
           <p className="text-base font-bold text-slate-900 pt-2">{statusHeading}</p>
-          <p className="text-[15px] text-slate-700 leading-relaxed">{statusMessage}</p>
+          <p className="text-[15px] text-slate-700 leading-relaxed break-words [overflow-wrap:anywhere]">
+            {statusMessage}
+          </p>
         </motion.div>
       </main>
     );
@@ -530,17 +537,19 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             </svg>
           </motion.div>
           <h1 className="mt-5 text-2xl font-bold text-slate-900">回答を送信しました</h1>
-          <p className="mt-2 text-[15px] text-slate-700 leading-relaxed">
+          <p className="mt-2 text-[15px] text-slate-700 leading-relaxed break-words [overflow-wrap:anywhere]">
             「{data.survey.title}」へのご協力ありがとうございました。このままブラウザを閉じて問題ありません。
           </p>
           {submittedInfo.copyRequested && submittedInfo.copyEmail && (
-            <p className="mt-3 text-sm font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5">
-              回答内容のコピーを {submittedInfo.copyEmail} 宛に送信しました。
+            <p className="mt-3 text-sm font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 break-all">
+              回答内容のコピーを <span className="font-notosans">{submittedInfo.copyEmail}</span> 宛に送信しました。
             </p>
           )}
           <div className="mt-6 pt-5 border-t border-slate-200 text-sm text-slate-700 tabular-nums space-y-1.5">
             <div>受付日時: {formatJaDateTime(submittedInfo.submittedAt)}</div>
-            <div className="text-[13px] font-mono text-slate-600">受付番号: {submittedInfo.id}</div>
+            <div className="text-[13px] font-notosans text-slate-600 break-all">
+              受付番号: {submittedInfo.id}
+            </div>
           </div>
         </motion.div>
       </main>
@@ -549,10 +558,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
   const hasActiveUploads = Object.keys(uploadingByQuestion).length > 0;
   const { survey } = data;
-  const totalQuestions = survey.questions.length;
 
   return (
-    <main className="max-w-3xl mx-auto px-4 sm:px-6 pt-5 pb-32 sm:py-10">
+    <main className="max-w-3xl mx-auto px-4 sm:px-6 py-5 sm:py-10">
       <motion.div
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
@@ -574,26 +582,30 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             </div>
           )}
 
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance] break-words [overflow-wrap:anywhere]">
             {survey.title}
           </h1>
           {survey.description && (
-            <p className="mt-3 text-[15px] sm:text-base text-slate-700 leading-relaxed whitespace-pre-line">
+            <p className="mt-3 text-[15px] sm:text-base text-slate-700 leading-relaxed whitespace-pre-line break-words [overflow-wrap:anywhere]">
               {survey.description}
             </p>
           )}
 
           {sections.length > 1 && currentSection && (
             <div className="mt-4 pt-4 border-t border-slate-200">
-              <div className="text-base font-bold text-slate-900">{currentSection.title}</div>
+              <div className="text-base font-bold text-slate-900 break-words [overflow-wrap:anywhere]">
+                {currentSection.title}
+              </div>
               {currentSection.description && (
-                <p className="mt-1 text-sm text-slate-700">{currentSection.description}</p>
+                <p className="mt-1 text-sm text-slate-700 break-words [overflow-wrap:anywhere]">
+                  {currentSection.description}
+                </p>
               )}
             </div>
           )}
         </header>
 
-        {totalQuestions === 0 ? (
+        {survey.questions.length === 0 ? (
           <div className="mt-6 rounded-xl border border-slate-200 bg-white/85 p-6 text-center space-y-2">
             <p className="text-base font-bold text-slate-900">このアンケートにはまだ設問がありません</p>
             <p className="text-sm text-slate-700">設問が登録されるまでしばらくお待ちください。</p>
@@ -634,7 +646,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                       delay: Math.min(index * 0.03, 0.18),
                       ease: EASE_OUT_EXPO,
                     }}
-                    className={`glass-subcard rounded-xl p-5 sm:p-6 space-y-3.5 transition-colors ${
+                    className={`glass-subcard min-w-0 rounded-xl p-5 sm:p-6 space-y-3.5 transition-colors ${
                       error
                         ? 'border-red-500 ring-2 ring-red-200 bg-red-50/30'
                         : isDone
@@ -642,10 +654,10 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           : ''
                     }`}
                   >
-                    <legend className="w-full flex items-start justify-between gap-3 pt-0.5">
-                      <span className="flex items-baseline gap-2.5 text-base sm:text-lg font-bold text-slate-900 leading-snug">
+                    <legend className="w-full flex flex-wrap items-start justify-between gap-2 sm:gap-3 pt-0.5 min-w-0">
+                      <span className="flex-1 min-w-0 flex items-baseline gap-2.5 text-base sm:text-lg font-bold text-slate-900 leading-snug">
                         <span className="tabular-nums shrink-0">{index + 1}</span>
-                        <span>
+                        <span className="min-w-0 break-words [overflow-wrap:anywhere]">
                           {q.label}
                           {q.required ? (
                             <span className="ml-1 text-red-600 font-bold">（必須）</span>
@@ -663,7 +675,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                     </legend>
 
                     {q.description && (
-                      <p className="text-sm text-slate-700 leading-relaxed">{q.description}</p>
+                      <p className="text-sm text-slate-700 leading-relaxed break-words [overflow-wrap:anywhere]">
+                        {q.description}
+                      </p>
                     )}
 
                     {/* 0a. Full Name */}
@@ -785,7 +799,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                   : 'border-slate-200 bg-white text-slate-800 hover:border-blue-300 hover:bg-slate-50/80 shadow-2xs'
                               }`}
                             >
-                              <div className="flex items-center gap-3.5 min-w-0">
+                              <div className="flex items-center gap-3.5 min-w-0 flex-1">
                                 <input
                                   type="radio"
                                   name={q.id}
@@ -804,7 +818,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                 >
                                   {checked && <span className="w-2 h-2 rounded-full bg-white" />}
                                 </span>
-                                <span className="leading-snug">{opt}</span>
+                                <span className="leading-snug min-w-0 break-words [overflow-wrap:anywhere]">
+                                  {opt}
+                                </span>
                               </div>
                               {checked && (
                                 <Check className="w-4 h-4 text-blue-600 shrink-0" aria-hidden="true" />
@@ -903,7 +919,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                     : 'border-slate-200 bg-white text-slate-800 hover:border-blue-300 hover:bg-slate-50/80 shadow-2xs'
                                 }`}
                               >
-                                <div className="flex items-center gap-3.5 min-w-0">
+                                <div className="flex items-center gap-3.5 min-w-0 flex-1">
                                   <input
                                     type="checkbox"
                                     value={opt}
@@ -921,7 +937,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                   >
                                     {checked && <Check className="w-3.5 h-3.5 stroke-[2.8]" />}
                                   </span>
-                                  <span className="leading-snug">{opt}</span>
+                                  <span className="leading-snug min-w-0 break-words [overflow-wrap:anywhere]">
+                                    {opt}
+                                  </span>
                                 </div>
                               </motion.label>
                             );
@@ -975,11 +993,11 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                     {cType === 'dropdown' && (() => {
                       const currentVal = typeof answers[q.id] === 'string' ? (answers[q.id] as string) : '';
                       return (
-                        <div className="pt-1 relative">
+                        <div className="pt-1 relative min-w-0">
                           <select
                             value={currentVal}
                             onChange={(e) => setAnswer(q.id, e.target.value)}
-                            className={`glass-input appearance-none w-full h-12 pl-4 pr-11 rounded-xl text-[15px] font-medium cursor-pointer transition-colors ${
+                            className={`glass-input appearance-none w-full min-w-0 max-w-full h-12 pl-4 pr-11 rounded-xl text-[15px] font-medium truncate cursor-pointer transition-colors ${
                               currentVal
                                 ? 'border-blue-500 ring-2 ring-blue-100 bg-blue-50/30 text-slate-900 font-semibold'
                                 : 'text-slate-700'
@@ -1120,7 +1138,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                 key={rowLabel}
                                 className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 shadow-2xs"
                               >
-                                <div className="text-sm font-bold text-slate-900">{rowLabel}</div>
+                                <div className="text-sm font-bold text-slate-900 break-words [overflow-wrap:anywhere]">
+                                  {rowLabel}
+                                </div>
                                 <div className="grid grid-cols-1 gap-2">
                                   {cols.map((colLabel) => {
                                     const selected = gridVal[rowLabel] === colLabel;
@@ -1129,7 +1149,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                         key={colLabel}
                                         type="button"
                                         onClick={() => setChoiceGridCell(q, rowLabel, colLabel)}
-                                        className={`min-h-[44px] px-3.5 rounded-xl border text-sm font-semibold inline-flex items-center gap-2.5 transition-colors cursor-pointer ${
+                                        className={`min-h-[44px] w-full px-3.5 py-2 rounded-xl border text-sm font-semibold inline-flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
                                           selected
                                             ? 'border-blue-600 bg-blue-50 text-blue-900 ring-1 ring-blue-200'
                                             : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
@@ -1145,7 +1165,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                         >
                                           {selected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
                                         </span>
-                                        <span>{colLabel}</span>
+                                        <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
+                                          {colLabel}
+                                        </span>
                                       </button>
                                     );
                                   })}
@@ -1243,7 +1265,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                   key={rowLabel}
                                   className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 shadow-2xs"
                                 >
-                                  <div className="text-sm font-bold text-slate-900">{rowLabel}</div>
+                                  <div className="text-sm font-bold text-slate-900 break-words [overflow-wrap:anywhere]">
+                                    {rowLabel}
+                                  </div>
                                   <div className="grid grid-cols-1 gap-2">
                                     {cols.map((colLabel) => {
                                       const selected = rowCols.includes(colLabel);
@@ -1252,7 +1276,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                           key={colLabel}
                                           type="button"
                                           onClick={() => toggleCheckboxGridCell(q.id, rowLabel, colLabel)}
-                                          className={`min-h-[44px] px-3.5 rounded-xl border text-sm font-semibold inline-flex items-center gap-2.5 transition-colors cursor-pointer ${
+                                          className={`min-h-[44px] w-full px-3.5 py-2 rounded-xl border text-sm font-semibold inline-flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
                                             selected
                                               ? 'border-blue-600 bg-blue-50 text-blue-900 ring-1 ring-blue-200'
                                               : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
@@ -1268,7 +1292,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                           >
                                             {selected && <Check className="w-3 h-3 stroke-[2.8]" />}
                                           </span>
-                                          <span>{colLabel}</span>
+                                          <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
+                                            {colLabel}
+                                          </span>
                                         </button>
                                       );
                                     })}
@@ -1399,28 +1425,38 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                       </div>
                     )}
 
-                    {/* 12. File Upload (Up to 25MB via chunked upload) */}
+                    {/* 12. File Upload (Multiple files up to 25MB each via chunked upload) */}
                     {cType === 'file_upload' && (() => {
                       const files = Array.isArray(answers[q.id])
                         ? (answers[q.id] as UploadedFileItem[])
                         : [];
-                      const maxFiles = q.maxFiles ?? 1;
+                      const maxFiles = q.maxFiles ?? 5;
                       const maxMb = Math.min(25, Math.max(1, q.maxFileSizeMb ?? 25));
                       const isDragOver = dragOverQuestionId === q.id;
                       const uploadStatus = uploadingByQuestion[q.id];
+                      const reachedLimit = files.length >= maxFiles;
                       return (
-                        <div className="pt-1 space-y-3">
+                        <div className="pt-1 space-y-3 min-w-0">
                           <label
                             onDragOver={(e) => {
                               e.preventDefault();
-                              setDragOverQuestionId(q.id);
+                              if (!reachedLimit) setDragOverQuestionId(q.id);
                             }}
                             onDragLeave={() => setDragOverQuestionId(null)}
-                            onDrop={(e) => handleFileDrop(q, e)}
-                            className={`flex flex-col items-center justify-center min-h-[136px] px-4 py-6 rounded-xl border-2 border-dashed transition-all cursor-pointer text-center ${
-                              isDragOver
-                                ? 'border-blue-600 bg-blue-50/90 scale-[1.01]'
-                                : 'border-slate-300 bg-white/85 hover:border-blue-500 hover:bg-white'
+                            onDrop={(e) => {
+                              if (reachedLimit) {
+                                e.preventDefault();
+                                setDragOverQuestionId(null);
+                                return;
+                              }
+                              void handleFileDrop(q, e);
+                            }}
+                            className={`flex flex-col items-center justify-center min-h-[136px] px-4 py-6 rounded-xl border-2 border-dashed transition-all text-center ${
+                              reachedLimit
+                                ? 'border-slate-200 bg-slate-50/80 opacity-80 cursor-not-allowed'
+                                : isDragOver
+                                  ? 'border-blue-600 bg-blue-50/90 scale-[1.01] cursor-pointer'
+                                  : 'border-slate-300 bg-white/85 hover:border-blue-500 hover:bg-white cursor-pointer'
                             }`}
                           >
                             <span className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700 mb-3">
@@ -1431,25 +1467,33 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                               )}
                             </span>
                             <span className="inline-flex items-center px-4 py-2 rounded-xl bg-white border border-slate-300 shadow-xs text-sm font-bold text-slate-900">
-                              {uploadStatus ? 'アップロード中...' : 'ファイルを選択 / ドロップ'}
+                              {uploadStatus
+                                ? 'アップロード中...'
+                                : reachedLimit
+                                  ? `上限（${maxFiles}ファイル）に達しました`
+                                  : files.length > 0 && maxFiles > 1
+                                    ? 'ファイルを追加 / ドロップ'
+                                    : 'ファイルを選択 / ドロップ'}
                             </span>
-                            <span className="mt-2 text-[13px] font-medium text-slate-700 tabular-nums">
-                              最大 {maxFiles} ファイル · 1ファイル最大 {maxMb}MB まで
+                            <span className="mt-2 text-[13px] font-medium text-slate-700 tabular-nums break-words">
+                              {maxFiles > 1
+                                ? `複数選択可 · 最大 ${maxFiles} ファイル（選択済み ${files.length}/${maxFiles}） · 1ファイル最大 ${maxMb}MB`
+                                : `最大 1 ファイル · 1ファイル最大 ${maxMb}MB まで`}
                             </span>
                             <input
                               type="file"
                               accept={buildAcceptString(q.allowedFileTypes)}
                               multiple={maxFiles > 1}
-                              disabled={Boolean(uploadStatus)}
+                              disabled={Boolean(uploadStatus) || reachedLimit}
                               onChange={(e) => handleFileChange(q, e)}
                               className="sr-only"
                             />
                           </label>
 
                           {uploadStatus && (
-                            <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 space-y-1.5">
-                              <div className="flex items-center justify-between text-xs font-bold text-blue-900 gap-2">
-                                <span className="truncate">{uploadStatus.fileName}</span>
+                            <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 space-y-1.5 min-w-0">
+                              <div className="flex items-center justify-between text-xs font-bold text-blue-900 gap-2 min-w-0">
+                                <span className="truncate min-w-0 flex-1">{uploadStatus.fileName}</span>
                                 <span className="tabular-nums shrink-0">{uploadStatus.progress}%</span>
                               </div>
                               <div className="w-full h-2 bg-blue-200 overflow-hidden">
@@ -1462,16 +1506,16 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           )}
 
                           {files.length > 0 && (
-                            <div className="space-y-2">
+                            <div className="space-y-2 min-w-0">
                               {files.map((f, fIdx) => {
                                 const thumbSrc =
                                   (f.id && localPreviews[f.id]) || f.dataUrl || '';
                                 return (
                                   <div
                                     key={`${f.name}-${fIdx}`}
-                                    className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-white border border-slate-300 text-sm"
+                                    className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-white border border-slate-300 text-sm min-w-0"
                                   >
-                                    <div className="flex items-center gap-3 min-w-0">
+                                    <div className="flex items-center gap-3 min-w-0 flex-1">
                                       {thumbSrc && f.type.startsWith('image/') ? (
                                         <img
                                           src={thumbSrc}
@@ -1481,8 +1525,8 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                       ) : (
                                         <FileText className="w-5 h-5 text-blue-700 shrink-0" aria-hidden="true" />
                                       )}
-                                      <div className="min-w-0">
-                                        <div className="font-semibold text-slate-900 truncate">
+                                      <div className="min-w-0 flex-1">
+                                        <div className="font-semibold text-slate-900 break-words [overflow-wrap:anywhere]">
                                           {f.name}
                                         </div>
                                         <div className="text-[13px] text-slate-700 tabular-nums">
@@ -1493,7 +1537,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                     <button
                                       type="button"
                                       onClick={() => removeUploadedFile(q.id, fIdx)}
-                                      className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-600 hover:text-red-700 cursor-pointer"
+                                      className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-600 hover:text-red-700 cursor-pointer shrink-0"
                                       title="ファイルを削除"
                                     >
                                       <Trash2 className="w-4 h-4" />
@@ -1610,14 +1654,14 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             )}
           </AnimatePresence>
 
-          {/* Desktop inline navigation / submit row */}
-          <div className="hidden sm:flex pt-6 border-t border-slate-200 items-center justify-between gap-4">
+          {/* Unified responsive navigation / submit row */}
+          <div className="flex flex-col-reverse sm:flex-row pt-6 border-t border-slate-200 items-stretch sm:items-center justify-between gap-3">
             <div>
               {sectionHistory.length > 1 && (
                 <button
                   type="button"
                   onClick={handleBackSection}
-                  className="h-12 px-5 inline-flex items-center gap-2 text-[15px] font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
+                  className="w-full sm:w-auto min-h-[48px] px-5 inline-flex items-center justify-center gap-2 text-[15px] font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                   <span>前のページへ戻る</span>
@@ -1628,7 +1672,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               type="submit"
               disabled={submitting || hasActiveUploads}
               whileTap={{ scale: 0.98 }}
-              className="h-12 px-7 inline-flex items-center gap-2 text-[15px] font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-md shadow-blue-600/20"
+              className="w-full sm:w-auto min-h-[48px] px-7 inline-flex items-center justify-center gap-2 text-[15px] font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-md shadow-blue-600/20"
             >
               {isLastStep && <Send className="w-4 h-4" aria-hidden="true" />}
               <span>
@@ -1646,44 +1690,6 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
         </form>
         )}
       </motion.div>
-
-      {/* Mobile Sticky Bottom Thumb-Zone CTA */}
-      {totalQuestions > 0 && (
-      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-30 glass-sticky-bar px-4 pt-2.5 pb-safe">
-        <div className="flex items-center gap-2.5">
-          {sectionHistory.length > 1 && (
-            <button
-              type="button"
-              onClick={handleBackSection}
-              aria-label="前のページへ戻る"
-              className="h-12 px-4 inline-flex items-center justify-center gap-1 text-sm font-semibold text-slate-800 glass-subcard rounded-xl shrink-0 cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-              <span>戻る</span>
-            </button>
-          )}
-          <motion.button
-            type="submit"
-            form="respondent-survey-form"
-            disabled={submitting || hasActiveUploads}
-            whileTap={{ scale: 0.98 }}
-            className="flex-1 h-12 rounded-xl bg-blue-600 text-white font-bold text-[15px] flex items-center justify-center gap-2 shadow-md shadow-blue-600/20 disabled:opacity-60 cursor-pointer"
-          >
-            {isLastStep && <Send className="w-4 h-4" aria-hidden="true" />}
-            <span>
-              {hasActiveUploads
-                ? 'アップロード中...'
-                : submitting
-                  ? '送信中...'
-                  : isLastStep
-                    ? '回答を送信する'
-                    : '次へ進む'}
-            </span>
-            {!isLastStep && <ArrowRight className="w-4 h-4" aria-hidden="true" />}
-          </motion.button>
-        </div>
-      </div>
-      )}
     </main>
   );
 }

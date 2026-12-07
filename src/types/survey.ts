@@ -95,10 +95,14 @@ export interface Question {
   maxFileSizeMb?: number;
 }
 
+export type EmailFormat = 'html' | 'plain';
+export type SurveyNotificationEmailFormat = 'default' | EmailFormat;
+
 export interface SurveyNotificationConfig {
   enabled: boolean;
   recipientEmails: string[];
   sendRespondentCopy?: boolean;
+  emailFormat?: SurveyNotificationEmailFormat;
 }
 
 export type SurveyCollaboratorRole =
@@ -137,6 +141,18 @@ export interface CollaboratorPresence {
   focusedField: string | null;
 }
 
+export interface PublishedSurveySnapshot {
+  slug: string;
+  title: string;
+  description: string;
+  sections: SurveySection[];
+  questions: Question[];
+  notification?: SurveyNotificationConfig;
+  status: SurveyStatus;
+  closesAt: string | null;
+  publishedAt: string;
+}
+
 export interface Survey {
   id: string;
   slug: string;
@@ -149,6 +165,10 @@ export interface Survey {
   closesAt: string | null;
   createdAt: string;
   updatedAt: string;
+  publishedAt?: string | null;
+  hasUnpublishedChanges?: boolean;
+  publishedStatus?: SurveyStatus;
+  publishedSlug?: string;
   responseCount?: number;
   collaboratorCount?: number;
   myCollaboratorRole?: SurveyCollaboratorRole;
@@ -323,6 +343,7 @@ export interface SmtpSettingsView {
   fromEmail: string;
   fromName: string;
   defaultRecipients: string[];
+  emailFormat?: EmailFormat;
   updatedAt: string | null;
   lastDeliveryError?: {
     message: string;
@@ -341,4 +362,22 @@ export interface SmtpSettingsUpdatePayload {
   fromEmail: string;
   fromName: string;
   defaultRecipients: string[];
+  emailFormat?: EmailFormat;
+}
+
+export interface CollectedFileRecord {
+  id: string;
+  surveyId: string;
+  surveyTitle: string;
+  surveySlug: string;
+  questionId: string;
+  questionLabel: string;
+  responseId: string | null;
+  submittedAt: string | null;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  createdAt: string;
+  fileUrl: string;
+  canDelete: boolean;
 }

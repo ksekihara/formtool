@@ -6,6 +6,7 @@ import {
   buildShareNotificationEmail,
   buildSurveyAnalytics,
   buildSurveyCsv,
+  computeHasUnpublishedChanges,
   deserializeSurveyPayload,
   generateRandomSlug,
   getPermissionsForRolePreset,
@@ -26,6 +27,8 @@ import type {
   AdminUserRole,
   AdminUserView,
   AnswerValue,
+  EmailFormat,
+  PublishedSurveySnapshot,
   SmtpSecurityMode,
   SmtpSettingsView,
   Survey,
@@ -531,6 +534,7 @@ interface StoredSmtpConfig {
   fromEmail: string;
   fromName: string;
   defaultRecipients: string[];
+  emailFormat: EmailFormat;
   updatedAt: string | null;
 }
 
@@ -544,6 +548,7 @@ const DEFAULT_SMTP_CONFIG: StoredSmtpConfig = {
   fromEmail: '',
   fromName: '関原賢樹　統計システム',
   defaultRecipients: [],
+  emailFormat: 'html',
   updatedAt: null,
 };
 
@@ -691,6 +696,7 @@ async function loadD1SmtpConfig(db: D1Database): Promise<StoredSmtpConfig> {
       defaultRecipients: Array.isArray(parsed.defaultRecipients)
         ? parsed.defaultRecipients.filter((e): e is string => typeof e === 'string')
         : [],
+      emailFormat: parsed.emailFormat === 'plain' ? 'plain' : 'html',
       updatedAt: row.updated_at || parsed.updatedAt || null,
     };
   } catch {
@@ -711,6 +717,7 @@ async function toSmtpSettingsView(env: Env, cfg: StoredSmtpConfig): Promise<Smtp
     fromEmail: cfg.fromEmail,
     fromName: cfg.fromName,
     defaultRecipients: cfg.defaultRecipients,
+    emailFormat: cfg.emailFormat,
     updatedAt: cfg.updatedAt,
     lastDeliveryError: await loadD1SmtpLastError(env.DB),
   };
@@ -772,6 +779,8 @@ async function validateD1SmtpPayload(
     nextPasswordEnc = await encryptWebSecretAesGcm(env, rawBody.password);
   }
 
+  const emailFormat: EmailFormat = rawBody.emailFormat === 'plain' ? 'plain' : 'html';
+
   return {
     valid: true,
     config: {
@@ -784,6 +793,7 @@ async function validateD1SmtpPayload(
       fromEmail,
       fromName,
       defaultRecipients: recParsed.emails,
+      emailFormat,
       updatedAt: new Date().toISOString(),
     },
   };
@@ -1063,11 +1073,108 @@ async function dispatchWorkerShareNotificationEmail(
   }
 }
 
-function mapSurveyRow(row: SurveyRow): Survey {
+function captureWorkerLegacySnapshot(row: SurveyRow): PublishedSurveySnapshot {
   const { sections, questions, notification } = deserializeSurveyPayload(row.questions_json);
+  return {
+    slug: row.slug,
+    title: row.title,
+    description: row.description ?? '',
+    sections,
+    questions,
+    notification,
+    status: row.status,
+    closesAt: row.closes_at ?? null,
+    publishedAt: row.updated_at,
+  };
+}
+
+function resolveWorkerLiveSurvey(row: SurveyRow): Survey {
+  const payload = deserializeSurveyPayload(row.questions_json);
+  if (payload.publishedSnapshot === null) {
+    return {
+      id: row.id,
+      slug: row.slug,
+      title: row.title,
+      description: '',
+      sections: [],
+      questions: [],
+      notification: payload.notification,
+      status: 'draft',
+      closesAt: row.closes_at ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+  if (payload.publishedSnapshot) {
+    const ps = payload.publishedSnapshot;
+    return {
+      id: row.id,
+      slug: ps.slug || row.slug,
+      title: ps.title,
+      description: ps.description ?? '',
+      sections: ps.sections,
+      questions: ps.questions,
+      notification: ps.notification ?? payload.notification,
+      status: ps.status,
+      closesAt: ps.closesAt ?? null,
+      createdAt: row.created_at,
+      updatedAt: ps.publishedAt || row.updated_at,
+      publishedAt: ps.publishedAt || null,
+    };
+  }
   return {
     id: row.id,
     slug: row.slug,
+    title: row.title,
+    description: row.description ?? '',
+    sections: payload.sections,
+    questions: payload.questions,
+    notification: payload.notification,
+    status: row.status,
+    closesAt: row.closes_at ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    publishedAt: row.status === 'published' ? row.updated_at : null,
+  };
+}
+
+function mapSurveyRow(row: SurveyRow): Survey {
+  const { sections, questions, notification, publishedSnapshot, draftSlug } =
+    deserializeSurveyPayload(row.questions_json);
+  const workingSlug = draftSlug || row.slug;
+  const publishedStatus: SurveyStatus =
+    publishedSnapshot === undefined
+      ? row.status
+      : publishedSnapshot === null
+        ? 'draft'
+        : publishedSnapshot.status;
+  const publishedSlug =
+    publishedSnapshot && typeof publishedSnapshot === 'object'
+      ? publishedSnapshot.slug || row.slug
+      : row.slug;
+  const publishedAt =
+    publishedSnapshot && typeof publishedSnapshot === 'object'
+      ? publishedSnapshot.publishedAt || null
+      : row.status === 'published'
+        ? row.updated_at
+        : null;
+  const hasUnpublishedChanges = computeHasUnpublishedChanges(
+    {
+      slug: workingSlug,
+      title: row.title,
+      description: row.description ?? '',
+      sections,
+      questions,
+      notification,
+      status: row.status,
+      closesAt: row.closes_at ?? null,
+    },
+    publishedSnapshot
+  );
+
+  return {
+    id: row.id,
+    slug: workingSlug,
     title: row.title,
     description: row.description ?? '',
     sections,
@@ -1077,6 +1184,10 @@ function mapSurveyRow(row: SurveyRow): Survey {
     closesAt: row.closes_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    publishedAt,
+    hasUnpublishedChanges,
+    publishedStatus,
+    publishedSlug,
     responseCount: typeof row.response_count === 'number' ? row.response_count : undefined,
     collaboratorCount:
       typeof row.collaborator_count === 'number' ? row.collaborator_count : undefined,
@@ -1302,7 +1413,7 @@ export default {
           return json({ error: '指定されたアンケートが見つかりませんでした。' }, 404);
         }
 
-        const mapped = mapSurveyRow(row);
+        const mapped = resolveWorkerLiveSurvey(row);
         const expired = isSurveyExpired(mapped.closesAt);
         let reason: 'ok' | 'draft' | 'closed' | 'expired' = 'ok';
         if (mapped.status === 'draft') reason = 'draft';
@@ -1340,7 +1451,7 @@ export default {
           return json({ error: 'アンケートが見つかりませんでした。' }, 404);
         }
 
-        const survey = mapSurveyRow(row);
+        const survey = resolveWorkerLiveSurvey(row);
         if (survey.status !== 'published') {
           return json({ error: 'このアンケートは現在回答を受け付けていません。' }, 403);
         }
@@ -1765,6 +1876,23 @@ export default {
 
           const id = crypto.randomUUID();
           const now = new Date().toISOString();
+          const explicitPublish =
+            typeof body.publish === 'boolean' ? body.publish : status !== 'draft';
+          const liveStatus: SurveyStatus =
+            explicitPublish && status === 'draft' ? 'published' : status;
+          const initialPublishedSnapshot: PublishedSurveySnapshot | null = explicitPublish
+            ? {
+                slug,
+                title,
+                description,
+                sections,
+                questions: qCheck.sanitized,
+                notification: notifCheck.notification,
+                status: liveStatus,
+                closesAt,
+                publishedAt: now,
+              }
+            : null;
           const insertRes = await env.DB.prepare(
             `INSERT INTO surveys (id, slug, title, description, questions_json, status, closes_at, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -1774,8 +1902,13 @@ export default {
               slug,
               title,
               description,
-              serializeSurveyPayload(qCheck.sanitized, sections, notifCheck.notification),
-              status,
+              serializeSurveyPayload(
+                qCheck.sanitized,
+                sections,
+                notifCheck.notification,
+                initialPublishedSnapshot
+              ),
+              explicitPublish ? liveStatus : status,
               closesAt,
               now,
               now
@@ -2053,14 +2186,16 @@ export default {
               .bind(surveyId)
               .first<SurveyRow>();
             if (!existing) return json({ error: 'アンケートが見つかりませんでした。' }, 404);
+            const existingPayload = deserializeSurveyPayload(existing.questions_json);
 
             const body = await parseJsonBody(request);
             if (!body) return json({ error: 'JSONボディが不正です。' }, 400);
+            const doPublish = body.publish === true;
 
             const title = typeof body.title === 'string' ? body.title.trim() : '';
             if (!title) return json({ error: 'アンケートタイトルを入力してください。' }, 400);
             const description = typeof body.description === 'string' ? body.description.trim() : '';
-            const status: SurveyStatus =
+            let status: SurveyStatus =
               body.status === 'published' || body.status === 'closed' || body.status === 'draft'
                 ? body.status
                 : existing.status;
@@ -2079,7 +2214,7 @@ export default {
             const notifCheck = validateSurveyNotification(body.notification);
             if (!notifCheck.valid) return json({ error: notifCheck.error }, 400);
 
-            let nextSlug = existing.slug;
+            let requestedSlug = existingPayload.draftSlug || existing.slug;
             if (typeof body.slug === 'string') {
               const fmt = validateSlugFormat(body.slug);
               if (!fmt.valid) return json({ error: fmt.reason }, 400);
@@ -2088,21 +2223,58 @@ export default {
                   .bind(fmt.normalized, surveyId)
                   .first<{ id: string }>();
                 if (dup) return json({ error: 'このパーマリンクは既に使用されています。' }, 409);
-                nextSlug = fmt.normalized;
               }
+              requestedSlug = fmt.normalized;
             }
 
             const now = new Date().toISOString();
+            let dbSlug = existing.slug;
+            let nextDraftSlug: string | undefined = undefined;
+            let nextPublishedSnapshot: PublishedSurveySnapshot | null;
+
+            if (doPublish) {
+              if (status === 'draft') status = 'published';
+              dbSlug = requestedSlug;
+              nextPublishedSnapshot = {
+                slug: dbSlug,
+                title,
+                description,
+                sections,
+                questions: qCheck.sanitized,
+                notification: notifCheck.notification,
+                status,
+                closesAt,
+                publishedAt: now,
+              };
+            } else {
+              nextPublishedSnapshot =
+                existingPayload.publishedSnapshot !== undefined
+                  ? existingPayload.publishedSnapshot
+                  : captureWorkerLegacySnapshot(existing);
+              if (nextPublishedSnapshot === null) {
+                dbSlug = requestedSlug;
+              } else {
+                dbSlug = existing.slug;
+                nextDraftSlug = requestedSlug !== existing.slug ? requestedSlug : undefined;
+              }
+            }
+
             await env.DB.prepare(
               `UPDATE surveys
                SET slug = ?, title = ?, description = ?, questions_json = ?, status = ?, closes_at = ?, updated_at = ?
                WHERE id = ?`
             )
               .bind(
-                nextSlug,
+                dbSlug,
                 title,
                 description,
-                serializeSurveyPayload(qCheck.sanitized, sections, notifCheck.notification),
+                serializeSurveyPayload(
+                  qCheck.sanitized,
+                  sections,
+                  notifCheck.notification,
+                  nextPublishedSnapshot,
+                  nextDraftSlug
+                ),
                 status,
                 closesAt,
                 now,
@@ -2134,6 +2306,116 @@ export default {
           }
         }
 
+        const publishMatch = pathname.match(/^\/api\/admin\/surveys\/([^/]+)\/publish$/);
+        if (publishMatch && request.method === 'POST') {
+          const surveyId = decodeURIComponent(publishMatch[1]);
+          const access = await canWorkerUserAccessSurvey(env.DB, auth.adminUser, surveyId);
+          if (!access.allowed) {
+            return json({ error: 'このアンケートを公開する権限がありません。' }, 403);
+          }
+          const existing = await env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
+            .bind(surveyId)
+            .first<SurveyRow>();
+          if (!existing) return json({ error: 'アンケートが見つかりませんでした。' }, 404);
+          const body = (await parseJsonBody(request)) ?? {};
+          const existingPayload = deserializeSurveyPayload(existing.questions_json);
+          const targetSlug = existingPayload.draftSlug || existing.slug;
+          if (targetSlug !== existing.slug) {
+            const dup = await env.DB.prepare('SELECT id FROM surveys WHERE slug = ? AND id != ?')
+              .bind(targetSlug, surveyId)
+              .first<{ id: string }>();
+            if (dup) {
+              return json({ error: 'このパーマリンクは既に使用されています。' }, 409);
+            }
+          }
+          const nextStatus: SurveyStatus =
+            body.status === 'closed' || body.status === 'published'
+              ? body.status
+              : existing.status === 'draft'
+                ? 'published'
+                : existing.status;
+          const now = new Date().toISOString();
+          const publishedSnapshot: PublishedSurveySnapshot = {
+            slug: targetSlug,
+            title: existing.title,
+            description: existing.description ?? '',
+            sections: existingPayload.sections,
+            questions: existingPayload.questions,
+            notification: existingPayload.notification,
+            status: nextStatus,
+            closesAt: existing.closes_at ?? null,
+            publishedAt: now,
+          };
+          await env.DB.prepare(
+            'UPDATE surveys SET slug = ?, questions_json = ?, status = ?, updated_at = ? WHERE id = ?'
+          )
+            .bind(
+              targetSlug,
+              serializeSurveyPayload(
+                existingPayload.questions,
+                existingPayload.sections,
+                existingPayload.notification,
+                publishedSnapshot,
+                undefined
+              ),
+              nextStatus,
+              now,
+              surveyId
+            )
+            .run();
+          const updated = await env.DB.prepare(
+            `SELECT s.*, COUNT(r.id) AS response_count
+             FROM surveys s LEFT JOIN responses r ON r.survey_id = s.id
+             WHERE s.id = ? GROUP BY s.id`
+          )
+            .bind(surveyId)
+            .first<SurveyRow>();
+          return json({ survey: updated ? mapSurveyRow(updated) : null });
+        }
+
+        const discardMatch = pathname.match(/^\/api\/admin\/surveys\/([^/]+)\/discard-draft$/);
+        if (discardMatch && request.method === 'POST') {
+          const surveyId = decodeURIComponent(discardMatch[1]);
+          const access = await canWorkerUserAccessSurvey(env.DB, auth.adminUser, surveyId);
+          if (!access.allowed) {
+            return json({ error: 'このアンケートの変更を取り消す権限がありません。' }, 403);
+          }
+          const existing = await env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
+            .bind(surveyId)
+            .first<SurveyRow>();
+          if (!existing) return json({ error: 'アンケートが見つかりませんでした。' }, 404);
+          const existingPayload = deserializeSurveyPayload(existing.questions_json);
+          const snap = existingPayload.publishedSnapshot;
+          if (!snap || typeof snap !== 'object') {
+            return json({ error: '公開済みのバージョンがありません。' }, 400);
+          }
+          const now = new Date().toISOString();
+          await env.DB.prepare(
+            `UPDATE surveys
+             SET slug = ?, title = ?, description = ?, questions_json = ?, status = ?, closes_at = ?, updated_at = ?
+             WHERE id = ?`
+          )
+            .bind(
+              snap.slug || existing.slug,
+              snap.title,
+              snap.description ?? '',
+              serializeSurveyPayload(snap.questions, snap.sections, snap.notification, snap, undefined),
+              snap.status,
+              snap.closesAt ?? null,
+              now,
+              surveyId
+            )
+            .run();
+          const updated = await env.DB.prepare(
+            `SELECT s.*, COUNT(r.id) AS response_count
+             FROM surveys s LEFT JOIN responses r ON r.survey_id = s.id
+             WHERE s.id = ? GROUP BY s.id`
+          )
+            .bind(surveyId)
+            .first<SurveyRow>();
+          return json({ survey: updated ? mapSurveyRow(updated) : null });
+        }
+
         const statusMatch = pathname.match(/^\/api\/admin\/surveys\/([^/]+)\/status$/);
         if (statusMatch && request.method === 'PATCH') {
           const surveyId = decodeURIComponent(statusMatch[1]);
@@ -2146,13 +2428,47 @@ export default {
           if (status !== 'draft' && status !== 'published' && status !== 'closed') {
             return json({ error: 'ステータス値が不正です。' }, 400);
           }
+          const existing = await env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
+            .bind(surveyId)
+            .first<SurveyRow>();
+          if (!existing) return json({ error: 'アンケートが見つかりませんでした。' }, 404);
           const now = new Date().toISOString();
-          const res = await env.DB.prepare(
-            'UPDATE surveys SET status = ?, updated_at = ? WHERE id = ?'
+          const existingPayload = deserializeSurveyPayload(existing.questions_json);
+          let nextPublishedSnapshot = existingPayload.publishedSnapshot;
+          if (nextPublishedSnapshot && typeof nextPublishedSnapshot === 'object') {
+            nextPublishedSnapshot = {
+              ...nextPublishedSnapshot,
+              status,
+              publishedAt: status === 'published' ? now : nextPublishedSnapshot.publishedAt,
+            };
+          } else if (nextPublishedSnapshot === null && status !== 'draft') {
+            nextPublishedSnapshot = {
+              slug: existingPayload.draftSlug || existing.slug,
+              title: existing.title,
+              description: existing.description ?? '',
+              sections: existingPayload.sections,
+              questions: existingPayload.questions,
+              notification: existingPayload.notification,
+              status,
+              closesAt: existing.closes_at ?? null,
+              publishedAt: now,
+            };
+          }
+          const nextQuestionsJson =
+            nextPublishedSnapshot !== existingPayload.publishedSnapshot
+              ? serializeSurveyPayload(
+                  existingPayload.questions,
+                  existingPayload.sections,
+                  existingPayload.notification,
+                  nextPublishedSnapshot,
+                  existingPayload.draftSlug
+                )
+              : existing.questions_json;
+          await env.DB.prepare(
+            'UPDATE surveys SET status = ?, questions_json = ?, updated_at = ? WHERE id = ?'
           )
-            .bind(status, now, surveyId)
+            .bind(status, nextQuestionsJson, now, surveyId)
             .run();
-          if (!res.meta.changes) return json({ error: 'アンケートが見つかりませんでした。' }, 404);
           return json({ id: surveyId, status, updatedAt: now });
         }
 

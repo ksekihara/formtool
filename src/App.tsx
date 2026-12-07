@@ -201,28 +201,28 @@ export default function App() {
       <div className="min-h-dvh flex flex-col text-slate-900">
         {isAdminRoute ? (
           <header className="glass-header sticky top-0 z-30">
-            <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-8">
               <a
                 href="/admin"
                 onClick={(e) => {
                   e.preventDefault();
                   navigate('/admin');
                 }}
-                className="text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap truncate"
+                className="min-w-0 flex-1 text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap truncate"
               >
                 {SYSTEM_TITLE}
               </a>
 
               {isAdminAuthenticated && (
-                <div className="flex items-center">
+                <div className="flex items-center shrink-0">
                   {/* Top-right logged-in round user icon & dropdown */}
-                  <div ref={accountMenuRef} className="relative shrink-0 leading-none">
+                  <div ref={accountMenuRef} className="relative flex items-center shrink-0">
                     <button
                       type="button"
                       onClick={() => setAccountMenuOpen((prev) => !prev)}
                       aria-label="ログイン中のアカウントメニュー"
                       aria-expanded={accountMenuOpen}
-                      className="inline-flex items-center justify-center shrink-0 aspect-square leading-none rounded-full p-0 hover:ring-2 hover:ring-blue-400/70 focus-visible:ring-2 focus-visible:ring-blue-600 transition-all cursor-pointer"
+                      className="flex items-center justify-center shrink-0 w-9 h-9 aspect-square leading-none rounded-full p-0 hover:ring-2 hover:ring-blue-400/70 focus-visible:ring-2 focus-visible:ring-blue-600 transition-all cursor-pointer"
                       title={authStatus?.displayName || authStatus?.userEmail || 'アカウント'}
                     >
                       <UserAvatar
@@ -234,8 +234,8 @@ export default function App() {
                     </button>
 
                     {accountMenuOpen && (
-                      <div className="absolute right-0 mt-1.5 w-64 bg-white border border-slate-200 shadow-xl rounded-2xl z-50 overflow-hidden">
-                        <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center gap-3">
+                      <div className="absolute right-0 top-full mt-1.5 w-64 max-w-[calc(100vw-2rem)] bg-white border border-slate-200 shadow-xl rounded-2xl z-50 overflow-hidden">
+                        <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center gap-3 min-w-0">
                           <UserAvatar
                             displayName={authStatus?.displayName}
                             email={authStatus?.userEmail}
@@ -246,7 +246,7 @@ export default function App() {
                             <div className="text-sm font-bold text-slate-900 truncate">
                               {authStatus?.displayName || authStatus?.userEmail}
                             </div>
-                            <div className="text-xs text-slate-600 font-mono truncate">
+                            <div className="text-xs text-slate-600 font-notosans truncate">
                               {authStatus?.userEmail}
                             </div>
                           </div>
@@ -286,14 +286,14 @@ export default function App() {
         ) : (
           <header className="glass-header sticky top-0 z-30">
             <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-              <span className="text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap truncate">
+              <span className="min-w-0 flex-1 text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap truncate">
                 {SYSTEM_TITLE}
               </span>
             </div>
           </header>
         )}
 
-        <div className="flex-1">
+        <div className="flex-1 min-w-0 w-full">
           <AnimatePresence mode="wait">
             {(route.view === 'permalink_required' || route.view === 'not_found') && (
               <motion.div

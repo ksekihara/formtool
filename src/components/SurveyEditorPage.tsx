@@ -18,6 +18,7 @@ import {
   ArrowLeft,
   ArrowUp,
   Calendar,
+  Check,
   CheckCircle2,
   CheckSquare,
   ChevronDown,
@@ -26,6 +27,7 @@ import {
   Copy,
   FileUp,
   GitBranch,
+  Globe,
   GripVertical,
   Grid,
   Layers,
@@ -33,6 +35,8 @@ import {
   Mail,
   Plus,
   RefreshCw,
+  RotateCcw,
+  Settings,
   Share2,
   SlidersHorizontal,
   Star,
@@ -59,7 +63,9 @@ import type {
   Question,
   RatingIconType,
   SlugCheckResult,
+  Survey,
   SurveyNotificationConfig,
+  SurveyNotificationEmailFormat,
   SurveySection,
   SurveyStatus,
   TextFormatRule,
@@ -98,6 +104,7 @@ interface LocalEditorDraft {
   notifyEnabled: boolean;
   notifyRecipientsText: string;
   sendRespondentCopy: boolean;
+  notifyEmailFormat?: SurveyNotificationEmailFormat;
 }
 
 function getDraftStorageKey(id: string | null | undefined): string {
@@ -120,7 +127,7 @@ function readLocalEditorDraft(id: string | null | undefined): LocalEditorDraft |
       status:
         parsed.status === 'draft' || parsed.status === 'published' || parsed.status === 'closed'
           ? parsed.status
-          : 'published',
+          : 'draft',
       closesAtLocal: typeof parsed.closesAtLocal === 'string' ? parsed.closesAtLocal : '',
       sections:
         Array.isArray(parsed.sections) && parsed.sections.length > 0
@@ -131,6 +138,10 @@ function readLocalEditorDraft(id: string | null | undefined): LocalEditorDraft |
       notifyRecipientsText:
         typeof parsed.notifyRecipientsText === 'string' ? parsed.notifyRecipientsText : '',
       sendRespondentCopy: Boolean(parsed.sendRespondentCopy),
+      notifyEmailFormat:
+        parsed.notifyEmailFormat === 'html' || parsed.notifyEmailFormat === 'plain'
+          ? parsed.notifyEmailFormat
+          : 'default',
     };
   } catch {
     return null;
@@ -250,6 +261,61 @@ const FILE_CATEGORY_LABELS: { key: AllowedFileCategory; label: string }[] = [
   { key: 'spreadsheet', label: '表計算 (Excel/CSV)' },
 ];
 
+function InlineQuestionTypePicker({
+  heading,
+  onSelect,
+  onClose,
+}: {
+  heading: string;
+  onSelect: (type: CanonicalQuestionType) => void;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      role="dialog"
+      aria-label={heading}
+      className="absolute top-full left-1/2 -translate-x-1/2 md:left-0 md:translate-x-0 mt-1.5 w-[min(92vw,390px)] max-w-[calc(100vw-2rem)] md:w-full md:min-w-[680px] max-h-[62dvh] md:max-h-none overflow-y-auto md:overflow-visible bg-white rounded-2xl border border-slate-200 shadow-2xl p-4 z-40 space-y-3"
+    >
+      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
+        <span className="text-xs font-bold text-slate-900">{heading}</span>
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+          aria-label="閉じる"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+      <div className="space-y-3 md:space-y-0 md:grid md:grid-cols-5 md:gap-2.5">
+        {QUESTION_TYPE_GROUPS.map((grp) => (
+          <div key={grp.group} className="space-y-1.5">
+            <div className="text-[11px] font-bold text-slate-500 truncate" title={grp.group}>
+              {grp.group}
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-1 gap-1.5">
+              {grp.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.type}
+                    type="button"
+                    onClick={() => onSelect(item.type)}
+                    className="min-h-[38px] md:min-h-[36px] px-2.5 py-1.5 flex items-center gap-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-400 text-left text-xs font-semibold text-slate-900 hover:text-blue-800 transition-colors cursor-pointer"
+                  >
+                    <Icon className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function createEmptyQuestion(
   type: CanonicalQuestionType = 'radio',
   sectionId = 'sec_1'
@@ -292,7 +358,7 @@ function createEmptyQuestion(
     case 'time':
       return { ...base, timeMode: 'time' };
     case 'file_upload':
-      return { ...base, allowedFileTypes: ['any'], maxFiles: 1, maxFileSizeMb: 25 };
+      return { ...base, allowedFileTypes: ['any'], maxFiles: 5, maxFileSizeMb: 25 };
   }
 }
 
@@ -389,7 +455,7 @@ export function SurveyEditorPage({
         : generateRandomSlug(8)
   );
   const [status, setStatus] = useState<SurveyStatus>(() =>
-    hasRestoredNewDraft ? initialNewDraft!.status : 'published'
+    hasRestoredNewDraft ? initialNewDraft!.status : 'draft'
   );
   const [closesAtLocal, setClosesAtLocal] = useState(() =>
     hasRestoredNewDraft ? initialNewDraft!.closesAtLocal : ''
@@ -409,8 +475,22 @@ export function SurveyEditorPage({
   const [sendRespondentCopy, setSendRespondentCopy] = useState(() =>
     hasRestoredNewDraft ? initialNewDraft!.sendRespondentCopy : false
   );
+  const [notifyEmailFormat, setNotifyEmailFormat] = useState<SurveyNotificationEmailFormat>(() =>
+    hasRestoredNewDraft && initialNewDraft!.notifyEmailFormat
+      ? initialNewDraft!.notifyEmailFormat
+      : 'default'
+  );
 
   const isEditing = Boolean(internalId);
+
+  const [publishedStatus, setPublishedStatus] = useState<SurveyStatus>('draft');
+  const [publishedSlug, setPublishedSlug] = useState<string>('');
+  const [publishedAt, setPublishedAt] = useState<string | null>(null);
+  const [hasUnpublishedChanges, setHasUnpublishedChanges] = useState<boolean>(false);
+  const [publishing, setPublishing] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const [mobileSection, setMobileSection] = useState<'questions' | 'settings'>('questions');
 
   const [slugCheck, setSlugCheck] = useState<SlugCheckResult | null>(null);
   const [slugCheckError, setSlugCheckError] = useState(false);
@@ -427,12 +507,10 @@ export function SurveyEditorPage({
     hasRestoredNewDraft ? '前回の未保存の編集内容を復元しました。' : null
   );
 
-  // Floating bottom-right "+ 質問を追加" palette & inline insert between questions
-  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  // Inline insert between questions
   const [inlineInsertAt, setInlineInsertAt] = useState<number | null>(null);
   const [canEditSurvey, setCanEditSurvey] = useState(true);
   const [canViewResultsSurvey, setCanViewResultsSurvey] = useState(true);
-  const floatingDockRef = useRef<HTMLDivElement | null>(null);
 
   // Sharing & real-time WebSocket collaboration state
   const [shareOpen, setShareOpen] = useState(false);
@@ -487,24 +565,19 @@ export function SurveyEditorPage({
     };
   }, []);
 
-  // Close floating or inline add-question palette on Escape or outside click
+  // Close inline add-question palette on Escape or outside click
   useEffect(() => {
-    if (!addMenuOpen && inlineInsertAt === null) return;
+    if (inlineInsertAt === null) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setAddMenuOpen(false);
         setInlineInsertAt(null);
       }
     };
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
-      if (floatingDockRef.current && floatingDockRef.current.contains(target)) {
-        return;
-      }
       if (target?.closest('[data-inline-insert-area="true"]')) {
         return;
       }
-      setAddMenuOpen(false);
       setInlineInsertAt(null);
     };
     window.addEventListener('keydown', onKeyDown);
@@ -513,7 +586,7 @@ export function SurveyEditorPage({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [addMenuOpen, inlineInsertAt]);
+  }, [inlineInsertAt]);
 
   useEffect(() => {
     if (!surveyId) return;
@@ -530,6 +603,10 @@ export function SurveyEditorPage({
         const s = res.survey;
         setCanEditSurvey(s.myPermissions?.canEdit ?? true);
         setCanViewResultsSurvey(s.myPermissions?.canViewResults ?? true);
+        setPublishedStatus(s.publishedStatus ?? s.status);
+        setPublishedSlug(s.publishedSlug ?? s.slug);
+        setPublishedAt(s.publishedAt ?? null);
+        setHasUnpublishedChanges(Boolean(s.hasUnpublishedChanges));
         internalIdRef.current = s.id;
         initialLoadedSlugRef.current = s.slug;
         serverUpdatedAtRef.current = s.updatedAt ?? null;
@@ -547,6 +624,10 @@ export function SurveyEditorPage({
         const loadedNotifyEnabled = s.notification ? s.notification.enabled !== false : true;
         const loadedNotifyEmails = s.notification?.recipientEmails ?? [];
         const loadedSendCopy = Boolean(s.notification?.sendRespondentCopy);
+        const loadedEmailFormat: SurveyNotificationEmailFormat =
+          s.notification?.emailFormat === 'html' || s.notification?.emailFormat === 'plain'
+            ? s.notification.emailFormat
+            : 'default';
 
         const serverState: LocalEditorDraft = {
           savedAtMs: s.updatedAt ? new Date(s.updatedAt).getTime() : 0,
@@ -561,6 +642,7 @@ export function SurveyEditorPage({
           notifyEnabled: loadedNotifyEnabled,
           notifyRecipientsText: loadedNotifyEmails.join(', '),
           sendRespondentCopy: loadedSendCopy,
+          notifyEmailFormat: loadedEmailFormat,
         };
         serverBaseStateRef.current = serverState;
 
@@ -577,6 +659,7 @@ export function SurveyEditorPage({
             enabled: loadedNotifyEnabled,
             recipientEmails: loadedNotifyEmails,
             sendRespondentCopy: loadedSendCopy,
+            emailFormat: loadedEmailFormat,
           },
         });
         lastSavedSnapshotRef.current = initialSnap;
@@ -605,6 +688,8 @@ export function SurveyEditorPage({
           setNotifyEnabled(localDraft.notifyEnabled);
           setNotifyRecipientsText(localDraft.notifyRecipientsText);
           setSendRespondentCopy(localDraft.sendRespondentCopy);
+          setNotifyEmailFormat(localDraft.notifyEmailFormat ?? 'default');
+          setHasUnpublishedChanges(true);
           setDraftRestoredNotice('前回未保存のまま中断された編集内容を復元しました。');
         } else {
           if (localDraft) clearLocalEditorDraft(s.id);
@@ -618,6 +703,7 @@ export function SurveyEditorPage({
           setNotifyEnabled(loadedNotifyEnabled);
           setNotifyRecipientsText(loadedNotifyEmails.join(', '));
           setSendRespondentCopy(loadedSendCopy);
+          setNotifyEmailFormat(loadedEmailFormat);
           setDraftRestoredNotice(null);
         }
 
@@ -679,6 +765,13 @@ export function SurveyEditorPage({
         incoming.notification && typeof incoming.notification.sendRespondentCopy === 'boolean'
           ? incoming.notification.sendRespondentCopy
           : sendRespondentCopy;
+      const nextEmailFormat: SurveyNotificationEmailFormat =
+        incoming.notification &&
+        (incoming.notification.emailFormat === 'html' ||
+          incoming.notification.emailFormat === 'plain' ||
+          incoming.notification.emailFormat === 'default')
+          ? incoming.notification.emailFormat
+          : notifyEmailFormat;
 
       const closesAtIso = nextClosesAtLocal ? new Date(nextClosesAtLocal).toISOString() : null;
       const mergedSnap = createPayloadSnapshotKey({
@@ -693,6 +786,7 @@ export function SurveyEditorPage({
           enabled: nextNotifyEnabled,
           recipientEmails: nextNotifyEmails,
           sendRespondentCopy: nextSendCopy,
+          emailFormat: nextEmailFormat,
         },
       });
 
@@ -710,6 +804,22 @@ export function SurveyEditorPage({
         setNotifyEnabled(nextNotifyEnabled);
         setNotifyRecipientsText(nextNotifyEmails.join(', '));
         setSendRespondentCopy(nextSendCopy);
+        setNotifyEmailFormat(nextEmailFormat);
+      }
+      const incomingSurvey = incoming as Partial<Survey>;
+      if (typeof incomingSurvey.hasUnpublishedChanges === 'boolean') {
+        setHasUnpublishedChanges(incomingSurvey.hasUnpublishedChanges);
+      } else {
+        setHasUnpublishedChanges(true);
+      }
+      if (incomingSurvey.publishedStatus) {
+        setPublishedStatus(incomingSurvey.publishedStatus);
+      }
+      if (incomingSurvey.publishedSlug) {
+        setPublishedSlug(incomingSurvey.publishedSlug);
+      }
+      if (incomingSurvey.publishedAt !== undefined) {
+        setPublishedAt(incomingSurvey.publishedAt ?? null);
       }
     },
     [
@@ -723,6 +833,7 @@ export function SurveyEditorPage({
       notifyEnabled,
       notifyRecipientsText,
       sendRespondentCopy,
+      notifyEmailFormat,
     ]
   );
 
@@ -769,6 +880,10 @@ export function SurveyEditorPage({
                 enabled: s.notification ? s.notification.enabled !== false : true,
                 recipientEmails: s.notification?.recipientEmails ?? [],
                 sendRespondentCopy: Boolean(s.notification?.sendRespondentCopy),
+                emailFormat:
+                  s.notification?.emailFormat === 'html' || s.notification?.emailFormat === 'plain'
+                    ? s.notification.emailFormat
+                    : 'default',
               },
             });
             if (remoteSnap !== lastSavedSnapshotRef.current) {
@@ -989,6 +1104,7 @@ export function SurveyEditorPage({
       enabled: notifyEnabled,
       recipientEmails: parsedNotify.emails,
       sendRespondentCopy,
+      emailFormat: notifyEmailFormat,
     };
 
     const snapshotKey = createPayloadSnapshotKey({
@@ -1047,6 +1163,7 @@ export function SurveyEditorPage({
     notifyEnabled,
     notifyRecipientsText,
     sendRespondentCopy,
+    notifyEmailFormat,
   ]);
 
   const otherCollaborators = useMemo(
@@ -1253,13 +1370,8 @@ export function SurveyEditorPage({
       next.splice(clampedIdx, 0, nextQ);
       return next;
     });
-    setAddMenuOpen(false);
     setInlineInsertAt(null);
     scrollToElement(`question-label-${nextQ.id}`, true);
-  };
-
-  const handleQuickAddQuestion = (type: CanonicalQuestionType) => {
-    insertQuestionAt(questions.length, type);
   };
 
   const performSave = useCallback(
@@ -1298,11 +1410,12 @@ export function SurveyEditorPage({
                 targetId,
                 {
                   ...payload,
+                  publish: false,
                   collabClientId: myCollabClientIdRef.current ?? undefined,
                 },
                 reqOpts
               )
-            : await api.createSurvey(token, payload, reqOpts);
+            : await api.createSurvey(token, { ...payload, publish: false }, reqOpts);
 
           lastSavedSnapshotRef.current = snapshotKey;
           pendingValidPayloadRef.current = null;
@@ -1329,6 +1442,10 @@ export function SurveyEditorPage({
             setLastSavedAt(savedTime);
             setAutoSaveStatus('saved');
             setAutoSaveNote(null);
+            setPublishedStatus(res.survey.publishedStatus ?? res.survey.status);
+            setPublishedSlug(res.survey.publishedSlug ?? res.survey.slug);
+            setPublishedAt(res.survey.publishedAt ?? null);
+            setHasUnpublishedChanges(Boolean(res.survey.hasUnpublishedChanges));
           }
           return true;
         } catch (err) {
@@ -1395,6 +1512,7 @@ export function SurveyEditorPage({
       enabled: notifyEnabled,
       recipientEmails: parsedNotify.emails,
       sendRespondentCopy,
+      emailFormat: notifyEmailFormat,
     };
 
     const snapshotKey = createPayloadSnapshotKey({
@@ -1430,7 +1548,9 @@ export function SurveyEditorPage({
       notifyEnabled,
       notifyRecipientsText,
       sendRespondentCopy,
+      notifyEmailFormat,
     });
+    setHasUnpublishedChanges(true);
 
     if (!trimmedTitle) {
       pendingValidPayloadRef.current = null;
@@ -1543,6 +1663,7 @@ export function SurveyEditorPage({
     notifyEnabled,
     notifyRecipientsText,
     sendRespondentCopy,
+    notifyEmailFormat,
     checkingSlug,
     slugCheck,
     slugCheckError,
@@ -1598,26 +1719,23 @@ export function SurveyEditorPage({
       setNotifyEnabled(base.notifyEnabled);
       setNotifyRecipientsText(base.notifyRecipientsText);
       setSendRespondentCopy(base.sendRespondentCopy);
+      setNotifyEmailFormat(base.notifyEmailFormat ?? 'default');
     } else {
       setTitle('');
       setDescription('');
       setSlug(generateRandomSlug(8));
-      setStatus('published');
+      setStatus('draft');
       setClosesAtLocal('');
       setSections([{ id: 'sec_1', title: 'セクション 1' }]);
       setQuestions([]);
       setNotifyEnabled(true);
       setNotifyRecipientsText('');
       setSendRespondentCopy(false);
+      setNotifyEmailFormat('default');
     }
   };
 
-  const validateAndSave = async (): Promise<boolean> => {
-    if (autoSaveTimerRef.current) {
-      clearTimeout(autoSaveTimerRef.current);
-      autoSaveTimerRef.current = null;
-    }
-
+  const buildValidatedPayload = () => {
     setSaveError(null);
     const nextFieldErrors: Record<string, string> = {};
 
@@ -1671,13 +1789,16 @@ export function SurveyEditorPage({
       if (firstKey === 'title') {
         scrollToElement('survey-title', true);
       } else if (firstKey === 'slug') {
+        setMobileSection('settings');
         scrollToElement('survey-slug', true);
       } else if (firstKey === 'notifyRecipients') {
+        setMobileSection('settings');
         scrollToElement('survey-notify-recipients', true);
       } else {
+        setMobileSection('questions');
         scrollToElement(`question-label-${firstKey}`, true);
       }
-      return false;
+      return null;
     }
 
     let closesAtIso: string | null = null;
@@ -1685,8 +1806,9 @@ export function SurveyEditorPage({
       const parsedClose = new Date(closesAtLocal);
       if (Number.isNaN(parsedClose.getTime())) {
         setSaveError('回答締め切り日時の形式が正しくありません。');
+        setMobileSection('settings');
         scrollToElement('survey-closes-at', true);
-        return false;
+        return null;
       }
       closesAtIso = parsedClose.toISOString();
     }
@@ -1704,10 +1826,192 @@ export function SurveyEditorPage({
         enabled: notifyEnabled,
         recipientEmails: parsedNotify.emails,
         sendRespondentCopy,
+        emailFormat: notifyEmailFormat,
       },
     };
-    const snapshotKey = createPayloadSnapshotKey(payload);
-    return performSave(payload, snapshotKey, { isManual: true });
+    return {
+      payload,
+      snapshotKey: createPayloadSnapshotKey(payload),
+    };
+  };
+
+  const validateAndSave = async (): Promise<boolean> => {
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    const built = buildValidatedPayload();
+    if (!built) return false;
+    return performSave(built.payload, built.snapshotKey, { isManual: true });
+  };
+
+  const handlePublish = async () => {
+    if (!canEditSurvey || publishing) return;
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    const built = buildValidatedPayload();
+    if (!built) return;
+
+    const effectivePublishStatus: SurveyStatus =
+      built.payload.status === 'draft' && publishedStatus === 'draft'
+        ? 'published'
+        : built.payload.status;
+
+    const finalPayload = {
+      ...built.payload,
+      status: effectivePublishStatus,
+    };
+    const finalSnapshotKey = createPayloadSnapshotKey(finalPayload);
+
+    setPublishing(true);
+    try {
+      if (inFlightSaveRef.current) {
+        await inFlightSaveRef.current;
+      }
+      const targetId = internalIdRef.current;
+      const res = targetId
+        ? await api.publishSurvey(token, targetId, {
+            ...finalPayload,
+            collabClientId: myCollabClientIdRef.current ?? undefined,
+          })
+        : await api.createSurvey(token, { ...finalPayload, publish: true });
+
+      lastSavedSnapshotRef.current = finalSnapshotKey;
+      lastBroadcastSnapshotRef.current = finalSnapshotKey;
+      pendingValidPayloadRef.current = null;
+      serverUpdatedAtRef.current = res.survey.updatedAt ?? new Date().toISOString();
+      initialLoadedSlugRef.current = res.survey.slug;
+      clearLocalEditorDraft(targetId);
+      clearLocalEditorDraft(res.survey.id);
+      clearLocalEditorDraft(null);
+
+      if (!targetId) {
+        internalIdRef.current = res.survey.id;
+        setInternalId(res.survey.id);
+        onSurveyCreated?.(res.survey.id);
+      }
+
+      const savedTime = formatClock();
+      lastSavedAtRef.current = savedTime;
+      setStatus(res.survey.status);
+      setPublishedStatus(res.survey.publishedStatus ?? res.survey.status);
+      setPublishedSlug(res.survey.publishedSlug ?? res.survey.slug);
+      setPublishedAt(res.survey.publishedAt ?? new Date().toISOString());
+      setHasUnpublishedChanges(false);
+      setLastSavedAt(savedTime);
+      setAutoSaveStatus('saved');
+      setAutoSaveNote(null);
+      setSaveError(null);
+      setFieldErrors({});
+      setCollabBanner(
+        effectivePublishStatus === 'closed'
+          ? '設定を変更して公開（受付終了）を更新しました'
+          : '変更内容を公開しました'
+      );
+      setTimeout(() => {
+        if (mountedRef.current) setCollabBanner(null);
+      }, 2800);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onAuthExpired?.();
+        return;
+      }
+      const msg = err instanceof Error ? err.message : '公開処理に失敗しました。';
+      setSaveError(msg);
+      requestAnimationFrame(() => {
+        saveErrorBannerRef.current?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        });
+      });
+    } finally {
+      if (mountedRef.current) setPublishing(false);
+    }
+  };
+
+  const handleDiscardUnpublished = async () => {
+    const targetId = internalIdRef.current;
+    if (!targetId || discarding) return;
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    setDiscarding(true);
+    try {
+      if (inFlightSaveRef.current) {
+        await inFlightSaveRef.current;
+      }
+      const res = await api.discardSurveyDraft(token, targetId, {
+        collabClientId: myCollabClientIdRef.current ?? undefined,
+      });
+      const s = res.survey;
+      const localClose = toDatetimeLocalValue(s.closesAt);
+      const nextSections =
+        s.sections && s.sections.length > 0 ? s.sections : [{ id: 'sec_1', title: 'セクション 1' }];
+      const nextQuestions = s.questions.map((q) => ({
+        ...q,
+        type: toCanonicalType(q.type),
+        sectionId: q.sectionId || nextSections[0].id,
+      }));
+      const nextNotifyEnabled = s.notification ? s.notification.enabled !== false : true;
+      const nextNotifyEmails = s.notification?.recipientEmails ?? [];
+      const nextSendCopy = Boolean(s.notification?.sendRespondentCopy);
+      const nextEmailFormat: SurveyNotificationEmailFormat =
+        s.notification?.emailFormat === 'html' || s.notification?.emailFormat === 'plain'
+          ? s.notification.emailFormat
+          : 'default';
+      const closesAtIso = localClose ? new Date(localClose).toISOString() : null;
+      const snap = createPayloadSnapshotKey({
+        title: s.title.trim(),
+        description: s.description.trim(),
+        slug: s.slug,
+        status: s.status,
+        closesAt: closesAtIso,
+        sections: nextSections,
+        questions: nextQuestions,
+        notification: {
+          enabled: nextNotifyEnabled,
+          recipientEmails: nextNotifyEmails,
+          sendRespondentCopy: nextSendCopy,
+          emailFormat: nextEmailFormat,
+        },
+      });
+      lastSavedSnapshotRef.current = snap;
+      lastBroadcastSnapshotRef.current = snap;
+      pendingValidPayloadRef.current = null;
+      serverUpdatedAtRef.current = s.updatedAt ?? null;
+      initialLoadedSlugRef.current = s.slug;
+      clearLocalEditorDraft(targetId);
+
+      setTitle(s.title);
+      setDescription(s.description);
+      setSlug(s.slug);
+      setStatus(s.status);
+      setClosesAtLocal(localClose);
+      setSections(nextSections);
+      setQuestions(nextQuestions);
+      setNotifyEnabled(nextNotifyEnabled);
+      setNotifyRecipientsText(nextNotifyEmails.join(', '));
+      setSendRespondentCopy(nextSendCopy);
+      setNotifyEmailFormat(nextEmailFormat);
+      setPublishedStatus(s.publishedStatus ?? s.status);
+      setPublishedSlug(s.publishedSlug ?? s.slug);
+      setPublishedAt(s.publishedAt ?? null);
+      setHasUnpublishedChanges(false);
+      setConfirmDiscardOpen(false);
+      setSaveError(null);
+      setFieldErrors({});
+      setCollabBanner('未公開の変更を取り消し、公開中の内容に戻しました');
+      setTimeout(() => {
+        if (mountedRef.current) setCollabBanner(null);
+      }, 2800);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : '変更の取り消しに失敗しました。');
+    } finally {
+      if (mountedRef.current) setDiscarding(false);
+    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -1746,122 +2050,283 @@ export function SurveyEditorPage({
   const titleFocusUsers = focusedCollaboratorByField.get('survey-title') ?? [];
   const descFocusUsers = focusedCollaboratorByField.get('survey-desc') ?? [];
 
+  const isNeverPublished = publishedStatus === 'draft';
+  const canDiscardDraft = Boolean(internalId && !isNeverPublished && hasUnpublishedChanges);
+
   return (
-    <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-32 sm:pt-8 sm:pb-36">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-slate-300/70">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => void flushAndNavigate('/admin')}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            <span>一覧へ戻る</span>
-          </button>
-          <h1 className="text-lg sm:text-xl font-bold text-slate-900">
-            {isEditing ? 'アンケートの編集' : '新しいアンケートの作成'}
-          </h1>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          {otherCollaborators.length > 0 && (
-            <div
-              aria-live="polite"
-              aria-label={`現在 ${otherCollaborators.length} 人が共同編集中`}
-              className="flex items-center -space-x-2"
-            >
-              {otherCollaborators.slice(0, 5).map((p) => {
-                const area = describeFocusedField(p.focusedField, questions);
-                const statusText = area ? `${area} を編集中` : '編集中';
-                return (
-                  <div key={p.clientId} className="relative group hover:z-20 focus-within:z-20">
-                    <button
-                      type="button"
-                      aria-label={`${p.displayName}（${p.email}）: ${statusText}`}
-                      className="inline-flex items-center justify-center shrink-0 aspect-square leading-none relative rounded-full p-0 bg-white cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                      style={{ boxShadow: `0 0 0 2px ${p.color}` }}
-                    >
-                      <UserAvatar
-                        displayName={p.displayName}
-                        email={p.email}
-                        avatarUrl={p.avatarUrl}
-                        size="sm"
-                      />
-                    </button>
-                    <span
-                      className="w-2.5 h-2.5 rounded-full border-2 border-white absolute -bottom-0.5 -right-0.5 pointer-events-none"
-                      style={{ backgroundColor: p.color }}
-                      aria-hidden="true"
-                    />
-                    <div className="hidden group-hover:block group-focus-within:block absolute right-0 top-full mt-2 w-56 bg-slate-900 text-white px-3 py-2 text-xs shadow-xl rounded-lg z-50 pointer-events-none">
-                      <div className="font-bold truncate">{p.displayName}</div>
-                      <div className="text-[11px] text-slate-300 font-mono truncate">
-                        {p.email}
-                      </div>
-                      <div
-                        className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-semibold"
-                        style={{ color: '#93c5fd' }}
-                      >
-                        <span
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{ backgroundColor: p.color }}
-                        />
-                        <span>{statusText}</span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-              {otherCollaborators.length > 5 && (
-                <div className="relative group hover:z-20 focus-within:z-20">
-                  <button
-                    type="button"
-                    aria-label={`ほか ${otherCollaborators.length - 5} 人が共同編集中`}
-                    className="w-7 h-7 rounded-full bg-slate-800 text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0 aspect-square leading-none border-2 border-white cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                  >
-                    +{otherCollaborators.length - 5}
-                  </button>
-                  <div className="hidden group-hover:block group-focus-within:block absolute right-0 top-full mt-2 w-56 bg-slate-900 text-white px-3 py-2 text-xs shadow-xl rounded-lg z-50 pointer-events-none space-y-1">
-                    {otherCollaborators.slice(5).map((p) => {
-                      const area = describeFocusedField(p.focusedField, questions);
-                      return (
-                        <div key={p.clientId} className="truncate">
-                          <span className="font-bold">{p.displayName}</span>
-                          <span className="text-slate-300 ml-1.5">
-                            {area ? `${area} を編集中` : '編集中'}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          <button
-            type="button"
-            disabled={sharePromptPending}
-            onClick={handleOpenShare}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-blue-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap disabled:opacity-60"
-          >
-            {sharePromptPending ? (
-              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Share2 className="w-4 h-4" aria-hidden="true" />
-            )}
-            <span>共有</span>
-          </button>
-
-          {isEditing && internalId && canViewResultsSurvey && (
+    <main className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-8">
+      <div className="flex flex-col gap-3.5 pb-4 sm:pb-5 border-b border-slate-300/70">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
-              onClick={() => void flushAndNavigate(`/admin/surveys/${internalId}/results`)}
-              className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap"
+              onClick={() => void flushAndNavigate('/admin')}
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3 sm:px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer shrink-0"
             >
-              集計結果を見る
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <span>一覧へ</span>
             </button>
-          )}
+            <div className="min-w-0 flex-1">
+              <h1 className="text-base sm:text-xl font-bold text-slate-900 break-words [overflow-wrap:anywhere]">
+                {isEditing ? 'アンケートの編集' : '新しいアンケートの作成'}
+              </h1>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600">
+                <span className="inline-flex items-center gap-1 font-semibold">
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      publishedStatus === 'published'
+                        ? 'bg-emerald-500'
+                        : publishedStatus === 'closed'
+                          ? 'bg-slate-400'
+                          : 'bg-amber-500'
+                    }`}
+                  />
+                  {publishedStatus === 'published'
+                    ? '公開中'
+                    : publishedStatus === 'closed'
+                      ? '受付終了'
+                      : '下書き（未公開）'}
+                </span>
+                {hasUnpublishedChanges && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-bold text-amber-700">未公開の変更あり</span>
+                  </>
+                )}
+                {canEditSurvey && autoSaveStatus !== 'idle' && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">
+                      {autoSaveStatus === 'saving'
+                        ? '下書き自動保存中...'
+                        : autoSaveStatus === 'pending'
+                          ? '下書き保存待機中...'
+                          : autoSaveStatus === 'error'
+                            ? autoSaveNote || '保存エラー'
+                            : autoSaveStatus === 'paused'
+                              ? autoSaveNote || '入力確認中'
+                              : lastSavedAt
+                                ? `下書き保存 ${lastSavedAt}`
+                                : '下書き保存済み'}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+            {otherCollaborators.length > 0 && (
+              <div
+                aria-live="polite"
+                aria-label={`現在 ${otherCollaborators.length} 人が共同編集中`}
+                className="flex items-center -space-x-2 mr-1"
+              >
+                {otherCollaborators.slice(0, 5).map((p) => {
+                  const area = describeFocusedField(p.focusedField, questions);
+                  const statusText = area ? `${area} を編集中` : '編集中';
+                  return (
+                    <div
+                      key={p.clientId}
+                      className="relative flex items-center group hover:z-20 focus-within:z-20"
+                    >
+                      <button
+                        type="button"
+                        aria-label={`${p.displayName}（${p.email}）: ${statusText}`}
+                        className="flex items-center justify-center shrink-0 w-8 h-8 aspect-square leading-none relative rounded-full p-0 bg-white cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                        style={{ boxShadow: `0 0 0 2px ${p.color}` }}
+                      >
+                        <UserAvatar
+                          displayName={p.displayName}
+                          email={p.email}
+                          avatarUrl={p.avatarUrl}
+                          size="sm"
+                        />
+                      </button>
+                      <span
+                        className="w-2.5 h-2.5 rounded-full border-2 border-white absolute -bottom-0.5 -right-0.5 pointer-events-none"
+                        style={{ backgroundColor: p.color }}
+                        aria-hidden="true"
+                      />
+                      <div className="hidden group-hover:block group-focus-within:block absolute right-0 top-full mt-2 w-56 max-w-[calc(100vw-2rem)] bg-slate-900 text-white px-3 py-2 text-xs shadow-xl rounded-lg z-50 pointer-events-none">
+                        <div className="font-bold truncate">{p.displayName}</div>
+                        <div className="text-[11px] text-slate-300 font-notosans truncate">
+                          {p.email}
+                        </div>
+                        <div
+                          className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-semibold max-w-full"
+                          style={{ color: '#93c5fd' }}
+                        >
+                          <span
+                            className="w-1.5 h-1.5 rounded-full shrink-0"
+                            style={{ backgroundColor: p.color }}
+                          />
+                          <span className="truncate">{statusText}</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+                {otherCollaborators.length > 5 && (
+                  <div className="relative group hover:z-20 focus-within:z-20">
+                    <button
+                      type="button"
+                      aria-label={`ほか ${otherCollaborators.length - 5} 人が共同編集中`}
+                      className="w-7 h-7 rounded-full bg-slate-800 text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0 aspect-square leading-none border-2 border-white cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                    >
+                      +{otherCollaborators.length - 5}
+                    </button>
+                    <div className="hidden group-hover:block group-focus-within:block absolute right-0 top-full mt-2 w-56 bg-slate-900 text-white px-3 py-2 text-xs shadow-xl rounded-lg z-50 pointer-events-none space-y-1">
+                      {otherCollaborators.slice(5).map((p) => {
+                        const area = describeFocusedField(p.focusedField, questions);
+                        return (
+                          <div key={p.clientId} className="truncate">
+                            <span className="font-bold">{p.displayName}</span>
+                            <span className="text-slate-300 ml-1.5">
+                              {area ? `${area} を編集中` : '編集中'}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={sharePromptPending}
+              onClick={handleOpenShare}
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3 sm:px-3.5 text-xs sm:text-sm font-semibold text-blue-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap disabled:opacity-60"
+            >
+              {sharePromptPending ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Share2 className="w-4 h-4" aria-hidden="true" />
+              )}
+              <span>共有</span>
+            </button>
+
+            {isEditing && internalId && canViewResultsSurvey && (
+              <button
+                type="button"
+                onClick={() => void flushAndNavigate(`/admin/surveys/${internalId}/results`)}
+                className="min-h-[44px] px-3 sm:px-3.5 text-xs sm:text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap"
+              >
+                集計結果
+              </button>
+            )}
+
+            {canEditSurvey && (
+              <>
+                {canDiscardDraft && (
+                  <button
+                    type="button"
+                    disabled={discarding || publishing}
+                    onClick={() => setConfirmDiscardOpen(true)}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3 text-xs sm:text-sm font-semibold text-slate-700 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap disabled:opacity-50"
+                  >
+                    <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span className="hidden sm:inline">変更を取り消す</span>
+                    <span className="sm:hidden">取消</span>
+                  </button>
+                )}
+
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.97 }}
+                  disabled={publishing || (!isNeverPublished && !hasUnpublishedChanges && Boolean(internalId))}
+                  onClick={() => void handlePublish()}
+                  className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 text-xs sm:text-sm font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
+                    publishing
+                      ? 'bg-blue-500 text-white shadow-sm'
+                      : isNeverPublished || hasUnpublishedChanges || !internalId
+                        ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-600/20'
+                        : 'bg-emerald-50 border border-emerald-200 text-emerald-800 cursor-default'
+                  }`}
+                >
+                  {publishing ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                      <span>公開中...</span>
+                    </>
+                  ) : isNeverPublished || !internalId ? (
+                    <>
+                      <Globe className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>公開する</span>
+                    </>
+                  ) : hasUnpublishedChanges ? (
+                    <>
+                      <Globe className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>変更を公開</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>公開済み</span>
+                    </>
+                  )}
+                </motion.button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Inline confirmation banner for discarding unpublished draft */}
+        {confirmDiscardOpen && (
+          <div className="p-3.5 rounded-xl border border-amber-300 bg-amber-50/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs sm:text-sm font-semibold text-amber-950">
+              未公開の変更内容を破棄し、現在公開中のフォーム内容へ戻しますか？（この操作は取り消せません）
+            </p>
+            <div className="flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={discarding}
+                onClick={() => setConfirmDiscardOpen(false)}
+                className="min-h-[40px] px-3 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                disabled={discarding}
+                onClick={() => void handleDiscardUnpublished()}
+                className="min-h-[40px] px-3.5 text-xs font-bold text-white bg-amber-700 hover:bg-amber-800 rounded-lg cursor-pointer inline-flex items-center gap-1.5"
+              >
+                {discarding && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>公開中の内容に戻す</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Mobile dedicated workspace tab switcher */}
+        <div className="lg:hidden glass-segmented grid grid-cols-2 gap-1 p-1 rounded-xl">
+          <button
+            type="button"
+            onClick={() => setMobileSection('questions')}
+            className={`min-h-[42px] px-3 inline-flex items-center justify-center gap-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+              mobileSection === 'questions'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-700'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>設問・構成（{questions.length}問）</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileSection('settings')}
+            className={`min-h-[42px] px-3 inline-flex items-center justify-center gap-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+              mobileSection === 'settings'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-700'
+            }`}
+          >
+            <Settings className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>公開・URL・通知</span>
+          </button>
         </div>
       </div>
 
@@ -1942,7 +2407,11 @@ export function SurveyEditorPage({
         className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
       >
         {/* Main Column */}
-        <div className="lg:col-span-8 space-y-6">
+        <div
+          className={`lg:col-span-8 space-y-6 ${
+            mobileSection === 'questions' ? 'block' : 'hidden lg:block'
+          }`}
+        >
           {/* Step 1: Basic Info */}
           <section className="glass-card rounded-2xl p-5 sm:p-6 space-y-4">
             <h2 className="text-base font-bold text-slate-900">1. 基本情報</h2>
@@ -2094,19 +2563,32 @@ export function SurveyEditorPage({
 
             <div className="space-y-1">
               {questions.length === 0 && (
-                <div className="glass-subcard rounded-xl px-5 py-8 text-center space-y-3">
+                <div
+                  data-inline-insert-area="true"
+                  className="relative glass-subcard rounded-xl px-5 py-8 text-center space-y-3"
+                >
                   <p className="text-sm font-medium text-slate-700">
-                    設問はまだありません（0問）。下の「＋」ボタンから質問を追加できます。
+                    設問はまだありません（0問）。「＋」から質問形式を選んで追加してください。
                   </p>
                   {canEditSurvey && (
-                    <button
-                      type="button"
-                      onClick={() => setAddMenuOpen(true)}
-                      className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-bold text-blue-800 bg-white border border-blue-200 rounded-xl hover:bg-blue-50 cursor-pointer"
-                    >
-                      <Plus className="w-4 h-4" aria-hidden="true" />
-                      <span>質問一覧を開く</span>
-                    </button>
+                    <div className="relative inline-flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => setInlineInsertAt((prev) => (prev === 0 ? null : 0))}
+                        aria-expanded={inlineInsertAt === 0}
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-4 text-sm font-bold text-blue-800 bg-white border border-blue-200 rounded-xl hover:bg-blue-50 cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" aria-hidden="true" />
+                        <span>質問を追加する</span>
+                      </button>
+                      {inlineInsertAt === 0 && (
+                        <InlineQuestionTypePicker
+                          heading="追加する質問形式を選択"
+                          onSelect={(t) => insertQuestionAt(0, t)}
+                          onClose={() => setInlineInsertAt(null)}
+                        />
+                      )}
+                    </div>
                   )}
                 </div>
               )}
@@ -2135,42 +2617,11 @@ export function SurveyEditorPage({
                   </button>
 
                   {inlineInsertAt === 0 && (
-                    <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 w-[min(92vw,400px)] max-h-[60dvh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-4 z-40 space-y-3">
-                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
-                        <span className="text-xs font-bold text-slate-900">
-                          先頭に挿入する質問タイプ
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setInlineInsertAt(null)}
-                          className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
-                          aria-label="閉じる"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-                      {QUESTION_TYPE_GROUPS.map((grp) => (
-                        <div key={grp.group} className="space-y-1.5">
-                          <div className="text-[11px] font-bold text-slate-500">{grp.group}</div>
-                          <div className="grid grid-cols-2 gap-1.5">
-                            {grp.items.map((item) => {
-                              const Icon = item.icon;
-                              return (
-                                <button
-                                  key={item.type}
-                                  type="button"
-                                  onClick={() => insertQuestionAt(0, item.type)}
-                                  className="min-h-[38px] px-2.5 py-1.5 flex items-center gap-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-400 text-left text-xs font-semibold text-slate-900 hover:text-blue-800 transition-colors cursor-pointer"
-                                >
-                                  <Icon className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
-                                  <span className="truncate">{item.label}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                    <InlineQuestionTypePicker
+                      heading="先頭に挿入する質問タイプ"
+                      onSelect={(t) => insertQuestionAt(0, t)}
+                      onClose={() => setInlineInsertAt(null)}
+                    />
                   )}
                 </div>
               )}
@@ -2204,7 +2655,7 @@ export function SurveyEditorPage({
                         {(startDrag) => (
                           <div>
                             <div
-                              className={`glass-card rounded-2xl p-5 sm:p-6 space-y-4 transition-shadow focus-within:ring-2 focus-within:ring-blue-200 ${
+                              className={`glass-card rounded-2xl p-4 sm:p-6 space-y-4 transition-shadow focus-within:ring-2 focus-within:ring-blue-200 ${
                                 fieldErrors[q.id]
                                   ? 'border-red-500 ring-2 ring-red-200'
                                   : qFocusUsers.length > 0
@@ -2212,8 +2663,8 @@ export function SurveyEditorPage({
                                     : ''
                               }`}
                             >
-                            <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-200">
-                              <div className="flex flex-wrap items-center gap-2.5">
+                            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-200">
+                              <div className="flex flex-wrap items-center gap-2 min-w-0">
                                 {canEditSurvey && (
                                   <button
                                     type="button"
@@ -2233,19 +2684,19 @@ export function SurveyEditorPage({
                                 </span>
                           {qFocusUsers.length > 0 && (
                             <span
-                              className="inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-lg bg-blue-50 text-blue-800 border border-blue-200"
+                              className="inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 max-w-full min-w-0"
                             >
                               <span
-                                className="w-2 h-2 rounded-full"
+                                className="w-2 h-2 rounded-full shrink-0"
                                 style={{ backgroundColor: qFocusUsers[0].color }}
                                 aria-hidden="true"
                               />
-                              <span>
+                              <span className="truncate">
                                 {qFocusUsers.map((u) => u.displayName).join(', ')} さんが編集中
                               </span>
                             </span>
                           )}
-                          <div className="relative">
+                          <div className="relative min-w-0 max-w-full">
                             <select
                               value={cType}
                               disabled={!canEditSurvey}
@@ -2253,7 +2704,7 @@ export function SurveyEditorPage({
                                 changeQuestionType(index, e.target.value as CanonicalQuestionType)
                               }
                               aria-label={`質問${index + 1}の形式`}
-                              className="glass-input appearance-none h-11 pl-3 pr-8 text-sm font-semibold text-slate-900 rounded-xl cursor-pointer disabled:opacity-70"
+                              className="glass-input appearance-none h-11 max-w-full pl-3 pr-8 text-sm font-semibold text-slate-900 rounded-xl truncate cursor-pointer disabled:opacity-70"
                             >
                               {QUESTION_TYPE_GROUPS.map((grp) => (
                                 <optgroup key={grp.group} label={grp.group}>
@@ -2272,7 +2723,7 @@ export function SurveyEditorPage({
                           </div>
 
                           {sections.length > 1 && (
-                            <div className="relative">
+                            <div className="relative min-w-0 max-w-full">
                               <select
                                 value={q.sectionId || sections[0].id}
                                 disabled={!canEditSurvey}
@@ -2280,7 +2731,7 @@ export function SurveyEditorPage({
                                   updateQuestion(index, { sectionId: e.target.value })
                                 }
                                 aria-label={`質問${index + 1}の所属セクション`}
-                                className="glass-input appearance-none h-11 pl-3 pr-8 text-sm text-slate-800 rounded-xl cursor-pointer disabled:opacity-70"
+                                className="glass-input appearance-none h-11 max-w-full pl-3 pr-8 text-sm text-slate-800 rounded-xl truncate cursor-pointer disabled:opacity-70"
                               >
                                 {sections.map((sec, sIdx) => (
                                   <option key={sec.id} value={sec.id}>
@@ -2992,15 +3443,15 @@ export function SurveyEditorPage({
                               </label>
                               <div className="relative">
                                 <select
-                                  value={q.maxFiles ?? 1}
+                                  value={q.maxFiles ?? 5}
                                   onChange={(e) =>
                                     updateQuestion(index, { maxFiles: Number(e.target.value) })
                                   }
                                   className="glass-input appearance-none w-full h-11 pl-3 pr-8 rounded-xl text-sm tabular-nums cursor-pointer"
                                 >
-                                  {[1, 2, 3, 4, 5].map((n) => (
+                                  {[1, 2, 3, 4, 5, 8, 10].map((n) => (
                                     <option key={n} value={n}>
-                                      {n} ファイル
+                                      {n} ファイル{n > 1 ? '（複数可）' : '（単一）'}
                                     </option>
                                   ))}
                                 </select>
@@ -3073,49 +3524,11 @@ export function SurveyEditorPage({
                                 </button>
 
                                 {isInlineOpenHere && (
-                                  <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 w-[min(92vw,400px)] max-h-[60dvh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-4 z-40 space-y-3">
-                                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
-                                      <span className="text-xs font-bold text-slate-900">
-                                        質問 {index + 1} の直後に挿入
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => setInlineInsertAt(null)}
-                                        className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
-                                        aria-label="閉じる"
-                                      >
-                                        <X className="w-4 h-4" />
-                                      </button>
-                                    </div>
-                                    {QUESTION_TYPE_GROUPS.map((grp) => (
-                                      <div key={grp.group} className="space-y-1.5">
-                                        <div className="text-[11px] font-bold text-slate-500">
-                                          {grp.group}
-                                        </div>
-                                        <div className="grid grid-cols-2 gap-1.5">
-                                          {grp.items.map((item) => {
-                                            const Icon = item.icon;
-                                            return (
-                                              <button
-                                                key={item.type}
-                                                type="button"
-                                                onClick={() =>
-                                                  insertQuestionAt(index + 1, item.type)
-                                                }
-                                                className="min-h-[38px] px-2.5 py-1.5 flex items-center gap-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-400 text-left text-xs font-semibold text-slate-900 hover:text-blue-800 transition-colors cursor-pointer"
-                                              >
-                                                <Icon
-                                                  className="w-3.5 h-3.5 text-blue-700 shrink-0"
-                                                  aria-hidden="true"
-                                                />
-                                                <span className="truncate">{item.label}</span>
-                                              </button>
-                                            );
-                                          })}
-                                        </div>
-                                      </div>
-                                    ))}
-                                  </div>
+                                  <InlineQuestionTypePicker
+                                    heading={`質問 ${index + 1} の直後に挿入`}
+                                    onSelect={(t) => insertQuestionAt(index + 1, t)}
+                                    onClose={() => setInlineInsertAt(null)}
+                                  />
                                 )}
                               </div>
                             )}
@@ -3131,7 +3544,11 @@ export function SurveyEditorPage({
         </div>
 
         {/* Aside: Permalink & Publishing Controls */}
-        <aside className="lg:col-span-4 space-y-6 lg:sticky lg:top-20">
+        <aside
+          className={`lg:col-span-4 space-y-6 lg:sticky lg:top-20 ${
+            mobileSection === 'settings' ? 'block' : 'hidden lg:block'
+          }`}
+        >
           <section className="glass-card rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-bold text-slate-900">回答用URL（パーマリンク）</h2>
@@ -3157,7 +3574,7 @@ export function SurveyEditorPage({
                   fieldErrors.slug ? 'border-red-500 ring-2 ring-red-200' : ''
                 }`}
               >
-                <span className="px-3 text-sm font-mono text-slate-700 border-r border-slate-300 select-none">
+                <span className="px-3 text-sm font-notosans text-slate-700 border-r border-slate-300 select-none">
                   /s/
                 </span>
                 <input
@@ -3170,7 +3587,7 @@ export function SurveyEditorPage({
                   }}
                   onBlur={() => setSlug((prev) => normalizeSlug(prev) || prev)}
                   placeholder="survey-2026-01"
-                  className="flex-1 h-12 px-3 bg-transparent font-mono text-sm text-slate-900 focus:outline-none"
+                  className="flex-1 h-12 px-3 bg-transparent font-notosans text-sm text-slate-900 focus:outline-none"
                 />
               </div>
 
@@ -3197,7 +3614,7 @@ export function SurveyEditorPage({
             </div>
 
             <div className="pt-3 border-t border-slate-200 text-sm text-slate-700 space-y-1.5">
-              <div className="font-mono text-[13px] break-all text-slate-900 bg-slate-100/80 px-3 py-2 rounded-xl">
+              <div className="font-notosans text-[13px] break-words [overflow-wrap:anywhere] text-slate-900 bg-slate-100/80 px-3 py-2 rounded-xl">
                 {origin}/s/{slug || '...'}
               </div>
               {isEditing && internalId && (
@@ -3296,7 +3713,7 @@ export function SurveyEditorPage({
                     clearFieldError('notifyRecipients');
                   }}
                   placeholder="name@example.com"
-                  className={`glass-input w-full h-12 px-3.5 rounded-xl text-sm text-slate-900 placeholder:text-slate-500 ${
+                  className={`glass-input w-full h-12 px-3.5 rounded-xl text-sm font-notosans text-slate-900 placeholder:text-slate-500 ${
                     fieldErrors.notifyRecipients ? 'border-red-500 ring-2 ring-red-200' : ''
                   }`}
                 />
@@ -3324,141 +3741,37 @@ export function SurveyEditorPage({
                 オンにすると、回答フォームの送信ボタン上に「回答のコピーを自分のメールアドレスに送信する」チェック欄が表示されます。
               </p>
             </div>
+
+            <div className="pt-3 border-t border-slate-200 space-y-1.5">
+              <label
+                htmlFor="survey-notify-format"
+                className="block text-sm font-semibold text-slate-800"
+              >
+                通知・控えメール形式
+              </label>
+              <div className="relative">
+                <select
+                  id="survey-notify-format"
+                  value={notifyEmailFormat}
+                  disabled={!canEditSurvey}
+                  onChange={(e) =>
+                    setNotifyEmailFormat(e.target.value as SurveyNotificationEmailFormat)
+                  }
+                  className="glass-input appearance-none w-full h-11 pl-3.5 pr-9 rounded-xl text-sm font-semibold text-slate-900 cursor-pointer disabled:opacity-70"
+                >
+                  <option value="default">SMTP共通設定に従う</option>
+                  <option value="html">HTMLメール（デザイン付き）</option>
+                  <option value="plain">プレーンテキスト（テキストのみ）</option>
+                </select>
+                <ChevronDown
+                  className="w-4 h-4 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+              </div>
+            </div>
           </section>
         </aside>
       </form>
-
-      {/* Persistent bottom-right floating dock: Popout Question Palette + Auto-save Status + Save CTA */}
-      <div
-        ref={floatingDockRef}
-        className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-30 max-w-[calc(100vw-2rem)] pb-[env(safe-area-inset-bottom)] flex flex-col items-end"
-      >
-        <AnimatePresence>
-          {addMenuOpen && (
-            <motion.div
-              id="floating-question-palette"
-              role="dialog"
-              aria-label="質問タイプを選択して追加"
-              initial={{ opacity: 0, y: 14, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 10, scale: 0.97 }}
-              transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
-              className="mb-3 w-[min(92vw,412px)] max-h-[66dvh] overflow-y-auto bg-white rounded-2xl p-4 sm:p-5 shadow-2xl shadow-slate-900/25 border border-slate-300 space-y-3.5"
-            >
-              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
-                <span className="text-sm font-bold text-slate-900">質問タイプを選択</span>
-                <button
-                  type="button"
-                  onClick={() => setAddMenuOpen(false)}
-                  aria-label="閉じる"
-                  className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
-                >
-                  <X className="w-4 h-4" aria-hidden="true" />
-                </button>
-              </div>
-
-              <div className="space-y-3">
-                {QUESTION_TYPE_GROUPS.map((grp) => (
-                  <div key={grp.group} className="space-y-1.5">
-                    <div className="text-xs font-bold text-slate-700">{grp.group}</div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {grp.items.map((item) => {
-                        const Icon = item.icon;
-                        return (
-                          <button
-                            key={item.type}
-                            type="button"
-                            onClick={() => handleQuickAddQuestion(item.type)}
-                            className="min-h-[42px] px-2.5 py-2 flex items-center gap-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-300 hover:border-blue-500 text-left text-[13px] font-semibold text-slate-900 hover:text-blue-800 transition-colors cursor-pointer"
-                          >
-                            <Icon className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
-                            <span className="truncate">{item.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="pt-2 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => {
-                    addSection();
-                    setAddMenuOpen(false);
-                  }}
-                  className="w-full min-h-[42px] px-3 flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-900 cursor-pointer transition-colors"
-                >
-                  <Layers className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
-                  <span>新しいセクション（ページ分け）を追加</span>
-                </button>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {canEditSurvey && (
-          <div
-            className={`bg-white rounded-2xl p-2 flex items-center gap-2.5 shadow-lg shadow-slate-900/15 border border-slate-300 ${
-              autoSaveStatus !== 'idle' ? 'pl-3.5' : ''
-            }`}
-          >
-            {autoSaveStatus !== 'idle' && (autoSaveStatus !== 'paused' || Boolean(autoSaveNote)) && (
-              <div
-                role="status"
-                aria-live="polite"
-                className="flex text-[13px] font-semibold items-center gap-1.5 min-w-0 max-w-[180px] sm:max-w-[220px] truncate"
-              >
-                {autoSaveStatus === 'saving' ? (
-                  <span className="inline-flex items-center gap-1.5 text-blue-700">
-                    <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
-                    <span>自動保存中...</span>
-                  </span>
-                ) : autoSaveStatus === 'pending' ? (
-                  <span className="inline-flex items-center gap-1.5 text-slate-700">
-                    <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>保存待機中...</span>
-                  </span>
-                ) : autoSaveStatus === 'saved' ? (
-                  <span className="inline-flex items-center gap-1.5 text-emerald-800">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span className="tabular-nums">
-                      {lastSavedAt ? `保存済み ${lastSavedAt}` : '自動保存済み'}
-                    </span>
-                  </span>
-                ) : autoSaveStatus === 'error' ? (
-                  <span className="inline-flex items-center gap-1.5 text-red-700 truncate">
-                    <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{autoSaveNote || '自動保存エラー'}</span>
-                  </span>
-                ) : (
-                  <span className="text-slate-700 truncate">{autoSaveNote}</span>
-                )}
-              </div>
-            )}
-
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.96 }}
-              aria-expanded={addMenuOpen}
-              aria-controls="floating-question-palette"
-              onClick={() => setAddMenuOpen((prev) => !prev)}
-              className={`min-h-[46px] px-3.5 sm:px-4 rounded-xl font-bold text-sm inline-flex items-center justify-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                addMenuOpen
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white text-blue-800 border-blue-200 hover:bg-blue-50'
-              }`}
-            >
-              <Plus
-                className={`w-4 h-4 transition-transform duration-200 ${addMenuOpen ? 'rotate-45' : ''}`}
-                aria-hidden="true"
-              />
-              <span>質問を追加</span>
-            </motion.button>
-          </div>
-        )}
-      </div>
 
       {internalId && (
         <SurveyShareModal
@@ -3466,8 +3779,8 @@ export function SurveyEditorPage({
           token={token}
           surveyId={internalId}
           surveyTitle={title}
-          surveySlug={slug}
-          surveyStatus={status}
+          surveySlug={publishedSlug || slug}
+          surveyStatus={publishedStatus}
           currentUserEmail={currentUser?.email}
           onClose={() => setShareOpen(false)}
         />

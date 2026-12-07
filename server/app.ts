@@ -9,6 +9,7 @@ import {
   buildSmtpTestEmail,
   buildSurveyAnalytics,
   buildSurveyCsv,
+  computeHasUnpublishedChanges,
   deserializeSurveyPayload,
   formatCollaboratorRoleLabel,
   generateRandomSlug,
@@ -35,6 +36,9 @@ import type {
   AdminUserView,
   AnswerValue,
   CollaboratorPresence,
+  CollectedFileRecord,
+  EmailFormat,
+  PublishedSurveySnapshot,
   Question,
   SmtpSecurityMode,
   SmtpSettingsView,
@@ -103,6 +107,7 @@ interface StoredSmtpConfig {
   fromEmail: string;
   fromName: string;
   defaultRecipients: string[];
+  emailFormat: EmailFormat;
   updatedAt: string | null;
 }
 
@@ -116,6 +121,7 @@ const DEFAULT_SMTP_CONFIG: StoredSmtpConfig = {
   fromEmail: '',
   fromName: '関原賢樹　統計システム',
   defaultRecipients: [],
+  emailFormat: 'html',
   updatedAt: null,
 };
 
@@ -573,6 +579,7 @@ async function loadStoredSmtpConfig(db: DbAdapter): Promise<StoredSmtpConfig> {
       defaultRecipients: Array.isArray(parsed.defaultRecipients)
         ? parsed.defaultRecipients.filter((e): e is string => typeof e === 'string')
         : [],
+      emailFormat: parsed.emailFormat === 'plain' ? 'plain' : 'html',
       updatedAt: row.updated_at || parsed.updatedAt || null,
     };
   } catch {
@@ -597,6 +604,7 @@ async function toSmtpSettingsView(
     fromEmail: cfg.fromEmail,
     fromName: cfg.fromName,
     defaultRecipients: cfg.defaultRecipients,
+    emailFormat: cfg.emailFormat,
     updatedAt: cfg.updatedAt,
     lastDeliveryError: await loadSmtpLastError(db),
   };
@@ -671,6 +679,8 @@ function validateSmtpPayload(
     nextPasswordEnc = encryptSecretAesGcm(sessionSecret, rawBody.password);
   }
 
+  const emailFormat: EmailFormat = rawBody.emailFormat === 'plain' ? 'plain' : 'html';
+
   return {
     valid: true,
     config: {
@@ -683,6 +693,7 @@ function validateSmtpPayload(
       fromEmail,
       fromName,
       defaultRecipients: recParsed.emails,
+      emailFormat,
       updatedAt: new Date().toISOString(),
     },
   };
@@ -771,6 +782,11 @@ async function dispatchSurveyNotificationEmail(
     publicOrigin
   );
 
+  const effectiveFormat: EmailFormat =
+    survey.notification?.emailFormat === 'html' || survey.notification?.emailFormat === 'plain'
+      ? survey.notification.emailFormat
+      : cfg.emailFormat;
+
   const transporter = buildNodemailerTransport(sessionSecret, cfg);
   const fromHeader = cfg.fromName
     ? `"${sanitizeHeaderLine(cfg.fromName).replace(/"/g, '')}" <${cfg.fromEmail}>`
@@ -781,7 +797,7 @@ async function dispatchSurveyNotificationEmail(
     to: recipients.join(', '),
     subject,
     text,
-    html,
+    ...(effectiveFormat === 'html' ? { html } : {}),
     attachments: attachments.map((att) => ({
       filename: att.filename,
       content: Buffer.from(att.base64Content, 'base64'),
@@ -811,6 +827,10 @@ async function dispatchRespondentCopyEmail(
     answers,
     publicOrigin
   );
+  const effectiveFormat: EmailFormat =
+    survey.notification?.emailFormat === 'html' || survey.notification?.emailFormat === 'plain'
+      ? survey.notification.emailFormat
+      : cfg.emailFormat;
   const transporter = buildNodemailerTransport(sessionSecret, cfg);
   const fromHeader = cfg.fromName
     ? `"${sanitizeHeaderLine(cfg.fromName).replace(/"/g, '')}" <${cfg.fromEmail}>`
@@ -821,7 +841,7 @@ async function dispatchRespondentCopyEmail(
     to: recipientEmail,
     subject,
     text,
-    html,
+    ...(effectiveFormat === 'html' ? { html } : {}),
   });
 }
 
@@ -861,7 +881,7 @@ async function dispatchShareNotificationEmail(
       to: params.recipientEmail,
       subject,
       text,
-      html,
+      ...(cfg.emailFormat === 'html' ? { html } : {}),
     });
     return { emailSent: true };
   } catch (err) {
@@ -892,11 +912,108 @@ function buildPublicOrigin(req: express.Request, trustBrowserOrigin = false): st
   return normalized ?? 'http://localhost:3000';
 }
 
-function mapSurveyRow(row: SurveyRow): Survey {
+function captureLegacySnapshot(row: SurveyRow): PublishedSurveySnapshot {
   const { sections, questions, notification } = deserializeSurveyPayload(row.questions_json);
+  return {
+    slug: row.slug,
+    title: row.title,
+    description: row.description ?? '',
+    sections,
+    questions,
+    notification,
+    status: row.status,
+    closesAt: row.closes_at ?? null,
+    publishedAt: row.updated_at,
+  };
+}
+
+function resolveLiveSurvey(row: SurveyRow): Survey {
+  const payload = deserializeSurveyPayload(row.questions_json);
+  if (payload.publishedSnapshot === null) {
+    return {
+      id: row.id,
+      slug: row.slug,
+      title: row.title,
+      description: '',
+      sections: [],
+      questions: [],
+      notification: payload.notification,
+      status: 'draft',
+      closesAt: row.closes_at ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+  if (payload.publishedSnapshot) {
+    const ps = payload.publishedSnapshot;
+    return {
+      id: row.id,
+      slug: ps.slug || row.slug,
+      title: ps.title,
+      description: ps.description ?? '',
+      sections: ps.sections,
+      questions: ps.questions,
+      notification: ps.notification ?? payload.notification,
+      status: ps.status,
+      closesAt: ps.closesAt ?? null,
+      createdAt: row.created_at,
+      updatedAt: ps.publishedAt || row.updated_at,
+      publishedAt: ps.publishedAt || null,
+    };
+  }
   return {
     id: row.id,
     slug: row.slug,
+    title: row.title,
+    description: row.description ?? '',
+    sections: payload.sections,
+    questions: payload.questions,
+    notification: payload.notification,
+    status: row.status,
+    closesAt: row.closes_at ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    publishedAt: row.status === 'published' ? row.updated_at : null,
+  };
+}
+
+function mapSurveyRow(row: SurveyRow): Survey {
+  const { sections, questions, notification, publishedSnapshot, draftSlug } =
+    deserializeSurveyPayload(row.questions_json);
+  const workingSlug = draftSlug || row.slug;
+  const publishedStatus: SurveyStatus =
+    publishedSnapshot === undefined
+      ? row.status
+      : publishedSnapshot === null
+        ? 'draft'
+        : publishedSnapshot.status;
+  const publishedSlug =
+    publishedSnapshot && typeof publishedSnapshot === 'object'
+      ? publishedSnapshot.slug || row.slug
+      : row.slug;
+  const publishedAt =
+    publishedSnapshot && typeof publishedSnapshot === 'object'
+      ? publishedSnapshot.publishedAt || null
+      : row.status === 'published'
+        ? row.updated_at
+        : null;
+  const hasUnpublishedChanges = computeHasUnpublishedChanges(
+    {
+      slug: workingSlug,
+      title: row.title,
+      description: row.description ?? '',
+      sections,
+      questions,
+      notification,
+      status: row.status,
+      closesAt: row.closes_at ?? null,
+    },
+    publishedSnapshot
+  );
+
+  return {
+    id: row.id,
+    slug: workingSlug,
     title: row.title,
     description: row.description ?? '',
     sections,
@@ -906,6 +1023,10 @@ function mapSurveyRow(row: SurveyRow): Survey {
     closesAt: row.closes_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    publishedAt,
+    hasUnpublishedChanges,
+    publishedStatus,
+    publishedSlug,
     responseCount:
       row.response_count !== undefined && row.response_count !== null
         ? Number(row.response_count)
@@ -1316,7 +1437,7 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const mapped = mapSurveyRow(row);
+    const mapped = resolveLiveSurvey(row);
     const expired = isSurveyExpired(mapped.closesAt);
     let reason: 'ok' | 'draft' | 'closed' | 'expired' = 'ok';
     if (mapped.status === 'draft') reason = 'draft';
@@ -1355,7 +1476,7 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const survey = mapSurveyRow(row);
+    const survey = resolveLiveSurvey(row);
     if (survey.status !== 'published') {
       res.status(403).json({ error: 'このアンケートは現在回答を受け付けていません。' });
       return;
@@ -1443,15 +1564,17 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const row = await db.queryOne<{ id: string; status: SurveyStatus; closes_at: string | null }>(
-      'SELECT id, status, closes_at FROM surveys WHERE slug = ?',
+    const row = await db.queryOne<SurveyRow>(
+      `SELECT id, slug, title, description, questions_json, status, closes_at, created_at, updated_at
+       FROM surveys WHERE slug = ?`,
       [slug]
     );
     if (!row || row.id !== claims.surveyId) {
       res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
       return;
     }
-    if (row.status !== 'published' || isSurveyExpired(row.closes_at)) {
+    const liveSurvey = resolveLiveSurvey(row);
+    if (liveSurvey.status !== 'published' || isSurveyExpired(liveSurvey.closesAt)) {
       res.status(403).json({ error: 'このアンケートは現在アップロードを受け付けていません。' });
       return;
     }
@@ -1505,7 +1628,7 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const survey = mapSurveyRow(row);
+    const survey = resolveLiveSurvey(row);
     if (survey.status !== 'published') {
       res.status(403).json({ error: 'このアンケートは現在回答を受け付けていません。' });
       return;
@@ -1949,7 +2072,7 @@ export function createApiApp(): express.Express {
         to: testRecipientRaw,
         subject: testMail.subject,
         text: testMail.text,
-        html: testMail.html,
+        ...(check.config.emailFormat === 'html' ? { html: testMail.html } : {}),
       });
       await clearSmtpLastError(db);
       res.json({ sent: true, recipient: testRecipientRaw, messageId: info.messageId });
@@ -2773,6 +2896,23 @@ export function createApiApp(): express.Express {
 
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
+    const explicitPublish =
+      typeof req.body?.publish === 'boolean' ? req.body.publish : status !== 'draft';
+    const liveStatus: SurveyStatus =
+      explicitPublish && status === 'draft' ? 'published' : status;
+    const initialPublishedSnapshot: PublishedSurveySnapshot | null = explicitPublish
+      ? {
+          slug: finalSlug,
+          title,
+          description,
+          sections,
+          questions: qCheck.sanitized,
+          notification: notifCheck.notification,
+          status: liveStatus,
+          closesAt,
+          publishedAt: now,
+        }
+      : null;
 
     try {
       await db.execute(
@@ -2783,8 +2923,13 @@ export function createApiApp(): express.Express {
           finalSlug,
           title,
           description,
-          serializeSurveyPayload(qCheck.sanitized, sections, notifCheck.notification),
-          status,
+          serializeSurveyPayload(
+            qCheck.sanitized,
+            sections,
+            notifCheck.notification,
+            initialPublishedSnapshot
+          ),
+          explicitPublish ? liveStatus : status,
           closesAt,
           now,
           now,
@@ -2831,13 +2976,16 @@ export function createApiApp(): express.Express {
       res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
       return;
     }
+    const existingPayload = deserializeSurveyPayload(existing.questions_json);
+    const shouldPublish = req.body?.publish === true;
+
     const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
     if (!title) {
       res.status(400).json({ error: 'アンケートタイトルを入力してください。' });
       return;
     }
     const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
-    const status: SurveyStatus =
+    let status: SurveyStatus =
       req.body?.status === 'published' || req.body?.status === 'closed' || req.body?.status === 'draft'
         ? req.body.status
         : existing.status;
@@ -2864,7 +3012,7 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    let nextSlug = existing.slug;
+    let requestedSlug = existingPayload.draftSlug || existing.slug;
     if (typeof req.body?.slug === 'string') {
       const fmt = validateSlugFormat(req.body.slug);
       if (!fmt.valid) {
@@ -2880,21 +3028,60 @@ export function createApiApp(): express.Express {
           res.status(409).json({ error: 'このパーマリンクは既に使用されています。' });
           return;
         }
-        nextSlug = fmt.normalized;
       }
+      requestedSlug = fmt.normalized;
     }
 
     const now = new Date().toISOString();
+    let dbSlug = existing.slug;
+    let nextDraftSlug: string | undefined = undefined;
+    let nextPublishedSnapshot: PublishedSurveySnapshot | null;
+
+    if (shouldPublish) {
+      if (status === 'draft') {
+        status = 'published';
+      }
+      dbSlug = requestedSlug;
+      nextPublishedSnapshot = {
+        slug: dbSlug,
+        title,
+        description,
+        sections,
+        questions: qCheck.sanitized,
+        notification: notifCheck.notification,
+        status,
+        closesAt,
+        publishedAt: now,
+      };
+    } else {
+      nextPublishedSnapshot =
+        existingPayload.publishedSnapshot !== undefined
+          ? existingPayload.publishedSnapshot
+          : captureLegacySnapshot(existing);
+      if (nextPublishedSnapshot === null) {
+        dbSlug = requestedSlug;
+      } else {
+        dbSlug = existing.slug;
+        nextDraftSlug = requestedSlug !== existing.slug ? requestedSlug : undefined;
+      }
+    }
+
     try {
       await db.execute(
         `UPDATE surveys
          SET slug = ?, title = ?, description = ?, questions_json = ?, status = ?, closes_at = ?, updated_at = ?
          WHERE id = ?`,
         [
-          nextSlug,
+          dbSlug,
           title,
           description,
-          serializeSurveyPayload(qCheck.sanitized, sections, notifCheck.notification),
+          serializeSurveyPayload(
+            qCheck.sanitized,
+            sections,
+            notifCheck.notification,
+            nextPublishedSnapshot,
+            nextDraftSlug
+          ),
           status,
           closesAt,
           now,
@@ -2925,6 +3112,151 @@ export function createApiApp(): express.Express {
     }
   });
 
+  app.post('/api/admin/surveys/:id/publish', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed || !access.permissions.canEdit) {
+      res.status(403).json({ error: 'このアンケートを公開する権限がありません。' });
+      return;
+    }
+
+    const existing = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [surveyId]);
+    if (!existing) {
+      res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
+      return;
+    }
+    const existingPayload = deserializeSurveyPayload(existing.questions_json);
+    const targetSlug = existingPayload.draftSlug || existing.slug;
+    if (targetSlug !== existing.slug) {
+      const dup = await db.queryOne<{ id: string }>(
+        'SELECT id FROM surveys WHERE slug = ? AND id != ?',
+        [targetSlug, surveyId]
+      );
+      if (dup) {
+        res.status(409).json({ error: 'このパーマリンクは既に使用されています。別のURLに変更してください。' });
+        return;
+      }
+    }
+
+    const requestedStatus = req.body?.status;
+    const nextStatus: SurveyStatus =
+      requestedStatus === 'closed' || requestedStatus === 'published'
+        ? requestedStatus
+        : existing.status === 'draft'
+          ? 'published'
+          : existing.status;
+    const now = new Date().toISOString();
+    const publishedSnapshot: PublishedSurveySnapshot = {
+      slug: targetSlug,
+      title: existing.title,
+      description: existing.description ?? '',
+      sections: existingPayload.sections,
+      questions: existingPayload.questions,
+      notification: existingPayload.notification,
+      status: nextStatus,
+      closesAt: existing.closes_at ?? null,
+      publishedAt: now,
+    };
+
+    try {
+      await db.execute(
+        `UPDATE surveys
+         SET slug = ?, questions_json = ?, status = ?, updated_at = ?
+         WHERE id = ?`,
+        [
+          targetSlug,
+          serializeSurveyPayload(
+            existingPayload.questions,
+            existingPayload.sections,
+            existingPayload.notification,
+            publishedSnapshot,
+            undefined
+          ),
+          nextStatus,
+          now,
+          surveyId,
+        ]
+      );
+
+      const updated = await db.queryOne<SurveyRow>(
+        `SELECT s.*, (SELECT COUNT(*) FROM responses r WHERE r.survey_id = s.id) AS response_count
+         FROM surveys s WHERE s.id = ?`,
+        [surveyId]
+      );
+      const mapped = mapSurveyRow(updated!);
+      broadcastRoomUpdate(surveyId, mapped, {
+        clientId: typeof req.body?.collabClientId === 'string' ? req.body.collabClientId : undefined,
+        email: caller.email,
+        displayName: caller.displayName,
+      });
+      res.json({ survey: mapped });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      if (message.includes('UNIQUE') || message.includes('unique constraint')) {
+        res.status(409).json({ error: 'このパーマリンクは既に使用されています。' });
+        return;
+      }
+      console.error('Failed to publish survey:', err);
+      res.status(500).json({ error: '公開処理中にエラーが発生しました。' });
+    }
+  });
+
+  app.post('/api/admin/surveys/:id/discard-draft', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed || !access.permissions.canEdit) {
+      res.status(403).json({ error: 'このアンケートの変更を取り消す権限がありません。' });
+      return;
+    }
+
+    const existing = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [surveyId]);
+    if (!existing) {
+      res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
+      return;
+    }
+    const existingPayload = deserializeSurveyPayload(existing.questions_json);
+    const snap = existingPayload.publishedSnapshot;
+    if (!snap || typeof snap !== 'object') {
+      res.status(400).json({ error: '公開済みのバージョンがありません。' });
+      return;
+    }
+
+    const targetSlug = snap.slug || existing.slug;
+    const now = new Date().toISOString();
+    await db.execute(
+      `UPDATE surveys
+       SET slug = ?, title = ?, description = ?, questions_json = ?, status = ?, closes_at = ?, updated_at = ?
+       WHERE id = ?`,
+      [
+        targetSlug,
+        snap.title,
+        snap.description ?? '',
+        serializeSurveyPayload(snap.questions, snap.sections, snap.notification, snap, undefined),
+        snap.status,
+        snap.closesAt ?? null,
+        now,
+        surveyId,
+      ]
+    );
+
+    const updated = await db.queryOne<SurveyRow>(
+      `SELECT s.*, (SELECT COUNT(*) FROM responses r WHERE r.survey_id = s.id) AS response_count
+       FROM surveys s WHERE s.id = ?`,
+      [surveyId]
+    );
+    const mapped = mapSurveyRow(updated!);
+    broadcastRoomUpdate(surveyId, mapped, {
+      clientId: typeof req.body?.collabClientId === 'string' ? req.body.collabClientId : undefined,
+      email: caller.email,
+      displayName: caller.displayName,
+    });
+    res.json({ survey: mapped });
+  });
+
   app.patch('/api/admin/surveys/:id/status', requireAdmin, async (req, res) => {
     const db = await getDb();
     const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
@@ -2940,16 +3272,51 @@ export function createApiApp(): express.Express {
       res.status(400).json({ error: 'ステータス値が不正です。' });
       return;
     }
-    const now = new Date().toISOString();
-    const info = await db.execute('UPDATE surveys SET status = ?, updated_at = ? WHERE id = ?', [
-      status,
-      now,
-      surveyId,
-    ]);
-    if (!info.changes) {
+
+    const existing = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [surveyId]);
+    if (!existing) {
       res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
       return;
     }
+
+    const now = new Date().toISOString();
+    const existingPayload = deserializeSurveyPayload(existing.questions_json);
+    let nextPublishedSnapshot = existingPayload.publishedSnapshot;
+    if (nextPublishedSnapshot && typeof nextPublishedSnapshot === 'object') {
+      nextPublishedSnapshot = {
+        ...nextPublishedSnapshot,
+        status,
+        publishedAt: status === 'published' ? now : nextPublishedSnapshot.publishedAt,
+      };
+    } else if (nextPublishedSnapshot === null && status !== 'draft') {
+      nextPublishedSnapshot = {
+        slug: existingPayload.draftSlug || existing.slug,
+        title: existing.title,
+        description: existing.description ?? '',
+        sections: existingPayload.sections,
+        questions: existingPayload.questions,
+        notification: existingPayload.notification,
+        status,
+        closesAt: existing.closes_at ?? null,
+        publishedAt: now,
+      };
+    }
+
+    const nextQuestionsJson =
+      nextPublishedSnapshot !== existingPayload.publishedSnapshot
+        ? serializeSurveyPayload(
+            existingPayload.questions,
+            existingPayload.sections,
+            existingPayload.notification,
+            nextPublishedSnapshot,
+            existingPayload.draftSlug
+          )
+        : existing.questions_json;
+
+    await db.execute(
+      'UPDATE surveys SET status = ?, questions_json = ?, updated_at = ? WHERE id = ?',
+      [status, nextQuestionsJson, now, surveyId]
+    );
     const updated = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [surveyId]);
     if (updated) {
       broadcastRoomUpdate(surveyId, mapSurveyRow(updated), {
@@ -2996,7 +3363,11 @@ export function createApiApp(): express.Express {
       'SELECT * FROM responses WHERE survey_id = ? ORDER BY submitted_at DESC',
       [surveyId]
     );
-    const survey = mapSurveyRow({ ...surveyRow, response_count: rows.length });
+    const survey = {
+      ...mapSurveyRow({ ...surveyRow, response_count: rows.length }),
+      myCollaboratorRole: access.collaboratorRole,
+      myPermissions: access.permissions,
+    };
     const responses = rows.map(mapResponseRow);
     const questions = buildSurveyAnalytics(survey, responses);
     const dailyTrend = buildDailyTrend(responses);
@@ -3008,6 +3379,233 @@ export function createApiApp(): express.Express {
       questions,
       responses,
     });
+  });
+
+  app.get('/api/admin/files', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const filterSurveyId =
+      typeof req.query.surveyId === 'string' && req.query.surveyId.trim()
+        ? req.query.surveyId.trim()
+        : null;
+
+    if (filterSurveyId) {
+      const access = await canUserAccessSurvey(db, caller, filterSurveyId);
+      if (!access.allowed || !access.permissions.canViewResults) {
+        res.status(403).json({ error: 'このアンケートのファイル一覧にアクセスする権限がありません。' });
+        return;
+      }
+    }
+
+    const fileRows = await db.queryAll<{
+      id: string;
+      survey_id: string;
+      question_id: string;
+      file_name: string;
+      mime_type: string;
+      file_size: number | string;
+      created_at: string;
+    }>(
+      filterSurveyId
+        ? `SELECT id, survey_id, question_id, file_name, mime_type, file_size, created_at
+           FROM uploaded_files
+           WHERE survey_id = ?
+           ORDER BY created_at DESC`
+        : `SELECT id, survey_id, question_id, file_name, mime_type, file_size, created_at
+           FROM uploaded_files
+           ORDER BY created_at DESC`,
+      filterSurveyId ? [filterSurveyId] : []
+    );
+
+    const uniqueSurveyIds = Array.from(new Set(fileRows.map((r) => r.survey_id)));
+    const accessBySurvey = new Map<string, Awaited<ReturnType<typeof canUserAccessSurvey>>>();
+    for (const sid of uniqueSurveyIds) {
+      accessBySurvey.set(sid, await canUserAccessSurvey(db, caller, sid));
+    }
+
+    const accessibleSurveyIds = uniqueSurveyIds.filter((sid) => {
+      const a = accessBySurvey.get(sid);
+      return Boolean(a?.allowed && a.permissions.canViewResults);
+    });
+
+    const surveyMap = new Map<string, Survey>();
+    const fileResponseMetaMap = new Map<string, { responseId: string; submittedAt: string }>();
+
+    for (const sid of accessibleSurveyIds) {
+      const sRow = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [sid]);
+      if (sRow) {
+        surveyMap.set(sid, mapSurveyRow(sRow));
+      }
+      const respRows = await db.queryAll<{ id: string; answers_json: string; submitted_at: string }>(
+        'SELECT id, answers_json, submitted_at FROM responses WHERE survey_id = ?',
+        [sid]
+      );
+      for (const rr of respRows) {
+        let answers: Record<string, AnswerValue> = {};
+        try {
+          answers = JSON.parse(rr.answers_json) as Record<string, AnswerValue>;
+        } catch {
+          continue;
+        }
+        for (const val of Object.values(answers)) {
+          if (!Array.isArray(val)) continue;
+          for (const item of val) {
+            if (
+              item &&
+              typeof item === 'object' &&
+              'id' in item &&
+              typeof (item as UploadedFileItem).id === 'string'
+            ) {
+              fileResponseMetaMap.set((item as UploadedFileItem).id!, {
+                responseId: rr.id,
+                submittedAt: rr.submitted_at,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    const files: CollectedFileRecord[] = [];
+    let totalBytes = 0;
+
+    for (const row of fileRows) {
+      const access = accessBySurvey.get(row.survey_id);
+      if (!access?.allowed || !access.permissions.canViewResults) continue;
+      const survey = surveyMap.get(row.survey_id);
+      if (!survey) continue;
+      const q = survey.questions.find((item) => item.id === row.question_id);
+      const respMeta = fileResponseMetaMap.get(row.id);
+      const size = Number(row.file_size) || 0;
+      totalBytes += size;
+      files.push({
+        id: row.id,
+        surveyId: row.survey_id,
+        surveyTitle: survey.title,
+        surveySlug: survey.slug,
+        questionId: row.question_id,
+        questionLabel: q?.label ?? 'ファイル添付',
+        responseId: respMeta?.responseId ?? null,
+        submittedAt: respMeta?.submittedAt ?? null,
+        fileName: row.file_name,
+        mimeType: row.mime_type || 'application/octet-stream',
+        fileSize: size,
+        createdAt: row.created_at,
+        fileUrl: `/api/admin/surveys/${encodeURIComponent(row.survey_id)}/files/${encodeURIComponent(row.id)}`,
+        canDelete: access.isSurveyOwner || (access.permissions.canEdit && access.permissions.canViewResults),
+      });
+    }
+
+    res.json({ files, totalBytes });
+  });
+
+  async function deleteResponsesAndCleanupFiles(
+    db: DbAdapter,
+    surveyId: string,
+    targetIds: string[]
+  ): Promise<number> {
+    const idSet = new Set(targetIds.filter((id) => typeof id === 'string' && id.trim().length > 0));
+    if (idSet.size === 0) return 0;
+
+    const allResponses = await db.queryAll<{ id: string; answers_json: string }>(
+      'SELECT id, answers_json FROM responses WHERE survey_id = ?',
+      [surveyId]
+    );
+    const matchedRows = allResponses.filter((r) => idSet.has(r.id));
+    if (matchedRows.length === 0) return 0;
+
+    const extractIds = (rawJson: string): string[] => {
+      const ids: string[] = [];
+      try {
+        const answers = JSON.parse(rawJson) as Record<string, AnswerValue>;
+        for (const val of Object.values(answers)) {
+          if (!Array.isArray(val)) continue;
+          for (const item of val) {
+            if (
+              item &&
+              typeof item === 'object' &&
+              'id' in item &&
+              typeof (item as UploadedFileItem).id === 'string'
+            ) {
+              ids.push((item as UploadedFileItem).id!);
+            }
+          }
+        }
+      } catch {
+        // ignore malformed json
+      }
+      return ids;
+    };
+
+    const candidateFileIds = new Set<string>();
+    for (const r of matchedRows) {
+      for (const fid of extractIds(r.answers_json)) candidateFileIds.add(fid);
+    }
+    const survivingFileIds = new Set<string>();
+    for (const r of allResponses) {
+      if (idSet.has(r.id)) continue;
+      for (const fid of extractIds(r.answers_json)) survivingFileIds.add(fid);
+    }
+
+    for (const r of matchedRows) {
+      await db.execute('DELETE FROM responses WHERE id = ? AND survey_id = ?', [r.id, surveyId]);
+    }
+
+    for (const fid of candidateFileIds) {
+      if (survivingFileIds.has(fid)) continue;
+      await db.execute('DELETE FROM uploaded_file_chunks WHERE file_id = ?', [fid]);
+      await db.execute('DELETE FROM uploaded_files WHERE id = ? AND survey_id = ?', [fid, surveyId]);
+    }
+
+    return matchedRows.length;
+  }
+
+  app.delete('/api/admin/surveys/:id/responses/:responseId', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const responseId = String(req.params.responseId ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (
+      !access.allowed ||
+      !(access.isSurveyOwner || (access.permissions.canEdit && access.permissions.canViewResults))
+    ) {
+      res.status(403).json({ error: 'このアンケートの回答結果を削除する権限がありません。' });
+      return;
+    }
+
+    const deletedCount = await deleteResponsesAndCleanupFiles(db, surveyId, [responseId]);
+    if (deletedCount === 0) {
+      res.status(404).json({ error: '削除対象の回答が見つかりませんでした。' });
+      return;
+    }
+    res.json({ deleted: true });
+  });
+
+  app.post('/api/admin/surveys/:id/responses/delete', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (
+      !access.allowed ||
+      !(access.isSurveyOwner || (access.permissions.canEdit && access.permissions.canViewResults))
+    ) {
+      res.status(403).json({ error: 'このアンケートの回答結果を削除する権限がありません。' });
+      return;
+    }
+
+    const rawIds: unknown[] = Array.isArray(req.body?.responseIds) ? req.body.responseIds : [];
+    const targetIds = rawIds
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      .slice(0, 500);
+    if (targetIds.length === 0) {
+      res.status(400).json({ error: '削除する回答を選択してください。' });
+      return;
+    }
+
+    const deletedCount = await deleteResponsesAndCleanupFiles(db, surveyId, targetIds);
+    res.json({ deletedCount });
   });
 
   app.get('/api/admin/surveys/:id/files/:fileId', requireAdmin, async (req, res) => {
@@ -3042,6 +3640,71 @@ export function createApiApp(): express.Express {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, no-store');
     res.send(loaded.buffer);
+  });
+
+  app.delete('/api/admin/surveys/:id/files/:fileId', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const fileId = String(req.params.fileId ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (
+      !access.allowed ||
+      !(access.isSurveyOwner || (access.permissions.canEdit && access.permissions.canViewResults))
+    ) {
+      res.status(403).json({ error: 'このファイルを削除する権限がありません。' });
+      return;
+    }
+
+    const existing = await db.queryOne<{ id: string }>(
+      'SELECT id FROM uploaded_files WHERE id = ? AND survey_id = ?',
+      [fileId, surveyId]
+    );
+    if (!existing) {
+      res.status(404).json({ error: '削除対象のファイルが見つかりませんでした。' });
+      return;
+    }
+
+    await db.execute('DELETE FROM uploaded_file_chunks WHERE file_id = ?', [fileId]);
+    await db.execute('DELETE FROM uploaded_files WHERE id = ? AND survey_id = ?', [fileId, surveyId]);
+
+    const responseRows = await db.queryAll<{ id: string; answers_json: string }>(
+      'SELECT id, answers_json FROM responses WHERE survey_id = ?',
+      [surveyId]
+    );
+    for (const rr of responseRows) {
+      try {
+        const answers = JSON.parse(rr.answers_json) as Record<string, AnswerValue>;
+        let changed = false;
+        for (const [qid, val] of Object.entries(answers)) {
+          if (!Array.isArray(val)) continue;
+          const filtered = val.filter(
+            (item) =>
+              !(
+                item &&
+                typeof item === 'object' &&
+                'id' in item &&
+                (item as UploadedFileItem).id === fileId
+              )
+          );
+          if (filtered.length !== val.length) {
+            answers[qid] = filtered as AnswerValue;
+            changed = true;
+          }
+        }
+        if (changed) {
+          await db.execute('UPDATE responses SET answers_json = ? WHERE id = ? AND survey_id = ?', [
+            JSON.stringify(answers),
+            rr.id,
+            surveyId,
+          ]);
+        }
+      } catch {
+        // ignore malformed json
+      }
+    }
+
+    res.json({ deleted: true });
   });
 
   app.get('/api/admin/surveys/:id/export.csv', requireAdmin, async (req, res) => {

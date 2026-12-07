@@ -3,6 +3,7 @@
 @layer base {
   :root {
     --font-sans: "Manrope", "BIZ UDPGothic", "Hiragino Sans", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+    --font-notosans: "Noto Sans", "Hiragino Sans", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
 
@@ -10,11 +11,13 @@
     background-color: #f3f6fa;
     color: #0f172a;
     -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
   }
 
   body {
     font-family: var(--font-sans);
     min-height: 100dvh;
+    overflow-x: clip;
     background-color: #f3f6fa;
     background-image:
       radial-gradient(960px 540px at 8% -6%, rgba(219, 234, 254, 0.72), transparent 64%),
@@ -22,6 +25,12 @@
       radial-gradient(720px 520px at 50% 100%, rgba(239, 246, 255, 0.75), transparent 68%);
     background-attachment: fixed;
     color: #0f172a;
+  }
+
+  .font-notosans,
+  input[type="email"],
+  input[type="url"] {
+    font-family: var(--font-notosans);
   }
 
   code,

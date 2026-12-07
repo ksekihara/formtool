@@ -238,8 +238,9 @@ export function UserManagementModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 28, scale: 0.98 }}
             transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-            className="glass-card rounded-2xl max-w-3xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe space-y-5"
+            className="glass-card rounded-t-3xl sm:rounded-2xl max-w-3xl w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-7 pb-safe space-y-5"
           >
+            <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto sm:hidden" />
             <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2.5">
                 <span className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700">
@@ -320,9 +321,9 @@ export function UserManagementModal({
                               size="md"
                               className="mt-0.5"
                             />
-                            <div className="min-w-0 space-y-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-[15px] font-bold text-slate-900">
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                <span className="text-[15px] font-bold text-slate-900 break-words [overflow-wrap:anywhere] min-w-0">
                                   {user.displayName}
                                 </span>
                               <span
@@ -351,7 +352,7 @@ export function UserManagementModal({
                               )}
                             </div>
 
-                            <div className="text-sm font-mono text-slate-800 break-all">
+                            <div className="text-sm font-notosans text-slate-800 break-words [overflow-wrap:anywhere]">
                               {user.email}
                             </div>
                               <div className="text-xs text-slate-600 tabular-nums">
@@ -361,7 +362,7 @@ export function UserManagementModal({
                             </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
                             {callerIsOwner && !lockedOwnerForNonOwner && (
                               <select
                                 aria-label={`${user.email} の権限`}
@@ -370,7 +371,7 @@ export function UserManagementModal({
                                 onChange={(e) =>
                                   handleChangeRole(user, e.target.value as AdminUserRole)
                                 }
-                                className="glass-input h-9 px-2.5 rounded-lg text-xs font-semibold text-slate-800 disabled:opacity-50 cursor-pointer"
+                                className="glass-input h-10 sm:h-9 px-2.5 rounded-lg text-xs font-semibold text-slate-800 disabled:opacity-50 cursor-pointer"
                               >
                                 <option value="owner">オーナー</option>
                                 <option value="admin">管理者</option>
@@ -390,9 +391,9 @@ export function UserManagementModal({
                                   setShowResetPassword(false);
                                 }
                               }}
-                              className="min-h-[36px] px-3 inline-flex items-center gap-1 rounded-lg text-xs font-semibold text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                              className="min-h-[40px] sm:min-h-[36px] px-3 inline-flex items-center justify-center gap-1 rounded-lg text-xs font-semibold text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
                             >
-                              <KeyRound className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
+                              <KeyRound className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
                               <span>パスワード変更</span>
                             </button>
 
@@ -400,7 +401,7 @@ export function UserManagementModal({
                               type="button"
                               disabled={rowBusy || self || isLastActiveOwner || lockedOwnerForNonOwner}
                               onClick={() => handleToggleActive(user)}
-                              className="min-h-[36px] px-3 rounded-lg text-xs font-semibold text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+                              className="min-h-[40px] sm:min-h-[36px] px-3 rounded-lg text-xs font-semibold text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                             >
                               {user.isActive ? '停止する' : '有効化する'}
                             </button>
@@ -410,7 +411,7 @@ export function UserManagementModal({
                               disabled={rowBusy || self || isLastActiveOwner || lockedOwnerForNonOwner}
                               onClick={() => setConfirmDeleteUser(user)}
                               aria-label={`${user.email} を削除`}
-                              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-600 hover:text-red-700 hover:bg-red-50 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                              className="min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center rounded-lg text-slate-600 hover:text-red-700 hover:bg-red-50 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer justify-self-end"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>

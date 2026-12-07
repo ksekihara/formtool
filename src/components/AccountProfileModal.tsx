@@ -145,17 +145,17 @@ export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
       aria-labelledby="account-profile-title"
     >
       <div className="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
-          <div>
+        <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-slate-200 bg-slate-50">
+          <div className="min-w-0 flex-1">
             <h2 id="account-profile-title" className="text-base font-bold text-slate-900">
               アカウント・アイコン設定
             </h2>
-            <p className="text-xs text-slate-600 mt-0.5 font-mono">{userEmail}</p>
+            <p className="text-xs text-slate-600 mt-0.5 font-notosans break-words [overflow-wrap:anywhere]">{userEmail}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200 transition-colors"
+            className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200 transition-colors shrink-0"
             aria-label="閉じる"
           >
             <X className="w-4 h-4" />
@@ -171,7 +171,7 @@ export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
 
           {/* Avatar preview & upload */}
           <div className="flex items-center gap-4">
-            <div className="relative shrink-0 aspect-square w-16 h-16">
+            <div className="relative flex items-center justify-center shrink-0 aspect-square w-16 h-16">
               <UserAvatar
                 displayName={displayName}
                 email={userEmail}

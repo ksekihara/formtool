@@ -4,6 +4,7 @@ import type {
   AnswerValue,
   AuthStatus,
   CollaboratorPresence,
+  CollectedFileRecord,
   PublicSurveyAvailability,
   Question,
   SlugCheckResult,
@@ -301,6 +302,7 @@ export const api = {
       sections?: SurveySection[];
       questions: Question[];
       notification?: SurveyNotificationConfig;
+      publish?: boolean;
     },
     requestOptions?: { keepalive?: boolean }
   ) {
@@ -324,12 +326,37 @@ export const api = {
       questions: Question[];
       notification?: SurveyNotificationConfig;
       collabClientId?: string;
+      publish?: boolean;
     },
     requestOptions?: { keepalive?: boolean }
   ) {
     return requestJson<{ survey: Survey }>(
       `/api/admin/surveys/${encodeURIComponent(id)}`,
       { method: 'PUT', body: JSON.stringify(payload), keepalive: requestOptions?.keepalive },
+      token
+    );
+  },
+
+  publishSurvey(
+    token: string | null,
+    id: string,
+    payload?: { status?: SurveyStatus; collabClientId?: string }
+  ) {
+    return requestJson<{ survey: Survey }>(
+      `/api/admin/surveys/${encodeURIComponent(id)}/publish`,
+      { method: 'POST', body: JSON.stringify(payload ?? {}) },
+      token
+    );
+  },
+
+  discardSurveyDraft(
+    token: string | null,
+    id: string,
+    payload?: { collabClientId?: string }
+  ) {
+    return requestJson<{ survey: Survey }>(
+      `/api/admin/surveys/${encodeURIComponent(id)}/discard-draft`,
+      { method: 'POST', body: JSON.stringify(payload ?? {}) },
       token
     );
   },
@@ -354,6 +381,39 @@ export const api = {
     return requestJson<SurveyAnalyticsPayload>(
       `/api/admin/surveys/${encodeURIComponent(id)}/responses`,
       { method: 'GET' },
+      token
+    );
+  },
+
+  deleteSurveyResponse(token: string | null, surveyId: string, responseId: string) {
+    return requestJson<{ deleted: boolean }>(
+      `/api/admin/surveys/${encodeURIComponent(surveyId)}/responses/${encodeURIComponent(responseId)}`,
+      { method: 'DELETE' },
+      token
+    );
+  },
+
+  deleteSurveyResponsesBulk(token: string | null, surveyId: string, responseIds: string[]) {
+    return requestJson<{ deletedCount: number }>(
+      `/api/admin/surveys/${encodeURIComponent(surveyId)}/responses/delete`,
+      { method: 'POST', body: JSON.stringify({ responseIds }) },
+      token
+    );
+  },
+
+  listCollectedFiles(token: string | null, surveyId?: string) {
+    const query = surveyId ? `?surveyId=${encodeURIComponent(surveyId)}` : '';
+    return requestJson<{ files: CollectedFileRecord[]; totalBytes: number }>(
+      `/api/admin/files${query}`,
+      { method: 'GET' },
+      token
+    );
+  },
+
+  deleteCollectedFile(token: string | null, surveyId: string, fileId: string) {
+    return requestJson<{ deleted: boolean }>(
+      `/api/admin/surveys/${encodeURIComponent(surveyId)}/files/${encodeURIComponent(fileId)}`,
+      { method: 'DELETE' },
       token
     );
   },

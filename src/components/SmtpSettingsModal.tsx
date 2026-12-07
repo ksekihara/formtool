@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import type { SmtpSecurityMode, SmtpSettingsView } from '../types/survey';
+import type { EmailFormat, SmtpSecurityMode, SmtpSettingsView } from '../types/survey';
 
 interface SmtpSettingsModalProps {
   open: boolean;
@@ -51,6 +51,7 @@ export function SmtpSettingsModal({
   const [fromEmail, setFromEmail] = useState('');
   const [fromName, setFromName] = useState('関原賢樹　統計システム');
   const [recipientsText, setRecipientsText] = useState('');
+  const [emailFormat, setEmailFormat] = useState<EmailFormat>('html');
   const [testRecipient, setTestRecipient] = useState('');
 
   const [error, setError] = useState<string | null>(null);
@@ -82,6 +83,7 @@ export function SmtpSettingsModal({
         setFromEmail(s.fromEmail);
         setFromName(s.fromName || '関原賢樹　統計システム');
         setRecipientsText(s.defaultRecipients.join(', '));
+        setEmailFormat(s.emailFormat === 'plain' ? 'plain' : 'html');
         setTestRecipient((prev) => prev || s.defaultRecipients[0] || s.fromEmail || '');
       })
       .catch((err) => {
@@ -112,6 +114,7 @@ export function SmtpSettingsModal({
       .split(/[,;\n\r\s]+/)
       .map((item) => item.trim())
       .filter(Boolean),
+    emailFormat,
   });
 
   const handleSave = async (e: FormEvent) => {
@@ -157,7 +160,9 @@ export function SmtpSettingsModal({
         testRecipient: target,
       });
       setLastDeliveryError(null);
-      setNotice(`${res.recipient} 宛にテストメール（プレーンテキスト）を送信しました。`);
+      setNotice(
+        `${res.recipient} 宛にテストメール（${emailFormat === 'plain' ? 'プレーンテキスト' : 'HTMLメール'}）を送信しました。`
+      );
       onStatusUpdated?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'テスト送信に失敗しました。');
@@ -196,7 +201,7 @@ export function SmtpSettingsModal({
                     SMTPメール通知設定
                   </h2>
                   <p className="text-[13px] text-slate-700">
-                    回答受信時にプレーンテキストと添付ファイルを指定アドレスへ自動送信します
+                    回答受信時や共有招待時の通知メール設定と形式（HTML / プレーンテキスト）を管理します
                   </p>
                 </div>
               </div>
@@ -269,7 +274,7 @@ export function SmtpSettingsModal({
                       value={host}
                       onChange={(e) => setHost(e.target.value)}
                       placeholder="例: smtp.gmail.com"
-                      className="glass-input w-full h-11 px-3.5 rounded-xl text-sm font-mono text-slate-900"
+                      className="glass-input w-full h-11 px-3.5 rounded-xl text-sm font-notosans text-slate-900"
                     />
                   </div>
                   <div className="sm:col-span-3">
@@ -326,7 +331,7 @@ export function SmtpSettingsModal({
                           setSecurity('starttls');
                         }
                       }}
-                      className="glass-input w-full h-11 px-3 rounded-xl text-sm font-mono tabular-nums text-slate-900"
+                      className="glass-input w-full h-11 px-3 rounded-xl text-sm font-notosans tabular-nums text-slate-900"
                     />
                   </div>
                 </div>
@@ -346,7 +351,7 @@ export function SmtpSettingsModal({
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="name@example.com"
-                      className="glass-input w-full h-11 px-3.5 rounded-xl text-sm text-slate-900"
+                      className="glass-input w-full h-11 px-3.5 rounded-xl text-sm font-notosans text-slate-900"
                     />
                   </div>
                   <div>
@@ -456,8 +461,62 @@ export function SmtpSettingsModal({
                     value={recipientsText}
                     onChange={(e) => setRecipientsText(e.target.value)}
                     placeholder="name@example.com"
-                    className="glass-input w-full h-11 px-3.5 rounded-xl text-sm text-slate-900"
+                    className="glass-input w-full h-11 px-3.5 rounded-xl text-sm font-notosans text-slate-900"
                   />
+                </div>
+
+                <div>
+                  <span className="block text-sm font-semibold text-slate-800 mb-1.5">
+                    送信メール形式
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {(
+                      [
+                        {
+                          value: 'html' as const,
+                          title: 'HTMLメール（デザイン付き）',
+                          desc: '見やすいレイアウト＋テキスト代替を送信',
+                        },
+                        {
+                          value: 'plain' as const,
+                          title: 'プレーンテキスト',
+                          desc: '装飾なしのシンプルなテキストのみを送信',
+                        },
+                      ]
+                    ).map((opt) => {
+                      const active = emailFormat === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setEmailFormat(opt.value)}
+                          className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                            active
+                              ? 'border-blue-600 bg-blue-50/75 ring-2 ring-blue-100'
+                              : 'border-slate-200 bg-white/75 hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                active ? 'border-blue-600 bg-blue-600' : 'border-slate-300 bg-white'
+                              }`}
+                            >
+                              {active && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                            </span>
+                            <span
+                              className={`text-sm font-bold ${
+                                active ? 'text-blue-900' : 'text-slate-900'
+                              }`}
+                            >
+                              {opt.title}
+                            </span>
+                          </div>
+                          <p className="mt-1 pl-6 text-xs text-slate-600">{opt.desc}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div className="glass-subcard rounded-xl p-4 space-y-2.5">
