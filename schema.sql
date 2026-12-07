@@ -72,3 +72,30 @@ CREATE TABLE IF NOT EXISTS survey_collaborators (
 
 CREATE INDEX IF NOT EXISTS idx_survey_collaborators_survey ON survey_collaborators(survey_id);
 CREATE INDEX IF NOT EXISTS idx_survey_collaborators_user ON survey_collaborators(user_id);
+
+-- 6. Survey payments table (Stripe Checkout & receipt records)
+CREATE TABLE IF NOT EXISTS survey_payments (
+  id TEXT PRIMARY KEY,
+  survey_id TEXT NOT NULL,
+  response_id TEXT NOT NULL,
+  provider TEXT NOT NULL DEFAULT 'stripe',
+  stripe_session_id TEXT UNIQUE,
+  stripe_payment_intent_id TEXT,
+  receipt_number TEXT NOT NULL UNIQUE,
+  amount INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'jpy',
+  tax_rate_percent INTEGER NOT NULL DEFAULT 10,
+  item_name TEXT NOT NULL DEFAULT '',
+  customer_name TEXT,
+  customer_email TEXT,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'failed', 'cancelled', 'refunded')),
+  paid_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE CASCADE,
+  FOREIGN KEY (response_id) REFERENCES responses(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_survey_payments_survey ON survey_payments(survey_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_survey_payments_response ON survey_payments(response_id);
+

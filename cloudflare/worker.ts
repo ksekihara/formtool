@@ -8,6 +8,7 @@ import {
   buildSurveyCsv,
   computeHasUnpublishedChanges,
   deserializeSurveyPayload,
+  extractRespondentCustomerInfo,
   generateRandomSlug,
   getPermissionsForRolePreset,
   isSurveyExpired,
@@ -19,20 +20,29 @@ import {
   validateSlugFormat,
   validateSubmittedAnswers,
   validateSurveyNotification,
+  validateSurveyPayment,
   validateSurveyQuestions,
   validateSurveySections,
+  validateSurveySecurity,
 } from '../src/lib/surveyUtils';
 import { buildSurveyXlsx } from '../src/lib/xlsxExport';
 import type {
   AdminUserRole,
   AdminUserView,
   AnswerValue,
+  CloudflareSettingsView,
   EmailFormat,
   PublishedSurveySnapshot,
+  ReceiptIssuerInfo,
+  ResponsePaymentSummary,
   SmtpSecurityMode,
   SmtpSettingsView,
+  StripeMode,
+  StripeSettingsView,
+  SupportedCurrency,
   Survey,
   SurveyCollaboratorView,
+  SurveyPaymentStatus,
   SurveyResponseRecord,
   SurveyStatus,
 } from '../src/types/survey';
@@ -126,6 +136,31 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
         db.prepare(
           'CREATE INDEX IF NOT EXISTS idx_survey_collaborators_user ON survey_collaborators(user_id)'
         ),
+        db.prepare(
+          `CREATE TABLE IF NOT EXISTS survey_payments (
+            id TEXT PRIMARY KEY,
+            survey_id TEXT NOT NULL,
+            response_id TEXT NOT NULL UNIQUE,
+            provider TEXT NOT NULL DEFAULT 'stripe',
+            stripe_session_id TEXT,
+            stripe_payment_intent_id TEXT,
+            receipt_number TEXT NOT NULL UNIQUE,
+            amount INTEGER NOT NULL,
+            currency TEXT NOT NULL DEFAULT 'jpy',
+            tax_rate_percent INTEGER NOT NULL DEFAULT 10,
+            item_name TEXT NOT NULL DEFAULT '',
+            customer_name TEXT,
+            customer_email TEXT,
+            status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'failed', 'cancelled', 'refunded')),
+            paid_at TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE CASCADE,
+            FOREIGN KEY (response_id) REFERENCES responses(id) ON DELETE CASCADE
+          )`
+        ),
+        db.prepare('CREATE INDEX IF NOT EXISTS idx_survey_payments_survey ON survey_payments(survey_id, created_at DESC)'),
+        db.prepare('CREATE INDEX IF NOT EXISTS idx_survey_payments_session ON survey_payments(stripe_session_id)'),
       ])
       .then(() => undefined)
       .catch((err) => {
@@ -148,6 +183,12 @@ export interface Env {
   SMTP_ENCRYPTION_KEY?: string;
   CF_ACCESS_REQUIRED?: string;
   APP_NAME?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  CLOUDFLARE_TUNNEL_PUBLIC_URL?: string;
+  STRIPE_PUBLISHABLE_KEY?: string;
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
 }
 
 export interface ExecutionContext {
@@ -977,6 +1018,405 @@ function resolveWorkerPublicOrigin(
   return url.origin;
 }
 
+interface WorkerStoredCloudflareConfig {
+  turnstileEnabled: boolean;
+  turnstileSiteKey: string;
+  turnstileSecretKeyEnc: string | null;
+  tunnelEnabled: boolean;
+  tunnelPublicUrl: string;
+  tunnelName: string;
+  localPort: number;
+  updatedAt: string | null;
+}
+
+interface WorkerStoredStripeConfig {
+  enabled: boolean;
+  mode: StripeMode;
+  publishableKey: string;
+  secretKeyEnc: string | null;
+  webhookSecretEnc: string | null;
+  issuer: ReceiptIssuerInfo;
+  updatedAt: string | null;
+}
+
+interface WorkerPaymentRow {
+  id: string;
+  survey_id: string;
+  response_id: string;
+  provider: string;
+  stripe_session_id: string | null;
+  stripe_payment_intent_id: string | null;
+  receipt_number: string;
+  amount: number;
+  currency: string;
+  tax_rate_percent: number;
+  item_name: string;
+  customer_name: string | null;
+  customer_email: string | null;
+  status: SurveyPaymentStatus;
+  paid_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const DEFAULT_WORKER_CF_CONFIG: WorkerStoredCloudflareConfig = {
+  turnstileEnabled: false,
+  turnstileSiteKey: '',
+  turnstileSecretKeyEnc: null,
+  tunnelEnabled: false,
+  tunnelPublicUrl: '',
+  tunnelName: 'kikuform-tunnel',
+  localPort: 3000,
+  updatedAt: null,
+};
+
+const DEFAULT_WORKER_ISSUER: ReceiptIssuerInfo = {
+  name: '関原賢樹　統計システム',
+  address: '',
+  phone: '',
+  registrationNumber: '',
+};
+
+const DEFAULT_WORKER_STRIPE_CONFIG: WorkerStoredStripeConfig = {
+  enabled: false,
+  mode: 'test',
+  publishableKey: '',
+  secretKeyEnc: null,
+  webhookSecretEnc: null,
+  issuer: { ...DEFAULT_WORKER_ISSUER },
+  updatedAt: null,
+};
+
+async function loadWorkerCloudflareConfig(db: D1Database): Promise<WorkerStoredCloudflareConfig> {
+  const row = await db
+    .prepare('SELECT value, updated_at FROM admin_config WHERE key = ?')
+    .bind('cloudflare_config')
+    .first<{ value: string; updated_at: string }>();
+  if (!row?.value) return { ...DEFAULT_WORKER_CF_CONFIG };
+  try {
+    const parsed = JSON.parse(row.value) as Partial<WorkerStoredCloudflareConfig>;
+    return {
+      turnstileEnabled: Boolean(parsed.turnstileEnabled),
+      turnstileSiteKey: typeof parsed.turnstileSiteKey === 'string' ? parsed.turnstileSiteKey.trim() : '',
+      turnstileSecretKeyEnc:
+        typeof parsed.turnstileSecretKeyEnc === 'string' ? parsed.turnstileSecretKeyEnc : null,
+      tunnelEnabled: Boolean(parsed.tunnelEnabled),
+      tunnelPublicUrl: typeof parsed.tunnelPublicUrl === 'string' ? parsed.tunnelPublicUrl.trim() : '',
+      tunnelName:
+        typeof parsed.tunnelName === 'string' && parsed.tunnelName.trim()
+          ? parsed.tunnelName.trim()
+          : 'kikuform-tunnel',
+      localPort:
+        typeof parsed.localPort === 'number' && parsed.localPort >= 1 && parsed.localPort <= 65535
+          ? Math.trunc(parsed.localPort)
+          : 3000,
+      updatedAt: row.updated_at || parsed.updatedAt || null,
+    };
+  } catch {
+    return { ...DEFAULT_WORKER_CF_CONFIG };
+  }
+}
+
+async function resolveWorkerEffectiveTurnstileKeys(
+  env: Env,
+  cfg: WorkerStoredCloudflareConfig
+) {
+  const envSite = env.TURNSTILE_SITE_KEY?.trim() || '';
+  const envSecret = env.TURNSTILE_SECRET_KEY?.trim() || '';
+  const dec = await decryptWebSecretResult(env, cfg.turnstileSecretKeyEnc);
+  const siteKey = cfg.turnstileSiteKey || envSite;
+  const secretKey = dec.ok && dec.value ? dec.value : envSecret;
+  const envConfigured = Boolean(envSite && envSecret);
+  const enabled = cfg.turnstileEnabled || (!cfg.updatedAt && envConfigured);
+  return {
+    enabled,
+    siteKey,
+    secretKey,
+    envConfigured,
+    secretUnreadable: Boolean(cfg.turnstileSecretKeyEnc && !dec.ok && !envSecret),
+  };
+}
+
+function resolveWorkerTunnelOrigin(env: Env, cfg: WorkerStoredCloudflareConfig): string | null {
+  const envOrigin = normalizePublicOrigin(env.CLOUDFLARE_TUNNEL_PUBLIC_URL?.trim());
+  if (cfg.tunnelEnabled && cfg.tunnelPublicUrl) {
+    return normalizePublicOrigin(cfg.tunnelPublicUrl);
+  }
+  if (!cfg.updatedAt && envOrigin) {
+    return envOrigin;
+  }
+  return null;
+}
+
+async function resolveWorkerPublicOriginWithTunnel(
+  env: Env,
+  request: Request,
+  url: URL,
+  trustBrowserOrigin = false
+): Promise<string> {
+  const cfCfg = await loadWorkerCloudflareConfig(env.DB);
+  const tunnelOrigin = resolveWorkerTunnelOrigin(env, cfCfg);
+  if (tunnelOrigin) return tunnelOrigin;
+  return resolveWorkerPublicOrigin(request, url, trustBrowserOrigin);
+}
+
+async function toWorkerCloudflareSettingsView(
+  env: Env,
+  cfg: WorkerStoredCloudflareConfig
+): Promise<CloudflareSettingsView> {
+  const eff = await resolveWorkerEffectiveTurnstileKeys(env, cfg);
+  const envTunnel = normalizePublicOrigin(env.CLOUDFLARE_TUNNEL_PUBLIC_URL?.trim()) || '';
+  return {
+    turnstileEnabled: eff.enabled,
+    turnstileSiteKey: eff.siteKey,
+    hasTurnstileSecretKey: Boolean(cfg.turnstileSecretKeyEnc || env.TURNSTILE_SECRET_KEY?.trim()),
+    turnstileSecretUnreadable: eff.secretUnreadable,
+    turnstileEnvConfigured: eff.envConfigured,
+    tunnelEnabled: cfg.tunnelEnabled || (!cfg.updatedAt && Boolean(envTunnel)),
+    tunnelPublicUrl: cfg.tunnelPublicUrl || envTunnel,
+    tunnelName: cfg.tunnelName || 'kikuform-tunnel',
+    localPort: cfg.localPort || 3000,
+    tunnelEnvConfigured: Boolean(envTunnel),
+    updatedAt: cfg.updatedAt,
+  };
+}
+
+async function loadWorkerStripeConfig(db: D1Database): Promise<WorkerStoredStripeConfig> {
+  const row = await db
+    .prepare('SELECT value, updated_at FROM admin_config WHERE key = ?')
+    .bind('stripe_config')
+    .first<{ value: string; updated_at: string }>();
+  if (!row?.value) {
+    return { ...DEFAULT_WORKER_STRIPE_CONFIG, issuer: { ...DEFAULT_WORKER_ISSUER } };
+  }
+  try {
+    const parsed = JSON.parse(row.value) as Partial<WorkerStoredStripeConfig>;
+    const rawIssuer: Partial<ReceiptIssuerInfo> =
+      parsed.issuer && typeof parsed.issuer === 'object' ? parsed.issuer : {};
+    return {
+      enabled: Boolean(parsed.enabled),
+      mode: parsed.mode === 'live' ? 'live' : 'test',
+      publishableKey: typeof parsed.publishableKey === 'string' ? parsed.publishableKey.trim() : '',
+      secretKeyEnc: typeof parsed.secretKeyEnc === 'string' ? parsed.secretKeyEnc : null,
+      webhookSecretEnc: typeof parsed.webhookSecretEnc === 'string' ? parsed.webhookSecretEnc : null,
+      issuer: {
+        name:
+          typeof rawIssuer.name === 'string' && rawIssuer.name.trim()
+            ? rawIssuer.name.trim()
+            : DEFAULT_WORKER_ISSUER.name,
+        address: typeof rawIssuer.address === 'string' ? rawIssuer.address.trim() : '',
+        phone: typeof rawIssuer.phone === 'string' ? rawIssuer.phone.trim() : '',
+        registrationNumber:
+          typeof rawIssuer.registrationNumber === 'string'
+            ? rawIssuer.registrationNumber.trim()
+            : '',
+      },
+      updatedAt: row.updated_at || parsed.updatedAt || null,
+    };
+  } catch {
+    return { ...DEFAULT_WORKER_STRIPE_CONFIG, issuer: { ...DEFAULT_WORKER_ISSUER } };
+  }
+}
+
+async function resolveWorkerEffectiveStripeKeys(
+  env: Env,
+  cfg: WorkerStoredStripeConfig
+) {
+  const envPk = env.STRIPE_PUBLISHABLE_KEY?.trim() || '';
+  const envSk = env.STRIPE_SECRET_KEY?.trim() || '';
+  const envWh = env.STRIPE_WEBHOOK_SECRET?.trim() || '';
+  const decSk = await decryptWebSecretResult(env, cfg.secretKeyEnc);
+  const decWh = await decryptWebSecretResult(env, cfg.webhookSecretEnc);
+  const publishableKey = cfg.publishableKey || envPk;
+  const secretKey = decSk.ok && decSk.value ? decSk.value : envSk;
+  const webhookSecret = decWh.ok && decWh.value ? decWh.value : envWh;
+  const envConfigured = Boolean(envSk);
+  const enabled = cfg.enabled || (!cfg.updatedAt && envConfigured);
+  const mode: StripeMode =
+    secretKey.startsWith('sk_live_') || publishableKey.startsWith('pk_live_')
+      ? 'live'
+      : cfg.mode;
+  return {
+    enabled,
+    mode,
+    publishableKey,
+    secretKey,
+    webhookSecret,
+    envConfigured,
+    secretKeyUnreadable: Boolean(cfg.secretKeyEnc && !decSk.ok && !envSk),
+    webhookSecretUnreadable: Boolean(cfg.webhookSecretEnc && !decWh.ok && !envWh),
+  };
+}
+
+async function toWorkerStripeSettingsView(
+  env: Env,
+  cfg: WorkerStoredStripeConfig
+): Promise<StripeSettingsView> {
+  const eff = await resolveWorkerEffectiveStripeKeys(env, cfg);
+  return {
+    enabled: eff.enabled,
+    mode: eff.mode,
+    publishableKey: eff.publishableKey,
+    hasSecretKey: Boolean(cfg.secretKeyEnc || env.STRIPE_SECRET_KEY?.trim()),
+    secretKeyUnreadable: eff.secretKeyUnreadable,
+    hasWebhookSecret: Boolean(cfg.webhookSecretEnc || env.STRIPE_WEBHOOK_SECRET?.trim()),
+    webhookSecretUnreadable: eff.webhookSecretUnreadable,
+    envConfigured: eff.envConfigured,
+    issuer: cfg.issuer,
+    updatedAt: cfg.updatedAt,
+  };
+}
+
+function mapWorkerPaymentRow(
+  row: WorkerPaymentRow,
+  issuer?: ReceiptIssuerInfo | null
+): ResponsePaymentSummary {
+  return {
+    id: row.id,
+    status: row.status,
+    amount: Number(row.amount),
+    currency: row.currency === 'usd' ? 'usd' : 'jpy',
+    taxRatePercent: Number(row.tax_rate_percent ?? 10),
+    itemName: row.item_name || '',
+    receiptNumber: row.receipt_number,
+    customerName: row.customer_name ?? null,
+    customerEmail: row.customer_email ?? null,
+    stripeSessionId: row.stripe_session_id ?? null,
+    stripePaymentIntentId: row.stripe_payment_intent_id ?? null,
+    paidAt: row.paid_at ?? null,
+    issuer: issuer ?? null,
+  };
+}
+
+async function verifyWorkerTurnstileToken(
+  secretKey: string,
+  token: string,
+  remoteIp?: string | null
+): Promise<boolean> {
+  if (!token || token.length > 4096) return false;
+  const params = new URLSearchParams();
+  params.set('secret', secretKey);
+  params.set('response', token);
+  if (remoteIp) params.set('remoteip', remoteIp);
+  const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: params.toString(),
+  });
+  if (!res.ok) return false;
+  const data = (await res.json()) as { success?: boolean };
+  return Boolean(data?.success);
+}
+
+async function verifyWorkerStripeSignature(
+  rawBody: string,
+  sigHeader: string,
+  webhookSecret: string
+): Promise<boolean> {
+  if (!sigHeader || !webhookSecret) return false;
+  const parts = sigHeader.split(',').map((p) => p.trim());
+  let timestamp = '';
+  const v1Sigs: string[] = [];
+  for (const part of parts) {
+    const eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    const k = part.slice(0, eq);
+    const v = part.slice(eq + 1);
+    if (k === 't') timestamp = v;
+    else if (k === 'v1') v1Sigs.push(v);
+  }
+  const tsNum = Number(timestamp);
+  if (!Number.isFinite(tsNum) || v1Sigs.length === 0) return false;
+  if (Math.abs(Math.floor(Date.now() / 1000) - tsNum) > 300) return false;
+
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(webhookSecret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const mac = new Uint8Array(
+    await crypto.subtle.sign('HMAC', key, encoder.encode(`${timestamp}.${rawBody}`))
+  );
+  const expectedHex = Array.from(mac, (b) => b.toString(16).padStart(2, '0')).join('');
+  return v1Sigs.some((sig) =>
+    timingSafeEqualBytes(encoder.encode(sig.toLowerCase()), encoder.encode(expectedHex))
+  );
+}
+
+async function signWorkerReceiptToken(
+  secret: string,
+  claims: { responseId: string; surveyId: string },
+  ttlMs = 24 * 60 * 60 * 1000
+): Promise<string> {
+  const payload = toBase64Url(
+    encoder.encode(
+      JSON.stringify({
+        typ: 'receipt',
+        responseId: claims.responseId,
+        surveyId: claims.surveyId,
+        exp: Date.now() + ttlMs,
+      })
+    )
+  );
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(payload)));
+  return `${payload}.${toBase64Url(sig)}`;
+}
+
+async function verifyWorkerReceiptToken(
+  secret: string,
+  token: string
+): Promise<{ responseId: string; surveyId: string } | null> {
+  const dot = token.indexOf('.');
+  if (dot <= 0) return null;
+  const payload = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const expected = toBase64Url(
+    new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(payload)))
+  );
+  if (!timingSafeEqualBytes(encoder.encode(sig), encoder.encode(expected))) return null;
+  try {
+    const decoded = JSON.parse(new TextDecoder().decode(fromBase64Url(payload))) as {
+      typ?: string;
+      responseId?: string;
+      surveyId?: string;
+      exp?: number;
+    };
+    if (decoded.typ !== 'receipt' || !decoded.responseId || !decoded.surveyId) return null;
+    if (typeof decoded.exp === 'number' && decoded.exp < Date.now()) return null;
+    return { responseId: decoded.responseId, surveyId: decoded.surveyId };
+  } catch {
+    return null;
+  }
+}
+
+function generateWorkerReceiptNumber(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const rand = Array.from(crypto.getRandomValues(new Uint8Array(3)), (b) =>
+    b.toString(16).padStart(2, '0')
+  )
+    .join('')
+    .toUpperCase();
+  return `REC-${y}${m}${d}-${rand}`;
+}
+
 async function dispatchWorkerSurveyEmail(
   env: Env,
   survey: Survey,
@@ -1074,7 +1514,9 @@ async function dispatchWorkerShareNotificationEmail(
 }
 
 function captureWorkerLegacySnapshot(row: SurveyRow): PublishedSurveySnapshot {
-  const { sections, questions, notification } = deserializeSurveyPayload(row.questions_json);
+  const { sections, questions, notification, payment, security } = deserializeSurveyPayload(
+    row.questions_json
+  );
   return {
     slug: row.slug,
     title: row.title,
@@ -1082,6 +1524,8 @@ function captureWorkerLegacySnapshot(row: SurveyRow): PublishedSurveySnapshot {
     sections,
     questions,
     notification,
+    payment,
+    security,
     status: row.status,
     closesAt: row.closes_at ?? null,
     publishedAt: row.updated_at,
@@ -1099,6 +1543,8 @@ function resolveWorkerLiveSurvey(row: SurveyRow): Survey {
       sections: [],
       questions: [],
       notification: payload.notification,
+      payment: payload.payment,
+      security: payload.security,
       status: 'draft',
       closesAt: row.closes_at ?? null,
       createdAt: row.created_at,
@@ -1115,6 +1561,8 @@ function resolveWorkerLiveSurvey(row: SurveyRow): Survey {
       sections: ps.sections,
       questions: ps.questions,
       notification: ps.notification ?? payload.notification,
+      payment: ps.payment ?? payload.payment,
+      security: ps.security ?? payload.security,
       status: ps.status,
       closesAt: ps.closesAt ?? null,
       createdAt: row.created_at,
@@ -1130,6 +1578,8 @@ function resolveWorkerLiveSurvey(row: SurveyRow): Survey {
     sections: payload.sections,
     questions: payload.questions,
     notification: payload.notification,
+    payment: payload.payment,
+    security: payload.security,
     status: row.status,
     closesAt: row.closes_at ?? null,
     createdAt: row.created_at,
@@ -1139,7 +1589,7 @@ function resolveWorkerLiveSurvey(row: SurveyRow): Survey {
 }
 
 function mapSurveyRow(row: SurveyRow): Survey {
-  const { sections, questions, notification, publishedSnapshot, draftSlug } =
+  const { sections, questions, notification, payment, security, publishedSnapshot, draftSlug } =
     deserializeSurveyPayload(row.questions_json);
   const workingSlug = draftSlug || row.slug;
   const publishedStatus: SurveyStatus =
@@ -1166,6 +1616,8 @@ function mapSurveyRow(row: SurveyRow): Survey {
       sections,
       questions,
       notification,
+      payment,
+      security,
       status: row.status,
       closesAt: row.closes_at ?? null,
     },
@@ -1180,6 +1632,8 @@ function mapSurveyRow(row: SurveyRow): Survey {
     sections,
     questions,
     notification,
+    payment,
+    security,
     status: row.status,
     closesAt: row.closes_at ?? null,
     createdAt: row.created_at,
@@ -1420,6 +1874,29 @@ export default {
         else if (mapped.status === 'closed') reason = 'closed';
         else if (expired) reason = 'expired';
 
+        let turnstileSiteKey: string | null = null;
+        let paymentOut: (NonNullable<Survey['payment']> & { stripeConfigured: boolean }) | null = null;
+        if (reason === 'ok') {
+          const cfCfg = await loadWorkerCloudflareConfig(env.DB);
+          const tsEff = await resolveWorkerEffectiveTurnstileKeys(env, cfCfg);
+          const tsMode = mapped.security?.turnstileMode ?? 'default';
+          if (
+            (tsMode === 'required' || (tsMode === 'default' && tsEff.enabled)) &&
+            tsEff.siteKey &&
+            tsEff.secretKey
+          ) {
+            turnstileSiteKey = tsEff.siteKey;
+          }
+          if (mapped.payment?.enabled && mapped.payment.amount > 0) {
+            const stripeCfg = await loadWorkerStripeConfig(env.DB);
+            const stripeEff = await resolveWorkerEffectiveStripeKeys(env, stripeCfg);
+            paymentOut = {
+              ...mapped.payment,
+              stripeConfigured: Boolean(stripeEff.secretKey && (stripeEff.enabled || stripeEff.envConfigured)),
+            };
+          }
+        }
+
         return json({
           available: reason === 'ok',
           reason,
@@ -1433,6 +1910,8 @@ export default {
             sections: reason === 'ok' ? mapped.sections ?? [] : [],
             questions: reason === 'ok' ? mapped.questions : [],
             allowRespondentCopy: reason === 'ok' ? Boolean(mapped.notification?.sendRespondentCopy) : false,
+            turnstileSiteKey,
+            payment: paymentOut,
           },
         });
       }
@@ -1462,6 +1941,21 @@ export default {
         const body = await parseJsonBody(request);
         if (!body) {
           return json({ error: 'リクエスト形式が不正です。' }, 400);
+        }
+
+        const cfCfg = await loadWorkerCloudflareConfig(env.DB);
+        const tsEff = await resolveWorkerEffectiveTurnstileKeys(env, cfCfg);
+        const tsMode = survey.security?.turnstileMode ?? 'default';
+        const tsRequired =
+          (tsMode === 'required' || (tsMode === 'default' && tsEff.enabled)) &&
+          Boolean(tsEff.siteKey && tsEff.secretKey);
+        if (tsRequired) {
+          const tsToken = typeof body.turnstileToken === 'string' ? body.turnstileToken.trim() : '';
+          const remoteIp = request.headers.get('CF-Connecting-IP');
+          const ok = await verifyWorkerTurnstileToken(tsEff.secretKey, tsToken, remoteIp);
+          if (!ok) {
+            return json({ error: 'Cloudflare Turnstile の認証を完了してから送信してください。' }, 400);
+          }
         }
 
         const validation = validateSubmittedAnswers(survey.questions, body.answers, survey.sections);
@@ -1495,6 +1989,140 @@ export default {
         const ua = (request.headers.get('User-Agent') ?? '').slice(0, 240);
         const cfCountry = request.headers.get('CF-IPCountry') ?? '';
         const meta = cfCountry ? `${cfCountry} | ${ua}` : ua;
+        const secret = await getSessionSecret(env);
+        const receiptToken = await signWorkerReceiptToken(secret, { responseId, surveyId: survey.id });
+        const publicOrigin = await resolveWorkerPublicOriginWithTunnel(env, request, url, true);
+
+        const paymentCfg = survey.payment;
+        if (paymentCfg?.enabled && paymentCfg.amount > 0) {
+          const stripeCfg = await loadWorkerStripeConfig(env.DB);
+          const stripeEff = await resolveWorkerEffectiveStripeKeys(env, stripeCfg);
+          if (!stripeEff.secretKey || (!stripeEff.enabled && !stripeEff.envConfigured)) {
+            return json(
+              { error: 'Stripe 決済設定が完了していません。管理画面の「Stripe設定」を確認してください。' },
+              400
+            );
+          }
+
+          const { customerName, customerEmail } = extractRespondentCustomerInfo(
+            survey.questions,
+            validation.answers,
+            validCopyEmail
+          );
+          const paymentId = crypto.randomUUID();
+          const receiptNumber = generateWorkerReceiptNumber();
+
+          await env.DB.prepare(
+            `INSERT INTO responses (id, survey_id, answers_json, submitted_at, user_agent_or_meta)
+             VALUES (?, ?, ?, ?, ?)`
+          )
+            .bind(responseId, survey.id, JSON.stringify(validation.answers), submittedAt, meta || null)
+            .run();
+
+          await env.DB.prepare(
+            `INSERT INTO survey_payments (
+              id, survey_id, response_id, provider, stripe_session_id, stripe_payment_intent_id,
+              receipt_number, amount, currency, tax_rate_percent, item_name, customer_name, customer_email,
+              status, paid_at, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+            .bind(
+              paymentId,
+              survey.id,
+              responseId,
+              'stripe',
+              null,
+              null,
+              receiptNumber,
+              paymentCfg.amount,
+              paymentCfg.currency,
+              paymentCfg.taxRatePercent,
+              paymentCfg.itemName || survey.title,
+              customerName,
+              customerEmail,
+              'pending',
+              null,
+              submittedAt,
+              submittedAt
+            )
+            .run();
+
+          const successUrl = `${publicOrigin}/s/${encodeURIComponent(
+            survey.slug
+          )}?payment=success&session_id={CHECKOUT_SESSION_ID}&response_id=${encodeURIComponent(
+            responseId
+          )}&receipt_token=${encodeURIComponent(receiptToken)}`;
+          const cancelUrl = `${publicOrigin}/s/${encodeURIComponent(
+            survey.slug
+          )}?payment=cancelled&response_id=${encodeURIComponent(responseId)}`;
+
+          const unitAmount =
+            paymentCfg.currency === 'usd'
+              ? Math.round(paymentCfg.amount * 100)
+              : Math.round(paymentCfg.amount);
+          const form = new URLSearchParams();
+          form.set('mode', 'payment');
+          form.set('success_url', successUrl);
+          form.set('cancel_url', cancelUrl);
+          form.set('line_items[0][quantity]', '1');
+          form.set('line_items[0][price_data][currency]', paymentCfg.currency);
+          form.set('line_items[0][price_data][unit_amount]', String(unitAmount));
+          form.set('line_items[0][price_data][product_data][name]', paymentCfg.itemName || survey.title);
+          form.set(
+            'line_items[0][price_data][product_data][description]',
+            `${survey.title} (領収書番号: ${receiptNumber})`
+          );
+          if (customerEmail && STRICT_EMAIL_RE.test(customerEmail)) {
+            form.set('customer_email', customerEmail);
+          }
+          form.set('metadata[survey_id]', survey.id);
+          form.set('metadata[response_id]', responseId);
+          form.set('metadata[receipt_number]', receiptNumber);
+
+          const stripeRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${stripeEff.secretKey}`,
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: form.toString(),
+          });
+          const stripeData = (await stripeRes.json()) as {
+            id?: string;
+            url?: string;
+            error?: { message?: string };
+          };
+          if (!stripeRes.ok || !stripeData.id || !stripeData.url) {
+            await env.DB.prepare('UPDATE survey_payments SET status = ?, updated_at = ? WHERE id = ?')
+              .bind('failed', new Date().toISOString(), paymentId)
+              .run();
+            return json(
+              { error: stripeData?.error?.message || 'Stripe 決済ページの作成に失敗しました。' },
+              502
+            );
+          }
+
+          await env.DB.prepare('UPDATE survey_payments SET stripe_session_id = ?, updated_at = ? WHERE id = ?')
+            .bind(stripeData.id, new Date().toISOString(), paymentId)
+            .run();
+          const paymentRow = await env.DB.prepare('SELECT * FROM survey_payments WHERE id = ?')
+            .bind(paymentId)
+            .first<WorkerPaymentRow>();
+
+          return json(
+            {
+              id: responseId,
+              surveyId: survey.id,
+              submittedAt,
+              copyRequested: Boolean(validCopyEmail),
+              paymentRequired: true,
+              checkoutUrl: stripeData.url,
+              receiptToken,
+              payment: paymentRow ? mapWorkerPaymentRow(paymentRow, stripeCfg.issuer) : null,
+            },
+            201
+          );
+        }
 
         await env.DB.prepare(
           `INSERT INTO responses (id, survey_id, answers_json, submitted_at, user_agent_or_meta)
@@ -1503,7 +2131,6 @@ export default {
           .bind(responseId, survey.id, JSON.stringify(validation.answers), submittedAt, meta || null)
           .run();
 
-        const publicOrigin = resolveWorkerPublicOrigin(request, url, false);
         const emailTasks: Promise<unknown>[] = [
           dispatchWorkerSurveyEmail(
             env,
@@ -1545,9 +2172,204 @@ export default {
             surveyId: survey.id,
             submittedAt,
             copyRequested: Boolean(validCopyEmail),
+            receiptToken,
           },
           201
         );
+      }
+
+      const paymentStatusMatch = pathname.match(/^\/api\/s\/([a-z0-9-]+)\/payment-status$/);
+      if (paymentStatusMatch && request.method === 'GET') {
+        const slug = paymentStatusMatch[1];
+        const responseId = (url.searchParams.get('response_id') ?? '').trim();
+        const sessionId = (url.searchParams.get('session_id') ?? '').trim();
+        const receiptToken = (url.searchParams.get('receipt_token') ?? '').trim();
+        if (!responseId || !receiptToken) {
+          return json({ error: '確認パラメータが不足しています。' }, 400);
+        }
+        const secret = await getSessionSecret(env);
+        const claims = await verifyWorkerReceiptToken(secret, receiptToken);
+        if (!claims || claims.responseId !== responseId) {
+          return json({ error: '控え・領収書の閲覧トークンが無効または期限切れです。' }, 403);
+        }
+        const row = await env.DB.prepare(
+          `SELECT id, slug, title, description, questions_json, status, closes_at, created_at, updated_at
+           FROM surveys WHERE slug = ?`
+        )
+          .bind(slug)
+          .first<SurveyRow>();
+        if (!row || row.id !== claims.surveyId) {
+          return json({ error: 'アンケートが見つかりませんでした。' }, 404);
+        }
+        const survey = resolveWorkerLiveSurvey(row);
+        const responseRow = await env.DB.prepare(
+          'SELECT * FROM responses WHERE id = ? AND survey_id = ?'
+        )
+          .bind(responseId, survey.id)
+          .first<ResponseRow>();
+        if (!responseRow) {
+          return json({ error: '該当する回答記録が見つかりません。' }, 404);
+        }
+        let paymentRow = await env.DB.prepare(
+          'SELECT * FROM survey_payments WHERE response_id = ? AND survey_id = ?'
+        )
+          .bind(responseId, survey.id)
+          .first<WorkerPaymentRow>();
+        const stripeCfg = await loadWorkerStripeConfig(env.DB);
+        const stripeEff = await resolveWorkerEffectiveStripeKeys(env, stripeCfg);
+
+        if (
+          paymentRow &&
+          paymentRow.status !== 'paid' &&
+          sessionId &&
+          paymentRow.stripe_session_id === sessionId &&
+          stripeEff.secretKey
+        ) {
+          const checkRes = await fetch(
+            `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
+            { headers: { Authorization: `Bearer ${stripeEff.secretKey}` } }
+          );
+          if (checkRes.ok) {
+            const sess = (await checkRes.json()) as {
+              payment_status?: string;
+              payment_intent?: string | { id?: string } | null;
+              customer_details?: { name?: string | null; email?: string | null };
+            };
+            if (sess.payment_status === 'paid') {
+              const now = new Date().toISOString();
+              const piId =
+                typeof sess.payment_intent === 'string'
+                  ? sess.payment_intent
+                  : sess.payment_intent?.id ?? null;
+              const upd = await env.DB.prepare(
+                `UPDATE survey_payments
+                 SET status = 'paid',
+                     stripe_payment_intent_id = COALESCE(?, stripe_payment_intent_id),
+                     customer_name = COALESCE(customer_name, ?),
+                     customer_email = COALESCE(customer_email, ?),
+                     paid_at = COALESCE(paid_at, ?),
+                     updated_at = ?
+                 WHERE id = ? AND status != 'paid'`
+              )
+                .bind(
+                  piId,
+                  sess.customer_details?.name ?? null,
+                  sess.customer_details?.email ?? null,
+                  now,
+                  now,
+                  paymentRow.id
+                )
+                .run();
+              paymentRow = await env.DB.prepare('SELECT * FROM survey_payments WHERE id = ?')
+                .bind(paymentRow.id)
+                .first<WorkerPaymentRow>();
+              if ((upd.meta.changes ?? 0) > 0) {
+                const mappedResp = mapResponseRow(responseRow);
+                const publicOrigin = await resolveWorkerPublicOriginWithTunnel(env, request, url, false);
+                const emailPromise = dispatchWorkerSurveyEmail(
+                  env,
+                  survey,
+                  mappedResp.id,
+                  mappedResp.submittedAt,
+                  mappedResp.answers,
+                  publicOrigin
+                ).catch(() => undefined);
+                if (ctx?.waitUntil) ctx.waitUntil(emailPromise);
+              }
+            }
+          }
+        }
+
+        return json({
+          status: paymentRow?.status ?? 'paid',
+          payment: paymentRow ? mapWorkerPaymentRow(paymentRow, stripeCfg.issuer) : null,
+          response: mapResponseRow(responseRow),
+        });
+      }
+
+      if (pathname === '/api/stripe/webhook' && request.method === 'POST') {
+        const stripeCfg = await loadWorkerStripeConfig(env.DB);
+        const stripeEff = await resolveWorkerEffectiveStripeKeys(env, stripeCfg);
+        if (!stripeEff.webhookSecret) {
+          return json({ error: 'Stripe Webhook シークレットが設定されていません。' }, 400);
+        }
+        const rawBody = await request.text();
+        const sigHeader = request.headers.get('stripe-signature') || '';
+        const validSig = await verifyWorkerStripeSignature(rawBody, sigHeader, stripeEff.webhookSecret);
+        if (!validSig) {
+          return json({ error: 'Stripe Webhook 署名の検証に失敗しました。' }, 400);
+        }
+        const event = JSON.parse(rawBody) as {
+          type?: string;
+          data?: {
+            object?: {
+              id?: string;
+              payment_status?: string;
+              payment_intent?: string | null;
+              customer_details?: { name?: string | null; email?: string | null };
+            };
+          };
+        };
+        const obj = event?.data?.object;
+        if (event?.type === 'checkout.session.completed' && obj?.id && obj.payment_status === 'paid') {
+          const paymentRow = await env.DB.prepare(
+            'SELECT * FROM survey_payments WHERE stripe_session_id = ?'
+          )
+            .bind(obj.id)
+            .first<WorkerPaymentRow>();
+          if (paymentRow) {
+            const now = new Date().toISOString();
+            const upd = await env.DB.prepare(
+              `UPDATE survey_payments
+               SET status = 'paid',
+                   stripe_payment_intent_id = COALESCE(?, stripe_payment_intent_id),
+                   customer_name = COALESCE(customer_name, ?),
+                   customer_email = COALESCE(customer_email, ?),
+                   paid_at = COALESCE(paid_at, ?),
+                   updated_at = ?
+               WHERE id = ? AND status != 'paid'`
+            )
+              .bind(
+                typeof obj.payment_intent === 'string' ? obj.payment_intent : null,
+                obj.customer_details?.name ?? null,
+                obj.customer_details?.email ?? null,
+                now,
+                now,
+                paymentRow.id
+              )
+              .run();
+            if ((upd.meta.changes ?? 0) > 0) {
+              const sRow = await env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
+                .bind(paymentRow.survey_id)
+                .first<SurveyRow>();
+              const rRow = await env.DB.prepare('SELECT * FROM responses WHERE id = ?')
+                .bind(paymentRow.response_id)
+                .first<ResponseRow>();
+              if (sRow && rRow) {
+                const liveSurvey = resolveWorkerLiveSurvey(sRow);
+                const mappedResp = mapResponseRow(rRow);
+                const publicOrigin = await resolveWorkerPublicOriginWithTunnel(env, request, url, false);
+                const mailTask = dispatchWorkerSurveyEmail(
+                  env,
+                  liveSurvey,
+                  mappedResp.id,
+                  mappedResp.submittedAt,
+                  mappedResp.answers,
+                  publicOrigin
+                ).catch(() => undefined);
+                if (ctx?.waitUntil) ctx.waitUntil(mailTask);
+              }
+            }
+          }
+        } else if (event?.type === 'checkout.session.expired' && obj?.id) {
+          await env.DB.prepare(
+            `UPDATE survey_payments SET status = 'cancelled', updated_at = ?
+             WHERE stripe_session_id = ? AND status = 'pending'`
+          )
+            .bind(new Date().toISOString(), obj.id)
+            .run();
+        }
+        return json({ received: true });
       }
 
       // -----------------------------------------------------------------------
@@ -1784,6 +2606,210 @@ export default {
           }
         }
 
+        if (pathname === '/api/admin/cloudflare' && request.method === 'GET') {
+          const cfg = await loadWorkerCloudflareConfig(env.DB);
+          return json({ settings: await toWorkerCloudflareSettingsView(env, cfg) });
+        }
+
+        if (pathname === '/api/admin/cloudflare' && request.method === 'PUT') {
+          const body = await parseJsonBody(request);
+          if (!body) return json({ error: 'JSONボディが不正です。' }, 400);
+          const existing = await loadWorkerCloudflareConfig(env.DB);
+          const turnstileEnabled = Boolean(body.turnstileEnabled);
+          const turnstileSiteKey =
+            typeof body.turnstileSiteKey === 'string'
+              ? sanitizeHeaderLine(body.turnstileSiteKey).slice(0, 120)
+              : '';
+          const tunnelEnabled = Boolean(body.tunnelEnabled);
+          const rawTunnelUrl =
+            typeof body.tunnelPublicUrl === 'string' ? body.tunnelPublicUrl.trim() : '';
+          const tunnelNameRaw =
+            typeof body.tunnelName === 'string' ? sanitizeHeaderLine(body.tunnelName).slice(0, 64) : '';
+          const tunnelName = /^[a-zA-Z0-9._-]+$/.test(tunnelNameRaw) ? tunnelNameRaw : 'kikuform-tunnel';
+          const portNum = Number(body.localPort ?? 3000);
+          const localPort =
+            Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535 ? portNum : 3000;
+
+          let nextSecretEnc = existing.turnstileSecretKeyEnc;
+          if (body.clearTurnstileSecretKey === true) {
+            nextSecretEnc = null;
+          } else if (typeof body.turnstileSecretKey === 'string' && body.turnstileSecretKey.trim()) {
+            nextSecretEnc = await encryptWebSecretAesGcm(env, body.turnstileSecretKey.trim());
+          }
+
+          let tunnelPublicUrl = '';
+          if (rawTunnelUrl) {
+            const norm = normalizePublicOrigin(rawTunnelUrl);
+            if (!norm) {
+              return json({ error: 'Cloudflare Tunnel 公開URLは https://example.com の形式で入力してください。' }, 400);
+            }
+            tunnelPublicUrl = norm;
+          }
+          if (tunnelEnabled && !tunnelPublicUrl) {
+            return json({ error: 'Cloudflare Tunnel を有効にする場合は公開ドメイン URL を入力してください。' }, 400);
+          }
+          if (turnstileEnabled) {
+            const effSite = turnstileSiteKey || env.TURNSTILE_SITE_KEY?.trim() || '';
+            const dec = await decryptWebSecretResult(env, nextSecretEnc);
+            const hasSecret = Boolean((dec.ok && dec.value) || env.TURNSTILE_SECRET_KEY?.trim());
+            if (!effSite || !hasSecret) {
+              return json({ error: 'Turnstile を有効にする場合は Site Key と Secret Key を両方設定してください。' }, 400);
+            }
+          }
+
+          const now = new Date().toISOString();
+          const nextCfg: WorkerStoredCloudflareConfig = {
+            turnstileEnabled,
+            turnstileSiteKey,
+            turnstileSecretKeyEnc: nextSecretEnc,
+            tunnelEnabled,
+            tunnelPublicUrl,
+            tunnelName,
+            localPort,
+            updatedAt: now,
+          };
+          await env.DB.prepare(
+            `INSERT INTO admin_config (key, value, updated_at) VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+          )
+            .bind('cloudflare_config', JSON.stringify(nextCfg), now)
+            .run();
+          return json({ settings: await toWorkerCloudflareSettingsView(env, nextCfg) });
+        }
+
+        if (pathname === '/api/admin/stripe' && request.method === 'GET') {
+          const cfg = await loadWorkerStripeConfig(env.DB);
+          return json({ settings: await toWorkerStripeSettingsView(env, cfg) });
+        }
+
+        const buildWorkerStripeCfgFromBody = async (
+          body: Record<string, unknown>,
+          existing: WorkerStoredStripeConfig
+        ): Promise<{ valid: boolean; config?: WorkerStoredStripeConfig; error?: string }> => {
+          const enabled = Boolean(body.enabled);
+          const mode: StripeMode = body.mode === 'live' ? 'live' : 'test';
+          const publishableKey =
+            typeof body.publishableKey === 'string'
+              ? sanitizeHeaderLine(body.publishableKey).slice(0, 200)
+              : '';
+          if (publishableKey && !/^pk_(test|live)_[A-Za-z0-9]+$/.test(publishableKey)) {
+            return {
+              valid: false,
+              error: '公開可能キー（Publishable Key）は pk_test_... または pk_live_... の形式で入力してください。',
+            };
+          }
+          let nextSkEnc = existing.secretKeyEnc;
+          if (body.clearSecretKey === true) nextSkEnc = null;
+          else if (typeof body.secretKey === 'string' && body.secretKey.trim()) {
+            const sk = body.secretKey.trim();
+            if (!/^(sk|rk)_(test|live)_[A-Za-z0-9]+$/.test(sk)) {
+              return { valid: false, error: 'シークレットキーは sk_test_... / sk_live_... の形式で入力してください。' };
+            }
+            nextSkEnc = await encryptWebSecretAesGcm(env, sk);
+          }
+          let nextWhEnc = existing.webhookSecretEnc;
+          if (body.clearWebhookSecret === true) nextWhEnc = null;
+          else if (typeof body.webhookSecret === 'string' && body.webhookSecret.trim()) {
+            const wh = body.webhookSecret.trim();
+            if (!/^whsec_[A-Za-z0-9_]+$/.test(wh)) {
+              return { valid: false, error: 'Webhook シークレットは whsec_... の形式で入力してください。' };
+            }
+            nextWhEnc = await encryptWebSecretAesGcm(env, wh);
+          }
+          const rawIssuer =
+            body.issuer && typeof body.issuer === 'object' ? (body.issuer as Record<string, unknown>) : {};
+          const regNumRaw =
+            typeof rawIssuer.registrationNumber === 'string'
+              ? sanitizeHeaderLine(rawIssuer.registrationNumber).toUpperCase().slice(0, 20)
+              : '';
+          if (regNumRaw && !/^T\d{13}$/.test(regNumRaw)) {
+            return {
+              valid: false,
+              error: '適格請求書発行事業者登録番号は「T」＋13桁の数字（例: T1234567890123）で入力してください。',
+            };
+          }
+          if (enabled) {
+            const dec = await decryptWebSecretResult(env, nextSkEnc);
+            if (!(dec.ok && dec.value) && !env.STRIPE_SECRET_KEY?.trim()) {
+              return { valid: false, error: 'Stripe 決済を有効にする場合はシークレットキーを設定してください。' };
+            }
+          }
+          return {
+            valid: true,
+            config: {
+              enabled,
+              mode,
+              publishableKey,
+              secretKeyEnc: nextSkEnc,
+              webhookSecretEnc: nextWhEnc,
+              issuer: {
+                name:
+                  typeof rawIssuer.name === 'string' && sanitizeHeaderLine(rawIssuer.name)
+                    ? sanitizeHeaderLine(rawIssuer.name).slice(0, 120)
+                    : DEFAULT_WORKER_ISSUER.name,
+                address:
+                  typeof rawIssuer.address === 'string'
+                    ? sanitizeHeaderLine(rawIssuer.address).slice(0, 200)
+                    : '',
+                phone:
+                  typeof rawIssuer.phone === 'string' ? sanitizeHeaderLine(rawIssuer.phone).slice(0, 40) : '',
+                registrationNumber: regNumRaw,
+              },
+              updatedAt: new Date().toISOString(),
+            },
+          };
+        };
+
+        if (pathname === '/api/admin/stripe' && request.method === 'PUT') {
+          const body = await parseJsonBody(request);
+          if (!body) return json({ error: 'JSONボディが不正です。' }, 400);
+          const existing = await loadWorkerStripeConfig(env.DB);
+          const check = await buildWorkerStripeCfgFromBody(body, existing);
+          if (!check.valid || !check.config) {
+            return json({ error: check.error || 'Stripe設定が不正です。' }, 400);
+          }
+          const now = check.config.updatedAt || new Date().toISOString();
+          await env.DB.prepare(
+            `INSERT INTO admin_config (key, value, updated_at) VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+          )
+            .bind('stripe_config', JSON.stringify(check.config), now)
+            .run();
+          return json({ settings: await toWorkerStripeSettingsView(env, check.config) });
+        }
+
+        if (pathname === '/api/admin/stripe/test' && request.method === 'POST') {
+          const body = await parseJsonBody(request);
+          if (!body) return json({ error: 'JSONボディが不正です。' }, 400);
+          const existing = await loadWorkerStripeConfig(env.DB);
+          const check = await buildWorkerStripeCfgFromBody(body, existing);
+          if (!check.valid || !check.config) {
+            return json({ error: check.error || 'Stripe設定が不正です。' }, 400);
+          }
+          const eff = await resolveWorkerEffectiveStripeKeys(env, check.config);
+          if (!eff.secretKey) {
+            return json({ error: 'シークレットキーが設定されていません。' }, 400);
+          }
+          const res = await fetch('https://api.stripe.com/v1/account', {
+            headers: { Authorization: `Bearer ${eff.secretKey}` },
+          });
+          const data = (await res.json()) as {
+            id?: string;
+            business_profile?: { name?: string };
+            settings?: { dashboard?: { display_name?: string } };
+            error?: { message?: string };
+          };
+          if (!res.ok) {
+            return json({ error: data?.error?.message || `Stripe API エラー (${res.status})` }, 400);
+          }
+          return json({
+            ok: true,
+            accountId: data.id,
+            displayName: data.settings?.dashboard?.display_name || data.business_profile?.name || data.id,
+            livemode: eff.secretKey.startsWith('sk_live_'),
+          });
+        }
+
         if (pathname === '/api/admin/surveys/check-slug' && request.method === 'GET') {
           const rawSlug = url.searchParams.get('slug') ?? '';
           const excludeId = url.searchParams.get('excludeId') ?? '';
@@ -1860,6 +2886,9 @@ export default {
           if (!qCheck.valid) return json({ error: qCheck.error }, 400);
           const notifCheck = validateSurveyNotification(body.notification);
           if (!notifCheck.valid) return json({ error: notifCheck.error }, 400);
+          const paymentCheck = validateSurveyPayment(body.payment);
+          if (!paymentCheck.valid) return json({ error: paymentCheck.error }, 400);
+          const securityCheck = validateSurveySecurity(body.security);
 
           let slug: string;
           if (typeof body.slug === 'string' && body.slug.trim()) {
@@ -1888,6 +2917,8 @@ export default {
                 sections,
                 questions: qCheck.sanitized,
                 notification: notifCheck.notification,
+                payment: paymentCheck.payment,
+                security: securityCheck.security,
                 status: liveStatus,
                 closesAt,
                 publishedAt: now,
@@ -1906,7 +2937,10 @@ export default {
                 qCheck.sanitized,
                 sections,
                 notifCheck.notification,
-                initialPublishedSnapshot
+                initialPublishedSnapshot,
+                undefined,
+                paymentCheck.payment,
+                securityCheck.security
               ),
               explicitPublish ? liveStatus : status,
               closesAt,
@@ -2095,7 +3129,7 @@ export default {
               .bind(collabId, surveyId, targetUser.id, 'editor', auth.adminUser.id, now)
               .run();
 
-            const publicOrigin = resolveWorkerPublicOrigin(request, url, true);
+            const publicOrigin = await resolveWorkerPublicOriginWithTunnel(env, request, url, true);
             const editorUrl = `${publicOrigin}/admin/surveys/${surveyRow.id}/edit`;
             const mailResult = await dispatchWorkerShareNotificationEmail(env, {
               recipientEmail: targetUser.email,
@@ -2213,6 +3247,9 @@ export default {
             if (!qCheck.valid) return json({ error: qCheck.error }, 400);
             const notifCheck = validateSurveyNotification(body.notification);
             if (!notifCheck.valid) return json({ error: notifCheck.error }, 400);
+            const paymentCheck = validateSurveyPayment(body.payment ?? existingPayload.payment);
+            if (!paymentCheck.valid) return json({ error: paymentCheck.error }, 400);
+            const securityCheck = validateSurveySecurity(body.security ?? existingPayload.security);
 
             let requestedSlug = existingPayload.draftSlug || existing.slug;
             if (typeof body.slug === 'string') {
@@ -2242,6 +3279,8 @@ export default {
                 sections,
                 questions: qCheck.sanitized,
                 notification: notifCheck.notification,
+                payment: paymentCheck.payment,
+                security: securityCheck.security,
                 status,
                 closesAt,
                 publishedAt: now,
@@ -2273,7 +3312,9 @@ export default {
                   sections,
                   notifCheck.notification,
                   nextPublishedSnapshot,
-                  nextDraftSlug
+                  nextDraftSlug,
+                  paymentCheck.payment,
+                  securityCheck.security
                 ),
                 status,
                 closesAt,
@@ -2342,6 +3383,8 @@ export default {
             sections: existingPayload.sections,
             questions: existingPayload.questions,
             notification: existingPayload.notification,
+            payment: existingPayload.payment,
+            security: existingPayload.security,
             status: nextStatus,
             closesAt: existing.closes_at ?? null,
             publishedAt: now,
@@ -2356,7 +3399,9 @@ export default {
                 existingPayload.sections,
                 existingPayload.notification,
                 publishedSnapshot,
-                undefined
+                undefined,
+                existingPayload.payment,
+                existingPayload.security
               ),
               nextStatus,
               now,
@@ -2399,7 +3444,15 @@ export default {
               snap.slug || existing.slug,
               snap.title,
               snap.description ?? '',
-              serializeSurveyPayload(snap.questions, snap.sections, snap.notification, snap, undefined),
+              serializeSurveyPayload(
+                snap.questions,
+                snap.sections,
+                snap.notification,
+                snap,
+                undefined,
+                snap.payment,
+                snap.security
+              ),
               snap.status,
               snap.closesAt ?? null,
               now,
@@ -2449,6 +3502,8 @@ export default {
               sections: existingPayload.sections,
               questions: existingPayload.questions,
               notification: existingPayload.notification,
+              payment: existingPayload.payment,
+              security: existingPayload.security,
               status,
               closesAt: existing.closes_at ?? null,
               publishedAt: now,
@@ -2461,7 +3516,9 @@ export default {
                   existingPayload.sections,
                   existingPayload.notification,
                   nextPublishedSnapshot,
-                  existingPayload.draftSlug
+                  existingPayload.draftSlug,
+                  existingPayload.payment,
+                  existingPayload.security
                 )
               : existing.questions_json;
           await env.DB.prepare(
@@ -2490,8 +3547,30 @@ export default {
             .bind(surveyId)
             .all<ResponseRow>();
 
+          const { results: paymentRows } = await env.DB.prepare(
+            'SELECT * FROM survey_payments WHERE survey_id = ?'
+          )
+            .bind(surveyId)
+            .all<WorkerPaymentRow>();
+          const stripeCfg = await loadWorkerStripeConfig(env.DB);
+          const paymentByResponseId = new Map<string, ResponsePaymentSummary>();
+          let paidCount = 0;
+          const totalPaidByCurrency: Partial<Record<SupportedCurrency, number>> = {};
+          for (const pr of paymentRows) {
+            const mappedPay = mapWorkerPaymentRow(pr, stripeCfg.issuer);
+            paymentByResponseId.set(pr.response_id, mappedPay);
+            if (mappedPay.status === 'paid') {
+              paidCount += 1;
+              totalPaidByCurrency[mappedPay.currency] =
+                (totalPaidByCurrency[mappedPay.currency] ?? 0) + mappedPay.amount;
+            }
+          }
+
           const survey = mapSurveyRow({ ...surveyRow, response_count: results.length });
-          const responses = results.map(mapResponseRow);
+          const responses: SurveyResponseRecord[] = results.map((r) => ({
+            ...mapResponseRow(r),
+            payment: paymentByResponseId.get(r.id) ?? null,
+          }));
           const questions = buildSurveyAnalytics(survey, responses);
           const dailyTrend = buildDailyTrend(responses);
 
@@ -2502,6 +3581,10 @@ export default {
             dailyTrend,
             questions,
             responses,
+            paymentStats: {
+              paidCount,
+              totalPaidByCurrency,
+            },
           });
         }
 
@@ -2522,9 +3605,20 @@ export default {
           )
             .bind(surveyId)
             .all<ResponseRow>();
+          const { results: paymentRows } = await env.DB.prepare(
+            'SELECT * FROM survey_payments WHERE survey_id = ?'
+          )
+            .bind(surveyId)
+            .all<WorkerPaymentRow>();
+          const paymentByResponseId = new Map(
+            paymentRows.map((pr) => [pr.response_id, mapWorkerPaymentRow(pr)])
+          );
 
           const survey = mapSurveyRow(surveyRow);
-          const responses = results.map(mapResponseRow);
+          const responses = results.map((r) => ({
+            ...mapResponseRow(r),
+            payment: paymentByResponseId.get(r.id) ?? null,
+          }));
           const csv = buildSurveyCsv(survey, responses);
           const safeFilename = survey.slug.replace(/[^a-z0-9-_]/gi, '_') || 'survey';
 
@@ -2555,9 +3649,20 @@ export default {
           )
             .bind(surveyId)
             .all<ResponseRow>();
+          const { results: paymentRows } = await env.DB.prepare(
+            'SELECT * FROM survey_payments WHERE survey_id = ?'
+          )
+            .bind(surveyId)
+            .all<WorkerPaymentRow>();
+          const paymentByResponseId = new Map(
+            paymentRows.map((pr) => [pr.response_id, mapWorkerPaymentRow(pr)])
+          );
 
           const survey = mapSurveyRow(surveyRow);
-          const responses = results.map(mapResponseRow);
+          const responses = results.map((r) => ({
+            ...mapResponseRow(r),
+            payment: paymentByResponseId.get(r.id) ?? null,
+          }));
           const xlsxBytes = buildSurveyXlsx(survey, responses);
           const safeFilename = survey.slug.replace(/[^a-z0-9-_]/gi, '_') || 'survey';
 

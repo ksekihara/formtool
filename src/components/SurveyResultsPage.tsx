@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   BarChart2,
+  CreditCard,
   Download,
   ExternalLink,
   File as FileIcon,
@@ -13,6 +14,7 @@ import {
   Image as ImageIcon,
   Loader2,
   PieChart,
+  Receipt,
   Search,
   Table2,
   Trash2,
@@ -20,8 +22,14 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import {
+  downloadAnalyticsSummaryPdf,
+  downloadReceiptPdf,
+  downloadResponseCopyPdf,
+} from '../lib/pdfExport';
+import {
   buildCrossTabulation,
   formatAnswerDisplay,
+  formatCurrencyAmount,
   QUESTION_TYPE_LABELS,
   toCanonicalType,
 } from '../lib/surveyUtils';
@@ -30,7 +38,9 @@ import type {
   CollectedFileRecord,
   DailyTrendPoint,
   Question,
+  ResponsePaymentSummary,
   SurveyAnalyticsPayload,
+  SurveyResponseRecord,
   UploadedFileItem,
 } from '../types/survey';
 import { SurveyResultsSkeleton } from './Skeletons';
@@ -366,6 +376,9 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
   const [tab, setTab] = useState<'summary' | 'crosstab' | 'responses' | 'files'>('summary');
   const [exportingCsv, setExportingCsv] = useState(false);
   const [exportingXlsx, setExportingXlsx] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [generatingPdfKey, setGeneratingPdfKey] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [chartModes, setChartModes] = useState<Record<string, 'bar' | 'donut'>>({});
   const [responseQuery, setResponseQuery] = useState('');
@@ -421,11 +434,12 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
 
   const handleExportCsv = async () => {
     if (!data) return;
+    setActionError(null);
     setExportingCsv(true);
     try {
       await api.downloadResponsesCsv(token, surveyId, data.survey.slug);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'CSV出力に失敗しました。');
+      setActionError(err instanceof Error ? err.message : 'CSV出力に失敗しました。');
     } finally {
       setExportingCsv(false);
     }
@@ -433,13 +447,67 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
 
   const handleExportXlsx = async () => {
     if (!data) return;
+    setActionError(null);
     setExportingXlsx(true);
     try {
       await api.downloadResponsesXlsx(token, surveyId, data.survey.slug);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Excel出力に失敗しました。');
+      setActionError(err instanceof Error ? err.message : 'Excel出力に失敗しました。');
     } finally {
       setExportingXlsx(false);
+    }
+  };
+
+  const handleExportSummaryPdf = async () => {
+    if (!data) return;
+    setActionError(null);
+    setExportingPdf(true);
+    try {
+      await downloadAnalyticsSummaryPdf(data);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : '集計PDFの出力に失敗しました。');
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  const handleDownloadResponseCopyPdf = async (res: SurveyResponseRecord) => {
+    if (!data) return;
+    const key = `copy:${res.id}`;
+    setActionError(null);
+    setGeneratingPdfKey(key);
+    try {
+      await downloadResponseCopyPdf({
+        survey: data.survey,
+        response: res,
+        payment: res.payment,
+      });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : '回答控えPDFの出力に失敗しました。');
+    } finally {
+      setGeneratingPdfKey(null);
+    }
+  };
+
+  const handleDownloadReceiptPdf = async (
+    res: SurveyResponseRecord,
+    payment: ResponsePaymentSummary
+  ) => {
+    if (!data) return;
+    const key = `receipt:${res.id}`;
+    setActionError(null);
+    setGeneratingPdfKey(key);
+    try {
+      await downloadReceiptPdf({
+        surveyTitle: data.survey.title,
+        responseId: res.id,
+        submittedAt: res.submittedAt,
+        payment,
+      });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : '領収書PDFの出力に失敗しました。');
+    } finally {
+      setGeneratingPdfKey(null);
     }
   };
 
@@ -576,7 +644,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
     );
   }
 
-  const { survey, totalResponses, lastSubmittedAt, dailyTrend, questions } = data;
+  const { survey, totalResponses, lastSubmittedAt, dailyTrend, questions, paymentStats } = data;
   const canEditSurvey = survey.myPermissions ? survey.myPermissions.canEdit : true;
   const canDeleteResults = survey.myPermissions
     ? Boolean(
@@ -584,6 +652,25 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
           (survey.myPermissions.canEdit && survey.myPermissions.canViewResults)
       )
     : true;
+  const hasPayments =
+    Boolean(survey.payment?.enabled) ||
+    Boolean(paymentStats && paymentStats.paidCount > 0) ||
+    data.responses.some((r) => Boolean(r.payment));
+
+  const formatPaymentStatusText = (p: ResponsePaymentSummary): { label: string; cls: string } => {
+    switch (p.status) {
+      case 'paid':
+        return { label: 'お支払い完了', cls: 'text-emerald-700' };
+      case 'pending':
+        return { label: '決済待ち', cls: 'text-amber-700' };
+      case 'cancelled':
+        return { label: 'キャンセル', cls: 'text-slate-600' };
+      case 'refunded':
+        return { label: '返金済み', cls: 'text-slate-600' };
+      default:
+        return { label: '未完了', cls: 'text-red-700' };
+    }
+  };
 
   return (
     <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
@@ -646,15 +733,45 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
           <motion.button
             type="button"
             whileTap={{ scale: 0.97 }}
+            onClick={handleExportSummaryPdf}
+            disabled={exportingPdf || totalResponses === 0}
+            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 text-xs sm:text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shadow-sm"
+          >
+            {exportingPdf ? (
+              <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+            ) : (
+              <FileDown className="w-4 h-4 shrink-0" aria-hidden="true" />
+            )}
+            <span>{exportingPdf ? '生成中...' : '集計PDF'}</span>
+          </motion.button>
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.97 }}
             onClick={handleExportXlsx}
             disabled={exportingXlsx || totalResponses === 0}
-            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 text-xs sm:text-sm font-bold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shadow-sm"
+            className="col-span-2 sm:col-span-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 text-xs sm:text-sm font-bold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shadow-sm"
           >
             <FileSpreadsheet className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{exportingXlsx ? '作成中...' : 'Excel (.xlsx)'}</span>
           </motion.button>
         </div>
       </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="mt-4 p-4 rounded-xl border border-red-300 bg-red-50 text-sm font-bold text-red-800 flex items-center justify-between gap-3"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="text-xs font-semibold text-red-700 underline cursor-pointer shrink-0"
+          >
+            閉じる
+          </button>
+        </div>
+      )}
 
       {/* 4-column KPI summary strip */}
       <section className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -707,6 +824,35 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
           </motion.div>
         ))}
       </section>
+
+      {hasPayments && (
+        <section className="mt-4 glass-card rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0">
+              <CreditCard className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-slate-600">Stripe 決済集計</div>
+              <div className="text-base sm:text-lg font-bold text-slate-900 tabular-nums">
+                決済完了 {paymentStats?.paidCount ?? 0} 件
+                {paymentStats &&
+                  Object.entries(paymentStats.totalPaidByCurrency)
+                    .filter(([, amt]) => typeof amt === 'number' && amt > 0)
+                    .map(([cur, amt]) => (
+                      <span key={cur} className="ml-3 text-emerald-700">
+                        {formatCurrencyAmount(amt as number, cur === 'usd' ? 'usd' : 'jpy')}
+                      </span>
+                    ))}
+              </div>
+            </div>
+          </div>
+          {survey.payment?.enabled && (
+            <div className="text-xs sm:text-sm font-semibold text-slate-700 tabular-nums">
+              設定単価: {formatCurrencyAmount(survey.payment.amount, survey.payment.currency)}（{survey.payment.itemName || '未設定'}）
+            </div>
+          )}
+        </section>
+      )}
 
       {totalResponses > 0 && <DailyTrendChart points={dailyTrend} />}
 
@@ -1297,6 +1443,9 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
               <div className="space-y-4 md:hidden">
                 {filteredResponses.map((res) => {
                   const selected = selectedResponseIds.has(res.id);
+                  const copyBusy = generatingPdfKey === `copy:${res.id}`;
+                  const receiptBusy = generatingPdfKey === `receipt:${res.id}`;
+                  const payMeta = res.payment ? formatPaymentStatusText(res.payment) : null;
                   return (
                     <div key={res.id} className="glass-card rounded-2xl p-5 space-y-3">
                       <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
@@ -1332,6 +1481,17 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                           </button>
                         )}
                       </div>
+                      {res.payment && payMeta && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                          <span className={`font-bold ${payMeta.cls}`}>
+                            {payMeta.label} ·{' '}
+                            {formatCurrencyAmount(res.payment.amount, res.payment.currency)}
+                          </span>
+                          <span className="font-notosans text-slate-600">
+                            {res.payment.receiptNumber}
+                          </span>
+                        </div>
+                      )}
                       <div className="space-y-3 min-w-0">
                         {survey.questions.map((q, idx) => {
                           const cType = toCanonicalType(q.type);
@@ -1362,6 +1522,37 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                           );
                         })}
                       </div>
+
+                      <div className="pt-2.5 border-t border-slate-200 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadResponseCopyPdf(res)}
+                          disabled={copyBusy}
+                          className="min-h-[40px] flex-1 px-3 inline-flex items-center justify-center gap-1.5 text-xs font-bold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer disabled:opacity-60"
+                        >
+                          {copyBusy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <FileDown className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
+                          )}
+                          <span>回答控えPDF</span>
+                        </button>
+                        {res.payment?.status === 'paid' && survey.payment?.issueReceipt !== false && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadReceiptPdf(res, res.payment!)}
+                            disabled={receiptBusy}
+                            className="min-h-[40px] flex-1 px-3 inline-flex items-center justify-center gap-1.5 text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 cursor-pointer disabled:opacity-60"
+                          >
+                            {receiptBusy ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
+                            <span>領収書PDF</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -1384,19 +1575,23 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                         </th>
                       )}
                       <th className="py-4 px-5 font-bold whitespace-nowrap">送信日時</th>
+                      {hasPayments && (
+                        <th className="py-4 px-4 font-bold whitespace-nowrap">決済状況</th>
+                      )}
                       {survey.questions.map((q, idx) => (
                         <th key={q.id} className="py-4 px-4 font-bold min-w-[180px]">
                           質問 {idx + 1}. {q.label}
                         </th>
                       ))}
-                      {canDeleteResults && (
-                        <th className="py-4 px-4 font-bold text-right whitespace-nowrap">操作</th>
-                      )}
+                      <th className="py-4 px-4 font-bold text-right whitespace-nowrap">操作 / PDF</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {filteredResponses.map((res) => {
                       const selected = selectedResponseIds.has(res.id);
+                      const copyBusy = generatingPdfKey === `copy:${res.id}`;
+                      const receiptBusy = generatingPdfKey === `receipt:${res.id}`;
+                      const payMeta = res.payment ? formatPaymentStatusText(res.payment) : null;
                       return (
                         <tr
                           key={res.id}
@@ -1418,6 +1613,23 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                           <td className="py-4 px-5 font-medium text-slate-800 tabular-nums whitespace-nowrap align-top">
                             {formatJaDateTime(res.submittedAt)}
                           </td>
+                          {hasPayments && (
+                            <td className="py-4 px-4 align-top whitespace-nowrap">
+                              {res.payment && payMeta ? (
+                                <div className="space-y-0.5">
+                                  <div className={`text-xs font-bold ${payMeta.cls}`}>
+                                    {payMeta.label} (
+                                    {formatCurrencyAmount(res.payment.amount, res.payment.currency)})
+                                  </div>
+                                  <div className="text-[11px] font-notosans text-slate-600">
+                                    {res.payment.receiptNumber}
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-xs text-slate-500">—</span>
+                              )}
+                            </td>
+                          )}
                           {survey.questions.map((q) => {
                             const cType = toCanonicalType(q.type);
                             const val = res.answers[q.id];
@@ -1441,25 +1653,58 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                               </td>
                             );
                           })}
-                          {canDeleteResults && (
-                            <td className="py-4 px-4 text-right align-top whitespace-nowrap">
+                          <td className="py-4 px-4 text-right align-top whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setDeleteResponseTarget({
-                                    mode: 'single',
-                                    responseId: res.id,
-                                    submittedAt: res.submittedAt,
-                                  })
-                                }
-                                title="この回答を削除"
-                                aria-label={`${formatJaDateTime(res.submittedAt)} の回答を削除`}
-                                className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-slate-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                                onClick={() => void handleDownloadResponseCopyPdf(res)}
+                                disabled={copyBusy}
+                                title="回答控えPDFをダウンロード"
+                                className="min-h-[36px] px-2.5 inline-flex items-center gap-1 rounded-lg text-xs font-bold text-slate-800 bg-slate-100 hover:bg-blue-50 hover:text-blue-800 cursor-pointer disabled:opacity-60"
                               >
-                                <Trash2 className="w-4 h-4" />
+                                {copyBusy ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <FileDown className="w-3.5 h-3.5" />
+                                )}
+                                <span>控えPDF</span>
                               </button>
-                            </td>
-                          )}
+                              {res.payment?.status === 'paid' &&
+                                survey.payment?.issueReceipt !== false && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDownloadReceiptPdf(res, res.payment!)}
+                                    disabled={receiptBusy}
+                                    title="領収書PDFをダウンロード"
+                                    className="min-h-[36px] px-2.5 inline-flex items-center gap-1 rounded-lg text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 cursor-pointer disabled:opacity-60"
+                                  >
+                                    {receiptBusy ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <Receipt className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>領収書PDF</span>
+                                  </button>
+                                )}
+                              {canDeleteResults && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteResponseTarget({
+                                      mode: 'single',
+                                      responseId: res.id,
+                                      submittedAt: res.submittedAt,
+                                    })
+                                  }
+                                  title="この回答を削除"
+                                  aria-label={`${formatJaDateTime(res.submittedAt)} の回答を削除`}
+                                  className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-slate-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
                         </tr>
                       );
                     })}

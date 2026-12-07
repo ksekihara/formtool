@@ -1,0 +1,756 @@
+import crypto from 'node:crypto';
+import {
+  normalizePublicOrigin,
+  sanitizeHeaderLine,
+  STRICT_EMAIL_RE,
+} from '../src/lib/surveyUtils.js';
+import type {
+  CloudflareSettingsView,
+  ReceiptIssuerInfo,
+  ResponsePaymentSummary,
+  StripeMode,
+  StripeSettingsView,
+  SupportedCurrency,
+  SurveyPaymentStatus,
+} from '../src/types/survey.js';
+import type { DbAdapter } from './db.js';
+import { timingSafeCompareText } from './security.js';
+
+export interface StoredCloudflareConfig {
+  turnstileEnabled: boolean;
+  turnstileSiteKey: string;
+  turnstileSecretKeyEnc: string | null;
+  tunnelEnabled: boolean;
+  tunnelPublicUrl: string;
+  tunnelName: string;
+  localPort: number;
+  updatedAt: string | null;
+}
+
+export interface StoredStripeConfig {
+  enabled: boolean;
+  mode: StripeMode;
+  publishableKey: string;
+  secretKeyEnc: string | null;
+  webhookSecretEnc: string | null;
+  issuer: ReceiptIssuerInfo;
+  updatedAt: string | null;
+}
+
+export interface SurveyPaymentRow {
+  id: string;
+  survey_id: string;
+  response_id: string;
+  provider: string;
+  stripe_session_id: string | null;
+  stripe_payment_intent_id: string | null;
+  receipt_number: string;
+  amount: number | string;
+  currency: string;
+  tax_rate_percent: number | string;
+  item_name: string;
+  customer_name: string | null;
+  customer_email: string | null;
+  status: SurveyPaymentStatus;
+  paid_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const DEFAULT_CLOUDFLARE_CONFIG: StoredCloudflareConfig = {
+  turnstileEnabled: false,
+  turnstileSiteKey: '',
+  turnstileSecretKeyEnc: null,
+  tunnelEnabled: false,
+  tunnelPublicUrl: '',
+  tunnelName: 'kikuform-tunnel',
+  localPort: 3000,
+  updatedAt: null,
+};
+
+const DEFAULT_ISSUER: ReceiptIssuerInfo = {
+  name: '関原賢樹　統計システム',
+  address: '',
+  phone: '',
+  registrationNumber: '',
+};
+
+const DEFAULT_STRIPE_CONFIG: StoredStripeConfig = {
+  enabled: false,
+  mode: 'test',
+  publishableKey: '',
+  secretKeyEnc: null,
+  webhookSecretEnc: null,
+  issuer: { ...DEFAULT_ISSUER },
+  updatedAt: null,
+};
+
+function deriveKey(sessionSecret: string): Buffer {
+  const custom = process.env.SMTP_ENCRYPTION_KEY?.trim();
+  const base = custom && custom.length >= 16 ? custom : sessionSecret;
+  return crypto.createHash('sha256').update(`kikuform-integ:${base}`).digest();
+}
+
+export function encryptIntegrationSecret(sessionSecret: string, plaintext: string): string {
+  const key = deriveKey(sessionSecret);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf-8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `aes256gcm$${iv.toString('base64url')}$${tag.toString('base64url')}$${encrypted.toString('base64url')}`;
+}
+
+export function decryptIntegrationSecret(
+  sessionSecret: string,
+  stored: string | null | undefined
+): { ok: boolean; value: string } {
+  if (!stored) return { ok: true, value: '' };
+  const parts = stored.split('$');
+  if (parts.length !== 4 || parts[0] !== 'aes256gcm') {
+    return { ok: false, value: '' };
+  }
+  try {
+    const key = deriveKey(sessionSecret);
+    const iv = Buffer.from(parts[1], 'base64url');
+    const tag = Buffer.from(parts[2], 'base64url');
+    const encrypted = Buffer.from(parts[3], 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    const plain = Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf-8');
+    return { ok: true, value: plain };
+  } catch {
+    return { ok: false, value: '' };
+  }
+}
+
+export async function loadCloudflareConfig(db: DbAdapter): Promise<StoredCloudflareConfig> {
+  const row = await db.queryOne<{ value: string; updated_at: string }>(
+    'SELECT value, updated_at FROM admin_config WHERE key = ?',
+    ['cloudflare_config']
+  );
+  if (!row?.value) return { ...DEFAULT_CLOUDFLARE_CONFIG };
+  try {
+    const parsed = JSON.parse(row.value) as Partial<StoredCloudflareConfig>;
+    return {
+      turnstileEnabled: Boolean(parsed.turnstileEnabled),
+      turnstileSiteKey: typeof parsed.turnstileSiteKey === 'string' ? parsed.turnstileSiteKey.trim() : '',
+      turnstileSecretKeyEnc:
+        typeof parsed.turnstileSecretKeyEnc === 'string' ? parsed.turnstileSecretKeyEnc : null,
+      tunnelEnabled: Boolean(parsed.tunnelEnabled),
+      tunnelPublicUrl: typeof parsed.tunnelPublicUrl === 'string' ? parsed.tunnelPublicUrl.trim() : '',
+      tunnelName:
+        typeof parsed.tunnelName === 'string' && parsed.tunnelName.trim()
+          ? parsed.tunnelName.trim()
+          : 'kikuform-tunnel',
+      localPort:
+        typeof parsed.localPort === 'number' && parsed.localPort >= 1 && parsed.localPort <= 65535
+          ? Math.trunc(parsed.localPort)
+          : 3000,
+      updatedAt: row.updated_at || parsed.updatedAt || null,
+    };
+  } catch {
+    return { ...DEFAULT_CLOUDFLARE_CONFIG };
+  }
+}
+
+export function resolveEffectiveTurnstileKeys(
+  sessionSecret: string,
+  cfg: StoredCloudflareConfig
+): {
+  enabled: boolean;
+  siteKey: string;
+  secretKey: string;
+  envConfigured: boolean;
+  secretUnreadable: boolean;
+} {
+  const envSite = process.env.TURNSTILE_SITE_KEY?.trim() || '';
+  const envSecret = process.env.TURNSTILE_SECRET_KEY?.trim() || '';
+  const dec = decryptIntegrationSecret(sessionSecret, cfg.turnstileSecretKeyEnc);
+  const siteKey = cfg.turnstileSiteKey || envSite;
+  const secretKey = dec.ok && dec.value ? dec.value : envSecret;
+  const envConfigured = Boolean(envSite && envSecret);
+  const enabled = cfg.turnstileEnabled || (!cfg.updatedAt && envConfigured);
+  return {
+    enabled,
+    siteKey,
+    secretKey,
+    envConfigured,
+    secretUnreadable: Boolean(cfg.turnstileSecretKeyEnc && !dec.ok && !envSecret),
+  };
+}
+
+export function resolveEffectiveTunnelOrigin(cfg: StoredCloudflareConfig): string | null {
+  const envOrigin = normalizePublicOrigin(process.env.CLOUDFLARE_TUNNEL_PUBLIC_URL?.trim());
+  if (cfg.tunnelEnabled && cfg.tunnelPublicUrl) {
+    return normalizePublicOrigin(cfg.tunnelPublicUrl);
+  }
+  if (!cfg.updatedAt && envOrigin) {
+    return envOrigin;
+  }
+  return null;
+}
+
+export function toCloudflareSettingsView(
+  sessionSecret: string,
+  cfg: StoredCloudflareConfig
+): CloudflareSettingsView {
+  const eff = resolveEffectiveTurnstileKeys(sessionSecret, cfg);
+  const envTunnel = normalizePublicOrigin(process.env.CLOUDFLARE_TUNNEL_PUBLIC_URL?.trim()) || '';
+  return {
+    turnstileEnabled: eff.enabled,
+    turnstileSiteKey: eff.siteKey,
+    hasTurnstileSecretKey: Boolean(cfg.turnstileSecretKeyEnc || process.env.TURNSTILE_SECRET_KEY?.trim()),
+    turnstileSecretUnreadable: eff.secretUnreadable,
+    turnstileEnvConfigured: eff.envConfigured,
+    tunnelEnabled: cfg.tunnelEnabled || (!cfg.updatedAt && Boolean(envTunnel)),
+    tunnelPublicUrl: cfg.tunnelPublicUrl || envTunnel,
+    tunnelName: cfg.tunnelName || 'kikuform-tunnel',
+    localPort: cfg.localPort || 3000,
+    tunnelEnvConfigured: Boolean(envTunnel),
+    updatedAt: cfg.updatedAt,
+  };
+}
+
+export function validateCloudflarePayload(
+  sessionSecret: string,
+  rawBody: Record<string, unknown>,
+  existing: StoredCloudflareConfig
+): { valid: boolean; config?: StoredCloudflareConfig; error?: string } {
+  const turnstileEnabled = Boolean(rawBody.turnstileEnabled);
+  const turnstileSiteKey =
+    typeof rawBody.turnstileSiteKey === 'string'
+      ? sanitizeHeaderLine(rawBody.turnstileSiteKey).slice(0, 120)
+      : '';
+  const tunnelEnabled = Boolean(rawBody.tunnelEnabled);
+  const rawTunnelUrl =
+    typeof rawBody.tunnelPublicUrl === 'string' ? rawBody.tunnelPublicUrl.trim() : '';
+  const tunnelNameRaw =
+    typeof rawBody.tunnelName === 'string' ? sanitizeHeaderLine(rawBody.tunnelName).slice(0, 64) : '';
+  const tunnelName = /^[a-zA-Z0-9._-]+$/.test(tunnelNameRaw) ? tunnelNameRaw : 'kikuform-tunnel';
+  const portNum = Number(rawBody.localPort ?? 3000);
+  const localPort =
+    Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535 ? portNum : 3000;
+
+  let nextSecretEnc = existing.turnstileSecretKeyEnc;
+  if (rawBody.clearTurnstileSecretKey === true) {
+    nextSecretEnc = null;
+  } else if (typeof rawBody.turnstileSecretKey === 'string' && rawBody.turnstileSecretKey.trim()) {
+    nextSecretEnc = encryptIntegrationSecret(sessionSecret, rawBody.turnstileSecretKey.trim());
+  }
+
+  let tunnelPublicUrl = '';
+  if (rawTunnelUrl) {
+    const norm = normalizePublicOrigin(rawTunnelUrl);
+    if (!norm) {
+      return {
+        valid: false,
+        error: 'Cloudflare Tunnel 公開URLは https://example.com の形式で入力してください。',
+      };
+    }
+    tunnelPublicUrl = norm;
+  }
+
+  if (tunnelEnabled && !tunnelPublicUrl) {
+    return {
+      valid: false,
+      error: 'Cloudflare Tunnel を有効にする場合は公開ドメイン URL を入力してください。',
+    };
+  }
+
+  if (turnstileEnabled) {
+    const envSite = process.env.TURNSTILE_SITE_KEY?.trim() || '';
+    const envSecret = process.env.TURNSTILE_SECRET_KEY?.trim() || '';
+    const effSite = turnstileSiteKey || envSite;
+    const dec = decryptIntegrationSecret(sessionSecret, nextSecretEnc);
+    const hasSecret = Boolean((dec.ok && dec.value) || envSecret);
+    if (!effSite || !hasSecret) {
+      return {
+        valid: false,
+        error: 'Turnstile を有効にする場合は Site Key と Secret Key を両方設定してください。',
+      };
+    }
+  }
+
+  return {
+    valid: true,
+    config: {
+      turnstileEnabled,
+      turnstileSiteKey,
+      turnstileSecretKeyEnc: nextSecretEnc,
+      tunnelEnabled,
+      tunnelPublicUrl,
+      tunnelName,
+      localPort,
+      updatedAt: new Date().toISOString(),
+    },
+  };
+}
+
+export async function verifyTurnstileToken(
+  secretKey: string,
+  token: string,
+  remoteIp?: string | null
+): Promise<{ success: boolean; errorCodes?: string[] }> {
+  if (!token || token.length > 4096) {
+    return { success: false, errorCodes: ['missing-input-response'] };
+  }
+  const params = new URLSearchParams();
+  params.set('secret', secretKey);
+  params.set('response', token);
+  if (remoteIp) params.set('remoteip', remoteIp);
+
+  const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: params.toString(),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) {
+    return { success: false, errorCodes: [`http-${res.status}`] };
+  }
+  const data = (await res.json()) as { success?: boolean; 'error-codes'?: string[] };
+  return {
+    success: Boolean(data?.success),
+    errorCodes: Array.isArray(data?.['error-codes']) ? data['error-codes'] : undefined,
+  };
+}
+
+export async function loadStripeConfig(db: DbAdapter): Promise<StoredStripeConfig> {
+  const row = await db.queryOne<{ value: string; updated_at: string }>(
+    'SELECT value, updated_at FROM admin_config WHERE key = ?',
+    ['stripe_config']
+  );
+  if (!row?.value) return { ...DEFAULT_STRIPE_CONFIG, issuer: { ...DEFAULT_ISSUER } };
+  try {
+    const parsed = JSON.parse(row.value) as Partial<StoredStripeConfig>;
+    const rawIssuer: Partial<ReceiptIssuerInfo> =
+      parsed.issuer && typeof parsed.issuer === 'object' ? parsed.issuer : {};
+    return {
+      enabled: Boolean(parsed.enabled),
+      mode: parsed.mode === 'live' ? 'live' : 'test',
+      publishableKey: typeof parsed.publishableKey === 'string' ? parsed.publishableKey.trim() : '',
+      secretKeyEnc: typeof parsed.secretKeyEnc === 'string' ? parsed.secretKeyEnc : null,
+      webhookSecretEnc: typeof parsed.webhookSecretEnc === 'string' ? parsed.webhookSecretEnc : null,
+      issuer: {
+        name:
+          typeof rawIssuer.name === 'string' && rawIssuer.name.trim()
+            ? rawIssuer.name.trim()
+            : DEFAULT_ISSUER.name,
+        address: typeof rawIssuer.address === 'string' ? rawIssuer.address.trim() : '',
+        phone: typeof rawIssuer.phone === 'string' ? rawIssuer.phone.trim() : '',
+        registrationNumber:
+          typeof rawIssuer.registrationNumber === 'string'
+            ? rawIssuer.registrationNumber.trim()
+            : '',
+      },
+      updatedAt: row.updated_at || parsed.updatedAt || null,
+    };
+  } catch {
+    return { ...DEFAULT_STRIPE_CONFIG, issuer: { ...DEFAULT_ISSUER } };
+  }
+}
+
+export function resolveEffectiveStripeKeys(
+  sessionSecret: string,
+  cfg: StoredStripeConfig
+): {
+  enabled: boolean;
+  mode: StripeMode;
+  publishableKey: string;
+  secretKey: string;
+  webhookSecret: string;
+  envConfigured: boolean;
+  secretKeyUnreadable: boolean;
+  webhookSecretUnreadable: boolean;
+} {
+  const envPk = process.env.STRIPE_PUBLISHABLE_KEY?.trim() || '';
+  const envSk = process.env.STRIPE_SECRET_KEY?.trim() || '';
+  const envWh = process.env.STRIPE_WEBHOOK_SECRET?.trim() || '';
+
+  const decSk = decryptIntegrationSecret(sessionSecret, cfg.secretKeyEnc);
+  const decWh = decryptIntegrationSecret(sessionSecret, cfg.webhookSecretEnc);
+
+  const publishableKey = cfg.publishableKey || envPk;
+  const secretKey = decSk.ok && decSk.value ? decSk.value : envSk;
+  const webhookSecret = decWh.ok && decWh.value ? decWh.value : envWh;
+  const envConfigured = Boolean(envSk);
+  const enabled = cfg.enabled || (!cfg.updatedAt && Boolean(envSk));
+  const mode: StripeMode =
+    secretKey.startsWith('sk_live_') || publishableKey.startsWith('pk_live_')
+      ? 'live'
+      : cfg.mode;
+
+  return {
+    enabled,
+    mode,
+    publishableKey,
+    secretKey,
+    webhookSecret,
+    envConfigured,
+    secretKeyUnreadable: Boolean(cfg.secretKeyEnc && !decSk.ok && !envSk),
+    webhookSecretUnreadable: Boolean(cfg.webhookSecretEnc && !decWh.ok && !envWh),
+  };
+}
+
+export function toStripeSettingsView(
+  sessionSecret: string,
+  cfg: StoredStripeConfig
+): StripeSettingsView {
+  const eff = resolveEffectiveStripeKeys(sessionSecret, cfg);
+  return {
+    enabled: eff.enabled,
+    mode: eff.mode,
+    publishableKey: eff.publishableKey,
+    hasSecretKey: Boolean(cfg.secretKeyEnc || process.env.STRIPE_SECRET_KEY?.trim()),
+    secretKeyUnreadable: eff.secretKeyUnreadable,
+    hasWebhookSecret: Boolean(cfg.webhookSecretEnc || process.env.STRIPE_WEBHOOK_SECRET?.trim()),
+    webhookSecretUnreadable: eff.webhookSecretUnreadable,
+    envConfigured: eff.envConfigured,
+    issuer: cfg.issuer,
+    updatedAt: cfg.updatedAt,
+  };
+}
+
+export function validateStripePayload(
+  sessionSecret: string,
+  rawBody: Record<string, unknown>,
+  existing: StoredStripeConfig
+): { valid: boolean; config?: StoredStripeConfig; error?: string } {
+  const enabled = Boolean(rawBody.enabled);
+  const mode: StripeMode = rawBody.mode === 'live' ? 'live' : 'test';
+  const publishableKey =
+    typeof rawBody.publishableKey === 'string'
+      ? sanitizeHeaderLine(rawBody.publishableKey).slice(0, 200)
+      : '';
+
+  if (publishableKey && !/^pk_(test|live)_[A-Za-z0-9]+$/.test(publishableKey)) {
+    return {
+      valid: false,
+      error: '公開可能キー（Publishable Key）は pk_test_... または pk_live_... の形式で入力してください。',
+    };
+  }
+
+  let nextSecretKeyEnc = existing.secretKeyEnc;
+  if (rawBody.clearSecretKey === true) {
+    nextSecretKeyEnc = null;
+  } else if (typeof rawBody.secretKey === 'string' && rawBody.secretKey.trim()) {
+    const sk = rawBody.secretKey.trim();
+    if (!/^(sk|rk)_(test|live)_[A-Za-z0-9]+$/.test(sk)) {
+      return {
+        valid: false,
+        error: 'シークレットキーは sk_test_... / sk_live_... / rk_... の形式で入力してください。',
+      };
+    }
+    nextSecretKeyEnc = encryptIntegrationSecret(sessionSecret, sk);
+  }
+
+  let nextWebhookEnc = existing.webhookSecretEnc;
+  if (rawBody.clearWebhookSecret === true) {
+    nextWebhookEnc = null;
+  } else if (typeof rawBody.webhookSecret === 'string' && rawBody.webhookSecret.trim()) {
+    const wh = rawBody.webhookSecret.trim();
+    if (!/^whsec_[A-Za-z0-9_]+$/.test(wh)) {
+      return {
+        valid: false,
+        error: 'Webhook シークレットは whsec_... の形式で入力してください。',
+      };
+    }
+    nextWebhookEnc = encryptIntegrationSecret(sessionSecret, wh);
+  }
+
+  const rawIssuer =
+    rawBody.issuer && typeof rawBody.issuer === 'object'
+      ? (rawBody.issuer as Record<string, unknown>)
+      : {};
+  const issuerName =
+    typeof rawIssuer.name === 'string' && sanitizeHeaderLine(rawIssuer.name)
+      ? sanitizeHeaderLine(rawIssuer.name).slice(0, 120)
+      : DEFAULT_ISSUER.name;
+  const issuerAddress =
+    typeof rawIssuer.address === 'string' ? sanitizeHeaderLine(rawIssuer.address).slice(0, 200) : '';
+  const issuerPhone =
+    typeof rawIssuer.phone === 'string' ? sanitizeHeaderLine(rawIssuer.phone).slice(0, 40) : '';
+  const regNumRaw =
+    typeof rawIssuer.registrationNumber === 'string'
+      ? sanitizeHeaderLine(rawIssuer.registrationNumber).toUpperCase().slice(0, 20)
+      : '';
+  if (regNumRaw && !/^T\d{13}$/.test(regNumRaw)) {
+    return {
+      valid: false,
+      error: '適格請求書発行事業者登録番号は「T」＋13桁の数字（例: T1234567890123）で入力してください。',
+    };
+  }
+
+  if (enabled) {
+    const decSk = decryptIntegrationSecret(sessionSecret, nextSecretKeyEnc);
+    const hasSecret = Boolean((decSk.ok && decSk.value) || process.env.STRIPE_SECRET_KEY?.trim());
+    if (!hasSecret) {
+      return {
+        valid: false,
+        error: 'Stripe 決済を有効にする場合はシークレットキーを設定してください。',
+      };
+    }
+  }
+
+  return {
+    valid: true,
+    config: {
+      enabled,
+      mode,
+      publishableKey,
+      secretKeyEnc: nextSecretKeyEnc,
+      webhookSecretEnc: nextWebhookEnc,
+      issuer: {
+        name: issuerName,
+        address: issuerAddress,
+        phone: issuerPhone,
+        registrationNumber: regNumRaw,
+      },
+      updatedAt: new Date().toISOString(),
+    },
+  };
+}
+
+export async function testStripeAccountConnection(
+  secretKey: string
+): Promise<{ ok: boolean; accountId?: string; displayName?: string; livemode?: boolean; error?: string }> {
+  const res = await fetch('https://api.stripe.com/v1/account', {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${secretKey}`,
+    },
+    signal: AbortSignal.timeout(8000),
+  });
+  const data = (await res.json()) as {
+    id?: string;
+    business_profile?: { name?: string };
+    settings?: { dashboard?: { display_name?: string } };
+    charges_enabled?: boolean;
+    error?: { message?: string };
+  };
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: data?.error?.message || `Stripe API エラー (${res.status})`,
+    };
+  }
+  return {
+    ok: true,
+    accountId: data.id,
+    displayName: data.settings?.dashboard?.display_name || data.business_profile?.name || data.id,
+    livemode: secretKey.startsWith('sk_live_'),
+  };
+}
+
+export async function createStripeCheckoutSession(params: {
+  secretKey: string;
+  amount: number;
+  currency: SupportedCurrency;
+  itemName: string;
+  surveyTitle: string;
+  surveyId: string;
+  responseId: string;
+  receiptNumber: string;
+  customerEmail?: string | null;
+  successUrl: string;
+  cancelUrl: string;
+}): Promise<{ id: string; url: string }> {
+  const unitAmount =
+    params.currency === 'usd'
+      ? Math.round(params.amount * 100)
+      : Math.round(params.amount);
+
+  const form = new URLSearchParams();
+  form.set('mode', 'payment');
+  form.set('success_url', params.successUrl);
+  form.set('cancel_url', params.cancelUrl);
+  form.set('line_items[0][quantity]', '1');
+  form.set('line_items[0][price_data][currency]', params.currency);
+  form.set('line_items[0][price_data][unit_amount]', String(unitAmount));
+  form.set(
+    'line_items[0][price_data][product_data][name]',
+    params.itemName || params.surveyTitle
+  );
+  form.set(
+    'line_items[0][price_data][product_data][description]',
+    `${params.surveyTitle} (領収書番号: ${params.receiptNumber})`
+  );
+  if (params.customerEmail && STRICT_EMAIL_RE.test(params.customerEmail)) {
+    form.set('customer_email', params.customerEmail);
+  }
+  form.set('metadata[survey_id]', params.surveyId);
+  form.set('metadata[response_id]', params.responseId);
+  form.set('metadata[receipt_number]', params.receiptNumber);
+
+  const res = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${params.secretKey}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: form.toString(),
+    signal: AbortSignal.timeout(10000),
+  });
+
+  const data = (await res.json()) as {
+    id?: string;
+    url?: string;
+    error?: { message?: string };
+  };
+  if (!res.ok || !data.id || !data.url) {
+    throw new Error(data?.error?.message || `Stripe Checkout セッションの作成に失敗しました (${res.status})。`);
+  }
+  return { id: data.id, url: data.url };
+}
+
+export async function retrieveStripeCheckoutSession(
+  secretKey: string,
+  sessionId: string
+): Promise<{
+  id: string;
+  paymentStatus: string;
+  status: string;
+  paymentIntentId: string | null;
+  customerEmail: string | null;
+  customerName: string | null;
+  metadata: Record<string, string>;
+}> {
+  const res = await fetch(
+    `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+      },
+      signal: AbortSignal.timeout(10000),
+    }
+  );
+  const data = (await res.json()) as {
+    id?: string;
+    payment_status?: string;
+    status?: string;
+    payment_intent?: string | { id?: string } | null;
+    customer_details?: { email?: string; name?: string };
+    metadata?: Record<string, string>;
+    error?: { message?: string };
+  };
+  if (!res.ok || !data.id) {
+    throw new Error(data?.error?.message || `Stripe セッション確認に失敗しました (${res.status})。`);
+  }
+  const paymentIntentId =
+    typeof data.payment_intent === 'string'
+      ? data.payment_intent
+      : data.payment_intent?.id ?? null;
+  return {
+    id: data.id,
+    paymentStatus: data.payment_status ?? 'unpaid',
+    status: data.status ?? 'open',
+    paymentIntentId,
+    customerEmail: data.customer_details?.email ?? null,
+    customerName: data.customer_details?.name ?? null,
+    metadata: data.metadata ?? {},
+  };
+}
+
+export function verifyStripeWebhookSignature(
+  rawBody: Buffer | string,
+  signatureHeader: string,
+  webhookSecret: string,
+  toleranceSeconds = 300
+): boolean {
+  if (!signatureHeader || !webhookSecret) return false;
+  const parts = signatureHeader.split(',').map((p) => p.trim());
+  let timestamp = '';
+  const v1Sigs: string[] = [];
+  for (const part of parts) {
+    const eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    const k = part.slice(0, eq);
+    const v = part.slice(eq + 1);
+    if (k === 't') timestamp = v;
+    else if (k === 'v1') v1Sigs.push(v);
+  }
+  const tsNum = Number(timestamp);
+  if (!Number.isFinite(tsNum) || v1Sigs.length === 0) return false;
+  const ageSec = Math.abs(Math.floor(Date.now() / 1000) - tsNum);
+  if (ageSec > toleranceSeconds) return false;
+
+  const payloadStr = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : rawBody;
+  const expected = crypto
+    .createHmac('sha256', webhookSecret)
+    .update(`${timestamp}.${payloadStr}`)
+    .digest('hex');
+
+  return v1Sigs.some((sig) => timingSafeCompareText(sig, expected));
+}
+
+export function generateReceiptNumber(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `REC-${y}${m}${d}-${suffix}`;
+}
+
+export function signReceiptToken(
+  sessionSecret: string,
+  claims: { responseId: string; surveyId: string },
+  ttlMs = 24 * 60 * 60 * 1000
+): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      typ: 'receipt',
+      responseId: claims.responseId,
+      surveyId: claims.surveyId,
+      exp: Date.now() + ttlMs,
+    })
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', sessionSecret).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+export function verifyReceiptToken(
+  sessionSecret: string,
+  token: string
+): { responseId: string; surveyId: string } | null {
+  if (!token || !token.includes('.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const expected = crypto.createHmac('sha256', sessionSecret).update(payload).digest('base64url');
+  if (!timingSafeCompareText(sig, expected)) return null;
+  try {
+    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      typ?: string;
+      responseId?: string;
+      surveyId?: string;
+      exp?: number;
+    };
+    if (decoded.typ !== 'receipt' || !decoded.responseId || !decoded.surveyId) return null;
+    if (typeof decoded.exp === 'number' && decoded.exp < Date.now()) return null;
+    return { responseId: decoded.responseId, surveyId: decoded.surveyId };
+  } catch {
+    return null;
+  }
+}
+
+export function mapPaymentRow(
+  row: SurveyPaymentRow,
+  issuer?: ReceiptIssuerInfo | null
+): ResponsePaymentSummary {
+  return {
+    id: row.id,
+    status: row.status,
+    amount: Number(row.amount),
+    currency: row.currency === 'usd' ? 'usd' : 'jpy',
+    taxRatePercent: Number(row.tax_rate_percent ?? 10),
+    itemName: row.item_name || '',
+    receiptNumber: row.receipt_number,
+    customerName: row.customer_name ?? null,
+    customerEmail: row.customer_email ?? null,
+    stripeSessionId: row.stripe_session_id ?? null,
+    stripePaymentIntentId: row.stripe_payment_intent_id ?? null,
+    paidAt: row.paid_at ?? null,
+    issuer: issuer ?? null,
+  };
+}

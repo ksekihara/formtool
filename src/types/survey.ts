@@ -105,6 +105,48 @@ export interface SurveyNotificationConfig {
   emailFormat?: SurveyNotificationEmailFormat;
 }
 
+export type SupportedCurrency = 'jpy' | 'usd';
+
+export interface SurveyPaymentConfig {
+  enabled: boolean;
+  amount: number;
+  currency: SupportedCurrency;
+  itemName: string;
+  taxRatePercent: 0 | 8 | 10;
+  issueReceipt: boolean;
+}
+
+export type SurveyTurnstileMode = 'default' | 'required' | 'disabled';
+
+export interface SurveySecurityConfig {
+  turnstileMode: SurveyTurnstileMode;
+}
+
+export interface ReceiptIssuerInfo {
+  name: string;
+  address: string;
+  phone?: string;
+  registrationNumber?: string;
+}
+
+export type SurveyPaymentStatus = 'pending' | 'paid' | 'failed' | 'cancelled' | 'refunded';
+
+export interface ResponsePaymentSummary {
+  id: string;
+  status: SurveyPaymentStatus;
+  amount: number;
+  currency: SupportedCurrency;
+  taxRatePercent: number;
+  itemName: string;
+  receiptNumber: string;
+  customerName?: string | null;
+  customerEmail?: string | null;
+  stripeSessionId?: string | null;
+  stripePaymentIntentId?: string | null;
+  paidAt?: string | null;
+  issuer?: ReceiptIssuerInfo | null;
+}
+
 export type SurveyCollaboratorRole =
   | 'owner'
   | 'manager'
@@ -148,6 +190,8 @@ export interface PublishedSurveySnapshot {
   sections: SurveySection[];
   questions: Question[];
   notification?: SurveyNotificationConfig;
+  payment?: SurveyPaymentConfig;
+  security?: SurveySecurityConfig;
   status: SurveyStatus;
   closesAt: string | null;
   publishedAt: string;
@@ -161,6 +205,8 @@ export interface Survey {
   sections?: SurveySection[];
   questions: Question[];
   notification?: SurveyNotificationConfig;
+  payment?: SurveyPaymentConfig;
+  security?: SurveySecurityConfig;
   status: SurveyStatus;
   closesAt: string | null;
   createdAt: string;
@@ -211,6 +257,7 @@ export interface SurveyResponseRecord {
   answers: Record<string, AnswerValue>;
   submittedAt: string;
   userAgentOrMeta: string | null;
+  payment?: ResponsePaymentSummary | null;
 }
 
 export interface ChoiceCount {
@@ -276,6 +323,10 @@ export interface SurveyAnalyticsPayload {
   dailyTrend: DailyTrendPoint[];
   questions: QuestionAnalytics[];
   responses: SurveyResponseRecord[];
+  paymentStats?: {
+    paidCount: number;
+    totalPaidByCurrency: Partial<Record<SupportedCurrency, number>>;
+  };
 }
 
 export type AdminUserRole = 'owner' | 'admin';
@@ -327,6 +378,8 @@ export interface PublicSurveyAvailability {
     sections: SurveySection[];
     questions: Question[];
     allowRespondentCopy?: boolean;
+    turnstileSiteKey?: string | null;
+    payment?: (SurveyPaymentConfig & { stripeConfigured: boolean }) | null;
   };
 }
 
@@ -381,3 +434,55 @@ export interface CollectedFileRecord {
   fileUrl: string;
   canDelete: boolean;
 }
+
+export interface CloudflareSettingsView {
+  turnstileEnabled: boolean;
+  turnstileSiteKey: string;
+  hasTurnstileSecretKey: boolean;
+  turnstileSecretUnreadable?: boolean;
+  turnstileEnvConfigured?: boolean;
+  tunnelEnabled: boolean;
+  tunnelPublicUrl: string;
+  tunnelName: string;
+  localPort: number;
+  tunnelEnvConfigured?: boolean;
+  updatedAt: string | null;
+}
+
+export interface CloudflareSettingsUpdatePayload {
+  turnstileEnabled: boolean;
+  turnstileSiteKey: string;
+  turnstileSecretKey?: string;
+  clearTurnstileSecretKey?: boolean;
+  tunnelEnabled: boolean;
+  tunnelPublicUrl: string;
+  tunnelName: string;
+  localPort: number;
+}
+
+export type StripeMode = 'test' | 'live';
+
+export interface StripeSettingsView {
+  enabled: boolean;
+  mode: StripeMode;
+  publishableKey: string;
+  hasSecretKey: boolean;
+  secretKeyUnreadable?: boolean;
+  hasWebhookSecret: boolean;
+  webhookSecretUnreadable?: boolean;
+  envConfigured?: boolean;
+  issuer: ReceiptIssuerInfo;
+  updatedAt: string | null;
+}
+
+export interface StripeSettingsUpdatePayload {
+  enabled: boolean;
+  mode: StripeMode;
+  publishableKey: string;
+  secretKey?: string;
+  clearSecretKey?: boolean;
+  webhookSecret?: string;
+  clearWebhookSecret?: boolean;
+  issuer: ReceiptIssuerInfo;
+}
+

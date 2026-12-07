@@ -25,6 +25,7 @@ import {
   CircleDot,
   Clock,
   Copy,
+  CreditCard,
   FileUp,
   GitBranch,
   Globe,
@@ -38,6 +39,7 @@ import {
   RotateCcw,
   Settings,
   Share2,
+  ShieldCheck,
   SlidersHorizontal,
   Star,
   Table2,
@@ -49,12 +51,14 @@ import {
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import {
+  formatCurrencyAmount,
   generateRandomSlug,
   normalizeSlug,
   parseRecipientEmailList,
   QUESTION_TYPE_LABELS,
   toCanonicalType,
   validateSlugFormat,
+  validateSurveyPayment,
 } from '../lib/surveyUtils';
 import type {
   AllowedFileCategory,
@@ -63,11 +67,15 @@ import type {
   Question,
   RatingIconType,
   SlugCheckResult,
+  SupportedCurrency,
   Survey,
   SurveyNotificationConfig,
   SurveyNotificationEmailFormat,
+  SurveyPaymentConfig,
   SurveySection,
+  SurveySecurityConfig,
   SurveyStatus,
+  SurveyTurnstileMode,
   TextFormatRule,
   TimeMode,
 } from '../types/survey';
@@ -91,6 +99,44 @@ interface SurveyEditorPageProps {
   onAuthExpired?: () => void;
 }
 
+const DEFAULT_PAYMENT_CONFIG: SurveyPaymentConfig = {
+  enabled: false,
+  amount: 1000,
+  currency: 'jpy',
+  itemName: '',
+  taxRatePercent: 10,
+  issueReceipt: true,
+};
+
+const DEFAULT_SECURITY_CONFIG: SurveySecurityConfig = {
+  turnstileMode: 'default',
+};
+
+function normalizePaymentConfig(raw?: Partial<SurveyPaymentConfig> | null): SurveyPaymentConfig {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_PAYMENT_CONFIG };
+  return {
+    enabled: Boolean(raw.enabled),
+    amount:
+      typeof raw.amount === 'number' && Number.isFinite(raw.amount)
+        ? Math.max(0, Math.round(raw.amount))
+        : 1000,
+    currency: raw.currency === 'usd' ? 'usd' : 'jpy',
+    itemName: typeof raw.itemName === 'string' ? raw.itemName : '',
+    taxRatePercent: raw.taxRatePercent === 0 || raw.taxRatePercent === 8 ? raw.taxRatePercent : 10,
+    issueReceipt: raw.issueReceipt !== false,
+  };
+}
+
+function normalizeSecurityConfig(raw?: Partial<SurveySecurityConfig> | null): SurveySecurityConfig {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_SECURITY_CONFIG };
+  return {
+    turnstileMode:
+      raw.turnstileMode === 'required' || raw.turnstileMode === 'disabled'
+        ? raw.turnstileMode
+        : 'default',
+  };
+}
+
 interface LocalEditorDraft {
   savedAtMs: number;
   baseUpdatedAt: string | null;
@@ -105,6 +151,8 @@ interface LocalEditorDraft {
   notifyRecipientsText: string;
   sendRespondentCopy: boolean;
   notifyEmailFormat?: SurveyNotificationEmailFormat;
+  payment?: SurveyPaymentConfig;
+  security?: SurveySecurityConfig;
 }
 
 function getDraftStorageKey(id: string | null | undefined): string {
@@ -142,6 +190,8 @@ function readLocalEditorDraft(id: string | null | undefined): LocalEditorDraft |
         parsed.notifyEmailFormat === 'html' || parsed.notifyEmailFormat === 'plain'
           ? parsed.notifyEmailFormat
           : 'default',
+      payment: normalizePaymentConfig(parsed.payment),
+      security: normalizeSecurityConfig(parsed.security),
     };
   } catch {
     return null;
@@ -396,6 +446,8 @@ function createPayloadSnapshotKey(params: {
   sections: SurveySection[];
   questions: Question[];
   notification: SurveyNotificationConfig;
+  payment: SurveyPaymentConfig;
+  security: SurveySecurityConfig;
 }): string {
   return JSON.stringify(params);
 }
@@ -480,6 +532,16 @@ export function SurveyEditorPage({
       ? initialNewDraft!.notifyEmailFormat
       : 'default'
   );
+  const [payment, setPayment] = useState<SurveyPaymentConfig>(() =>
+    hasRestoredNewDraft && initialNewDraft?.payment
+      ? normalizePaymentConfig(initialNewDraft.payment)
+      : { ...DEFAULT_PAYMENT_CONFIG }
+  );
+  const [security, setSecurity] = useState<SurveySecurityConfig>(() =>
+    hasRestoredNewDraft && initialNewDraft?.security
+      ? normalizeSecurityConfig(initialNewDraft.security)
+      : { ...DEFAULT_SECURITY_CONFIG }
+  );
 
   const isEditing = Boolean(internalId);
 
@@ -543,6 +605,8 @@ export function SurveyEditorPage({
       sections: SurveySection[];
       questions: Question[];
       notification: SurveyNotificationConfig;
+      payment: SurveyPaymentConfig;
+      security: SurveySecurityConfig;
     };
     snapshotKey: string;
   } | null>(null);
@@ -628,6 +692,8 @@ export function SurveyEditorPage({
           s.notification?.emailFormat === 'html' || s.notification?.emailFormat === 'plain'
             ? s.notification.emailFormat
             : 'default';
+        const loadedPayment = normalizePaymentConfig(s.payment);
+        const loadedSecurity = normalizeSecurityConfig(s.security);
 
         const serverState: LocalEditorDraft = {
           savedAtMs: s.updatedAt ? new Date(s.updatedAt).getTime() : 0,
@@ -643,6 +709,8 @@ export function SurveyEditorPage({
           notifyRecipientsText: loadedNotifyEmails.join(', '),
           sendRespondentCopy: loadedSendCopy,
           notifyEmailFormat: loadedEmailFormat,
+          payment: loadedPayment,
+          security: loadedSecurity,
         };
         serverBaseStateRef.current = serverState;
 
@@ -661,6 +729,8 @@ export function SurveyEditorPage({
             sendRespondentCopy: loadedSendCopy,
             emailFormat: loadedEmailFormat,
           },
+          payment: loadedPayment,
+          security: loadedSecurity,
         });
         lastSavedSnapshotRef.current = initialSnap;
         lastBroadcastSnapshotRef.current = initialSnap;
@@ -689,6 +759,8 @@ export function SurveyEditorPage({
           setNotifyRecipientsText(localDraft.notifyRecipientsText);
           setSendRespondentCopy(localDraft.sendRespondentCopy);
           setNotifyEmailFormat(localDraft.notifyEmailFormat ?? 'default');
+          setPayment(normalizePaymentConfig(localDraft.payment));
+          setSecurity(normalizeSecurityConfig(localDraft.security));
           setHasUnpublishedChanges(true);
           setDraftRestoredNotice('前回未保存のまま中断された編集内容を復元しました。');
         } else {
@@ -704,6 +776,8 @@ export function SurveyEditorPage({
           setNotifyRecipientsText(loadedNotifyEmails.join(', '));
           setSendRespondentCopy(loadedSendCopy);
           setNotifyEmailFormat(loadedEmailFormat);
+          setPayment(loadedPayment);
+          setSecurity(loadedSecurity);
           setDraftRestoredNotice(null);
         }
 
@@ -737,6 +811,8 @@ export function SurveyEditorPage({
       sections?: SurveySection[];
       questions?: Question[];
       notification?: SurveyNotificationConfig;
+      payment?: SurveyPaymentConfig;
+      security?: SurveySecurityConfig;
     }) => {
       const nextTitle = typeof incoming.title === 'string' ? incoming.title : title;
       const nextDesc = typeof incoming.description === 'string' ? incoming.description : description;
@@ -772,6 +848,8 @@ export function SurveyEditorPage({
           incoming.notification.emailFormat === 'default')
           ? incoming.notification.emailFormat
           : notifyEmailFormat;
+      const nextPayment = incoming.payment ? normalizePaymentConfig(incoming.payment) : payment;
+      const nextSecurity = incoming.security ? normalizeSecurityConfig(incoming.security) : security;
 
       const closesAtIso = nextClosesAtLocal ? new Date(nextClosesAtLocal).toISOString() : null;
       const mergedSnap = createPayloadSnapshotKey({
@@ -788,6 +866,8 @@ export function SurveyEditorPage({
           sendRespondentCopy: nextSendCopy,
           emailFormat: nextEmailFormat,
         },
+        payment: nextPayment,
+        security: nextSecurity,
       });
 
       lastBroadcastSnapshotRef.current = mergedSnap;
@@ -806,6 +886,8 @@ export function SurveyEditorPage({
         setSendRespondentCopy(nextSendCopy);
         setNotifyEmailFormat(nextEmailFormat);
       }
+      if (incoming.payment) setPayment(nextPayment);
+      if (incoming.security) setSecurity(nextSecurity);
       const incomingSurvey = incoming as Partial<Survey>;
       if (typeof incomingSurvey.hasUnpublishedChanges === 'boolean') {
         setHasUnpublishedChanges(incomingSurvey.hasUnpublishedChanges);
@@ -834,6 +916,8 @@ export function SurveyEditorPage({
       notifyRecipientsText,
       sendRespondentCopy,
       notifyEmailFormat,
+      payment,
+      security,
     ]
   );
 
@@ -885,6 +969,8 @@ export function SurveyEditorPage({
                     ? s.notification.emailFormat
                     : 'default',
               },
+              payment: normalizePaymentConfig(s.payment),
+              security: normalizeSecurityConfig(s.security),
             });
             if (remoteSnap !== lastSavedSnapshotRef.current) {
               applyRemoteRef.current(s);
@@ -1116,6 +1202,8 @@ export function SurveyEditorPage({
       sections,
       questions,
       notification: notificationConfig,
+      payment,
+      security,
     });
 
     if (snapshotKey === lastBroadcastSnapshotRef.current) {
@@ -1139,6 +1227,8 @@ export function SurveyEditorPage({
             sections,
             questions,
             notification: notificationConfig,
+            payment,
+            security,
           },
         })
       );
@@ -1164,6 +1254,8 @@ export function SurveyEditorPage({
     notifyRecipientsText,
     sendRespondentCopy,
     notifyEmailFormat,
+    payment,
+    security,
   ]);
 
   const otherCollaborators = useMemo(
@@ -1385,6 +1477,8 @@ export function SurveyEditorPage({
         sections: SurveySection[];
         questions: Question[];
         notification: SurveyNotificationConfig;
+        payment: SurveyPaymentConfig;
+        security: SurveySecurityConfig;
       },
       snapshotKey: string,
       options: { isManual: boolean; keepalive?: boolean }
@@ -1524,6 +1618,8 @@ export function SurveyEditorPage({
       sections,
       questions,
       notification: notificationConfig,
+      payment,
+      security,
     });
 
     if (snapshotKey === lastSavedSnapshotRef.current) {
@@ -1549,6 +1645,8 @@ export function SurveyEditorPage({
       notifyRecipientsText,
       sendRespondentCopy,
       notifyEmailFormat,
+      payment,
+      security,
     });
     setHasUnpublishedChanges(true);
 
@@ -1596,6 +1694,14 @@ export function SurveyEditorPage({
       return;
     }
 
+    const paymentCheck = validateSurveyPayment(payment);
+    if (!paymentCheck.valid || !paymentCheck.payment) {
+      pendingValidPayloadRef.current = null;
+      setAutoSaveStatus('paused');
+      setAutoSaveNote('決済設定の入力を確認してください');
+      return;
+    }
+
     for (let i = 0; i < questions.length; i++) {
       const q = questions[i];
       const cType = toCanonicalType(q.type);
@@ -1635,6 +1741,8 @@ export function SurveyEditorPage({
       sections,
       questions,
       notification: notificationConfig,
+      payment: paymentCheck.payment,
+      security,
     };
 
     pendingValidPayloadRef.current = { payload, snapshotKey };
@@ -1664,6 +1772,8 @@ export function SurveyEditorPage({
     notifyRecipientsText,
     sendRespondentCopy,
     notifyEmailFormat,
+    payment,
+    security,
     checkingSlug,
     slugCheck,
     slugCheckError,
@@ -1720,6 +1830,8 @@ export function SurveyEditorPage({
       setNotifyRecipientsText(base.notifyRecipientsText);
       setSendRespondentCopy(base.sendRespondentCopy);
       setNotifyEmailFormat(base.notifyEmailFormat ?? 'default');
+      setPayment(normalizePaymentConfig(base.payment));
+      setSecurity(normalizeSecurityConfig(base.security));
     } else {
       setTitle('');
       setDescription('');
@@ -1732,6 +1844,8 @@ export function SurveyEditorPage({
       setNotifyRecipientsText('');
       setSendRespondentCopy(false);
       setNotifyEmailFormat('default');
+      setPayment({ ...DEFAULT_PAYMENT_CONFIG });
+      setSecurity({ ...DEFAULT_SECURITY_CONFIG });
     }
   };
 
@@ -1782,6 +1896,11 @@ export function SurveyEditorPage({
       nextFieldErrors.notifyRecipients = `無効なメールアドレスが含まれています: ${parsedNotify.invalid.join(', ')}`;
     }
 
+    const paymentCheck = validateSurveyPayment(payment);
+    if (!paymentCheck.valid || !paymentCheck.payment) {
+      nextFieldErrors.payment = paymentCheck.error || '決済設定の入力内容をご確認ください。';
+    }
+
     if (Object.keys(nextFieldErrors).length > 0) {
       setFieldErrors(nextFieldErrors);
       const firstKey = Object.keys(nextFieldErrors)[0];
@@ -1794,6 +1913,9 @@ export function SurveyEditorPage({
       } else if (firstKey === 'notifyRecipients') {
         setMobileSection('settings');
         scrollToElement('survey-notify-recipients', true);
+      } else if (firstKey === 'payment') {
+        setMobileSection('settings');
+        scrollToElement('survey-payment-section', false);
       } else {
         setMobileSection('questions');
         scrollToElement(`question-label-${firstKey}`, true);
@@ -1828,6 +1950,8 @@ export function SurveyEditorPage({
         sendRespondentCopy,
         emailFormat: notifyEmailFormat,
       },
+      payment: paymentCheck.payment!,
+      security,
     };
     return {
       payload,
@@ -1962,6 +2086,8 @@ export function SurveyEditorPage({
         s.notification?.emailFormat === 'html' || s.notification?.emailFormat === 'plain'
           ? s.notification.emailFormat
           : 'default';
+      const nextPayment = normalizePaymentConfig(s.payment);
+      const nextSecurity = normalizeSecurityConfig(s.security);
       const closesAtIso = localClose ? new Date(localClose).toISOString() : null;
       const snap = createPayloadSnapshotKey({
         title: s.title.trim(),
@@ -1977,6 +2103,8 @@ export function SurveyEditorPage({
           sendRespondentCopy: nextSendCopy,
           emailFormat: nextEmailFormat,
         },
+        payment: nextPayment,
+        security: nextSecurity,
       });
       lastSavedSnapshotRef.current = snap;
       lastBroadcastSnapshotRef.current = snap;
@@ -1996,6 +2124,8 @@ export function SurveyEditorPage({
       setNotifyRecipientsText(nextNotifyEmails.join(', '));
       setSendRespondentCopy(nextSendCopy);
       setNotifyEmailFormat(nextEmailFormat);
+      setPayment(nextPayment);
+      setSecurity(nextSecurity);
       setPublishedStatus(s.publishedStatus ?? s.status);
       setPublishedSlug(s.publishedSlug ?? s.slug);
       setPublishedAt(s.publishedAt ?? null);
@@ -2325,7 +2455,7 @@ export function SurveyEditorPage({
             }`}
           >
             <Settings className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>公開・URL・通知</span>
+            <span>公開・詳細設定</span>
           </button>
         </div>
       </div>
@@ -3768,6 +3898,226 @@ export function SurveyEditorPage({
                   aria-hidden="true"
                 />
               </div>
+            </div>
+          </section>
+
+          <section id="survey-payment-section" className="glass-card rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-blue-700" aria-hidden="true" />
+              <h2 className="text-base font-bold text-slate-900">Stripe 決済・領収書設定</h2>
+            </div>
+
+            <label className="flex items-start gap-2.5 text-sm font-semibold text-slate-900 cursor-pointer select-none min-h-[40px]">
+              <input
+                id="survey-payment-enabled"
+                type="checkbox"
+                disabled={!canEditSurvey}
+                checked={payment.enabled}
+                onChange={(e) => {
+                  clearFieldError('payment');
+                  setPayment((prev) => ({
+                    ...prev,
+                    enabled: e.target.checked,
+                    itemName: prev.itemName || title.trim() || 'フォーム利用・回答費用',
+                  }));
+                }}
+                className="mt-0.5 w-5 h-5 rounded accent-blue-600 cursor-pointer shrink-0"
+              />
+              <span>回答送信後にオンライン決済（Stripe）を行う</span>
+            </label>
+
+            {payment.enabled && (
+              <div className="space-y-3.5 pt-2 border-t border-slate-200">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="survey-payment-currency"
+                      className="block text-xs font-semibold text-slate-800 mb-1"
+                    >
+                      通貨
+                    </label>
+                    <div className="relative">
+                      <select
+                        id="survey-payment-currency"
+                        disabled={!canEditSurvey}
+                        value={payment.currency}
+                        onChange={(e) => {
+                          clearFieldError('payment');
+                          const nextCurrency = e.target.value as SupportedCurrency;
+                          setPayment((prev) => ({
+                            ...prev,
+                            currency: nextCurrency,
+                            amount:
+                              nextCurrency === 'usd' && prev.amount === 1000
+                                ? 10
+                                : nextCurrency === 'jpy' && prev.amount === 10
+                                  ? 1000
+                                  : prev.amount,
+                          }));
+                        }}
+                        className="glass-input appearance-none w-full h-11 pl-3 pr-8 rounded-xl text-sm font-semibold text-slate-900 cursor-pointer disabled:opacity-70"
+                      >
+                        <option value="jpy">日本円 (JPY ¥)</option>
+                        <option value="usd">米ドル (USD $)</option>
+                      </select>
+                      <ChevronDown
+                        className="w-4 h-4 text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="survey-payment-amount"
+                      className="block text-xs font-semibold text-slate-800 mb-1"
+                    >
+                      請求金額（税込）
+                    </label>
+                    <input
+                      id="survey-payment-amount"
+                      type="number"
+                      min={payment.currency === 'jpy' ? 50 : 1}
+                      max={payment.currency === 'jpy' ? 9999999 : 99999}
+                      step={1}
+                      disabled={!canEditSurvey}
+                      value={payment.amount}
+                      onChange={(e) => {
+                        clearFieldError('payment');
+                        const val = Number.parseInt(e.target.value || '0', 10);
+                        setPayment((prev) => ({
+                          ...prev,
+                          amount: Number.isNaN(val) ? 0 : val,
+                        }));
+                      }}
+                      className="glass-input w-full h-11 px-3 rounded-xl text-sm font-semibold text-slate-900 tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="survey-payment-item"
+                    className="block text-xs font-semibold text-slate-800 mb-1"
+                  >
+                    品目名（領収書の但し書き） <span className="text-red-700 font-bold">（必須）</span>
+                  </label>
+                  <input
+                    id="survey-payment-item"
+                    type="text"
+                    disabled={!canEditSurvey}
+                    value={payment.itemName}
+                    onChange={(e) => {
+                      clearFieldError('payment');
+                      setPayment((prev) => ({ ...prev, itemName: e.target.value }));
+                    }}
+                    placeholder="例: セミナー参加費 / 調査協力費用"
+                    className="glass-input w-full h-11 px-3.5 rounded-xl text-sm text-slate-900 placeholder:text-slate-500"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="survey-payment-tax"
+                    className="block text-xs font-semibold text-slate-800 mb-1"
+                  >
+                    適用消費税率（領収書内訳）
+                  </label>
+                  <div className="relative">
+                    <select
+                      id="survey-payment-tax"
+                      disabled={!canEditSurvey}
+                      value={payment.taxRatePercent}
+                      onChange={(e) => {
+                        const rate = Number(e.target.value);
+                        setPayment((prev) => ({
+                          ...prev,
+                          taxRatePercent: rate === 0 || rate === 8 ? rate : 10,
+                        }));
+                      }}
+                      className="glass-input appearance-none w-full h-11 pl-3.5 pr-9 rounded-xl text-sm font-semibold text-slate-900 cursor-pointer disabled:opacity-70"
+                    >
+                      <option value={10}>10%（標準税率）</option>
+                      <option value={8}>8%（軽減税率）</option>
+                      <option value={0}>0%（非課税・対象外）</option>
+                    </select>
+                    <ChevronDown
+                      className="w-4 h-4 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-start gap-2.5 text-sm font-semibold text-slate-900 cursor-pointer select-none">
+                  <input
+                    id="survey-payment-receipt"
+                    type="checkbox"
+                    disabled={!canEditSurvey}
+                    checked={payment.issueReceipt}
+                    onChange={(e) =>
+                      setPayment((prev) => ({ ...prev, issueReceipt: e.target.checked }))
+                    }
+                    className="mt-0.5 w-5 h-5 rounded accent-blue-600 cursor-pointer shrink-0"
+                  />
+                  <span>決済完了後に回答者・管理者へ領収書PDFの発行を許可する</span>
+                </label>
+
+                <div className="rounded-xl bg-slate-100/80 px-3.5 py-2.5 text-xs text-slate-700 space-y-1">
+                  <div className="font-bold text-slate-900 tabular-nums">
+                    請求額プレビュー: {formatCurrencyAmount(payment.amount, payment.currency)}
+                  </div>
+                  <p className="leading-relaxed">
+                    ※ 管理画面上部の「Stripe決済・領収書設定」からAPIキー・発行元情報を設定してください。
+                  </p>
+                </div>
+
+                {fieldErrors.payment && (
+                  <p className="text-sm font-semibold text-red-700 flex items-center gap-1.5">
+                    <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{fieldErrors.payment}</span>
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+
+          <section className="glass-card rounded-2xl p-5 sm:p-6 space-y-3.5">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-blue-700" aria-hidden="true" />
+              <h2 className="text-base font-bold text-slate-900">Cloudflare Turnstile（ボット対策）</h2>
+            </div>
+
+            <div>
+              <label
+                htmlFor="survey-turnstile-mode"
+                className="block text-sm font-semibold text-slate-800 mb-1.5"
+              >
+                認証ポリシー
+              </label>
+              <div className="relative">
+                <select
+                  id="survey-turnstile-mode"
+                  value={security.turnstileMode}
+                  disabled={!canEditSurvey}
+                  onChange={(e) =>
+                    setSecurity({
+                      turnstileMode: e.target.value as SurveyTurnstileMode,
+                    })
+                  }
+                  className="glass-input appearance-none w-full h-11 pl-3.5 pr-9 rounded-xl text-sm font-semibold text-slate-900 cursor-pointer disabled:opacity-70"
+                >
+                  <option value="default">管理画面の全体設定に従う</option>
+                  <option value="required">このフォームでTurnstile認証を必須にする</option>
+                  <option value="disabled">このフォームでは無効にする</option>
+                </select>
+                <ChevronDown
+                  className="w-4 h-4 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+              </div>
+              <p className="mt-2 text-xs text-slate-700 leading-relaxed">
+                自動送信スパムを防ぐため、送信前に Cloudflare Turnstile 検証を挟みます（全体設定にキーが必要です）。
+              </p>
             </div>
           </section>
         </aside>

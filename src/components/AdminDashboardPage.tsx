@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  CreditCard,
   ExternalLink,
   FolderOpen,
   Link2,
@@ -13,16 +14,19 @@ import {
   Pencil,
   Plus,
   Search,
+  ShieldCheck,
   Trash2,
   Users,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { normalizeSlug, validateSlugFormat } from '../lib/surveyUtils';
 import type { AuthStatus, SmtpSettingsView, Survey, SurveyStatus } from '../types/survey';
+import { CloudflareSettingsModal } from './CloudflareSettingsModal';
 import { CollectedFilesModal } from './CollectedFilesModal';
 import { AdminDashboardSkeleton } from './Skeletons';
 import { SmtpSettingsModal } from './SmtpSettingsModal';
 import { formatJaDateTime, StatusLabel } from './StatusLabel';
+import { StripeSettingsModal } from './StripeSettingsModal';
 import { UserManagementModal } from './UserManagementModal';
 
 interface AdminDashboardPageProps {
@@ -57,6 +61,8 @@ export function AdminDashboardPage({
   const [deleting, setDeleting] = useState(false);
   const [smtpOpen, setSmtpOpen] = useState(false);
   const [smtpStatus, setSmtpStatus] = useState<SmtpSettingsView | null>(null);
+  const [cloudflareOpen, setCloudflareOpen] = useState(false);
+  const [stripeOpen, setStripeOpen] = useState(false);
   const [usersOpen, setUsersOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
 
@@ -158,6 +164,8 @@ export function AdminDashboardPage({
         sections: editingSlugSurvey.sections,
         questions: editingSlugSurvey.questions,
         notification: editingSlugSurvey.notification,
+        payment: editingSlugSurvey.payment,
+        security: editingSlugSurvey.security,
         publish: shouldPublish,
       });
       setSurveys((prev) =>
@@ -243,6 +251,26 @@ export function AdminDashboardPage({
                   aria-label="要確認"
                 />
               )}
+            </motion.button>
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.96 }}
+              onClick={() => setCloudflareOpen(true)}
+              title="Cloudflare Turnstile / Tunnel 設定"
+              aria-label="Cloudflare Turnstile / Tunnel 設定"
+              className="w-11 h-11 inline-flex items-center justify-center text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer shrink-0"
+            >
+              <ShieldCheck className="w-5 h-5 text-orange-600" aria-hidden="true" />
+            </motion.button>
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.96 }}
+              onClick={() => setStripeOpen(true)}
+              title="Stripe 決済・領収書設定"
+              aria-label="Stripe 決済・領収書設定"
+              className="w-11 h-11 inline-flex items-center justify-center text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer shrink-0"
+            >
+              <CreditCard className="w-5 h-5 text-indigo-700" aria-hidden="true" />
             </motion.button>
           </div>
           <motion.button
@@ -881,6 +909,16 @@ export function AdminDashboardPage({
         token={token}
         onClose={() => setSmtpOpen(false)}
         onStatusUpdated={refreshSmtpStatus}
+      />
+      <CloudflareSettingsModal
+        open={cloudflareOpen}
+        token={token}
+        onClose={() => setCloudflareOpen(false)}
+      />
+      <StripeSettingsModal
+        open={stripeOpen}
+        token={token}
+        onClose={() => setStripeOpen(false)}
       />
       <UserManagementModal
         open={usersOpen}

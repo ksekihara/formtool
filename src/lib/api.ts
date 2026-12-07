@@ -3,19 +3,28 @@ import type {
   AdminUserView,
   AnswerValue,
   AuthStatus,
+  CloudflareSettingsUpdatePayload,
+  CloudflareSettingsView,
   CollaboratorPresence,
   CollectedFileRecord,
   PublicSurveyAvailability,
   Question,
+  ResponsePaymentSummary,
   SlugCheckResult,
   SmtpSettingsUpdatePayload,
   SmtpSettingsView,
+  StripeSettingsUpdatePayload,
+  StripeSettingsView,
   Survey,
   SurveyAnalyticsPayload,
   SurveyCollaboratorPermissions,
   SurveyCollaboratorView,
   SurveyNotificationConfig,
+  SurveyPaymentConfig,
+  SurveyPaymentStatus,
+  SurveyResponseRecord,
   SurveySection,
+  SurveySecurityConfig,
   SurveyStatus,
   UploadedFileItem,
 } from '../types/survey';
@@ -254,18 +263,50 @@ export const api = {
     };
   },
 
-  submitSurveyResponse(slug: string, answers: Record<string, AnswerValue>, copyEmail?: string) {
+  submitSurveyResponse(
+    slug: string,
+    answers: Record<string, AnswerValue>,
+    copyEmail?: string,
+    turnstileToken?: string | null
+  ) {
     return requestJson<{
       id: string;
       surveyId: string;
       submittedAt: string;
       copyRequested?: boolean;
+      paymentRequired?: boolean;
+      checkoutUrl?: string;
+      receiptToken?: string;
+      payment?: ResponsePaymentSummary | null;
     }>(`/api/s/${encodeURIComponent(slug)}/responses`, {
       method: 'POST',
       body: JSON.stringify({
         answers,
         ...(copyEmail && copyEmail.trim() ? { copyEmail: copyEmail.trim() } : {}),
+        ...(turnstileToken && turnstileToken.trim()
+          ? { turnstileToken: turnstileToken.trim() }
+          : {}),
       }),
+    });
+  },
+
+  getPublicPaymentStatus(
+    slug: string,
+    params: { responseId: string; sessionId?: string | null; receiptToken: string }
+  ) {
+    const query = new URLSearchParams({
+      response_id: params.responseId,
+      receipt_token: params.receiptToken,
+    });
+    if (params.sessionId) {
+      query.set('session_id', params.sessionId);
+    }
+    return requestJson<{
+      status: SurveyPaymentStatus;
+      payment: ResponsePaymentSummary | null;
+      response: SurveyResponseRecord;
+    }>(`/api/s/${encodeURIComponent(slug)}/payment-status?${query.toString()}`, {
+      method: 'GET',
     });
   },
 
@@ -302,6 +343,8 @@ export const api = {
       sections?: SurveySection[];
       questions: Question[];
       notification?: SurveyNotificationConfig;
+      payment?: SurveyPaymentConfig;
+      security?: SurveySecurityConfig;
       publish?: boolean;
     },
     requestOptions?: { keepalive?: boolean }
@@ -325,6 +368,8 @@ export const api = {
       sections?: SurveySection[];
       questions: Question[];
       notification?: SurveyNotificationConfig;
+      payment?: SurveyPaymentConfig;
+      security?: SurveySecurityConfig;
       collabClientId?: string;
       publish?: boolean;
     },
@@ -526,6 +571,48 @@ export const api = {
       { method: 'POST', body: JSON.stringify(payload) },
       token
     );
+  },
+
+  getCloudflareSettings(token: string | null) {
+    return requestJson<{ settings: CloudflareSettingsView }>(
+      '/api/admin/cloudflare',
+      { method: 'GET' },
+      token
+    );
+  },
+
+  saveCloudflareSettings(token: string | null, payload: CloudflareSettingsUpdatePayload) {
+    return requestJson<{ settings: CloudflareSettingsView }>(
+      '/api/admin/cloudflare',
+      { method: 'PUT', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  getStripeSettings(token: string | null) {
+    return requestJson<{ settings: StripeSettingsView }>(
+      '/api/admin/stripe',
+      { method: 'GET' },
+      token
+    );
+  },
+
+  saveStripeSettings(token: string | null, payload: StripeSettingsUpdatePayload) {
+    return requestJson<{ settings: StripeSettingsView }>(
+      '/api/admin/stripe',
+      { method: 'PUT', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  testStripeSettings(token: string | null, payload: StripeSettingsUpdatePayload) {
+    return requestJson<{
+      ok: boolean;
+      accountId?: string;
+      displayName?: string;
+      livemode?: boolean;
+      error?: string;
+    }>('/api/admin/stripe/test', { method: 'POST', body: JSON.stringify(payload) }, token);
   },
 
   async downloadResponsesCsv(token: string | null, id: string, slug: string) {

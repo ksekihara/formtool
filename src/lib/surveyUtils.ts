@@ -13,8 +13,11 @@ import type {
   SurveyCollaboratorPermissions,
   SurveyCollaboratorRole,
   SurveyNotificationConfig,
+  SurveyPaymentConfig,
   SurveyResponseRecord,
   SurveySection,
+  SurveySecurityConfig,
+  SupportedCurrency,
   UploadedFileItem,
 } from '../types/survey';
 
@@ -122,17 +125,21 @@ export function isSurveyExpired(closesAt: string | null | undefined, now = new D
   return parsed.getTime() <= now.getTime();
 }
 
-// Pack sections, questions, notification, publishedSnapshot & draftSlug inside questions_json cleanly without breaking SQL/D1 schemas
+// Pack sections, questions, notification, payment, security, publishedSnapshot & draftSlug inside questions_json cleanly without breaking SQL/D1 schemas
 export function serializeSurveyPayload(
   questions: Question[],
   sections?: SurveySection[],
   notification?: SurveyNotificationConfig,
   publishedSnapshot?: PublishedSurveySnapshot | null,
-  draftSlug?: string | null
+  draftSlug?: string | null,
+  payment?: SurveyPaymentConfig,
+  security?: SurveySecurityConfig
 ): string {
   if (
     (sections && sections.length > 0) ||
     notification ||
+    payment ||
+    security ||
     publishedSnapshot !== undefined ||
     (typeof draftSlug === 'string' && draftSlug.trim().length > 0)
   ) {
@@ -140,6 +147,8 @@ export function serializeSurveyPayload(
       sections: sections && sections.length > 0 ? sections : [{ id: 'sec_1', title: 'セクション 1' }],
       questions,
       ...(notification ? { notification } : {}),
+      ...(payment ? { payment } : {}),
+      ...(security ? { security } : {}),
       ...(publishedSnapshot !== undefined ? { publishedSnapshot } : {}),
       ...(typeof draftSlug === 'string' && draftSlug.trim() ? { draftSlug: draftSlug.trim() } : {}),
     });
@@ -156,6 +165,26 @@ function normalizeNotificationForCompare(n?: SurveyNotificationConfig): SurveyNo
   };
 }
 
+function normalizePaymentForCompare(p?: SurveyPaymentConfig): SurveyPaymentConfig {
+  return {
+    enabled: Boolean(p?.enabled),
+    amount: typeof p?.amount === 'number' && Number.isFinite(p.amount) ? Math.max(0, Math.round(p.amount)) : 0,
+    currency: p?.currency === 'usd' ? 'usd' : 'jpy',
+    itemName: typeof p?.itemName === 'string' ? p.itemName.trim() : '',
+    taxRatePercent: p?.taxRatePercent === 0 || p?.taxRatePercent === 8 ? p.taxRatePercent : 10,
+    issueReceipt: p ? p.issueReceipt !== false : true,
+  };
+}
+
+function normalizeSecurityForCompare(s?: SurveySecurityConfig): SurveySecurityConfig {
+  return {
+    turnstileMode:
+      s?.turnstileMode === 'required' || s?.turnstileMode === 'disabled'
+        ? s.turnstileMode
+        : 'default',
+  };
+}
+
 export function computeHasUnpublishedChanges(
   working: {
     slug: string;
@@ -164,6 +193,8 @@ export function computeHasUnpublishedChanges(
     sections?: SurveySection[];
     questions: Question[];
     notification?: SurveyNotificationConfig;
+    payment?: SurveyPaymentConfig;
+    security?: SurveySecurityConfig;
     status: Survey['status'];
     closesAt: string | null;
   },
@@ -182,6 +213,8 @@ export function computeHasUnpublishedChanges(
         : [{ id: 'sec_1', title: 'セクション 1' }],
     questions: working.questions ?? [],
     notification: normalizeNotificationForCompare(working.notification),
+    payment: normalizePaymentForCompare(working.payment),
+    security: normalizeSecurityForCompare(working.security),
     status: working.status,
     closesAt: working.closesAt ?? null,
   };
@@ -195,6 +228,8 @@ export function computeHasUnpublishedChanges(
         : [{ id: 'sec_1', title: 'セクション 1' }],
     questions: publishedSnapshot.questions ?? [],
     notification: normalizeNotificationForCompare(publishedSnapshot.notification),
+    payment: normalizePaymentForCompare(publishedSnapshot.payment),
+    security: normalizeSecurityForCompare(publishedSnapshot.security),
     status: publishedSnapshot.status,
     closesAt: publishedSnapshot.closesAt ?? null,
   };
@@ -205,6 +240,8 @@ export function deserializeSurveyPayload(questionsJson: string): {
   sections: SurveySection[];
   questions: Question[];
   notification?: SurveyNotificationConfig;
+  payment?: SurveyPaymentConfig;
+  security?: SurveySecurityConfig;
   publishedSnapshot?: PublishedSurveySnapshot | null;
   draftSlug?: string;
 } {
@@ -215,6 +252,8 @@ export function deserializeSurveyPayload(questionsJson: string): {
           sections?: SurveySection[];
           questions?: Question[];
           notification?: SurveyNotificationConfig;
+          payment?: SurveyPaymentConfig;
+          security?: SurveySecurityConfig;
           publishedSnapshot?: PublishedSurveySnapshot | null;
           draftSlug?: string;
         };
@@ -242,6 +281,15 @@ export function deserializeSurveyPayload(questionsJson: string): {
           emailFormat: rawFmt === 'html' || rawFmt === 'plain' ? rawFmt : 'default',
         };
       }
+      const payment =
+        parsed.payment && typeof parsed.payment === 'object'
+          ? normalizePaymentForCompare(parsed.payment)
+          : undefined;
+      const security =
+        parsed.security && typeof parsed.security === 'object'
+          ? normalizeSecurityForCompare(parsed.security)
+          : undefined;
+
       let publishedSnapshot: PublishedSurveySnapshot | null | undefined = undefined;
       if (Object.prototype.hasOwnProperty.call(parsed, 'publishedSnapshot')) {
         if (parsed.publishedSnapshot === null) {
@@ -267,6 +315,8 @@ export function deserializeSurveyPayload(questionsJson: string): {
               sectionId: q.sectionId || psFallback,
             })),
             notification: ps.notification ? normalizeNotificationForCompare(ps.notification) : undefined,
+            payment: ps.payment ? normalizePaymentForCompare(ps.payment) : undefined,
+            security: ps.security ? normalizeSecurityForCompare(ps.security) : undefined,
             status: ps.status === 'draft' || ps.status === 'closed' ? ps.status : 'published',
             closesAt: typeof ps.closesAt === 'string' ? ps.closesAt : null,
             publishedAt: typeof ps.publishedAt === 'string' ? ps.publishedAt : '',
@@ -285,6 +335,8 @@ export function deserializeSurveyPayload(questionsJson: string): {
           sectionId: q.sectionId || fallbackSecId,
         })),
         notification,
+        payment,
+        security,
         publishedSnapshot,
         draftSlug,
       };
@@ -1460,10 +1512,13 @@ export function escapeCsvCell(raw: unknown): string {
 }
 
 export function buildSurveyCsv(survey: Survey, responses: SurveyResponseRecord[]): string {
+  const hasPayments =
+    Boolean(survey.payment?.enabled) || responses.some((r) => Boolean(r.payment));
   const headers = [
     'response_id',
     'submitted_at',
     ...survey.questions.map((q) => q.label),
+    ...(hasPayments ? ['payment_status', 'payment_amount', 'payment_currency', 'receipt_number', 'paid_at'] : []),
     'user_agent_or_meta',
   ];
   const rows: string[] = [headers.map(escapeCsvCell).join(',')];
@@ -1472,6 +1527,15 @@ export function buildSurveyCsv(survey: Survey, responses: SurveyResponseRecord[]
     const cols: unknown[] = [res.id, res.submittedAt];
     for (const q of survey.questions) {
       cols.push(formatAnswerDisplay(q, res.answers[q.id]));
+    }
+    if (hasPayments) {
+      cols.push(
+        res.payment?.status ?? '',
+        res.payment ? res.payment.amount : '',
+        res.payment?.currency?.toUpperCase() ?? '',
+        res.payment?.receiptNumber ?? '',
+        res.payment?.paidAt ?? ''
+      );
     }
     cols.push(res.userAgentOrMeta ?? '');
     rows.push(cols.map(escapeCsvCell).join(','));
@@ -1559,6 +1623,120 @@ export function validateSurveyNotification(raw: unknown): {
       emailFormat,
     },
   };
+}
+
+export function formatCurrencyAmount(amount: number, currency: SupportedCurrency = 'jpy'): string {
+  const safe = Number.isFinite(amount) ? Math.max(0, Math.round(amount)) : 0;
+  if (currency === 'usd') {
+    return `$${safe.toLocaleString('en-US')}`;
+  }
+  return `¥${safe.toLocaleString('ja-JP')}`;
+}
+
+export function validateSurveyPayment(raw: unknown): {
+  valid: boolean;
+  payment?: SurveyPaymentConfig;
+  error?: string;
+} {
+  if (raw === undefined || raw === null) {
+    return { valid: true, payment: undefined };
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return { valid: false, error: '決済設定の形式が不正です。' };
+  }
+  const obj = raw as Record<string, unknown>;
+  const enabled = Boolean(obj.enabled);
+  const currency: SupportedCurrency = obj.currency === 'usd' ? 'usd' : 'jpy';
+  const rawAmount = typeof obj.amount === 'number' ? obj.amount : Number(obj.amount ?? 0);
+  const amount = Number.isFinite(rawAmount) ? Math.round(rawAmount) : 0;
+  const itemName = typeof obj.itemName === 'string' ? sanitizeHeaderLine(obj.itemName).slice(0, 120) : '';
+  const taxRatePercent: 0 | 8 | 10 =
+    obj.taxRatePercent === 0 || obj.taxRatePercent === 8 ? obj.taxRatePercent : 10;
+  const issueReceipt = obj.issueReceipt !== false;
+
+  if (enabled) {
+    const minAmount = currency === 'jpy' ? 50 : 1;
+    const maxAmount = currency === 'jpy' ? 9999999 : 99999;
+    if (!Number.isInteger(amount) || amount < minAmount || amount > maxAmount) {
+      return {
+        valid: false,
+        error:
+          currency === 'jpy'
+            ? '決済金額は 50円 〜 9,999,999円 の整数で指定してください。'
+            : '決済金額は 1 USD 〜 99,999 USD の整数で指定してください。',
+      };
+    }
+    if (!itemName) {
+      return {
+        valid: false,
+        error: '決済を有効にする場合は品目名（領収書の但し書き）を入力してください。',
+      };
+    }
+  }
+
+  return {
+    valid: true,
+    payment: {
+      enabled,
+      amount: Math.max(0, amount),
+      currency,
+      itemName,
+      taxRatePercent,
+      issueReceipt,
+    },
+  };
+}
+
+export function validateSurveySecurity(raw: unknown): {
+  valid: boolean;
+  security?: SurveySecurityConfig;
+  error?: string;
+} {
+  if (raw === undefined || raw === null) {
+    return { valid: true, security: undefined };
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return { valid: false, error: 'セキュリティ設定の形式が不正です。' };
+  }
+  const obj = raw as Record<string, unknown>;
+  const turnstileMode =
+    obj.turnstileMode === 'required' || obj.turnstileMode === 'disabled'
+      ? obj.turnstileMode
+      : 'default';
+  return {
+    valid: true,
+    security: {
+      turnstileMode,
+    },
+  };
+}
+
+export function extractRespondentCustomerInfo(
+  questions: Question[],
+  answers: Record<string, AnswerValue>,
+  fallbackEmail?: string | null
+): { customerName: string | null; customerEmail: string | null } {
+  let customerName: string | null = null;
+  let customerEmail: string | null = fallbackEmail?.trim().toLowerCase() || null;
+
+  for (const q of questions) {
+    const t = toCanonicalType(q.type);
+    const val = answers[q.id];
+    if (typeof val !== 'string') continue;
+    const trimmed = val.trim();
+    if (!trimmed) continue;
+
+    if (!customerName && t === 'full_name') {
+      customerName = trimmed.slice(0, 100);
+    }
+    if (!customerEmail && (t === 'email' || (t === 'short_text' && q.textFormat === 'email'))) {
+      if (STRICT_EMAIL_RE.test(trimmed.toLowerCase())) {
+        customerEmail = trimmed.toLowerCase();
+      }
+    }
+  }
+
+  return { customerName, customerEmail };
 }
 
 export interface EmailAttachmentPayload {
