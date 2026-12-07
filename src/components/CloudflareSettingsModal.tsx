@@ -17,21 +17,19 @@ import {
 import { api } from '../lib/api';
 import type { CloudflareSettingsView } from '../types/survey';
 
-interface CloudflareSettingsModalProps {
-  open: boolean;
+export interface CloudflareSettingsPanelProps {
+  active?: boolean;
   token: string | null;
-  onClose: () => void;
-  onStatusUpdated?: () => void;
+  onClose?: () => void;
+  onStatusUpdated?: (summary?: CloudflareSettingsView) => void;
 }
 
-const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
-
-export function CloudflareSettingsModal({
-  open,
+export function CloudflareSettingsPanel({
+  active = true,
   token,
   onClose,
   onStatusUpdated,
-}: CloudflareSettingsModalProps) {
+}: CloudflareSettingsPanelProps) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -55,8 +53,8 @@ export function CloudflareSettingsModal({
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
-    let active = true;
+    if (!active) return;
+    let mounted = true;
     setLoading(true);
     setError(null);
     setNotice(null);
@@ -67,7 +65,7 @@ export function CloudflareSettingsModal({
     api
       .getCloudflareSettings(token)
       .then((res) => {
-        if (!active) return;
+        if (!mounted) return;
         const s: CloudflareSettingsView = res.settings;
         setTurnstileEnabled(s.turnstileEnabled);
         setTurnstileSiteKey(s.turnstileSiteKey);
@@ -79,20 +77,21 @@ export function CloudflareSettingsModal({
         setTunnelName(s.tunnelName || 'kikuform-tunnel');
         setLocalPort(String(s.localPort || 3000));
         setTunnelEnvConfigured(Boolean(s.tunnelEnvConfigured));
+        onStatusUpdated?.(s);
       })
       .catch((err) => {
-        if (active) {
+        if (mounted) {
           setError(err instanceof Error ? err.message : 'Cloudflare 設定の読み込みに失敗しました。');
         }
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (mounted) setLoading(false);
       });
 
     return () => {
-      active = false;
+      mounted = false;
     };
-  }, [open, token]);
+  }, [active, token]);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -117,7 +116,7 @@ export function CloudflareSettingsModal({
       setShowSecretKey(false);
       setClearTurnstileSecretKey(false);
       setNotice('Cloudflare Turnstile / Tunnel 設定を暗号化して保存しました。');
-      onStatusUpdated?.();
+      onStatusUpdated?.(s);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Cloudflare 設定の保存に失敗しました。');
     } finally {
@@ -151,48 +150,32 @@ export function CloudflareSettingsModal({
   const webhookUrl = `${tunnelPublicUrl.trim().replace(/\/+$/, '') || (typeof window !== 'undefined' ? window.location.origin : 'https://survey.example.com')}/api/stripe/webhook`;
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="cf-modal-title"
-        >
-          <motion.div
-            initial={{ opacity: 0, y: 36, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 28, scale: 0.98 }}
-            transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-            className="glass-card rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe space-y-5"
+    <div className="space-y-5">
+      <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="w-10 h-10 rounded-xl bg-orange-50 border border-orange-200 flex items-center justify-center text-orange-600 shrink-0">
+            <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h2 id="cf-modal-title" className="text-lg font-bold text-slate-900">
+              Cloudflare API・Tunnel 連携
+            </h2>
+            <p className="text-[13px] text-slate-700">
+              ボット対策の Turnstile 検証と Cloudflare Tunnel の公開URL・Webhook連携設定を管理します
+            </p>
+          </div>
+        </div>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="閉じる"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer shrink-0"
           >
-            <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-10 h-10 rounded-xl bg-orange-50 border border-orange-200 flex items-center justify-center text-orange-600 shrink-0">
-                  <ShieldCheck className="w-5 h-5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h2 id="cf-modal-title" className="text-lg font-bold text-slate-900">
-                    Cloudflare Turnstile / Tunnel 連携
-                  </h2>
-                  <p className="text-[13px] text-slate-700">
-                    ボット対策の Turnstile 検証と Cloudflare Tunnel の公開URL設定を管理します
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="閉じる"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer shrink-0"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+            <X className="w-5 h-5" />
+          </button>
+        )}
+      </div>
 
             {loading ? (
               <div className="py-12 flex items-center justify-center gap-2 text-sm font-semibold text-slate-700">
@@ -476,13 +459,15 @@ export function CloudflareSettingsModal({
                 )}
 
                 <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-2">
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
-                  >
-                    閉じる
-                  </button>
+                  {onClose && (
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
+                    >
+                      閉じる
+                    </button>
+                  )}
                   <motion.button
                     type="submit"
                     whileTap={{ scale: 0.97 }}
@@ -495,6 +480,51 @@ export function CloudflareSettingsModal({
                 </div>
               </form>
             )}
+    </div>
+  );
+}
+
+interface CloudflareSettingsModalProps {
+  open: boolean;
+  token: string | null;
+  onClose: () => void;
+  onStatusUpdated?: () => void;
+}
+
+const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
+
+export function CloudflareSettingsModal({
+  open,
+  token,
+  onClose,
+  onStatusUpdated,
+}: CloudflareSettingsModalProps) {
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cf-modal-title"
+        >
+          <motion.div
+            initial={{ opacity: 0, y: 36, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 28, scale: 0.98 }}
+            transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
+            className="glass-card rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
+          >
+            <CloudflareSettingsPanel
+              active={open}
+              token={token}
+              onClose={onClose}
+              onStatusUpdated={() => onStatusUpdated?.()}
+            />
           </motion.div>
         </motion.div>
       )}

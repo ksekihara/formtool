@@ -19,26 +19,25 @@ import type { AdminUserRole, AdminUserView } from '../types/survey';
 import { formatJaDateTime } from './StatusLabel';
 import { UserAvatar } from './UserAvatar';
 
-interface UserManagementModalProps {
-  open: boolean;
+export interface UserManagementPanelProps {
+  active?: boolean;
   token: string | null;
   currentUserEmail?: string;
   currentUserRole?: AdminUserRole;
-  onClose: () => void;
+  onClose?: () => void;
   onUsersUpdated?: () => void;
 }
 
-const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
 const STRICT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function UserManagementModal({
-  open,
+export function UserManagementPanel({
+  active = true,
   token,
   currentUserEmail,
   currentUserRole = 'admin',
   onClose,
   onUsersUpdated,
-}: UserManagementModalProps) {
+}: UserManagementPanelProps) {
   const [users, setUsers] = useState<AdminUserView[]>([]);
   const [resolvedCurrentId, setResolvedCurrentId] = useState<string | null>(null);
   const [resolvedCurrentEmail, setResolvedCurrentEmail] = useState<string | null>(
@@ -78,7 +77,7 @@ export function UserManagementModal({
   };
 
   useEffect(() => {
-    if (!open) return;
+    if (!active) return;
     setNotice(null);
     setError(null);
     setResetTargetId(null);
@@ -90,7 +89,7 @@ export function UserManagementModal({
     setNewPassword('');
     setShowNewPassword(false);
     void loadUsers();
-  }, [open, token]);
+  }, [active, token]);
 
   const activeOwnerCount = users.filter((u) => u.role === 'owner' && u.isActive).length;
   const callerIsOwner =
@@ -221,49 +220,32 @@ export function UserManagementModal({
   };
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="user-mgmt-modal-title"
-        >
-          <motion.div
-            initial={{ opacity: 0, y: 36, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 28, scale: 0.98 }}
-            transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-            className="glass-card rounded-t-3xl sm:rounded-2xl max-w-3xl w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-7 pb-safe space-y-5"
+    <div className="space-y-5">
+      <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700 shrink-0">
+            <Users className="w-5 h-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h2 id="user-mgmt-modal-title" className="text-lg font-bold text-slate-900">
+              管理者ユーザー管理
+            </h2>
+            <p className="text-[13px] text-slate-700">
+              管理画面へログインできるユーザーの追加・権限管理・パスワード変更を行えます
+            </p>
+          </div>
+        </div>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="閉じる"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer shrink-0"
           >
-            <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto sm:hidden" />
-            <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200">
-              <div className="flex items-center gap-2.5">
-                <span className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700">
-                  <Users className="w-5 h-5" aria-hidden="true" />
-                </span>
-                <div>
-                  <h2 id="user-mgmt-modal-title" className="text-lg font-bold text-slate-900">
-                    管理者ユーザー管理
-                  </h2>
-                  <p className="text-[13px] text-slate-700">
-                    管理画面へログインできるユーザーの追加・権限管理・パスワード変更を行えます
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="閉じる"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+            <X className="w-5 h-5" />
+          </button>
+        )}
+      </div>
 
             {error && (
               <div
@@ -599,13 +581,15 @@ export function UserManagementModal({
               </div>
 
               <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 cursor-pointer"
-                >
-                  閉じる
-                </button>
+                {onClose && (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 cursor-pointer"
+                  >
+                    閉じる
+                  </button>
+                )}
                 <motion.button
                   type="submit"
                   whileTap={{ scale: 0.97 }}
@@ -616,6 +600,58 @@ export function UserManagementModal({
                 </motion.button>
               </div>
             </form>
+    </div>
+  );
+}
+
+interface UserManagementModalProps {
+  open: boolean;
+  token: string | null;
+  currentUserEmail?: string;
+  currentUserRole?: AdminUserRole;
+  onClose: () => void;
+  onUsersUpdated?: () => void;
+}
+
+const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
+
+export function UserManagementModal({
+  open,
+  token,
+  currentUserEmail,
+  currentUserRole = 'admin',
+  onClose,
+  onUsersUpdated,
+}: UserManagementModalProps) {
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="user-mgmt-modal-title"
+        >
+          <motion.div
+            initial={{ opacity: 0, y: 36, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 28, scale: 0.98 }}
+            transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
+            className="glass-card rounded-t-3xl sm:rounded-2xl max-w-3xl w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-7 pb-safe"
+          >
+            <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto mb-3 sm:hidden" />
+            <UserManagementPanel
+              active={open}
+              token={token}
+              currentUserEmail={currentUserEmail}
+              currentUserRole={currentUserRole}
+              onClose={onClose}
+              onUsersUpdated={onUsersUpdated}
+            />
           </motion.div>
         </motion.div>
       )}

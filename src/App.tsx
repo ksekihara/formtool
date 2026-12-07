@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
-import { Link2, LogOut, UserCog } from 'lucide-react';
+import { Link2, LogOut, Settings, UserCog } from 'lucide-react';
 import { AccountProfileModal } from './components/AccountProfileModal';
 import { AdminAuthGate } from './components/AdminAuthGate';
 import { AdminDashboardPage } from './components/AdminDashboardPage';
+import {
+  AdminSettingsPage,
+  parseSettingsTab,
+  type AdminSettingsTab,
+} from './components/AdminSettingsPage';
 import { RespondentSurveyPage } from './components/RespondentSurveyPage';
 import { AdminAuthSkeleton, PermalinkNoticeSkeleton } from './components/Skeletons';
 import { SurveyEditorPage } from './components/SurveyEditorPage';
@@ -18,14 +23,16 @@ type RouteMatch =
   | { view: 'public_survey'; slug: string }
   | { view: 'admin_list' }
   | { view: 'admin_new' }
+  | { view: 'admin_settings'; tab: AdminSettingsTab }
   | { view: 'admin_edit'; id: string }
   | { view: 'admin_results'; id: string };
 
 const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
 const SYSTEM_TITLE = '関原賢樹　統計システム';
 
-function matchRoute(pathname: string): RouteMatch {
-  const clean = pathname.replace(/\/+$/, '') || '/';
+function matchRoute(locationPath: string): RouteMatch {
+  const [rawPath, rawQuery = ''] = locationPath.split('?');
+  const clean = (rawPath || '/').replace(/\/+$/, '') || '/';
   if (clean === '/') return { view: 'permalink_required' };
 
   const publicMatch = clean.match(/^\/s\/([^/]+)$/);
@@ -35,6 +42,10 @@ function matchRoute(pathname: string): RouteMatch {
 
   if (clean === '/admin') return { view: 'admin_list' };
   if (clean === '/admin/new') return { view: 'admin_new' };
+  if (clean === '/admin/settings') {
+    const tab = parseSettingsTab(new URLSearchParams(rawQuery).get('tab'));
+    return { view: 'admin_settings', tab };
+  }
 
   const editMatch = clean.match(/^\/admin\/surveys\/([^/]+)\/edit$/);
   if (editMatch) return { view: 'admin_edit', id: decodeURIComponent(editMatch[1]) };
@@ -47,13 +58,13 @@ function matchRoute(pathname: string): RouteMatch {
 
 function getInitialPathname(): string {
   if (typeof window === 'undefined') return '/';
-  const { pathname, hash } = window.location;
+  const { pathname, search, hash } = window.location;
   if ((pathname === '/' || pathname === '/index.html') && hash.startsWith('#/')) {
     const hashPath = hash.slice(1).split('?')[0] || '/';
     window.history.replaceState({}, '', hashPath);
     return hashPath;
   }
-  return pathname;
+  return `${pathname}${search}`;
 }
 
 const ADMIN_TOKEN_STORAGE_KEY = 'kikuform_admin_token';
@@ -109,7 +120,8 @@ export default function App() {
     if (nextPath === '/admin/new') {
       setNewEditorNonce((n) => n + 1);
     }
-    if (window.location.pathname !== nextPath) {
+    const currentFull = `${window.location.pathname}${window.location.search}`;
+    if (currentFull !== nextPath) {
       window.history.pushState({}, '', nextPath);
     }
     setPathname(nextPath);
@@ -127,7 +139,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const onPopState = () => setPathname(window.location.pathname);
+    const onPopState = () =>
+      setPathname(`${window.location.pathname}${window.location.search}`);
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
@@ -136,6 +149,7 @@ export default function App() {
   const isAdminRoute =
     route.view === 'admin_list' ||
     route.view === 'admin_new' ||
+    route.view === 'admin_settings' ||
     route.view === 'admin_edit' ||
     route.view === 'admin_results';
 
@@ -253,6 +267,17 @@ export default function App() {
                         </div>
 
                         <div className="py-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAccountMenuOpen(false);
+                              navigate('/admin/settings');
+                            }}
+                            className="w-full px-4 py-2.5 text-left text-sm font-medium text-slate-800 hover:bg-slate-100 inline-flex items-center gap-2.5 cursor-pointer"
+                          >
+                            <Settings className="w-4 h-4 text-blue-600 shrink-0" aria-hidden="true" />
+                            <span>システム設定</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => {
@@ -382,7 +407,27 @@ export default function App() {
                     token={adminToken}
                     authStatus={authStatus}
                     onNavigate={navigate}
+                  />
+                )}
+                {route.view === 'admin_settings' && (
+                  <AdminSettingsPage
+                    token={adminToken}
+                    authStatus={authStatus}
+                    initialTab={route.tab}
+                    onNavigate={navigate}
                     onAuthRefresh={() => refreshAuthStatus()}
+                    onProfileSaved={(updated) => {
+                      setAuthStatus((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              displayName: updated.displayName,
+                              avatarUrl: updated.avatarUrl,
+                            }
+                          : prev
+                      );
+                      refreshAuthStatus();
+                    }}
                   />
                 )}
                 {(route.view === 'admin_new' || route.view === 'admin_edit') && (

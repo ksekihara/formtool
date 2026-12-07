@@ -15,21 +15,21 @@ import {
 import { api } from '../lib/api';
 import type { ReceiptIssuerInfo, StripeMode, StripeSettingsView } from '../types/survey';
 
-interface StripeSettingsModalProps {
-  open: boolean;
+export interface StripeSettingsPanelProps {
+  active?: boolean;
   token: string | null;
-  onClose: () => void;
-  onStatusUpdated?: () => void;
+  publicOriginHint?: string;
+  onClose?: () => void;
+  onStatusUpdated?: (summary?: StripeSettingsView) => void;
 }
 
-const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
-
-export function StripeSettingsModal({
-  open,
+export function StripeSettingsPanel({
+  active = true,
   token,
+  publicOriginHint,
   onClose,
   onStatusUpdated,
-}: StripeSettingsModalProps) {
+}: StripeSettingsPanelProps) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -61,8 +61,8 @@ export function StripeSettingsModal({
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
-    let active = true;
+    if (!active) return;
+    let mounted = true;
     setLoading(true);
     setError(null);
     setNotice(null);
@@ -76,7 +76,7 @@ export function StripeSettingsModal({
     api
       .getStripeSettings(token)
       .then((res) => {
-        if (!active) return;
+        if (!mounted) return;
         const s: StripeSettingsView = res.settings;
         setEnabled(s.enabled);
         setMode(s.mode);
@@ -92,20 +92,21 @@ export function StripeSettingsModal({
           phone: s.issuer?.phone || '',
           registrationNumber: s.issuer?.registrationNumber || '',
         });
+        onStatusUpdated?.(s);
       })
       .catch((err) => {
-        if (active) {
+        if (mounted) {
           setError(err instanceof Error ? err.message : 'Stripe 設定の読み込みに失敗しました。');
         }
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (mounted) setLoading(false);
       });
 
     return () => {
-      active = false;
+      mounted = false;
     };
-  }, [open, token]);
+  }, [active, token]);
 
   const buildPayload = () => ({
     enabled,
@@ -140,7 +141,7 @@ export function StripeSettingsModal({
       setClearSecretKey(false);
       setClearWebhookSecret(false);
       setNotice('Stripe 決済設定と領収書発行元情報を暗号化して保存しました。');
-      onStatusUpdated?.();
+      onStatusUpdated?.(s);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Stripe 設定の保存に失敗しました。');
     } finally {
@@ -164,49 +165,37 @@ export function StripeSettingsModal({
     }
   };
 
+  const effectiveOrigin =
+    publicOriginHint?.trim().replace(/\/+$/, '') ||
+    (typeof window !== 'undefined' ? window.location.origin : '');
+
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="stripe-modal-title"
-        >
-          <motion.div
-            initial={{ opacity: 0, y: 36, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 28, scale: 0.98 }}
-            transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-            className="glass-card rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe space-y-5"
+    <div className="space-y-5">
+      <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-700 shrink-0">
+            <CreditCard className="w-5 h-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h2 id="stripe-modal-title" className="text-lg font-bold text-slate-900">
+              カード決済・領収書設定（Stripe）
+            </h2>
+            <p className="text-[13px] text-slate-700">
+              フォーム回答後の Stripe Checkout 決済と PDF 領収書に記載する発行元情報を設定します
+            </p>
+          </div>
+        </div>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="閉じる"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer shrink-0"
           >
-            <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-700 shrink-0">
-                  <CreditCard className="w-5 h-5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h2 id="stripe-modal-title" className="text-lg font-bold text-slate-900">
-                    Stripe 決済・領収書発行設定
-                  </h2>
-                  <p className="text-[13px] text-slate-700">
-                    フォーム回答後の Stripe Checkout 決済と PDF 領収書に記載する発行元情報を設定します
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="閉じる"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer shrink-0"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+            <X className="w-5 h-5" />
+          </button>
+        )}
+      </div>
 
             {loading ? (
               <div className="py-12 flex items-center justify-center gap-2 text-sm font-semibold text-slate-700">
@@ -387,7 +376,7 @@ export function StripeSettingsModal({
                       </button>
                     </div>
                     <p className="mt-1 text-[11px] text-slate-600 font-notosans break-all">
-                      Webhook 先 URL: {(typeof window !== 'undefined' ? window.location.origin : '')}/api/stripe/webhook
+                      Webhook 先 URL: {effectiveOrigin}/api/stripe/webhook
                     </p>
                   </div>
                 </div>
@@ -494,13 +483,15 @@ export function StripeSettingsModal({
                   </motion.button>
 
                   <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
-                    >
-                      閉じる
-                    </button>
+                    {onClose && (
+                      <button
+                        type="button"
+                        onClick={onClose}
+                        className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
+                      >
+                        閉じる
+                      </button>
+                    )}
                     <motion.button
                       type="submit"
                       whileTap={{ scale: 0.97 }}
@@ -514,6 +505,51 @@ export function StripeSettingsModal({
                 </div>
               </form>
             )}
+    </div>
+  );
+}
+
+interface StripeSettingsModalProps {
+  open: boolean;
+  token: string | null;
+  onClose: () => void;
+  onStatusUpdated?: () => void;
+}
+
+const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
+
+export function StripeSettingsModal({
+  open,
+  token,
+  onClose,
+  onStatusUpdated,
+}: StripeSettingsModalProps) {
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="stripe-modal-title"
+        >
+          <motion.div
+            initial={{ opacity: 0, y: 36, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 28, scale: 0.98 }}
+            transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
+            className="glass-card rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
+          >
+            <StripeSettingsPanel
+              active={open}
+              token={token}
+              onClose={onClose}
+              onStatusUpdated={() => onStatusUpdated?.()}
+            />
           </motion.div>
         </motion.div>
       )}

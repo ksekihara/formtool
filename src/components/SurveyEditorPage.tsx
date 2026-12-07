@@ -4067,7 +4067,15 @@ export function SurveyEditorPage({
                     請求額プレビュー: {formatCurrencyAmount(payment.amount, payment.currency)}
                   </div>
                   <p className="leading-relaxed">
-                    ※ 管理画面上部の「Stripe決済・領収書設定」からAPIキー・発行元情報を設定してください。
+                    ※ カード決済のAPIキーや領収書発行元情報は
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('/admin/settings?tab=stripe')}
+                      className="mx-1 font-bold text-blue-700 hover:underline cursor-pointer"
+                    >
+                      システム設定（Stripe）
+                    </button>
+                    から設定できます。
                   </p>
                 </div>
 
@@ -4116,7 +4124,15 @@ export function SurveyEditorPage({
                 />
               </div>
               <p className="mt-2 text-xs text-slate-700 leading-relaxed">
-                自動送信スパムを防ぐため、送信前に Cloudflare Turnstile 検証を挟みます（全体設定にキーが必要です）。
+                自動送信スパムを防ぐため、送信前に Cloudflare Turnstile 検証を挟みます（
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/admin/settings?tab=cloudflare')}
+                  className="font-bold text-blue-700 hover:underline cursor-pointer"
+                >
+                  システム設定（Cloudflare連携）
+                </button>
+                にキーが必要です）。
               </p>
             </div>
           </section>

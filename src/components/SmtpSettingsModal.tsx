@@ -15,21 +15,19 @@ import {
 import { api } from '../lib/api';
 import type { EmailFormat, SmtpSecurityMode, SmtpSettingsView } from '../types/survey';
 
-interface SmtpSettingsModalProps {
-  open: boolean;
+export interface SmtpSettingsPanelProps {
+  active?: boolean;
   token: string | null;
-  onClose: () => void;
+  onClose?: () => void;
   onStatusUpdated?: () => void;
 }
 
-const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
-
-export function SmtpSettingsModal({
-  open,
+export function SmtpSettingsPanel({
+  active = true,
   token,
   onClose,
   onStatusUpdated,
-}: SmtpSettingsModalProps) {
+}: SmtpSettingsPanelProps) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -58,8 +56,8 @@ export function SmtpSettingsModal({
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
-    let active = true;
+    if (!active) return;
+    let mounted = true;
     setLoading(true);
     setError(null);
     setNotice(null);
@@ -70,7 +68,7 @@ export function SmtpSettingsModal({
     api
       .getSmtpSettings(token)
       .then((res) => {
-        if (!active) return;
+        if (!mounted) return;
         const s: SmtpSettingsView = res.settings;
         setEnabled(s.enabled);
         setHost(s.host);
@@ -87,18 +85,18 @@ export function SmtpSettingsModal({
         setTestRecipient((prev) => prev || s.defaultRecipients[0] || s.fromEmail || '');
       })
       .catch((err) => {
-        if (active) {
+        if (mounted) {
           setError(err instanceof Error ? err.message : 'SMTP設定の読み込みに失敗しました。');
         }
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (mounted) setLoading(false);
       });
 
     return () => {
-      active = false;
+      mounted = false;
     };
-  }, [open, token]);
+  }, [active, token]);
 
   const buildPayload = () => ({
     enabled,
@@ -172,48 +170,32 @@ export function SmtpSettingsModal({
   };
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="smtp-modal-title"
-        >
-          <motion.div
-            initial={{ opacity: 0, y: 36, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 28, scale: 0.98 }}
-            transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-            className="glass-card rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe space-y-5"
+    <div className="space-y-5">
+      <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700 shrink-0">
+            <Mail className="w-5 h-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h2 id="smtp-modal-title" className="text-lg font-bold text-slate-900">
+              メール通知設定（SMTP）
+            </h2>
+            <p className="text-[13px] text-slate-700">
+              回答受信時や共有招待時の通知メール設定と形式（HTML / プレーンテキスト）を管理します
+            </p>
+          </div>
+        </div>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="閉じる"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer shrink-0"
           >
-            <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200">
-              <div className="flex items-center gap-2.5">
-                <span className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700">
-                  <Mail className="w-5 h-5" aria-hidden="true" />
-                </span>
-                <div>
-                  <h2 id="smtp-modal-title" className="text-lg font-bold text-slate-900">
-                    SMTPメール通知設定
-                  </h2>
-                  <p className="text-[13px] text-slate-700">
-                    回答受信時や共有招待時の通知メール設定と形式（HTML / プレーンテキスト）を管理します
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="閉じる"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+            <X className="w-5 h-5" />
+          </button>
+        )}
+      </div>
 
             {loading ? (
               <div className="py-12 flex items-center justify-center gap-2 text-sm font-semibold text-slate-700">
@@ -570,13 +552,15 @@ export function SmtpSettingsModal({
                 )}
 
                 <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200">
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
-                  >
-                    閉じる
-                  </button>
+                  {onClose && (
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
+                    >
+                      閉じる
+                    </button>
+                  )}
                   <motion.button
                     type="submit"
                     whileTap={{ scale: 0.97 }}
@@ -588,6 +572,51 @@ export function SmtpSettingsModal({
                 </div>
               </form>
             )}
+    </div>
+  );
+}
+
+interface SmtpSettingsModalProps {
+  open: boolean;
+  token: string | null;
+  onClose: () => void;
+  onStatusUpdated?: () => void;
+}
+
+const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
+
+export function SmtpSettingsModal({
+  open,
+  token,
+  onClose,
+  onStatusUpdated,
+}: SmtpSettingsModalProps) {
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="smtp-modal-title"
+        >
+          <motion.div
+            initial={{ opacity: 0, y: 36, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 28, scale: 0.98 }}
+            transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
+            className="glass-card rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
+          >
+            <SmtpSettingsPanel
+              active={open}
+              token={token}
+              onClose={onClose}
+              onStatusUpdated={onStatusUpdated}
+            />
           </motion.div>
         </motion.div>
       )}

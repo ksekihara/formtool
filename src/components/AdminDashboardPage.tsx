@@ -6,34 +6,26 @@ import {
   Check,
   ChevronDown,
   Copy,
-  CreditCard,
   ExternalLink,
   FolderOpen,
   Link2,
-  Mail,
   Pencil,
   Plus,
   Search,
-  ShieldCheck,
+  Settings,
   Trash2,
-  Users,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { normalizeSlug, validateSlugFormat } from '../lib/surveyUtils';
 import type { AuthStatus, SmtpSettingsView, Survey, SurveyStatus } from '../types/survey';
-import { CloudflareSettingsModal } from './CloudflareSettingsModal';
 import { CollectedFilesModal } from './CollectedFilesModal';
 import { AdminDashboardSkeleton } from './Skeletons';
-import { SmtpSettingsModal } from './SmtpSettingsModal';
 import { formatJaDateTime, StatusLabel } from './StatusLabel';
-import { StripeSettingsModal } from './StripeSettingsModal';
-import { UserManagementModal } from './UserManagementModal';
 
 interface AdminDashboardPageProps {
   token: string | null;
   authStatus: AuthStatus | null;
   onNavigate: (path: string) => void;
-  onAuthRefresh?: () => void;
 }
 
 const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
@@ -42,7 +34,6 @@ export function AdminDashboardPage({
   token,
   authStatus,
   onNavigate,
-  onAuthRefresh,
 }: AdminDashboardPageProps) {
   const [surveys, setSurveys] = useState<Survey[]>([]);
   const [loading, setLoading] = useState(true);
@@ -59,11 +50,7 @@ export function AdminDashboardPage({
 
   const [confirmDelete, setConfirmDelete] = useState<Survey | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [smtpOpen, setSmtpOpen] = useState(false);
   const [smtpStatus, setSmtpStatus] = useState<SmtpSettingsView | null>(null);
-  const [cloudflareOpen, setCloudflareOpen] = useState(false);
-  const [stripeOpen, setStripeOpen] = useState(false);
-  const [usersOpen, setUsersOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
 
   const refreshSmtpStatus = () => {
@@ -222,55 +209,30 @@ export function AdminDashboardPage({
               onClick={() => setFilesOpen(true)}
               title="収集ファイル一覧"
               aria-label="収集ファイル一覧"
-              className="w-11 h-11 inline-flex items-center justify-center text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer shrink-0"
+              className="min-h-[44px] px-3.5 inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer shrink-0 whitespace-nowrap"
             >
-              <FolderOpen className="w-5 h-5 text-blue-700" aria-hidden="true" />
+              <FolderOpen className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
+              <span>収集ファイル</span>
             </motion.button>
             <motion.button
               type="button"
               whileTap={{ scale: 0.96 }}
-              onClick={() => setUsersOpen(true)}
-              title="ユーザー管理"
-              aria-label="ユーザー管理"
-              className="w-11 h-11 inline-flex items-center justify-center text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer shrink-0"
+              onClick={() =>
+                onNavigate(
+                  smtpStatus?.lastDeliveryError || smtpStatus?.passwordUnreadable
+                    ? '/admin/settings?tab=smtp'
+                    : '/admin/settings'
+                )
+              }
+              title="設定（カード決済・メール・Cloudflare・API・ユーザー）"
+              aria-label="システム設定ページを開く"
+              className="relative min-h-[44px] px-3.5 inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer shrink-0 whitespace-nowrap"
             >
-              <Users className="w-5 h-5 text-blue-700" aria-hidden="true" />
-            </motion.button>
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.96 }}
-              onClick={() => setSmtpOpen(true)}
-              title="SMTP・メール通知設定"
-              aria-label="SMTP・メール通知設定"
-              className="relative w-11 h-11 inline-flex items-center justify-center text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer shrink-0"
-            >
-              <Mail className="w-5 h-5 text-blue-700" aria-hidden="true" />
+              <Settings className="w-4 h-4 text-slate-700 shrink-0" aria-hidden="true" />
+              <span>設定</span>
               {(smtpStatus?.lastDeliveryError || smtpStatus?.passwordUnreadable) && (
-                <span
-                  className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-white"
-                  aria-label="要確認"
-                />
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-label="要確認" />
               )}
-            </motion.button>
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.96 }}
-              onClick={() => setCloudflareOpen(true)}
-              title="Cloudflare Turnstile / Tunnel 設定"
-              aria-label="Cloudflare Turnstile / Tunnel 設定"
-              className="w-11 h-11 inline-flex items-center justify-center text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer shrink-0"
-            >
-              <ShieldCheck className="w-5 h-5 text-orange-600" aria-hidden="true" />
-            </motion.button>
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.96 }}
-              onClick={() => setStripeOpen(true)}
-              title="Stripe 決済・領収書設定"
-              aria-label="Stripe 決済・領収書設定"
-              className="w-11 h-11 inline-flex items-center justify-center text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer shrink-0"
-            >
-              <CreditCard className="w-5 h-5 text-indigo-700" aria-hidden="true" />
             </motion.button>
           </div>
           <motion.button
@@ -365,10 +327,10 @@ export function AdminDashboardPage({
           </div>
           <button
             type="button"
-            onClick={() => setSmtpOpen(true)}
+            onClick={() => onNavigate('/admin/settings?tab=smtp')}
             className="min-h-[40px] px-3.5 text-sm font-bold text-amber-950 bg-white border border-amber-300 rounded-xl hover:bg-amber-100 cursor-pointer shrink-0"
           >
-            SMTP設定を確認
+            設定ページで確認
           </button>
         </div>
       )}
@@ -903,30 +865,6 @@ export function AdminDashboardPage({
         token={token}
         onClose={() => setFilesOpen(false)}
         onNavigate={onNavigate}
-      />
-      <SmtpSettingsModal
-        open={smtpOpen}
-        token={token}
-        onClose={() => setSmtpOpen(false)}
-        onStatusUpdated={refreshSmtpStatus}
-      />
-      <CloudflareSettingsModal
-        open={cloudflareOpen}
-        token={token}
-        onClose={() => setCloudflareOpen(false)}
-      />
-      <StripeSettingsModal
-        open={stripeOpen}
-        token={token}
-        onClose={() => setStripeOpen(false)}
-      />
-      <UserManagementModal
-        open={usersOpen}
-        token={token}
-        currentUserEmail={authStatus?.userEmail}
-        currentUserRole={authStatus?.userRole}
-        onClose={() => setUsersOpen(false)}
-        onUsersUpdated={onAuthRefresh}
       />
     </main>
   );
