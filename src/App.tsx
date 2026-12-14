@@ -12,7 +12,6 @@ import {
   SurveyResultsSkeleton,
 } from './components/Skeletons';
 import { UserAvatar } from './components/UserAvatar';
-import { PdfViewerOverlay } from './components/PdfViewerOverlay';
 import { api } from './lib/api';
 import type { AuthStatus, SurveyFormMode } from './types/survey';
 
@@ -543,8 +542,6 @@ export default function App() {
             }}
           />
         )}
-
-        <PdfViewerOverlay />
       </div>
     </MotionConfig>
   );

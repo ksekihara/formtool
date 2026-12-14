@@ -423,6 +423,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
         setData(res);
         setSurveyFiles(filesRes.files);
         setError(null);
+        void import('../lib/pdfExport').then((m) => m.preloadPdfFonts());
         const cats = res.survey.questions.filter(isCategoricalQuestion);
         setCrossRowId((prev) => {
           if (prev && cats.some((c) => c.id === prev)) return prev;

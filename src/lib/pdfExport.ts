@@ -7,7 +7,6 @@ import type {
   SurveyResponseRecord,
 } from '../types/survey';
 import { formatAnswerDisplay, formatCurrencyAmount, toCanonicalType } from './surveyUtils';
-import { openPdfInSiteViewer } from './pdfViewer';
 import {
   A4_WIDTH,
   buildReceiptPdfBytes,
@@ -59,32 +58,36 @@ async function loadBrowserFontBuffers(): Promise<PdfFontBuffers> {
   return cachedBrowserFonts;
 }
 
-function safeFileSlug(slug: string, fallback = 'survey'): string {
-  const cleaned = (slug || fallback).replace(/[^a-zA-Z0-9-_]/g, '_');
-  return cleaned || fallback;
+export function preloadPdfFonts(): void {
+  void loadBrowserFontBuffers().catch(() => undefined);
+}
+
+export function createPdfBlobUrl(bytes: Uint8Array): string {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy.buffer], { type: 'application/pdf' });
+  return URL.createObjectURL(blob);
 }
 
 function presentPdf(
   bytes: Uint8Array,
   filename: string,
-  title: string,
-  mode: 'viewer' | 'download' = 'viewer'
+  _title: string,
+  mode: 'new_tab' | 'download' = 'new_tab'
 ): void {
+  const url = createPdfBlobUrl(bytes);
+  const a = document.createElement('a');
+  a.href = url;
   if (mode === 'download') {
-    const copy = new Uint8Array(bytes.byteLength);
-    copy.set(bytes);
-    const blob = new Blob([copy.buffer], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
     a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    return;
+  } else {
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
   }
-  openPdfInSiteViewer({ bytes, filename, title });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), mode === 'download' ? 10_000 : 15 * 60 * 1000);
 }
 
 function dataUrlToUint8Array(dataUrl: string): Uint8Array | null {
@@ -514,9 +517,14 @@ export async function generateAnalyticsSummaryPdfBytes(
   return composer.finalizeBytes();
 }
 
+function safeFileSlug(slug: string, fallback = 'survey'): string {
+  const cleaned = (slug || fallback).replace(/[^a-zA-Z0-9-_]/g, '_');
+  return cleaned || fallback;
+}
+
 export async function downloadAnalyticsSummaryPdf(
   payload: SurveyAnalyticsPayload,
-  mode: 'viewer' | 'download' = 'viewer'
+  mode: 'new_tab' | 'download' = 'new_tab'
 ): Promise<void> {
   const fontBuffers = await loadBrowserFontBuffers();
   const outBytes = await generateAnalyticsSummaryPdfBytes(payload, fontBuffers);
@@ -751,11 +759,56 @@ export async function generateResponseCopyPdfBytes(
   return composer.finalizeBytes();
 }
 
+export async function buildResponseCopyPdfBlobUrl(params: {
+  survey: { title: string; slug: string; questions: Question[] };
+  response: SurveyResponseRecord;
+  payment?: ResponsePaymentSummary | null;
+}): Promise<string> {
+  const fontBuffers = await loadBrowserFontBuffers();
+  const outBytes = await generateResponseCopyPdfBytes(params, fontBuffers);
+  return createPdfBlobUrl(outBytes);
+}
+
+export async function buildReceiptPdfBlobUrl(params: {
+  surveyTitle: string;
+  responseId: string;
+  submittedAt: string;
+  payment: ResponsePaymentSummary;
+  issuer?: ReceiptIssuerInfo | null;
+  customAddressee?: string | null;
+}): Promise<string> {
+  const { surveyTitle, responseId, submittedAt, payment } = params;
+  const addressee =
+    (params.customAddressee && params.customAddressee.trim()) ||
+    payment.customerName?.trim() ||
+    'お客様';
+
+  const fontBuffers = await loadBrowserFontBuffers();
+  const bytes = await buildReceiptPdfBytes(
+    {
+      receiptNumber: payment.receiptNumber,
+      issueDateIso: payment.paidAt || submittedAt,
+      addressee,
+      amount: payment.amount,
+      currency: payment.currency,
+      taxRatePercent: payment.taxRatePercent,
+      itemName: payment.itemName || surveyTitle,
+      surveyTitle,
+      responseId,
+      paymentIntentId: payment.stripePaymentIntentId,
+      issuer: params.issuer ?? payment.issuer,
+    },
+    fontBuffers
+  );
+
+  return createPdfBlobUrl(bytes);
+}
+
 export async function downloadResponseCopyPdf(params: {
   survey: { title: string; slug: string; questions: Question[] };
   response: SurveyResponseRecord;
   payment?: ResponsePaymentSummary | null;
-  mode?: 'viewer' | 'download';
+  mode?: 'new_tab' | 'download';
 }): Promise<void> {
   const fontBuffers = await loadBrowserFontBuffers();
   const outBytes = await generateResponseCopyPdfBytes(params, fontBuffers);
@@ -763,7 +816,7 @@ export async function downloadResponseCopyPdf(params: {
     outBytes,
     `${safeFileSlug(params.survey.slug)}-response-${params.response.id.slice(0, 8)}.pdf`,
     `回答控え — ${params.survey.title}`,
-    params.mode ?? 'viewer'
+    params.mode ?? 'new_tab'
   );
 }
 
@@ -774,7 +827,7 @@ export async function downloadReceiptPdf(params: {
   payment: ResponsePaymentSummary;
   issuer?: ReceiptIssuerInfo | null;
   customAddressee?: string | null;
-  mode?: 'viewer' | 'download';
+  mode?: 'new_tab' | 'download';
 }): Promise<void> {
   const { surveyTitle, responseId, submittedAt, payment } = params;
   const addressee =
@@ -804,6 +857,6 @@ export async function downloadReceiptPdf(params: {
     bytes,
     `receipt-${payment.receiptNumber}.pdf`,
     `領収書（${payment.receiptNumber}）`,
-    params.mode ?? 'viewer'
+    params.mode ?? 'new_tab'
   );
 }

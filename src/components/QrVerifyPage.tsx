@@ -257,6 +257,8 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
 
   const [generatingPdfKey, setGeneratingPdfKey] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [copyBlobUrl, setCopyBlobUrl] = useState<string | null>(null);
+  const [receiptBlobUrl, setReceiptBlobUrl] = useState<string | null>(null);
   const [enlargedSignature, setEnlargedSignature] = useState<{
     label: string;
     imageDataUrl: string;
@@ -302,6 +304,65 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
       }
     }
   }, [cameraActive, screenMode]);
+
+  useEffect(() => {
+    if (!result) {
+      setCopyBlobUrl(null);
+      setReceiptBlobUrl(null);
+      return;
+    }
+
+    let cancelled = false;
+    let builtCopyUrl: string | null = null;
+    let builtReceiptUrl: string | null = null;
+
+    setCopyBlobUrl(null);
+    setReceiptBlobUrl(null);
+
+    void (async () => {
+      try {
+        const { buildResponseCopyPdfBlobUrl, buildReceiptPdfBlobUrl } = await import(
+          '../lib/pdfExport'
+        );
+        const copyUrl = await buildResponseCopyPdfBlobUrl({
+          survey: result.survey,
+          response: result.response,
+          payment: result.response.payment,
+        });
+        if (cancelled) {
+          URL.revokeObjectURL(copyUrl);
+        } else {
+          builtCopyUrl = copyUrl;
+          setCopyBlobUrl(copyUrl);
+        }
+
+        const pay = result.response.payment;
+        if (pay?.status === 'paid' && result.survey.payment?.issueReceipt !== false) {
+          const receiptUrl = await buildReceiptPdfBlobUrl({
+            surveyTitle: result.survey.title,
+            responseId: result.response.id,
+            submittedAt: result.response.submittedAt,
+            payment: pay,
+            issuer: pay.issuer,
+          });
+          if (cancelled) {
+            URL.revokeObjectURL(receiptUrl);
+          } else {
+            builtReceiptUrl = receiptUrl;
+            setReceiptBlobUrl(receiptUrl);
+          }
+        }
+      } catch {
+        // Ignore background pre-build failure; explicit click handler shows errors if needed
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (builtCopyUrl) URL.revokeObjectURL(builtCopyUrl);
+      if (builtReceiptUrl) URL.revokeObjectURL(builtReceiptUrl);
+    };
+  }, [result]);
 
   const handleVerifyCode = useCallback(
     async (rawCode: string) => {
@@ -966,22 +1027,45 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => void handleDownloadResponseCopy()}
-                          disabled={generatingPdfKey === `copy:${result.response.id}`}
-                          className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-black bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-                        >
-                          {generatingPdfKey === `copy:${result.response.id}` ? (
-                            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                          ) : (
+                        {copyBlobUrl ? (
+                          <a
+                            href={copyBlobUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-black bg-white border border-gray-300 rounded-md hover:bg-gray-50 whitespace-nowrap"
+                          >
                             <FileDown className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
-                          )}
-                          <span>回答控えPDF</span>
-                        </button>
+                            <span>回答控えPDF</span>
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadResponseCopy()}
+                            disabled={generatingPdfKey === `copy:${result.response.id}`}
+                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-black bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                          >
+                            {generatingPdfKey === `copy:${result.response.id}` ? (
+                              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <FileDown className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
+                            )}
+                            <span>回答控えPDF</span>
+                          </button>
+                        )}
 
                         {matchedPayment?.status === 'paid' &&
-                          result.survey.payment?.issueReceipt !== false && (
+                          result.survey.payment?.issueReceipt !== false &&
+                          (receiptBlobUrl ? (
+                            <a
+                              href={receiptBlobUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-emerald-900 bg-emerald-50 border border-emerald-300 rounded-md hover:bg-emerald-100 whitespace-nowrap"
+                            >
+                              <Receipt className="w-4 h-4" aria-hidden="true" />
+                              <span>領収書PDF</span>
+                            </a>
+                          ) : (
                             <button
                               type="button"
                               onClick={() => void handleDownloadReceipt()}
@@ -995,7 +1079,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                               )}
                               <span>領収書PDF</span>
                             </button>
-                          )}
+                          ))}
 
                         <button
                           type="button"

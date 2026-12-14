@@ -176,6 +176,8 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
   const [receiptAddressee, setReceiptAddressee] = useState('');
   const [downloadingPdfType, setDownloadingPdfType] = useState<'copy' | 'receipt' | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [completionCopyPdfUrl, setCompletionCopyPdfUrl] = useState<string | null>(null);
+  const [completionReceiptPdfUrl, setCompletionReceiptPdfUrl] = useState<string | null>(null);
 
   // Multi-section navigation stack
   const [sectionHistory, setSectionHistory] = useState<string[]>([]);
@@ -734,6 +736,97 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     };
   }, [turnstileSiteKey, isLastStep, submittedInfo, paymentSession, paidCompletion, verifyingPayment]);
 
+  useEffect(() => {
+    const survey = data?.survey;
+    if (!survey || (!paidCompletion?.response && !submittedInfo)) {
+      setCompletionCopyPdfUrl(null);
+      setCompletionReceiptPdfUrl(null);
+      return;
+    }
+
+    let cancelled = false;
+    let builtCopyUrl: string | null = null;
+    let builtReceiptUrl: string | null = null;
+
+    setCompletionCopyPdfUrl(null);
+    setCompletionReceiptPdfUrl(null);
+
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const { buildResponseCopyPdfBlobUrl, buildReceiptPdfBlobUrl } = await import(
+            '../lib/pdfExport'
+          );
+          if (paidCompletion?.response) {
+            const copyUrl = await buildResponseCopyPdfBlobUrl({
+              survey,
+              response: {
+                id: paidCompletion.response.id,
+                surveyId: survey.id,
+                answers: paidCompletion.response.answers,
+                submittedAt: paidCompletion.response.submittedAt,
+                userAgentOrMeta: null,
+                payment: paidCompletion.payment,
+              },
+              payment: paidCompletion.payment,
+            });
+            if (cancelled) {
+              URL.revokeObjectURL(copyUrl);
+            } else {
+              builtCopyUrl = copyUrl;
+              setCompletionCopyPdfUrl(copyUrl);
+            }
+
+            const pay = paidCompletion.payment;
+            const canIssueReceipt =
+              Boolean(pay && pay.status === 'paid' && survey.payment?.issueReceipt !== false);
+            if (canIssueReceipt && pay) {
+              const receiptUrl = await buildReceiptPdfBlobUrl({
+                surveyTitle: survey.title,
+                responseId: paidCompletion.response.id,
+                submittedAt: paidCompletion.response.submittedAt,
+                payment: pay,
+                customAddressee: receiptAddressee.trim() || undefined,
+              });
+              if (cancelled) {
+                URL.revokeObjectURL(receiptUrl);
+              } else {
+                builtReceiptUrl = receiptUrl;
+                setCompletionReceiptPdfUrl(receiptUrl);
+              }
+            }
+          } else if (submittedInfo) {
+            const copyUrl = await buildResponseCopyPdfBlobUrl({
+              survey,
+              response: {
+                id: submittedInfo.id,
+                surveyId: survey.id,
+                answers: submittedInfo.answersSnapshot,
+                submittedAt: submittedInfo.submittedAt,
+                userAgentOrMeta: null,
+              },
+            });
+            if (cancelled) {
+              URL.revokeObjectURL(copyUrl);
+            } else {
+              builtCopyUrl = copyUrl;
+              setCompletionCopyPdfUrl(copyUrl);
+            }
+          }
+        } catch {
+          // Ignore background pre-build error
+        }
+      })();
+    }, 120);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (builtCopyUrl) URL.revokeObjectURL(builtCopyUrl);
+      if (builtReceiptUrl) URL.revokeObjectURL(builtReceiptUrl);
+    };
+  }, [data?.survey, paidCompletion, submittedInfo, receiptAddressee]);
+
   const handleDownloadAnswerCopy = async (
     responseId: string,
     submittedAt: string,
@@ -1255,44 +1348,67 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                 </button>
               )}
 
-              {canDownloadReceipt && pay && (
+              {canDownloadReceipt && pay &&
+                (completionReceiptPdfUrl ? (
+                  <a
+                    href={completionReceiptPdfUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 text-sm font-bold text-white bg-emerald-700 rounded-md hover:bg-emerald-800"
+                  >
+                    <Receipt className="w-4 h-4" aria-hidden="true" />
+                    <span>領収書PDFを表示</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={downloadingPdfType !== null}
+                    onClick={() =>
+                      void handleDownloadPaidReceipt(
+                        paidCompletion.response.id,
+                        paidCompletion.response.submittedAt,
+                        pay
+                      )
+                    }
+                    className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 text-sm font-bold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 cursor-pointer disabled:opacity-60"
+                  >
+                    {downloadingPdfType === 'receipt' ? (
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Receipt className="w-4 h-4" aria-hidden="true" />
+                    )}
+                    <span>領収書PDFを表示</span>
+                  </button>
+                ))}
+
+              {completionCopyPdfUrl ? (
+                <a
+                  href={completionCopyPdfUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 text-sm font-bold text-black glass-subcard rounded-md hover:bg-slate-50"
+                >
+                  <FileDown className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
+                  <span>受付控えPDFを表示</span>
+                </a>
+              ) : (
                 <button
                   type="button"
                   disabled={downloadingPdfType !== null}
                   onClick={() =>
-                    void handleDownloadPaidReceipt(
+                    void handleDownloadAnswerCopy(
                       paidCompletion.response.id,
                       paidCompletion.response.submittedAt,
+                      paidCompletion.response.answers,
                       pay
                     )
                   }
-                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 text-sm font-bold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 cursor-pointer disabled:opacity-60"
+                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 text-sm font-bold text-black glass-subcard rounded-md hover:bg-slate-50 cursor-pointer disabled:opacity-60"
                 >
-                  {downloadingPdfType === 'receipt' ? (
-                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Receipt className="w-4 h-4" aria-hidden="true" />
-                  )}
-                  <span>領収書PDFを表示</span>
+                  <FileDown className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
+                  <span>受付控えPDFを表示</span>
                 </button>
               )}
-
-              <button
-                type="button"
-                disabled={downloadingPdfType !== null}
-                onClick={() =>
-                  void handleDownloadAnswerCopy(
-                    paidCompletion.response.id,
-                    paidCompletion.response.submittedAt,
-                    paidCompletion.response.answers,
-                    pay
-                  )
-                }
-                className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 text-sm font-bold text-black glass-subcard rounded-md hover:bg-slate-50 cursor-pointer disabled:opacity-60"
-              >
-                <FileDown className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
-                <span>受付控えPDFを表示</span>
-              </button>
             </div>
 
             <div className="pt-4 border-t border-slate-200 text-xs text-black text-center font-notosans break-all">
@@ -1466,25 +1582,37 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               </p>
             )}
             <div className="mt-5">
-              <button
-                type="button"
-                disabled={downloadingPdfType !== null}
-                onClick={() =>
-                  void handleDownloadAnswerCopy(
-                    submittedInfo.id,
-                    submittedInfo.submittedAt,
-                    submittedInfo.answersSnapshot
-                  )
-                }
-                className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 text-sm font-bold text-black glass-subcard rounded-md hover:bg-slate-50 cursor-pointer disabled:opacity-60"
-              >
-                {downloadingPdfType === 'copy' ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-[#005aa0]" aria-hidden="true" />
-                ) : (
+              {completionCopyPdfUrl ? (
+                <a
+                  href={completionCopyPdfUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 text-sm font-bold text-black glass-subcard rounded-md hover:bg-slate-50"
+                >
                   <FileDown className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
-                )}
-                <span>回答控えPDFを表示</span>
-              </button>
+                  <span>回答控えPDFを表示</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  disabled={downloadingPdfType !== null}
+                  onClick={() =>
+                    void handleDownloadAnswerCopy(
+                      submittedInfo.id,
+                      submittedInfo.submittedAt,
+                      submittedInfo.answersSnapshot
+                    )
+                  }
+                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 text-sm font-bold text-black glass-subcard rounded-md hover:bg-slate-50 cursor-pointer disabled:opacity-60"
+                >
+                  {downloadingPdfType === 'copy' ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-[#005aa0]" aria-hidden="true" />
+                  ) : (
+                    <FileDown className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
+                  )}
+                  <span>回答控えPDFを表示</span>
+                </button>
+              )}
             </div>
             <div className="mt-6 pt-5 border-t border-slate-200 text-sm text-black tabular-nums space-y-1.5">
               <div>受付日時: {formatJaDateTime(submittedInfo.submittedAt)}</div>
