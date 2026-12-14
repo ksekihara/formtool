@@ -1273,7 +1273,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                   ) : (
                     <Receipt className="w-4 h-4" aria-hidden="true" />
                   )}
-                  <span>領収書PDFをダウンロード</span>
+                  <span>領収書PDFを表示</span>
                 </button>
               )}
 
@@ -1291,7 +1291,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                 className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 text-sm font-bold text-black glass-subcard rounded-md hover:bg-slate-50 cursor-pointer disabled:opacity-60"
               >
                 <FileDown className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
-                <span>受付控えPDFをダウンロード</span>
+                <span>受付控えPDFを表示</span>
               </button>
             </div>
 
@@ -1483,7 +1483,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                 ) : (
                   <FileDown className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
                 )}
-                <span>回答控えPDFをダウンロード</span>
+                <span>回答控えPDFを表示</span>
               </button>
             </div>
             <div className="mt-6 pt-5 border-t border-slate-200 text-sm text-black tabular-nums space-y-1.5">

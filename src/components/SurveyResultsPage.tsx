@@ -1857,7 +1857,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                 type="button"
                                 onClick={() => void handleDownloadResponseCopyPdf(res)}
                                 disabled={copyBusy}
-                                title="回答控えPDFをダウンロード"
+                                title="回答控えPDFを表示"
                                 className="min-h-[36px] px-2.5 inline-flex items-center gap-1 rounded-md text-xs font-bold text-black bg-slate-100 hover:bg-slate-200 cursor-pointer disabled:opacity-60"
                               >
                                 {copyBusy ? (
@@ -1874,7 +1874,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                       type="button"
                                       onClick={() => void handleDownloadReceiptPdf(res, res.payment!)}
                                       disabled={receiptBusy}
-                                      title="領収書PDFをダウンロード"
+                                      title="領収書PDFを表示"
                                       className="min-h-[36px] px-2.5 inline-flex items-center gap-1 rounded-md text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 cursor-pointer disabled:opacity-60"
                                     >
                                       {receiptBusy ? (
