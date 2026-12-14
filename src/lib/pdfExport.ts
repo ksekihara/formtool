@@ -111,6 +111,9 @@ export async function generateAnalyticsSummaryPdfBytes(
 ): Promise<Uint8Array> {
   const { survey, totalResponses, lastSubmittedAt, questions, paymentStats } = payload;
   const { doc, fonts } = await createMonochromePdfDoc(fontBuffers);
+  doc.setTitle(`集計結果レポート — ${survey.title}`);
+  doc.setSubject(survey.id);
+  doc.setKeywords([`kikuform-qr:${survey.id}`, 'kikuform-type:report']);
   const composer = new MonochromeVectorComposer(
     doc,
     fonts,
@@ -547,6 +550,9 @@ export async function generateResponseCopyPdfBytes(
   const { survey, response } = params;
   const payment = params.payment ?? response.payment ?? null;
   const { doc, fonts } = await createMonochromePdfDoc(fontBuffers);
+  doc.setTitle(`ご回答内容の控え — ${survey.title}`);
+  doc.setSubject(response.id);
+  doc.setKeywords([`kikuform-qr:${response.id}`, 'kikuform-type:response']);
   const composer = new MonochromeVectorComposer(
     doc,
     fonts,
@@ -757,6 +763,14 @@ export async function generateResponseCopyPdfBytes(
   });
 
   return composer.finalizeBytes();
+}
+
+export async function buildAnalyticsSummaryPdfBlobUrl(
+  payload: SurveyAnalyticsPayload
+): Promise<string> {
+  const fontBuffers = await loadBrowserFontBuffers();
+  const outBytes = await generateAnalyticsSummaryPdfBytes(payload, fontBuffers);
+  return createPdfBlobUrl(outBytes);
 }
 
 export async function buildResponseCopyPdfBlobUrl(params: {

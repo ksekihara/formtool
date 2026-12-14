@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import jsQR from 'jsqr';
 import {
   ArrowLeft,
+  BarChart2,
   Camera,
   CheckCircle2,
   Download,
@@ -64,9 +65,32 @@ function formatMatchedByLabel(matchedBy: QrVerificationMatchedBy): string {
       return '領収書QR';
     case 'payment_intent_id':
       return '決済取引ID';
+    case 'survey_id':
+      return '集計レポートQR';
+    case 'survey_slug':
+      return 'フォームURL';
     default:
       return '受付控えQR';
   }
+}
+
+function getHistoryItemKey(item: QrVerificationResult): string {
+  return item.targetType === 'report'
+    ? `report:${item.analytics.survey.id}`
+    : `resp:${item.response.id}`;
+}
+
+function getHistoryItemTitle(item: QrVerificationResult): string {
+  return item.targetType === 'report' ? item.analytics.survey.title : item.survey.title;
+}
+
+function getHistoryItemTimestamp(item: QrVerificationResult): string {
+  if (item.targetType === 'report') {
+    return item.analytics.lastSubmittedAt
+      ? formatJaDateTime(item.analytics.lastSubmittedAt)
+      : '回答なし';
+  }
+  return formatJaDateTime(item.response.submittedAt);
 }
 
 function formatPaymentStatusMeta(payment: ResponsePaymentSummary): {
@@ -106,6 +130,70 @@ function formatPaymentStatusMeta(payment: ResponsePaymentSummary): {
         bgClass: 'bg-red-50 border-red-200',
       };
   }
+}
+
+async function extractVerificationCodeFromPdfFile(file: File): Promise<string | null> {
+  const buf = await file.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+
+  try {
+    const { PDFDocument } = await import('pdf-lib');
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const keywordsRaw = doc.getKeywords() || '';
+    const kwMatch = keywordsRaw.match(/kikuform-qr:([^\s,;]+)/i);
+    if (kwMatch?.[1]) {
+      return kwMatch[1].trim();
+    }
+
+    const subject = (doc.getSubject() || '').trim();
+    if (
+      /^(KF-[A-Z0-9-]+|pi_[A-Za-z0-9_]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(
+        subject
+      )
+    ) {
+      return subject;
+    }
+
+    const title = (doc.getTitle() || '').trim();
+    const titleReceipt = title.match(/\b(KF-\d{8}-[A-Z0-9]+)\b/i);
+    if (titleReceipt?.[1]) {
+      return titleReceipt[1];
+    }
+  } catch {
+    // Continue to raw text/filename extraction if pdf-lib metadata is unavailable
+  }
+
+  try {
+    const rawAscii = new TextDecoder('latin1').decode(bytes);
+    const metaMatch = rawAscii.match(/kikuform-qr:([A-Za-z0-9_-]{6,120})/);
+    if (metaMatch?.[1]) {
+      return metaMatch[1].trim();
+    }
+    const receiptMatch = rawAscii.match(/\b(KF-\d{8}-[A-Za-z0-9]+)\b/);
+    if (receiptMatch?.[1]) {
+      return receiptMatch[1];
+    }
+    const uuidMatch = rawAscii.match(
+      /\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i
+    );
+    if (uuidMatch?.[1]) {
+      return uuidMatch[1];
+    }
+  } catch {
+    // Ignore decode failure
+  }
+
+  const fname = file.name.trim();
+  const fileReceiptMatch = fname.match(/^receipt-(KF-[A-Za-z0-9-]+)\.pdf$/i);
+  if (fileReceiptMatch?.[1]) return fileReceiptMatch[1];
+
+  const fileRespMatch = fname.match(/-response-([a-f0-9]{8,36})\.pdf$/i);
+  if (fileRespMatch?.[1]) return fileRespMatch[1];
+
+  const fileReportMatch = fname.match(/^([a-z0-9][a-z0-9-_]{1,62})-analytics\.pdf$/i);
+  if (fileReportMatch?.[1]) return fileReportMatch[1];
+
+  return null;
 }
 
 function VerifiedUploadedFileChip({
@@ -252,13 +340,14 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
   const [cameraStarting, setCameraStarting] = useState(false);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [cameraError, setCameraError] = useState<string | null>(null);
-  const [imageScanBusy, setImageScanBusy] = useState(false);
-  const [imageScanNotice, setImageScanNotice] = useState<string | null>(null);
+  const [fileScanBusy, setFileScanBusy] = useState(false);
+  const [fileScanNotice, setFileScanNotice] = useState<string | null>(null);
 
   const [generatingPdfKey, setGeneratingPdfKey] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [copyBlobUrl, setCopyBlobUrl] = useState<string | null>(null);
   const [receiptBlobUrl, setReceiptBlobUrl] = useState<string | null>(null);
+  const [reportBlobUrl, setReportBlobUrl] = useState<string | null>(null);
   const [enlargedSignature, setEnlargedSignature] = useState<{
     label: string;
     imageDataUrl: string;
@@ -309,21 +398,38 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
     if (!result) {
       setCopyBlobUrl(null);
       setReceiptBlobUrl(null);
+      setReportBlobUrl(null);
       return;
     }
 
     let cancelled = false;
     let builtCopyUrl: string | null = null;
     let builtReceiptUrl: string | null = null;
+    let builtReportUrl: string | null = null;
 
     setCopyBlobUrl(null);
     setReceiptBlobUrl(null);
+    setReportBlobUrl(null);
 
     void (async () => {
       try {
-        const { buildResponseCopyPdfBlobUrl, buildReceiptPdfBlobUrl } = await import(
-          '../lib/pdfExport'
-        );
+        const {
+          buildAnalyticsSummaryPdfBlobUrl,
+          buildResponseCopyPdfBlobUrl,
+          buildReceiptPdfBlobUrl,
+        } = await import('../lib/pdfExport');
+
+        if (result.targetType === 'report') {
+          const reportUrl = await buildAnalyticsSummaryPdfBlobUrl(result.analytics);
+          if (cancelled) {
+            URL.revokeObjectURL(reportUrl);
+          } else {
+            builtReportUrl = reportUrl;
+            setReportBlobUrl(reportUrl);
+          }
+          return;
+        }
+
         const copyUrl = await buildResponseCopyPdfBlobUrl({
           survey: result.survey,
           response: result.response,
@@ -353,7 +459,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
           }
         }
       } catch {
-        // Ignore background pre-build failure; explicit click handler shows errors if needed
+        // Ignore background pre-build error; explicit click handler reports errors if needed
       }
     })();
 
@@ -361,6 +467,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
       cancelled = true;
       if (builtCopyUrl) URL.revokeObjectURL(builtCopyUrl);
       if (builtReceiptUrl) URL.revokeObjectURL(builtReceiptUrl);
+      if (builtReportUrl) URL.revokeObjectURL(builtReportUrl);
     };
   }, [result]);
 
@@ -377,7 +484,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
       setVerifying(true);
       setVerifyError(null);
       setPdfError(null);
-      setImageScanNotice(null);
+      setFileScanNotice(null);
       setCodeInput(trimmed);
       setScreenMode('result');
       if (typeof window !== 'undefined') {
@@ -388,7 +495,8 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
         const res = await api.verifyQrCode(token, trimmed);
         setResult(res);
         setHistory((prev) => {
-          const filtered = prev.filter((item) => item.response.id !== res.response.id);
+          const nextKey = getHistoryItemKey(res);
+          const filtered = prev.filter((item) => getHistoryItemKey(item) !== nextKey);
           return [res, ...filtered].slice(0, 12);
         });
       } catch (err) {
@@ -414,7 +522,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
     async (preferredFacing: 'environment' | 'user' = facingMode) => {
       stopCamera();
       setCameraError(null);
-      setImageScanNotice(null);
+      setFileScanNotice(null);
 
       if (
         typeof navigator === 'undefined' ||
@@ -422,7 +530,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
         typeof navigator.mediaDevices.getUserMedia !== 'function'
       ) {
         setCameraError(
-          'このブラウザまたは接続環境ではカメラ機能を利用できません。画像アップロードまたは番号入力をご利用ください。'
+          'このブラウザまたは接続環境ではカメラ機能を利用できません。画像・PDFファイルからの読み取りまたは番号入力をご利用ください。'
         );
         return;
       }
@@ -450,7 +558,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
         stopCamera();
         const message =
           err instanceof DOMException && err.name === 'NotAllowedError'
-            ? 'カメラへのアクセスが拒否されました。ブラウザのカメラ許可設定をご確認いただくか、画像ファイルから読み取ってください。'
+            ? 'カメラへのアクセスが拒否されました。ブラウザのカメラ許可設定をご確認いただくか、画像・PDFファイルから読み取ってください。'
             : 'カメラを起動できませんでした。他のアプリがカメラを使用していないかご確認ください。';
         setCameraError(message);
       }
@@ -548,14 +656,37 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
     void startCamera(nextFacing);
   };
 
-  const handleImageFileSelected = async (e: ChangeEvent<HTMLInputElement>) => {
+  const handleFileSelected = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
 
-    setImageScanBusy(true);
-    setImageScanNotice(null);
+    setFileScanBusy(true);
+    setFileScanNotice(null);
     setVerifyError(null);
+
+    const isPdf =
+      file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+
+    if (isPdf) {
+      try {
+        const extractedCode = await extractVerificationCodeFromPdfFile(file);
+        if (!extractedCode) {
+          setFileScanNotice(
+            'このPDFファイルから照合コードを検出できませんでした。PDF画面を開いてカメラまたはスクリーンショット画像からQRコードを読み取ってください。'
+          );
+          return;
+        }
+        await handleVerifyCode(extractedCode);
+      } catch (err) {
+        setFileScanNotice(
+          err instanceof Error ? err.message : 'PDFファイルの解析に失敗しました。'
+        );
+      } finally {
+        setFileScanBusy(false);
+      }
+      return;
+    }
 
     const objectUrl = URL.createObjectURL(file);
     try {
@@ -590,7 +721,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
       }
 
       if (!decodedText) {
-        setImageScanNotice(
+        setFileScanNotice(
           '画像からQRコードを検出できませんでした。QRコード部分が鮮明に写っている画像をお選びください。'
         );
         return;
@@ -598,12 +729,12 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
 
       await handleVerifyCode(decodedText);
     } catch (err) {
-      setImageScanNotice(
+      setFileScanNotice(
         err instanceof Error ? err.message : '画像の解析に失敗しました。'
       );
     } finally {
       URL.revokeObjectURL(objectUrl);
-      setImageScanBusy(false);
+      setFileScanBusy(false);
     }
   };
 
@@ -613,7 +744,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
   };
 
   const handleDownloadResponseCopy = async () => {
-    if (!result) return;
+    if (!result || result.targetType !== 'response') return;
     const key = `copy:${result.response.id}`;
     setGeneratingPdfKey(key);
     setPdfError(null);
@@ -634,7 +765,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
   };
 
   const handleDownloadReceipt = async () => {
-    if (!result?.response.payment) return;
+    if (!result || result.targetType !== 'response' || !result.response.payment) return;
     const payment = result.response.payment;
     const key = `receipt:${result.response.id}`;
     setGeneratingPdfKey(key);
@@ -657,7 +788,25 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
     }
   };
 
-  const matchedPayment = result?.response.payment ?? null;
+  const handleDownloadReportPdf = async () => {
+    if (!result || result.targetType !== 'report') return;
+    const key = `report:${result.analytics.survey.id}`;
+    setGeneratingPdfKey(key);
+    setPdfError(null);
+    try {
+      const { downloadAnalyticsSummaryPdf } = await import('../lib/pdfExport');
+      await downloadAnalyticsSummaryPdf(result.analytics);
+    } catch (err) {
+      setPdfError(
+        err instanceof Error ? err.message : '集計PDFの出力に失敗しました。'
+      );
+    } finally {
+      setGeneratingPdfKey(null);
+    }
+  };
+
+  const matchedPayment =
+    result?.targetType === 'response' ? result.response.payment ?? null : null;
   const matchedPaymentMeta = matchedPayment ? formatPaymentStatusMeta(matchedPayment) : null;
 
   return (
@@ -685,7 +834,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                 </button>
                 <h1 className="mt-1 text-xl sm:text-2xl font-bold text-black flex items-center gap-2.5 [text-wrap:balance]">
                   <QrCode className="w-6 h-6 text-[#005aa0] shrink-0" aria-hidden="true" />
-                  <span>領収書・受付控え QRコード照合</span>
+                  <span>PDF・QRコード照合</span>
                 </h1>
               </div>
 
@@ -705,11 +854,11 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
             </div>
 
             <div className="max-w-3xl mx-auto space-y-0 sm:space-y-6">
-              {/* Camera & Image Scanner Card */}
+              {/* Camera & File Scanner Card */}
               <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-4 sm:p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-base sm:text-lg font-bold text-black">
-                    カメラ・画像で読み取り
+                    カメラ・画像・PDFで読み取り
                   </h2>
                   <div className="flex items-center gap-2">
                     {cameraActive && (
@@ -766,7 +915,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                     <div className="p-6 text-center space-y-4">
                       <QrCode className="w-12 h-12 text-white/85 mx-auto" aria-hidden="true" />
                       <p className="text-sm sm:text-base font-semibold text-white">
-                        カメラを起動して領収書または控えのQRコードを映してください
+                        領収書・控え・集計レポートのQRコードを映してください
                       </p>
                       <button
                         type="button"
@@ -794,31 +943,31 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/*"
-                    onChange={(e) => void handleImageFileSelected(e)}
+                    accept="image/*,application/pdf,.pdf"
+                    onChange={(e) => void handleFileSelected(e)}
                     className="hidden"
                   />
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    disabled={imageScanBusy}
+                    disabled={fileScanBusy}
                     className="min-h-[44px] flex-1 px-4 inline-flex items-center justify-center gap-2 text-sm font-bold text-black bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-60 cursor-pointer"
                   >
-                    {imageScanBusy ? (
+                    {fileScanBusy ? (
                       <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                     ) : (
                       <Upload className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
                     )}
-                    <span>{imageScanBusy ? '画像を解析中...' : '画像ファイルから読み取り'}</span>
+                    <span>{fileScanBusy ? 'ファイルを解析中...' : '画像・PDFファイルから読み取り'}</span>
                   </button>
                 </div>
 
-                {imageScanNotice && (
+                {fileScanNotice && (
                   <div
                     role="alert"
                     className="p-3.5 rounded-md border border-amber-300 bg-amber-50 text-sm font-semibold text-amber-950"
                   >
-                    {imageScanNotice}
+                    {fileScanNotice}
                   </div>
                 )}
               </section>
@@ -829,7 +978,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                 className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-4 sm:p-6 space-y-3"
               >
                 <label htmlFor="qr-manual-input" className="block text-base font-bold text-black">
-                  番号を直接入力して照合
+                  番号・管理コードを直接入力して照合
                 </label>
                 <div className="flex flex-col sm:flex-row gap-2.5">
                   <div className="relative flex-1">
@@ -842,7 +991,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                       type="text"
                       value={codeInput}
                       onChange={(e) => setCodeInput(e.target.value)}
-                      placeholder="領収書番号（KF-...）または受付番号"
+                      placeholder="領収書番号（KF-...）・受付番号・管理番号・スラッグ"
                       className="glass-input w-full h-11 sm:h-12 pl-10 pr-3.5 rounded-md text-sm font-notosans text-black placeholder:text-gray-500"
                     />
                   </div>
@@ -867,14 +1016,14 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                   <div className="divide-y divide-gray-200 border border-gray-200 rounded-md overflow-hidden">
                     {history.map((item) => (
                       <button
-                        key={item.response.id}
+                        key={getHistoryItemKey(item)}
                         type="button"
                         onClick={() => handleOpenHistoryItem(item)}
                         className="w-full px-4 py-3 text-left bg-white hover:bg-slate-50 transition-colors cursor-pointer"
                       >
                         <div className="flex items-center justify-between gap-3">
                           <span className="text-sm font-bold text-black truncate">
-                            {item.survey.title}
+                            {getHistoryItemTitle(item)}
                           </span>
                           <span className="text-xs font-bold text-[#005aa0] shrink-0">
                             {formatMatchedByLabel(item.matchedBy)}
@@ -883,7 +1032,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                         <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-black font-notosans">
                           <span className="truncate">{item.matchedCode}</span>
                           <span className="shrink-0 tabular-nums">
-                            {formatJaDateTime(item.response.submittedAt)}
+                            {getHistoryItemTimestamp(item)}
                           </span>
                         </div>
                       </button>
@@ -936,7 +1085,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
               <div className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-10 sm:p-14 text-center space-y-4">
                 <Loader2 className="w-9 h-9 text-[#005aa0] animate-spin mx-auto" aria-hidden="true" />
                 <div className="space-y-1">
-                  <p className="text-lg font-bold text-black">回答データを照合しています</p>
+                  <p className="text-lg font-bold text-black">データを照合しています</p>
                   <p className="text-sm font-notosans text-black break-all">{codeInput}</p>
                 </div>
               </div>
@@ -981,9 +1130,9 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
               </div>
             )}
 
-            {!verifying && !verifyError && result && (
+            {!verifying && !verifyError && result && result.targetType === 'response' && (
               <div className="space-y-0 sm:space-y-6">
-                {/* Main Verification Summary Card */}
+                {/* Main Response Verification Summary Card */}
                 <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm overflow-hidden">
                   <div className="px-4 sm:px-7 py-3.5 bg-emerald-50 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -1165,7 +1314,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                   </section>
                 )}
 
-                {/* Submitted Answers Section (Clean full-width structured rows) */}
+                {/* Submitted Answers Section */}
                 <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-4 sm:p-7 space-y-4">
                   <div className="pb-4 border-b border-gray-200 flex items-center justify-between gap-2">
                     <h2 className="text-lg font-bold text-black">ご回答内容</h2>
@@ -1244,6 +1393,253 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                     </dl>
                   )}
                 </section>
+              </div>
+            )}
+
+            {!verifying && !verifyError && result && result.targetType === 'report' && (
+              <div className="space-y-0 sm:space-y-6">
+                {/* Report Verification Summary Header */}
+                <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm overflow-hidden">
+                  <div className="px-4 sm:px-7 py-3.5 bg-emerald-50 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <CheckCircle2
+                        className="w-5 h-5 text-emerald-700 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="text-base sm:text-lg font-bold text-emerald-900">
+                        照合完了（正規集計レポート）
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-sm text-black">
+                      <span className="font-bold text-emerald-900">
+                        {formatMatchedByLabel(result.matchedBy)}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-notosans font-bold break-all">{result.matchedCode}</span>
+                    </div>
+                  </div>
+
+                  <div className="p-4 sm:p-7 space-y-5">
+                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                      <div className="min-w-0 space-y-2">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-bold text-[#005aa0]">
+                          <span>
+                            {result.analytics.survey.formMode === 'payment_only'
+                              ? '決済専用フォーム'
+                              : 'アンケートフォーム'}
+                          </span>
+                          <span aria-hidden="true" className="text-black">·</span>
+                          <span className="text-black font-notosans">
+                            /s/{result.analytics.survey.publishedSlug || result.analytics.survey.slug}
+                          </span>
+                        </div>
+                        <h1 className="text-xl sm:text-2xl font-bold text-black break-words [overflow-wrap:anywhere] [text-wrap:balance]">
+                          {result.analytics.survey.title}
+                        </h1>
+                        <div className="text-sm text-black font-notosans break-all">
+                          管理番号: {result.analytics.survey.id}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                        {reportBlobUrl ? (
+                          <a
+                            href={reportBlobUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] whitespace-nowrap"
+                          >
+                            <FileDown className="w-4 h-4" aria-hidden="true" />
+                            <span>最新の集計PDF</span>
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadReportPdf()}
+                            disabled={generatingPdfKey === `report:${result.analytics.survey.id}`}
+                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                          >
+                            {generatingPdfKey === `report:${result.analytics.survey.id}` ? (
+                              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <FileDown className="w-4 h-4" aria-hidden="true" />
+                            )}
+                            <span>最新の集計PDF</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onNavigate(`/admin/surveys/${result.analytics.survey.id}/results`)
+                          }
+                          className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] rounded-md hover:bg-[#e1effd] cursor-pointer whitespace-nowrap"
+                        >
+                          <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                          <span>集計・分析ページを開く</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {pdfError && (
+                      <div
+                        role="alert"
+                        className="p-3.5 rounded-md border border-red-300 bg-red-50 text-sm font-semibold text-red-800"
+                      >
+                        {pdfError}
+                      </div>
+                    )}
+
+                    {/* KPI Summary Strip */}
+                    <dl className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-4 border-t border-gray-200">
+                      <div>
+                        <dt className="text-xs font-bold text-black">最新の総受付数</dt>
+                        <dd className="mt-1 text-2xl font-bold text-black tabular-nums">
+                          {result.analytics.totalResponses} 件
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-bold text-black">設問数</dt>
+                        <dd className="mt-1 text-2xl font-bold text-black tabular-nums">
+                          {result.analytics.survey.questions.length} 問
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-bold text-black">最終回答日時</dt>
+                        <dd className="mt-1 text-base font-bold text-black tabular-nums">
+                          {result.analytics.lastSubmittedAt
+                            ? formatJaDateTime(result.analytics.lastSubmittedAt)
+                            : '—'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-bold text-black">決済完了</dt>
+                        <dd className="mt-1 text-base font-bold text-black tabular-nums">
+                          {result.analytics.paymentStats && result.analytics.paymentStats.paidCount > 0
+                            ? `${result.analytics.paymentStats.paidCount} 件（${
+                                Object.entries(result.analytics.paymentStats.totalPaidByCurrency)
+                                  .filter(([, v]) => typeof v === 'number' && v > 0)
+                                  .map(([cur, v]) =>
+                                    formatCurrencyAmount(v as number, cur === 'usd' ? 'usd' : 'jpy')
+                                  )
+                                  .join(' / ') || '¥0'
+                              }）`
+                            : '0 件'}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                </section>
+
+                {/* Question Summary */}
+                <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-4 sm:p-7 space-y-5">
+                  <div className="pb-4 border-b border-gray-200 flex items-center gap-2.5">
+                    <BarChart2 className="w-5 h-5 text-[#005aa0] shrink-0" aria-hidden="true" />
+                    <h2 className="text-lg font-bold text-black">設問別集計サマリー（最新データ）</h2>
+                  </div>
+
+                  {result.analytics.questions.length === 0 ? (
+                    <p className="text-base text-black">設問はありません。</p>
+                  ) : (
+                    <div className="divide-y divide-gray-200">
+                      {result.analytics.questions.map((qa, qIdx) => (
+                        <div key={qa.questionId} className="py-4 sm:py-5 first:pt-1 last:pb-1 space-y-3">
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <h3 className="text-base font-bold text-black">
+                              <span className="tabular-nums mr-1.5">{qIdx + 1}.</span>
+                              <span>{qa.label}</span>
+                            </h3>
+                            <span className="text-xs font-bold text-black tabular-nums">
+                              回答 {qa.answeredCount} 件
+                            </span>
+                          </div>
+
+                          {qa.choiceCounts && qa.choiceCounts.length > 0 && (
+                            <div className="space-y-2">
+                              {qa.choiceCounts.map((c) => (
+                                <div key={c.label} className="space-y-1">
+                                  <div className="flex items-center justify-between gap-2 text-sm text-black">
+                                    <span className="font-semibold truncate">{c.label}</span>
+                                    <span className="font-bold tabular-nums shrink-0">
+                                      {c.count} 件 ({c.percentage.toFixed(1)}%)
+                                    </span>
+                                  </div>
+                                  <div className="h-2.5 w-full bg-slate-100 rounded-sm overflow-hidden">
+                                    <div
+                                      className="h-full bg-[#005aa0] rounded-sm"
+                                      style={{ width: `${Math.min(100, Math.max(0, c.percentage))}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {qa.ratingDistribution && qa.ratingDistribution.length > 0 && (
+                            <div className="text-sm font-semibold text-black tabular-nums">
+                              平均値:{' '}
+                              {qa.ratingAverage !== null && qa.ratingAverage !== undefined
+                                ? qa.ratingAverage.toFixed(2)
+                                : '—'}
+                              {'  '}·{'  '}
+                              中央値:{' '}
+                              {qa.ratingMedian !== null && qa.ratingMedian !== undefined
+                                ? qa.ratingMedian.toFixed(2)
+                                : '—'}
+                            </div>
+                          )}
+
+                          {qa.textAnswers && qa.textAnswers.length > 0 && (
+                            <ul className="space-y-1 text-sm text-black">
+                              {qa.textAnswers.slice(0, 5).map((s) => (
+                                <li key={s.responseId} className="break-words [overflow-wrap:anywhere]">
+                                  ・{s.value}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                {/* Individual Responses Quick Lookup */}
+                {result.analytics.responses.length > 0 && (
+                  <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-4 sm:p-7 space-y-4">
+                    <div className="pb-3 border-b border-gray-200 flex items-center justify-between gap-2">
+                      <h2 className="text-lg font-bold text-black">登録済み回答一覧</h2>
+                      <span className="text-xs font-bold text-black tabular-nums">
+                        最新 {Math.min(20, result.analytics.responses.length)} 件を表示
+                      </span>
+                    </div>
+                    <div className="divide-y divide-gray-200">
+                      {result.analytics.responses.slice(0, 20).map((resp) => (
+                        <button
+                          key={resp.id}
+                          type="button"
+                          onClick={() => void handleVerifyCode(resp.id)}
+                          className="w-full py-3.5 text-left flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50 px-2 rounded transition-colors cursor-pointer"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="text-sm font-notosans font-bold text-black break-all">
+                              {resp.id}
+                            </div>
+                            <div className="text-xs text-black tabular-nums">
+                              受付日時: {formatJaDateTime(resp.submittedAt)}
+                              {resp.payment
+                                ? ` · ${formatCurrencyAmount(resp.payment.amount, resp.payment.currency)} (${resp.payment.receiptNumber})`
+                                : ''}
+                            </div>
+                          </div>
+                          <span className="text-xs font-bold text-[#005aa0] shrink-0">
+                            詳細を照合表示 →
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
               </div>
             )}
           </motion.div>

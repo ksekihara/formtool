@@ -520,11 +520,25 @@ export interface StripeSettingsUpdatePayload {
   issuer: ReceiptIssuerInfo;
 }
 
-export type QrVerificationMatchedBy = 'receipt_number' | 'response_id' | 'payment_intent_id';
+export type QrVerificationMatchedBy =
+  | 'receipt_number'
+  | 'response_id'
+  | 'payment_intent_id'
+  | 'survey_id'
+  | 'survey_slug';
 
-export interface QrVerificationResult {
-  matchedBy: QrVerificationMatchedBy;
-  matchedCode: string;
-  survey: Survey;
-  response: SurveyResponseRecord;
-}
+export type QrVerificationResult =
+  | {
+      targetType: 'response';
+      matchedBy: 'receipt_number' | 'response_id' | 'payment_intent_id';
+      matchedCode: string;
+      survey: Survey;
+      response: SurveyResponseRecord;
+    }
+  | {
+      targetType: 'report';
+      matchedBy: 'survey_id' | 'survey_slug';
+      matchedCode: string;
+      analytics: SurveyAnalyticsPayload;
+    };
+

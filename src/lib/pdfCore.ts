@@ -415,6 +415,9 @@ export async function buildReceiptPdfBytes(
   fontBuffers: PdfFontBuffers
 ): Promise<Uint8Array> {
   const { doc, fonts } = await createMonochromePdfDoc(fontBuffers);
+  doc.setTitle(`領収書 — ${input.receiptNumber}`);
+  doc.setSubject(input.receiptNumber);
+  doc.setKeywords([`kikuform-qr:${input.receiptNumber}`, 'kikuform-type:receipt']);
   const composer = new MonochromeVectorComposer(
     doc,
     fonts,

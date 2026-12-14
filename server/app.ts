@@ -4327,31 +4327,21 @@ export function createApiApp(): express.Express {
     res.json({ deleted: true });
   });
 
-  app.get('/api/admin/surveys/:id/responses', requireAdmin, async (req, res) => {
-    const db = await getDb();
-    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
-    const surveyId = String(req.params.id ?? '');
-    const access = await canUserAccessSurvey(db, caller, surveyId);
-    if (!access.allowed || !access.permissions.canViewResults) {
-      res.status(403).json({ error: 'このアンケートの集計結果を見る権限がありません。' });
-      return;
-    }
-
-    const [surveyRow, rows, paymentRows, stripeCfg] = await Promise.all([
-      db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [surveyId]),
+  async function buildSurveyAnalyticsPayload(
+    db: DbAdapter,
+    surveyRow: SurveyRow,
+    access: Awaited<ReturnType<typeof canUserAccessSurvey>>
+  ) {
+    const [rows, paymentRows, stripeCfg] = await Promise.all([
       db.queryAll<ResponseRow>(
         'SELECT * FROM responses WHERE survey_id = ? ORDER BY submitted_at DESC',
-        [surveyId]
+        [surveyRow.id]
       ),
       db.queryAll<SurveyPaymentRow>('SELECT * FROM survey_payments WHERE survey_id = ?', [
-        surveyId,
+        surveyRow.id,
       ]),
       loadStripeConfig(db),
     ]);
-    if (!surveyRow) {
-      res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
-      return;
-    }
     const paymentByResponseId = new Map<string, ReturnType<typeof mapPaymentRow>>();
     let paidCount = 0;
     const totalPaidByCurrency: Partial<Record<'jpy' | 'usd', number>> = {};
@@ -4376,7 +4366,7 @@ export function createApiApp(): express.Express {
     }));
     const questions = buildSurveyAnalytics(survey, responses);
     const dailyTrend = buildDailyTrend(responses);
-    res.json({
+    return {
       survey,
       totalResponses: responses.length,
       lastSubmittedAt: responses[0]?.submittedAt ?? null,
@@ -4387,7 +4377,27 @@ export function createApiApp(): express.Express {
         paidCount,
         totalPaidByCurrency,
       },
-    });
+    };
+  }
+
+  app.get('/api/admin/surveys/:id/responses', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed || !access.permissions.canViewResults) {
+      res.status(403).json({ error: 'このアンケートの集計結果を見る権限がありません。' });
+      return;
+    }
+
+    const surveyRow = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [surveyId]);
+    if (!surveyRow) {
+      res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
+      return;
+    }
+
+    const payload = await buildSurveyAnalyticsPayload(db, surveyRow, access);
+    res.json(payload);
   });
 
   app.post('/api/admin/surveys/:id/payments/:paymentId/send-receipt', requireAdmin, async (req, res) => {
@@ -4467,16 +4477,28 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    let normalizedCode = rawInput.replace(/^No\.\s*/i, '').trim();
+    let normalizedCode = rawInput
+      .replace(/^kikuform-qr:/i, '')
+      .replace(/^No\.\s*/i, '')
+      .trim();
     if (/^(https?:\/\/|\/)/i.test(normalizedCode)) {
       try {
         const parsedUrl = new URL(normalizedCode, 'https://example.invalid');
         const qpResponseId = parsedUrl.searchParams.get('response_id');
         const qpReceipt = parsedUrl.searchParams.get('receipt_number');
+        const qpSurveyId = parsedUrl.searchParams.get('survey_id');
+        const publicSlugMatch = parsedUrl.pathname.match(/^\/s\/([^/]+)$/i);
+        const resultsMatch = parsedUrl.pathname.match(/^\/admin\/surveys\/([^/]+)\/results$/i);
         if (qpReceipt && qpReceipt.trim()) {
           normalizedCode = qpReceipt.trim();
         } else if (qpResponseId && qpResponseId.trim()) {
           normalizedCode = qpResponseId.trim();
+        } else if (qpSurveyId && qpSurveyId.trim()) {
+          normalizedCode = qpSurveyId.trim();
+        } else if (resultsMatch && resultsMatch[1]) {
+          normalizedCode = decodeURIComponent(resultsMatch[1]).trim();
+        } else if (publicSlugMatch && publicSlugMatch[1]) {
+          normalizedCode = decodeURIComponent(publicSlugMatch[1]).trim();
         }
       } catch {
         // Ignore malformed URL and fall back to raw trimmed string
@@ -4550,47 +4572,104 @@ export function createApiApp(): express.Express {
       }
     }
 
-    if (!matchedBy || !responseRow) {
-      res.status(404).json({
-        error: '一致する回答データまたは領収書が見つかりませんでした。番号やQRコードをご確認ください。',
+    if (matchedBy && responseRow) {
+      const [surveyRow, stripeCfg] = await Promise.all([
+        db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [responseRow.survey_id]),
+        loadStripeConfig(db),
+      ]);
+      if (!surveyRow) {
+        res.status(404).json({ error: '対象のフォームデータが見つかりませんでした。' });
+        return;
+      }
+
+      const access = await canUserAccessSurvey(db, caller, surveyRow.id);
+      if (!access.allowed || !access.permissions.canViewResults) {
+        res.status(403).json({ error: 'この回答データを閲覧・照合する権限がありません。' });
+        return;
+      }
+
+      if (!paymentRow) {
+        paymentRow = await db.queryOne<SurveyPaymentRow>(
+          'SELECT * FROM survey_payments WHERE response_id = ? ORDER BY created_at DESC LIMIT 1',
+          [responseRow.id]
+        );
+      }
+
+      res.json({
+        targetType: 'response',
+        matchedBy,
+        matchedCode,
+        survey: {
+          ...mapSurveyRow(surveyRow),
+          myCollaboratorRole: access.collaboratorRole,
+          myPermissions: access.permissions,
+        },
+        response: {
+          ...mapResponseRow(responseRow),
+          payment: paymentRow ? mapPaymentRow(paymentRow, stripeCfg.issuer) : null,
+        },
       });
       return;
     }
 
-    const [surveyRow, stripeCfg] = await Promise.all([
-      db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [responseRow.survey_id]),
-      loadStripeConfig(db),
-    ]);
-    if (!surveyRow) {
-      res.status(404).json({ error: '対象のフォームデータが見つかりませんでした。' });
-      return;
-    }
-
-    const access = await canUserAccessSurvey(db, caller, surveyRow.id);
-    if (!access.allowed || !access.permissions.canViewResults) {
-      res.status(403).json({ error: 'この回答データを閲覧・照合する権限がありません。' });
-      return;
-    }
-
-    if (!paymentRow) {
-      paymentRow = await db.queryOne<SurveyPaymentRow>(
-        'SELECT * FROM survey_payments WHERE response_id = ? ORDER BY created_at DESC LIMIT 1',
-        [responseRow.id]
+    // Fallback: check survey ID / prefix / slug (for Analytics Report PDFs)
+    let reportMatchedBy: 'survey_id' | 'survey_slug' | null = null;
+    let reportSurveyRow = await db.queryOne<SurveyRow>(
+      'SELECT * FROM surveys WHERE id = ?',
+      [normalizedCode]
+    );
+    if (reportSurveyRow) {
+      reportMatchedBy = 'survey_id';
+      matchedCode = reportSurveyRow.id;
+    } else if (/^[a-f0-9-]{8,35}$/i.test(normalizedCode)) {
+      const prefixSurveys = await db.queryAll<SurveyRow>(
+        'SELECT * FROM surveys WHERE LOWER(id) LIKE ? LIMIT 2',
+        [`${normalizedCode.toLowerCase()}%`]
       );
+      if (prefixSurveys.length > 1) {
+        res.status(400).json({
+          error: '複数のフォーム管理番号に一致しました。完全な管理番号またはQRコードを読み取ってください。',
+        });
+        return;
+      }
+      if (prefixSurveys.length === 1) {
+        reportSurveyRow = prefixSurveys[0];
+        reportMatchedBy = 'survey_id';
+        matchedCode = prefixSurveys[0].id;
+      }
     }
 
+    if (!reportSurveyRow) {
+      const slugSurvey = await db.queryOne<SurveyRow>(
+        'SELECT * FROM surveys WHERE LOWER(slug) = LOWER(?) LIMIT 1',
+        [normalizedCode]
+      );
+      if (slugSurvey) {
+        reportSurveyRow = slugSurvey;
+        reportMatchedBy = 'survey_slug';
+        matchedCode = slugSurvey.slug;
+      }
+    }
+
+    if (!reportSurveyRow || !reportMatchedBy) {
+      res.status(404).json({
+        error: '一致する領収書・控え・集計レポートが見つかりませんでした。番号やQRコードをご確認ください。',
+      });
+      return;
+    }
+
+    const reportAccess = await canUserAccessSurvey(db, caller, reportSurveyRow.id);
+    if (!reportAccess.allowed || !reportAccess.permissions.canViewResults) {
+      res.status(403).json({ error: 'この集計レポートを閲覧・照合する権限がありません。' });
+      return;
+    }
+
+    const analytics = await buildSurveyAnalyticsPayload(db, reportSurveyRow, reportAccess);
     res.json({
-      matchedBy,
+      targetType: 'report',
+      matchedBy: reportMatchedBy,
       matchedCode,
-      survey: {
-        ...mapSurveyRow(surveyRow),
-        myCollaboratorRole: access.collaboratorRole,
-        myPermissions: access.permissions,
-      },
-      response: {
-        ...mapResponseRow(responseRow),
-        payment: paymentRow ? mapPaymentRow(paymentRow, stripeCfg.issuer) : null,
-      },
+      analytics,
     });
   });
 
