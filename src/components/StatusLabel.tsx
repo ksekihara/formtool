@@ -38,7 +38,7 @@ export function StatusLabel({ status, closesAt }: StatusLabelProps) {
   }
 
   return (
-    <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-slate-700 whitespace-nowrap">
+    <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-black whitespace-nowrap">
       <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
       <span>受付終了</span>
     </span>

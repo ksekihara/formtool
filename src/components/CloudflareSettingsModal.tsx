@@ -153,24 +153,19 @@ export function CloudflareSettingsPanel({
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="w-10 h-10 rounded-xl bg-orange-50 border border-orange-200 flex items-center justify-center text-orange-600 shrink-0">
+          <span className="w-10 h-10 rounded-md bg-orange-50 border border-orange-200 flex items-center justify-center text-orange-600 shrink-0">
             <ShieldCheck className="w-5 h-5" aria-hidden="true" />
           </span>
-          <div className="min-w-0">
-            <h2 id="cf-modal-title" className="text-lg font-bold text-slate-900">
-              Cloudflare API・Tunnel 連携
-            </h2>
-            <p className="text-[13px] text-slate-700">
-              ボット対策の Turnstile 検証と Cloudflare Tunnel の公開URL・Webhook連携設定を管理します
-            </p>
-          </div>
+          <h2 id="cf-modal-title" className="text-lg font-bold text-black">
+            Cloudflare API・Tunnel 連携
+          </h2>
         </div>
         {onClose && (
           <button
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-md text-black hover:bg-slate-100 cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -178,8 +173,8 @@ export function CloudflareSettingsPanel({
       </div>
 
             {loading ? (
-              <div className="py-12 flex items-center justify-center gap-2 text-sm font-semibold text-slate-700">
-                <Loader2 className="w-5 h-5 animate-spin text-blue-700" aria-hidden="true" />
+              <div className="py-12 flex items-center justify-center gap-2 text-sm font-semibold text-black">
+                <Loader2 className="w-5 h-5 animate-spin text-[#005aa0]" aria-hidden="true" />
                 <span>読み込み中...</span>
               </div>
             ) : (
@@ -187,7 +182,7 @@ export function CloudflareSettingsPanel({
                 {turnstileSecretUnreadable && (
                   <div
                     role="alert"
-                    className="p-3.5 rounded-xl border border-amber-300 bg-amber-50 text-sm font-semibold text-amber-950 flex items-start gap-2.5"
+                    className="p-3.5 rounded-md border border-amber-300 bg-amber-50 text-sm font-semibold text-amber-950 flex items-start gap-2.5"
                   >
                     <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                     <span>保存済み Turnstile Secret Key を復号できませんでした。再度入力して保存してください。</span>
@@ -195,35 +190,30 @@ export function CloudflareSettingsPanel({
                 )}
 
                 {/* Section 1: Cloudflare Turnstile */}
-                <section className="glass-subcard rounded-2xl p-4 sm:p-5 space-y-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-[15px] font-bold text-slate-900 flex items-center gap-2">
-                        <ShieldCheck className="w-4 h-4 text-orange-600" aria-hidden="true" />
-                        <span>Cloudflare Turnstile（ボット対策）</span>
-                      </h3>
-                      <p className="text-xs text-slate-600 mt-0.5">
-                        回答送信前に人間確認を行い、自動送信スパムをサーバー側で遮断します
-                      </p>
-                    </div>
+                <section className="glass-subcard rounded-md p-4 sm:p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-[15px] font-bold text-black flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-orange-600" aria-hidden="true" />
+                      <span>Cloudflare Turnstile（ボット対策）</span>
+                    </h3>
                     <input
                       type="checkbox"
                       checked={turnstileEnabled}
                       onChange={(e) => setTurnstileEnabled(e.target.checked)}
                       aria-label="Cloudflare Turnstile を有効にする"
-                      className="w-5 h-5 accent-blue-600 rounded cursor-pointer shrink-0 mt-0.5"
+                      className="w-5 h-5 accent-blue-600 rounded cursor-pointer shrink-0"
                     />
                   </div>
 
                   {turnstileEnvConfigured && (
-                    <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-medium text-blue-900">
+                    <div className="p-2.5 rounded-md bg-blue-50 border border-blue-200 text-xs font-medium text-blue-900">
                       環境変数（TURNSTILE_SITE_KEY / TURNSTILE_SECRET_KEY）が検出されています。上書きしない場合はそのまま有効化できます。
                     </div>
                   )}
 
                   <div className="space-y-3">
                     <div>
-                      <label htmlFor="cf-ts-site" className="block text-xs font-bold text-slate-800 mb-1">
+                      <label htmlFor="cf-ts-site" className="block text-xs font-bold text-black mb-1">
                         サイトキー（Site Key）
                       </label>
                       <input
@@ -232,13 +222,13 @@ export function CloudflareSettingsPanel({
                         value={turnstileSiteKey}
                         onChange={(e) => setTurnstileSiteKey(e.target.value)}
                         placeholder="例: 0x4AAAAAAA..."
-                        className="glass-input w-full h-11 px-3.5 rounded-xl text-sm text-slate-900 font-notosans"
+                        className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500 font-notosans"
                       />
                     </div>
 
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-1">
-                        <label htmlFor="cf-ts-secret" className="text-xs font-bold text-slate-800">
+                        <label htmlFor="cf-ts-secret" className="text-xs font-bold text-black">
                           シークレットキー（Secret Key）
                         </label>
                         {hasTurnstileSecretKey && !clearTurnstileSecretKey && (
@@ -256,7 +246,7 @@ export function CloudflareSettingsPanel({
                       </div>
                       <div className="relative">
                         <KeyRound
-                          className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                          className="w-4 h-4 text-black absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                           aria-hidden="true"
                         />
                         <input
@@ -274,13 +264,13 @@ export function CloudflareSettingsPanel({
                                 ? '••••••••（変更する場合のみ入力）'
                                 : '例: 0x4AAAAAAA...'
                           }
-                          className="glass-input w-full h-11 pl-10 pr-12 rounded-xl text-sm text-slate-900 font-notosans"
+                          className="glass-input w-full h-11 pl-10 pr-12 rounded-md text-sm text-black placeholder:text-gray-500 font-notosans"
                         />
                         <button
                           type="button"
                           onClick={() => setShowSecretKey((v) => !v)}
                           aria-label={showSecretKey ? 'シークレットキーを隠す' : 'シークレットキーを表示'}
-                          className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-600 hover:text-slate-900 cursor-pointer"
+                          className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center text-black cursor-pointer"
                         >
                           {showSecretKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
@@ -290,35 +280,30 @@ export function CloudflareSettingsPanel({
                 </section>
 
                 {/* Section 2: Cloudflare Tunnel */}
-                <section className="glass-subcard rounded-2xl p-4 sm:p-5 space-y-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-[15px] font-bold text-slate-900 flex items-center gap-2">
-                        <Globe className="w-4 h-4 text-blue-700" aria-hidden="true" />
-                        <span>Cloudflare Tunnel（外部公開URL / Webhook連携）</span>
-                      </h3>
-                      <p className="text-xs text-slate-600 mt-0.5">
-                        有効化するとメール内のリンクや Stripe 決済完了リダイレクト先に Tunnel の公開URLが使用されます
-                      </p>
-                    </div>
+                <section className="glass-subcard rounded-md p-4 sm:p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-[15px] font-bold text-black flex items-center gap-2">
+                      <Globe className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
+                      <span>Cloudflare Tunnel（外部公開URL / Webhook連携）</span>
+                    </h3>
                     <input
                       type="checkbox"
                       checked={tunnelEnabled}
                       onChange={(e) => setTunnelEnabled(e.target.checked)}
                       aria-label="Cloudflare Tunnel 公開URLを使用する"
-                      className="w-5 h-5 accent-blue-600 rounded cursor-pointer shrink-0 mt-0.5"
+                      className="w-5 h-5 accent-blue-600 rounded cursor-pointer shrink-0"
                     />
                   </div>
 
                   {tunnelEnvConfigured && (
-                    <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-medium text-blue-900">
+                    <div className="p-2.5 rounded-md bg-blue-50 border border-blue-200 text-xs font-medium text-blue-900">
                       環境変数 CLOUDFLARE_TUNNEL_PUBLIC_URL が設定されています。
                     </div>
                   )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="sm:col-span-3">
-                      <label htmlFor="cf-tunnel-url" className="block text-xs font-bold text-slate-800 mb-1">
+                      <label htmlFor="cf-tunnel-url" className="block text-xs font-bold text-black mb-1">
                         Tunnel 公開URL（HTTPS）
                       </label>
                       <input
@@ -327,11 +312,11 @@ export function CloudflareSettingsPanel({
                         value={tunnelPublicUrl}
                         onChange={(e) => setTunnelPublicUrl(e.target.value)}
                         placeholder="https://survey.yourdomain.com"
-                        className="glass-input w-full h-11 px-3.5 rounded-xl text-sm text-slate-900 font-notosans"
+                        className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500 font-notosans"
                       />
                     </div>
                     <div className="sm:col-span-2">
-                      <label htmlFor="cf-tunnel-name" className="block text-xs font-bold text-slate-800 mb-1">
+                      <label htmlFor="cf-tunnel-name" className="block text-xs font-bold text-black mb-1">
                         Tunnel 名（構成メモ）
                       </label>
                       <input
@@ -340,11 +325,11 @@ export function CloudflareSettingsPanel({
                         value={tunnelName}
                         onChange={(e) => setTunnelName(e.target.value)}
                         placeholder="kikuform-tunnel"
-                        className="glass-input w-full h-11 px-3.5 rounded-xl text-sm text-slate-900 font-notosans"
+                        className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500 font-notosans"
                       />
                     </div>
                     <div>
-                      <label htmlFor="cf-tunnel-port" className="block text-xs font-bold text-slate-800 mb-1">
+                      <label htmlFor="cf-tunnel-port" className="block text-xs font-bold text-black mb-1">
                         ローカルポート
                       </label>
                       <input
@@ -354,13 +339,13 @@ export function CloudflareSettingsPanel({
                         max={65535}
                         value={localPort}
                         onChange={(e) => setLocalPort(e.target.value)}
-                        className="glass-input w-full h-11 px-3.5 rounded-xl text-sm text-slate-900 font-notosans tabular-nums"
+                        className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black font-notosans tabular-nums"
                       />
                     </div>
                   </div>
 
                   <div className="space-y-2.5 pt-1">
-                    <div className="p-3 rounded-xl bg-slate-900 text-slate-100 space-y-2">
+                    <div className="p-3 rounded-md bg-slate-900 text-slate-100 space-y-2">
                       <div className="flex items-center justify-between gap-2 text-xs text-slate-300">
                         <span className="inline-flex items-center gap-1.5 font-semibold">
                           <Terminal className="w-3.5 h-3.5 text-orange-400" />
@@ -389,7 +374,7 @@ export function CloudflareSettingsPanel({
                       </pre>
                     </div>
 
-                    <div className="p-3 rounded-xl bg-slate-900 text-slate-100 space-y-2">
+                    <div className="p-3 rounded-md bg-slate-900 text-slate-100 space-y-2">
                       <div className="flex items-center justify-between gap-2 text-xs text-slate-300">
                         <span className="font-semibold">名前付き Tunnel config.yml 例</span>
                         <button
@@ -415,17 +400,17 @@ export function CloudflareSettingsPanel({
                       </pre>
                     </div>
 
-                    <div className="p-3 rounded-xl bg-white border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="p-3 rounded-md bg-white border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-700">Stripe Webhook エンドポイント URL</div>
-                        <div className="text-xs font-notosans text-slate-900 break-all mt-0.5">
+                        <div className="text-xs font-bold text-black">Stripe Webhook エンドポイント URL</div>
+                        <div className="text-xs font-notosans text-black break-all mt-0.5">
                           {webhookUrl}
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => handleCopyText('webhook', webhookUrl)}
-                        className="min-h-[38px] px-3 text-xs font-semibold text-slate-800 glass-subcard rounded-lg hover:bg-slate-100 inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                        className="min-h-[38px] px-3 text-xs font-semibold text-black glass-subcard rounded-md hover:bg-slate-100 inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                       >
                         {copiedSnippet === 'webhook' ? (
                           <Check className="w-3.5 h-3.5 text-emerald-700" />
@@ -441,7 +426,7 @@ export function CloudflareSettingsPanel({
                 {error && (
                   <div
                     role="alert"
-                    className="p-3.5 rounded-xl border border-red-300 bg-red-50 text-sm font-semibold text-red-800 flex items-start gap-2"
+                    className="p-3.5 rounded-md border border-red-300 bg-red-50 text-sm font-semibold text-red-800 flex items-start gap-2"
                   >
                     <AlertCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
                     <span>{error}</span>
@@ -451,7 +436,7 @@ export function CloudflareSettingsPanel({
                 {notice && (
                   <div
                     role="status"
-                    className="p-3.5 rounded-xl border border-emerald-300 bg-emerald-50 text-sm font-semibold text-emerald-900 flex items-start gap-2"
+                    className="p-3.5 rounded-md border border-emerald-300 bg-emerald-50 text-sm font-semibold text-emerald-900 flex items-start gap-2"
                   >
                     <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
                     <span>{notice}</span>
@@ -463,7 +448,7 @@ export function CloudflareSettingsPanel({
                     <button
                       type="button"
                       onClick={onClose}
-                      className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
+                      className="min-h-[44px] px-4 text-sm font-semibold text-black glass-subcard rounded-md hover:bg-white cursor-pointer"
                     >
                       閉じる
                     </button>
@@ -472,7 +457,7 @@ export function CloudflareSettingsPanel({
                     type="submit"
                     whileTap={{ scale: 0.97 }}
                     disabled={saving}
-                    className="min-h-[44px] px-6 text-sm font-bold text-white bg-[#005aa0] rounded-lg hover:bg-[#004a80] disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                    className="min-h-[44px] px-6 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
                   >
                     {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                     <span>{saving ? '保存中...' : '設定を暗号化して保存'}</span>
@@ -517,7 +502,7 @@ export function CloudflareSettingsModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 28, scale: 0.98 }}
             transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-            className="bg-white border border-gray-200 shadow-xl rounded-t-2xl sm:rounded-xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
+            className="bg-white border border-gray-200 shadow-xl rounded-t-lg sm:rounded-lg max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
           >
             <CloudflareSettingsPanel
               active={open}

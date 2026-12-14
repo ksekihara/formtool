@@ -173,16 +173,13 @@ export function StripeSettingsPanel({
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-700 shrink-0">
+          <span className="w-10 h-10 rounded-md bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-700 shrink-0">
             <CreditCard className="w-5 h-5" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h2 id="stripe-modal-title" className="text-lg font-bold text-slate-900">
+            <h2 id="stripe-modal-title" className="text-lg font-bold text-black">
               カード決済・領収書設定（Stripe API）
             </h2>
-            <p className="text-[13px] text-slate-700">
-              ドメイン内で完結するカード決済（PaymentElement）と決済完了後のPDF領収書自動メール送付・発行元情報を設定します
-            </p>
           </div>
         </div>
         {onClose && (
@@ -190,7 +187,7 @@ export function StripeSettingsPanel({
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-md text-black hover:bg-slate-100 cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -198,7 +195,7 @@ export function StripeSettingsPanel({
       </div>
 
             {loading ? (
-              <div className="py-12 flex items-center justify-center gap-2 text-sm font-semibold text-slate-700">
+              <div className="py-12 flex items-center justify-center gap-2 text-sm font-semibold text-black">
                 <Loader2 className="w-5 h-5 animate-spin text-blue-700" aria-hidden="true" />
                 <span>読み込み中...</span>
               </div>
@@ -207,21 +204,16 @@ export function StripeSettingsPanel({
                 {(secretKeyUnreadable || webhookSecretUnreadable) && (
                   <div
                     role="alert"
-                    className="p-3.5 rounded-xl border border-amber-300 bg-amber-50 text-sm font-semibold text-amber-950 flex items-start gap-2.5"
+                    className="p-3.5 rounded-md border border-amber-300 bg-amber-50 text-sm font-semibold text-amber-950 flex items-start gap-2.5"
                   >
                     <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                     <span>保存済みシークレットキーの一部を復号できませんでした。再入力して保存してください。</span>
                   </div>
                 )}
 
-                <label className="glass-subcard rounded-xl p-4 flex items-center justify-between gap-3 cursor-pointer">
-                  <div>
-                    <div className="text-[15px] font-bold text-slate-900">
-                      Stripe 決済連携を有効にする
-                    </div>
-                    <div className="text-xs text-slate-600 mt-0.5">
-                      有料フォームや決済専用ページで、外部サイトへ遷移せずドメイン内で直接カード決済を行います
-                    </div>
+                <label className="glass-subcard rounded-md p-4 flex items-center justify-between gap-3 cursor-pointer">
+                  <div className="text-[15px] font-bold text-black">
+                    Stripe 決済連携を有効にする
                   </div>
                   <input
                     type="checkbox"
@@ -232,25 +224,25 @@ export function StripeSettingsPanel({
                 </label>
 
                 {envConfigured && (
-                  <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs font-medium text-blue-900">
+                  <div className="p-3 rounded-md bg-blue-50 border border-blue-200 text-xs font-medium text-black">
                     環境変数（STRIPE_SECRET_KEY など）が検出されています。画面側で上書きしない場合はそのまま接続テスト・利用が可能です。
                   </div>
                 )}
 
                 {/* Mode & API Keys */}
-                <div className="glass-subcard rounded-2xl p-4 sm:p-5 space-y-4">
+                <div className="glass-subcard rounded-lg p-4 sm:p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-bold text-slate-900">API キー設定</span>
-                    <div className="glass-segmented inline-flex p-1 rounded-xl gap-1">
+                    <span className="text-sm font-bold text-black">API キー設定</span>
+                    <div className="glass-segmented inline-flex p-1 rounded-md gap-1">
                       {(['test', 'live'] as const).map((m) => (
                         <button
                           key={m}
                           type="button"
                           onClick={() => setMode(m)}
-                          className={`min-h-[34px] px-3 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                          className={`min-h-[34px] px-3 text-xs font-bold rounded transition-colors cursor-pointer ${
                             mode === m
-                              ? 'bg-white text-slate-900 shadow-xs'
-                              : 'text-slate-600 hover:text-slate-900'
+                              ? 'bg-white text-black shadow-xs'
+                              : 'text-black hover:bg-white/60'
                           }`}
                         >
                           {m === 'test' ? 'テスト環境' : '本番環境'}
@@ -260,8 +252,8 @@ export function StripeSettingsPanel({
                   </div>
 
                   <div>
-                    <label htmlFor="stripe-pk" className="block text-xs font-bold text-slate-800 mb-1">
-                      公開可能キー（Publishable Key / ドメイン内決済に必須）
+                    <label htmlFor="stripe-pk" className="block text-xs font-bold text-black mb-1">
+                      公開可能キー（Publishable Key）
                     </label>
                     <input
                       id="stripe-pk"
@@ -269,16 +261,13 @@ export function StripeSettingsPanel({
                       value={publishableKey}
                       onChange={(e) => setPublishableKey(e.target.value)}
                       placeholder={mode === 'live' ? 'pk_live_...' : 'pk_test_...'}
-                      className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-slate-900 font-notosans"
+                      className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500 font-notosans"
                     />
-                    <p className="mt-1 text-[11px] text-slate-600">
-                      シークレットキーと公開可能キーの両方を設定すると、画面遷移なしでカード決済フォームが組み込まれます。
-                    </p>
                   </div>
 
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-1">
-                      <label htmlFor="stripe-sk" className="text-xs font-bold text-slate-800">
+                      <label htmlFor="stripe-sk" className="text-xs font-bold text-black">
                         シークレットキー（Secret Key）
                       </label>
                       {hasSecretKey && !clearSecretKey && (
@@ -296,7 +285,7 @@ export function StripeSettingsPanel({
                     </div>
                     <div className="relative">
                       <KeyRound
-                        className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        className="w-4 h-4 text-black absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                         aria-hidden="true"
                       />
                       <input
@@ -316,13 +305,13 @@ export function StripeSettingsPanel({
                                 ? 'sk_live_...'
                                 : 'sk_test_...'
                         }
-                        className="glass-input w-full h-11 pl-10 pr-12 rounded-xl text-sm text-slate-900 font-notosans"
+                        className="glass-input w-full h-11 pl-10 pr-12 rounded-md text-sm text-black placeholder:text-gray-500 font-notosans"
                       />
                       <button
                         type="button"
                         onClick={() => setShowSecretKey((v) => !v)}
                         aria-label={showSecretKey ? '隠す' : '表示'}
-                        className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-600 hover:text-slate-900 cursor-pointer"
+                        className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center text-black cursor-pointer"
                       >
                         {showSecretKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -331,7 +320,7 @@ export function StripeSettingsPanel({
 
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-1">
-                      <label htmlFor="stripe-wh" className="text-xs font-bold text-slate-800">
+                      <label htmlFor="stripe-wh" className="text-xs font-bold text-black">
                         Webhook 署名シークレット（whsec_...）
                       </label>
                       {hasWebhookSecret && !clearWebhookSecret && (
@@ -349,7 +338,7 @@ export function StripeSettingsPanel({
                     </div>
                     <div className="relative">
                       <KeyRound
-                        className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        className="w-4 h-4 text-black absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                         aria-hidden="true"
                       />
                       <input
@@ -367,33 +356,33 @@ export function StripeSettingsPanel({
                               ? '••••••••（変更する場合のみ入力）'
                               : 'whsec_...'
                         }
-                        className="glass-input w-full h-11 pl-10 pr-12 rounded-xl text-sm text-slate-900 font-notosans"
+                        className="glass-input w-full h-11 pl-10 pr-12 rounded-md text-sm text-black placeholder:text-gray-500 font-notosans"
                       />
                       <button
                         type="button"
                         onClick={() => setShowWebhookSecret((v) => !v)}
                         aria-label={showWebhookSecret ? '隠す' : '表示'}
-                        className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-600 hover:text-slate-900 cursor-pointer"
+                        className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center text-black cursor-pointer"
                       >
                         {showWebhookSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-600 font-notosans break-all">
-                      Webhook 先 URL: {effectiveOrigin}/api/stripe/webhook
+                    <p className="mt-1.5 text-xs text-black font-notosans break-all">
+                      Webhook URL: {effectiveOrigin}/api/stripe/webhook
                     </p>
                   </div>
                 </div>
 
                 {/* Receipt Issuer Info */}
-                <div className="glass-subcard rounded-2xl p-4 sm:p-5 space-y-3.5">
+                <div className="glass-subcard rounded-lg p-4 sm:p-5 space-y-3.5">
                   <div className="flex items-center gap-2">
                     <Building2 className="w-4 h-4 text-indigo-700" aria-hidden="true" />
-                    <h3 className="text-sm font-bold text-slate-900">領収書（PDF）発行元情報</h3>
+                    <h3 className="text-sm font-bold text-black">領収書（PDF）発行元情報</h3>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="sm:col-span-2">
-                      <label htmlFor="issuer-name" className="block text-xs font-bold text-slate-800 mb-1">
+                      <label htmlFor="issuer-name" className="block text-xs font-bold text-black mb-1">
                         発行事業者名 / 屋号
                       </label>
                       <input
@@ -402,11 +391,11 @@ export function StripeSettingsPanel({
                         value={issuer.name}
                         onChange={(e) => setIssuer((p) => ({ ...p, name: e.target.value }))}
                         placeholder="例: 関原賢樹　統計システム"
-                        className="glass-input w-full h-11 px-3.5 rounded-xl text-sm text-slate-900"
+                        className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500"
                       />
                     </div>
                     <div className="sm:col-span-2">
-                      <label htmlFor="issuer-addr" className="block text-xs font-bold text-slate-800 mb-1">
+                      <label htmlFor="issuer-addr" className="block text-xs font-bold text-black mb-1">
                         所在地・住所（任意）
                       </label>
                       <input
@@ -415,11 +404,11 @@ export function StripeSettingsPanel({
                         value={issuer.address}
                         onChange={(e) => setIssuer((p) => ({ ...p, address: e.target.value }))}
                         placeholder="例: 東京都千代田区..."
-                        className="glass-input w-full h-11 px-3.5 rounded-xl text-sm text-slate-900"
+                        className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500"
                       />
                     </div>
                     <div>
-                      <label htmlFor="issuer-phone" className="block text-xs font-bold text-slate-800 mb-1">
+                      <label htmlFor="issuer-phone" className="block text-xs font-bold text-black mb-1">
                         電話番号（任意）
                       </label>
                       <input
@@ -428,11 +417,11 @@ export function StripeSettingsPanel({
                         value={issuer.phone || ''}
                         onChange={(e) => setIssuer((p) => ({ ...p, phone: e.target.value }))}
                         placeholder="03-0000-0000"
-                        className="glass-input w-full h-11 px-3.5 rounded-xl text-sm text-slate-900 font-notosans"
+                        className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500 font-notosans"
                       />
                     </div>
                     <div>
-                      <label htmlFor="issuer-reg" className="block text-xs font-bold text-slate-800 mb-1">
+                      <label htmlFor="issuer-reg" className="block text-xs font-bold text-black mb-1">
                         インボイス登録番号（任意）
                       </label>
                       <input
@@ -443,7 +432,7 @@ export function StripeSettingsPanel({
                           setIssuer((p) => ({ ...p, registrationNumber: e.target.value }))
                         }
                         placeholder="T1234567890123"
-                        className="glass-input w-full h-11 px-3.5 rounded-xl text-sm text-slate-900 font-notosans"
+                        className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500 font-notosans"
                       />
                     </div>
                   </div>
@@ -452,7 +441,7 @@ export function StripeSettingsPanel({
                 {error && (
                   <div
                     role="alert"
-                    className="p-3.5 rounded-xl border border-red-300 bg-red-50 text-sm font-semibold text-red-800 flex items-start gap-2"
+                    className="p-3.5 rounded-md border border-red-300 bg-red-50 text-sm font-semibold text-red-800 flex items-start gap-2"
                   >
                     <AlertCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
                     <span>{error}</span>
@@ -462,7 +451,7 @@ export function StripeSettingsPanel({
                 {notice && (
                   <div
                     role="status"
-                    className="p-3.5 rounded-xl border border-emerald-300 bg-emerald-50 text-sm font-semibold text-emerald-900 flex items-start gap-2"
+                    className="p-3.5 rounded-md border border-emerald-300 bg-emerald-50 text-sm font-semibold text-emerald-900 flex items-start gap-2"
                   >
                     <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
                     <span>{notice}</span>
@@ -475,7 +464,7 @@ export function StripeSettingsPanel({
                     whileTap={{ scale: 0.97 }}
                     onClick={handleTest}
                     disabled={testing || saving}
-                    className="min-h-[44px] px-4 text-sm font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl hover:bg-indigo-100 disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer"
+                    className="min-h-[44px] px-4 text-sm font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     {testing ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -490,7 +479,7 @@ export function StripeSettingsPanel({
                       <button
                         type="button"
                         onClick={onClose}
-                        className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
+                        className="min-h-[44px] px-4 text-sm font-semibold text-black glass-subcard rounded-md hover:bg-white cursor-pointer"
                       >
                         閉じる
                       </button>
@@ -499,7 +488,7 @@ export function StripeSettingsPanel({
                       type="submit"
                       whileTap={{ scale: 0.97 }}
                       disabled={saving || testing}
-                      className="min-h-[44px] px-6 text-sm font-bold text-white bg-[#005aa0] rounded-lg hover:bg-[#004a80] disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                      className="min-h-[44px] px-6 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
                     >
                       {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                       <span>{saving ? '保存中...' : '設定を暗号化して保存'}</span>
@@ -545,7 +534,7 @@ export function StripeSettingsModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 28, scale: 0.98 }}
             transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-            className="bg-white border border-gray-200 shadow-xl rounded-t-2xl sm:rounded-xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
+            className="bg-white border border-gray-200 shadow-xl rounded-t-lg sm:rounded-lg max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
           >
             <StripeSettingsPanel
               active={open}
