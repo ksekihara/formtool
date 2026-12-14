@@ -189,13 +189,13 @@ export function AdminSettingsPage({
   const healthEndpoint = `${activeOrigin}/api/health`;
 
   return (
-    <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+    <main className="max-w-6xl mx-auto px-0 sm:px-6 py-0 sm:py-8 bg-white sm:bg-transparent">
       {/* Page Header */}
-      <div className="pb-5 border-b border-slate-300/70 space-y-3">
+      <div className="px-4 pt-4 sm:px-0 sm:pt-0 pb-4 sm:pb-5 border-b border-gray-200 space-y-3">
         <button
           type="button"
           onClick={() => onNavigate('/admin')}
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700 hover:text-blue-700 cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700 hover:text-[#005aa0] cursor-pointer whitespace-nowrap"
         >
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
           <span>アンケート管理一覧に戻る</span>
@@ -214,7 +214,7 @@ export function AdminSettingsPage({
       {/* Mobile horizontal tab navigation */}
       <nav
         aria-label="設定メニュー"
-        className="mt-5 lg:hidden flex items-center gap-1.5 overflow-x-auto pb-2 -mx-1 px-1"
+        className="mt-4 px-4 sm:px-0 lg:hidden flex items-center gap-1.5 overflow-x-auto pb-2"
       >
         {navItems.map((item) => {
           const isSelected = activeTab === item.id;
@@ -223,10 +223,10 @@ export function AdminSettingsPage({
               key={item.id}
               type="button"
               onClick={() => handleSelectTab(item.id)}
-              className={`min-h-[44px] px-3.5 py-2 rounded-md text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
+              className={`min-h-[44px] px-3.5 py-2 rounded-lg text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
                 isSelected
-                  ? 'bg-[#0b4a8b] text-white border-[#0b4a8b] shadow-xs'
-                  : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
+                  ? 'bg-[#005aa0] text-white border-[#005aa0] shadow-xs'
+                  : 'bg-white text-slate-800 border-gray-200 hover:bg-slate-50'
               }`}
             >
               <span>{item.label}</span>
@@ -242,10 +242,10 @@ export function AdminSettingsPage({
       </nav>
 
       {/* Main 2-column workspace */}
-      <div className="mt-5 lg:mt-6 flex flex-col lg:flex-row lg:items-start gap-6">
+      <div className="mt-3 sm:mt-5 lg:mt-6 flex flex-col lg:flex-row lg:items-start gap-6">
         {/* Desktop Sidebar */}
         <aside className="hidden lg:block w-64 shrink-0 sticky top-24">
-          <nav aria-label="設定カテゴリ" className="glass-card rounded-lg p-2 space-y-1">
+          <nav aria-label="設定カテゴリ" className="bg-white border border-gray-200 rounded-xl shadow-sm p-2 space-y-1">
             {navItems.map((item) => {
               const isSelected = activeTab === item.id;
               return (
@@ -253,9 +253,9 @@ export function AdminSettingsPage({
                   key={item.id}
                   type="button"
                   onClick={() => handleSelectTab(item.id)}
-                  className={`w-full min-h-[52px] px-3.5 py-2.5 rounded-md text-left flex items-center gap-3 transition-colors cursor-pointer ${
+                  className={`w-full min-h-[52px] px-3.5 py-2.5 rounded-lg text-left flex items-center gap-3 transition-colors cursor-pointer ${
                     isSelected
-                      ? 'bg-[#0b4a8b]/10 text-[#083769] ring-1 ring-[#0b4a8b]/30'
+                      ? 'bg-[#f0f7ff] text-[#005aa0] ring-1 ring-[#cce3f8]'
                       : 'text-slate-800 hover:bg-slate-100'
                   }`}
                 >
@@ -266,7 +266,7 @@ export function AdminSettingsPage({
                         item.alert
                           ? 'text-amber-700 font-semibold'
                           : isSelected
-                            ? 'text-[#0b4a8b]'
+                            ? 'text-[#005aa0]'
                             : 'text-slate-600'
                       }`}
                     >
@@ -283,7 +283,7 @@ export function AdminSettingsPage({
         </aside>
 
         {/* Active Setting Panel */}
-        <section className="flex-1 min-w-0 glass-card rounded-lg p-5 sm:p-7">
+        <section className="flex-1 min-w-0 bg-white border-y sm:border border-gray-200 rounded-none sm:rounded-xl shadow-none sm:shadow-sm p-4 sm:p-7">
           {activeTab === 'stripe' && (
             <StripeSettingsPanel
               active={activeTab === 'stripe'}

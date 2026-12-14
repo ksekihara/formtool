@@ -170,7 +170,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={processingImage}
-            className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-[#0b4a8b] hover:bg-[#135197] text-white border-2 border-white inline-flex items-center justify-center shadow-xs transition-colors cursor-pointer"
+            className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-[#005aa0] hover:bg-[#004a80] text-white border-2 border-white inline-flex items-center justify-center shadow-xs transition-colors cursor-pointer"
             title="画像をアップロード"
             aria-label="プロフィール画像をアップロード"
           >
@@ -274,7 +274,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
         <button
           type="submit"
           disabled={saving || processingImage}
-          className="min-h-[42px] inline-flex items-center gap-1.5 px-5 py-2 rounded-md bg-[#0b4a8b] hover:bg-[#135197] disabled:bg-slate-400 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+          className="min-h-[42px] inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-[#005aa0] hover:bg-[#004a80] disabled:bg-slate-400 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer"
         >
           {saving && <Loader2 className="w-4 h-4 animate-spin" />}
           保存する
@@ -308,7 +308,7 @@ export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
       aria-modal="true"
       aria-labelledby="account-profile-title"
     >
-      <div className="bg-white w-full max-w-md rounded-lg border border-slate-300 shadow-xl overflow-hidden">
+      <div className="bg-white w-full max-w-md rounded-xl border border-gray-200 shadow-xl overflow-hidden">
         <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-slate-200 bg-slate-50">
           <div className="min-w-0 flex-1">
             <h2 id="account-profile-title" className="text-base font-bold text-slate-900">

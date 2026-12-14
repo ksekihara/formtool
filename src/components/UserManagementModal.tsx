@@ -373,9 +373,9 @@ export function UserManagementPanel({
                                   setShowResetPassword(false);
                                 }
                               }}
-                              className="min-h-[40px] sm:min-h-[36px] px-3 inline-flex items-center justify-center gap-1 rounded-lg text-xs font-semibold text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                              className="min-h-[40px] sm:min-h-[36px] px-2 sm:px-3 inline-flex items-center justify-center gap-1 rounded-lg text-[11px] sm:text-xs font-semibold text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                             >
-                              <KeyRound className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                              <KeyRound className="w-3.5 h-3.5 text-[#005aa0] shrink-0" aria-hidden="true" />
                               <span>パスワード変更</span>
                             </button>
 
@@ -439,7 +439,7 @@ export function UserManagementPanel({
                                 type="button"
                                 disabled={rowBusy}
                                 onClick={() => handleSaveResetPassword(user)}
-                                className="min-h-[40px] px-4 text-xs font-bold text-white bg-[#0b4a8b] rounded-md hover:bg-[#135197] disabled:opacity-60 cursor-pointer"
+                                className="min-h-[40px] px-4 text-xs font-bold text-white bg-[#005aa0] rounded-lg hover:bg-[#004a80] disabled:opacity-60 cursor-pointer"
                               >
                                 {rowBusy ? '更新中...' : 'パスワードを更新'}
                               </button>
@@ -594,7 +594,7 @@ export function UserManagementPanel({
                   type="submit"
                   whileTap={{ scale: 0.97 }}
                   disabled={creating}
-                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-[#0b4a8b] rounded-md hover:bg-[#135197] disabled:opacity-60 cursor-pointer"
+                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-[#005aa0] rounded-lg hover:bg-[#004a80] disabled:opacity-60 cursor-pointer"
                 >
                   {creating ? '追加中...' : 'ユーザーを追加する'}
                 </motion.button>
@@ -641,7 +641,7 @@ export function UserManagementModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 28, scale: 0.98 }}
             transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-            className="glass-card rounded-t-xl sm:rounded-lg max-w-3xl w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-7 pb-safe"
+            className="bg-white border border-gray-200 shadow-xl rounded-t-2xl sm:rounded-xl max-w-3xl w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-7 pb-safe"
           >
             <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto mb-3 sm:hidden" />
             <UserManagementPanel

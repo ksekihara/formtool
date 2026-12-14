@@ -227,7 +227,7 @@ export function StripeSettingsPanel({
                     type="checkbox"
                     checked={enabled}
                     onChange={(e) => setEnabled(e.target.checked)}
-                    className="w-5 h-5 accent-[#0b4a8b] rounded cursor-pointer shrink-0"
+                    className="w-5 h-5 accent-[#005aa0] rounded cursor-pointer shrink-0"
                   />
                 </label>
 
@@ -499,7 +499,7 @@ export function StripeSettingsPanel({
                       type="submit"
                       whileTap={{ scale: 0.97 }}
                       disabled={saving || testing}
-                      className="min-h-[44px] px-6 text-sm font-bold text-white bg-[#0b4a8b] rounded-md hover:bg-[#135197] disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                      className="min-h-[44px] px-6 text-sm font-bold text-white bg-[#005aa0] rounded-lg hover:bg-[#004a80] disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
                     >
                       {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                       <span>{saving ? '保存中...' : '設定を暗号化して保存'}</span>
@@ -545,7 +545,7 @@ export function StripeSettingsModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 28, scale: 0.98 }}
             transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-            className="glass-card rounded-lg max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
+            className="bg-white border border-gray-200 shadow-xl rounded-t-2xl sm:rounded-xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
           >
             <StripeSettingsPanel
               active={open}

@@ -5,14 +5,15 @@
     --font-sans: "Meiryo", "メイリオ", "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif;
     --font-notosans: "Noto Sans", "Meiryo", "メイリオ", "Hiragino Sans", sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    --color-harp-navy: #0b4a8b;
-    --color-harp-navy-hover: #135197;
-    --color-harp-navy-deep: #083769;
+    --color-harp-navy: #005aa0;
+    --color-harp-navy-hover: #004a80;
+    --color-harp-navy-deep: #003a66;
+    --color-harp-sky: #00a0e9;
   }
 
   html {
-    background-color: #f2f5f8;
-    color: #0f172a;
+    background-color: #ffffff;
+    color: #333333;
     -webkit-tap-highlight-color: transparent;
     overflow-x: clip;
   }
@@ -21,8 +22,15 @@
     font-family: var(--font-sans);
     min-height: 100dvh;
     overflow-x: clip;
-    background-color: #f2f5f8;
-    color: #0f172a;
+    background-color: #ffffff;
+    color: #333333;
+  }
+
+  @media (min-width: 640px) {
+    html,
+    body {
+      background-color: #f7f9fa;
+    }
   }
 
   .font-notosans,
@@ -42,7 +50,7 @@
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid #0b4a8b;
+    outline: 2px solid #005aa0;
     outline-offset: 2px;
   }
 }
@@ -51,29 +59,29 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* HARP Public Portal Surfaces (zero backdrop-blur for crisp speed) */
+/* Public Portal Surfaces aligned with apply.sekihara-k.jp */
 .glass-header {
   background: #ffffff;
   color: #0f172a;
-  border-bottom: 1px solid #cbd5e1;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  border-bottom: 1px solid #e2e8f0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .glass-card {
   background: #ffffff;
-  border: 1px solid #cbd5e1;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  border: 1px solid #e5e7eb;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
 }
 
 .glass-subcard {
   background: #ffffff;
-  border: 1px solid #cbd5e1;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  border: 1px solid #d1d5db;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
 .glass-input {
   background: #ffffff;
-  border: 1px solid #94a3b8;
+  border: 1px solid #cbd5e1;
   transition:
     border-color 140ms cubic-bezier(0.16, 1, 0.3, 1),
     box-shadow 140ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -82,9 +90,9 @@
 
 .glass-input:focus {
   background: #ffffff;
-  border-color: #0b4a8b;
+  border-color: #005aa0;
   outline: none;
-  box-shadow: 0 0 0 3px rgba(11, 74, 139, 0.16);
+  box-shadow: 0 0 0 3px rgba(0, 90, 160, 0.16);
 }
 
 .glass-segmented {

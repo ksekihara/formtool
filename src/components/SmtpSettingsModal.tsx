@@ -472,23 +472,23 @@ export function SmtpSettingsPanel({
                           key={opt.value}
                           type="button"
                           onClick={() => setEmailFormat(opt.value)}
-                          className={`p-3 rounded-md border text-left transition-all cursor-pointer ${
+                          className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
                             active
-                              ? 'border-[#0b4a8b] bg-blue-50/75 ring-1 ring-[#0b4a8b]/30'
-                              : 'border-slate-200 bg-white hover:border-slate-300'
+                              ? 'border-[#005aa0] bg-[#f0f7ff] ring-1 ring-[#005aa0]/30'
+                              : 'border-gray-200 bg-white hover:border-gray-300'
                           }`}
                         >
                           <div className="flex items-center gap-2">
                             <span
                               className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
-                                active ? 'border-[#0b4a8b] bg-[#0b4a8b]' : 'border-slate-300 bg-white'
+                                active ? 'border-[#005aa0] bg-[#005aa0]' : 'border-gray-300 bg-white'
                               }`}
                             >
                               {active && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
                             </span>
                             <span
                               className={`text-sm font-bold ${
-                                active ? 'text-[#083769]' : 'text-slate-900'
+                                active ? 'text-[#005aa0]' : 'text-slate-900'
                               }`}
                             >
                               {opt.title}
@@ -565,7 +565,7 @@ export function SmtpSettingsPanel({
                     type="submit"
                     whileTap={{ scale: 0.97 }}
                     disabled={saving}
-                    className="min-h-[44px] px-5 text-sm font-bold text-white bg-[#0b4a8b] rounded-md hover:bg-[#135197] disabled:opacity-60 cursor-pointer"
+                    className="min-h-[44px] px-5 text-sm font-bold text-white bg-[#005aa0] rounded-lg hover:bg-[#004a80] disabled:opacity-60 cursor-pointer"
                   >
                     {saving ? '暗号化して保存中...' : 'SMTP設定を保存する'}
                   </motion.button>
@@ -609,7 +609,7 @@ export function SmtpSettingsModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 28, scale: 0.98 }}
             transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-            className="glass-card rounded-lg max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
+            className="bg-white border border-gray-200 shadow-xl rounded-t-2xl sm:rounded-xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
           >
             <SmtpSettingsPanel
               active={open}

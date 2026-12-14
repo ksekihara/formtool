@@ -241,6 +241,7 @@ export default function App() {
       <div className="min-h-dvh flex flex-col text-slate-900">
         {isAdminRoute ? (
           <header className="glass-header sticky top-0 z-30">
+            <div className="h-1 bg-gradient-to-r from-[#005aa0] to-[#00a0e9]" aria-hidden="true" />
             <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-8">
               <a
                 href="/admin"
@@ -248,7 +249,7 @@ export default function App() {
                   e.preventDefault();
                   navigate('/admin');
                 }}
-                className="min-w-0 flex-1 flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-slate-900 hover:text-[#0b4a8b] transition-colors whitespace-nowrap truncate"
+                className="min-w-0 flex-1 flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-[#005aa0] hover:text-[#004a80] transition-colors whitespace-nowrap truncate"
               >
                 <span className="truncate">{SYSTEM_TITLE}</span>
               </a>
@@ -261,7 +262,7 @@ export default function App() {
                       onClick={() => setAccountMenuOpen((prev) => !prev)}
                       aria-label="ログイン中のアカウントメニュー"
                       aria-expanded={accountMenuOpen}
-                      className="flex items-center justify-center shrink-0 w-9 h-9 aspect-square leading-none rounded-full p-0 ring-1 ring-slate-300 hover:ring-2 hover:ring-[#0b4a8b] focus-visible:ring-2 focus-visible:ring-[#0b4a8b] transition-all cursor-pointer"
+                      className="flex items-center justify-center shrink-0 w-9 h-9 aspect-square leading-none rounded-full p-0 ring-1 ring-slate-300 hover:ring-2 hover:ring-[#005aa0] focus-visible:ring-2 focus-visible:ring-[#005aa0] transition-all cursor-pointer"
                       title={authStatus?.displayName || authStatus?.userEmail || 'アカウント'}
                     >
                       <UserAvatar
@@ -300,7 +301,7 @@ export default function App() {
                             }}
                             className="w-full px-4 py-2.5 text-left text-sm font-medium text-slate-800 hover:bg-slate-100 inline-flex items-center gap-2.5 cursor-pointer"
                           >
-                            <Settings className="w-4 h-4 text-[#0b4a8b] shrink-0" aria-hidden="true" />
+                            <Settings className="w-4 h-4 text-[#005aa0] shrink-0" aria-hidden="true" />
                             <span>システム設定</span>
                           </button>
                           <button
@@ -311,7 +312,7 @@ export default function App() {
                             }}
                             className="w-full px-4 py-2.5 text-left text-sm font-medium text-slate-800 hover:bg-slate-100 inline-flex items-center gap-2.5 cursor-pointer"
                           >
-                            <UserCog className="w-4 h-4 text-[#0b4a8b] shrink-0" aria-hidden="true" />
+                            <UserCog className="w-4 h-4 text-[#005aa0] shrink-0" aria-hidden="true" />
                             <span>アカウント・アイコン設定</span>
                           </button>
                           <button
@@ -335,8 +336,9 @@ export default function App() {
           </header>
         ) : (
           <header className="glass-header sticky top-0 z-30">
+            <div className="h-1 bg-gradient-to-r from-[#005aa0] to-[#00a0e9]" aria-hidden="true" />
             <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-              <span className="min-w-0 flex-1 text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap truncate">
+              <span className="min-w-0 flex-1 text-base sm:text-lg font-bold tracking-tight text-[#005aa0] whitespace-nowrap truncate">
                 {SYSTEM_TITLE}
               </span>
             </div>
@@ -353,9 +355,9 @@ export default function App() {
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.14 }}
               >
-                <main className="max-w-lg mx-auto px-4 sm:px-6 py-16 sm:py-24">
-                  <div className="glass-card rounded-lg p-7 sm:p-9 text-center space-y-4">
-                    <div className="w-12 h-12 rounded-md bg-[#eef4fb] border border-[#bfd4ea] flex items-center justify-center mx-auto text-[#0b4a8b]">
+                <main className="max-w-lg mx-auto px-0 sm:px-6 py-0 sm:py-24">
+                  <div className="bg-white border-0 sm:border sm:border-gray-200 rounded-none sm:rounded-xl shadow-none sm:shadow-sm p-6 sm:p-9 text-center space-y-4">
+                    <div className="w-12 h-12 rounded-md bg-[#f0f7ff] border border-[#cce3f8] flex items-center justify-center mx-auto text-[#005aa0]">
                       <Link2 className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <h1 className="text-xl font-bold text-slate-900 [text-wrap:balance]">
@@ -486,7 +488,7 @@ export default function App() {
           </AnimatePresence>
         </div>
 
-        <footer className="border-t border-slate-300 bg-white py-4 px-4 sm:px-6 text-center text-xs sm:text-sm text-slate-700">
+        <footer className="bg-[#333333] text-gray-200 py-5 px-4 sm:px-6 text-center text-xs sm:text-sm">
           ©Kenki Sekihara All Rights Reserved
         </footer>
 
