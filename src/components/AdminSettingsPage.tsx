@@ -245,10 +245,10 @@ export function AdminSettingsPage({
               key={item.id}
               type="button"
               onClick={() => handleSelectTab(item.id)}
-              className={`min-h-[44px] px-3.5 py-2 rounded-xl text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
+              className={`min-h-[44px] px-3.5 py-2 rounded-md text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
                 isSelected
-                  ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                  : 'bg-white/85 text-slate-800 border-slate-200 hover:bg-white'
+                  ? 'bg-[#0b4a8b] text-white border-[#0b4a8b] shadow-xs'
+                  : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
               }`}
             >
               <Icon
@@ -271,7 +271,7 @@ export function AdminSettingsPage({
       <div className="mt-5 lg:mt-6 flex flex-col lg:flex-row lg:items-start gap-6">
         {/* Desktop Sidebar */}
         <aside className="hidden lg:block w-64 shrink-0 sticky top-24">
-          <nav aria-label="設定カテゴリ" className="glass-card rounded-2xl p-2 space-y-1">
+          <nav aria-label="設定カテゴリ" className="glass-card rounded-lg p-2 space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isSelected = activeTab === item.id;
@@ -280,15 +280,15 @@ export function AdminSettingsPage({
                   key={item.id}
                   type="button"
                   onClick={() => handleSelectTab(item.id)}
-                  className={`w-full min-h-[52px] px-3.5 py-2.5 rounded-xl text-left flex items-center gap-3 transition-colors cursor-pointer ${
+                  className={`w-full min-h-[52px] px-3.5 py-2.5 rounded-md text-left flex items-center gap-3 transition-colors cursor-pointer ${
                     isSelected
-                      ? 'bg-blue-50/90 text-blue-950 ring-1 ring-blue-200'
-                      : 'text-slate-800 hover:bg-slate-100/75'
+                      ? 'bg-[#0b4a8b]/10 text-[#083769] ring-1 ring-[#0b4a8b]/30'
+                      : 'text-slate-800 hover:bg-slate-100'
                   }`}
                 >
                   <Icon
                     className={`w-4.5 h-4.5 shrink-0 ${
-                      isSelected ? 'text-blue-700' : item.iconColor
+                      isSelected ? 'text-[#0b4a8b]' : item.iconColor
                     }`}
                     aria-hidden="true"
                   />
@@ -299,7 +299,7 @@ export function AdminSettingsPage({
                         item.alert
                           ? 'text-amber-700 font-semibold'
                           : isSelected
-                            ? 'text-blue-800'
+                            ? 'text-[#0b4a8b]'
                             : 'text-slate-600'
                       }`}
                     >
@@ -313,7 +313,7 @@ export function AdminSettingsPage({
         </aside>
 
         {/* Active Setting Panel */}
-        <section className="flex-1 min-w-0 glass-card rounded-2xl p-5 sm:p-7">
+        <section className="flex-1 min-w-0 glass-card rounded-lg p-5 sm:p-7">
           {activeTab === 'stripe' && (
             <StripeSettingsPanel
               active={activeTab === 'stripe'}
@@ -427,7 +427,7 @@ export function AdminSettingsPage({
                 {[
                   {
                     id: 'webhook',
-                    label: 'Stripe Webhook 受信 URL（checkout.session.completed / expired）',
+                    label: 'Stripe Webhook 受信 URL（payment_intent.succeeded / checkout.session.completed）',
                     url: webhookEndpoint,
                   },
                   {

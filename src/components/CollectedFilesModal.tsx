@@ -225,7 +225,7 @@ export function CollectedFilesModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="collected-files-modal-title"
@@ -238,7 +238,7 @@ export function CollectedFilesModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 28, scale: 0.98 }}
             transition={{ duration: 0.25, ease: EASE_OUT_EXPO }}
-            className="glass-card rounded-t-2xl sm:rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden"
+            className="glass-card rounded-t-xl sm:rounded-lg max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden"
           >
             {/* Header */}
             <div className="px-5 sm:px-6 py-4 border-b border-slate-200/80 flex items-center justify-between gap-3 shrink-0">
@@ -431,7 +431,7 @@ export function CollectedFilesModal({
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  className="fixed inset-0 z-10 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4"
+                  className="fixed inset-0 z-10 bg-slate-900/50 flex items-center justify-center p-4"
                   role="alertdialog"
                   aria-modal="true"
                   aria-labelledby="confirm-file-delete-title"
@@ -440,7 +440,7 @@ export function CollectedFilesModal({
                     initial={{ opacity: 0, scale: 0.96, y: 8 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.96, y: 8 }}
-                    className="glass-card rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-xl"
+                    className="glass-card rounded-lg max-w-md w-full p-5 sm:p-6 space-y-4 shadow-xl"
                   >
                     <h3
                       id="confirm-file-delete-title"

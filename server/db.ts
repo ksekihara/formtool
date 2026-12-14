@@ -122,11 +122,13 @@ CREATE TABLE IF NOT EXISTS survey_payments (
   customer_email TEXT,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'failed', 'cancelled', 'refunded')),
   paid_at TEXT,
+  receipt_email_sent_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_survey_payments_survey ON survey_payments(survey_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_survey_payments_response ON survey_payments(response_id);
+CREATE INDEX IF NOT EXISTS idx_survey_payments_intent ON survey_payments(stripe_payment_intent_id);
 `;
 
 const SQLITE_SCHEMA_SQL = `
@@ -243,6 +245,7 @@ CREATE TABLE IF NOT EXISTS survey_payments (
   customer_email TEXT,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'failed', 'cancelled', 'refunded')),
   paid_at TEXT,
+  receipt_email_sent_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE CASCADE,
@@ -250,6 +253,7 @@ CREATE TABLE IF NOT EXISTS survey_payments (
 );
 CREATE INDEX IF NOT EXISTS idx_survey_payments_survey ON survey_payments(survey_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_survey_payments_response ON survey_payments(response_id);
+CREATE INDEX IF NOT EXISTS idx_survey_payments_intent ON survey_payments(stripe_payment_intent_id);
 `;
 
 export type DbInitErrorCode =
@@ -570,6 +574,7 @@ async function buildAdapter(): Promise<DbAdapter> {
           }
           await pool.query('ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS avatar_url TEXT');
           await pool.query('ALTER TABLE survey_collaborators ADD COLUMN IF NOT EXISTS permissions_json TEXT');
+          await pool.query('ALTER TABLE survey_payments ADD COLUMN IF NOT EXISTS receipt_email_sent_at TEXT');
         },
       };
       await adapter.execSchema();
@@ -620,6 +625,11 @@ async function buildAdapter(): Promise<DbAdapter> {
           if (!hasPermissionsJson) {
             await client.execute('ALTER TABLE survey_collaborators ADD COLUMN permissions_json TEXT');
           }
+          const payCols = await client.execute('PRAGMA table_info(survey_payments)');
+          const hasReceiptSentAt = payCols.rows.some((r) => String(r.name) === 'receipt_email_sent_at');
+          if (!hasReceiptSentAt) {
+            await client.execute('ALTER TABLE survey_payments ADD COLUMN receipt_email_sent_at TEXT');
+          }
         },
       };
       await adapter.execSchema();
@@ -665,6 +675,9 @@ async function buildAdapter(): Promise<DbAdapter> {
     sqliteDb.exec('PRAGMA journal_mode = WAL;');
     sqliteDb.exec('PRAGMA synchronous = NORMAL;');
     sqliteDb.exec('PRAGMA busy_timeout = 5000;');
+    sqliteDb.exec('PRAGMA cache_size = -16000;');
+    sqliteDb.exec('PRAGMA temp_store = MEMORY;');
+    sqliteDb.exec('PRAGMA mmap_size = 67108864;');
     sqliteDb.exec('PRAGMA foreign_keys = ON;');
 
     const adapter: DbAdapter = {
@@ -699,6 +712,12 @@ async function buildAdapter(): Promise<DbAdapter> {
         }>;
         if (!collabCols.some((c) => c.name === 'permissions_json')) {
           sqliteDb.exec('ALTER TABLE survey_collaborators ADD COLUMN permissions_json TEXT');
+        }
+        const payCols = sqliteDb.prepare('PRAGMA table_info(survey_payments)').all() as Array<{
+          name?: string;
+        }>;
+        if (!payCols.some((c) => c.name === 'receipt_email_sent_at')) {
+          sqliteDb.exec('ALTER TABLE survey_payments ADD COLUMN receipt_email_sent_at TEXT');
         }
       },
     };

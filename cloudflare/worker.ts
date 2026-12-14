@@ -1,6 +1,7 @@
 import { connect } from 'cloudflare:sockets';
 import {
   buildDailyTrend,
+  buildPaymentReceiptEmail,
   buildPlainTextNotificationEmail,
   buildRespondentCopyEmail,
   buildShareNotificationEmail,
@@ -25,6 +26,7 @@ import {
   validateSurveySections,
   validateSurveySecurity,
 } from '../src/lib/surveyUtils';
+import { generateReceiptPdfBytes } from '../src/lib/receiptPdfServer';
 import { buildSurveyXlsx } from '../src/lib/xlsxExport';
 import type {
   AdminUserRole,
@@ -42,6 +44,7 @@ import type {
   SupportedCurrency,
   Survey,
   SurveyCollaboratorView,
+  SurveyFormMode,
   SurveyPaymentStatus,
   SurveyResponseRecord,
   SurveyStatus,
@@ -153,6 +156,7 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
             customer_email TEXT,
             status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'failed', 'cancelled', 'refunded')),
             paid_at TEXT,
+            receipt_email_sent_at TEXT,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE CASCADE,
@@ -161,8 +165,14 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
         ),
         db.prepare('CREATE INDEX IF NOT EXISTS idx_survey_payments_survey ON survey_payments(survey_id, created_at DESC)'),
         db.prepare('CREATE INDEX IF NOT EXISTS idx_survey_payments_session ON survey_payments(stripe_session_id)'),
+        db.prepare('CREATE INDEX IF NOT EXISTS idx_survey_payments_intent ON survey_payments(stripe_payment_intent_id)'),
       ])
-      .then(() => undefined)
+      .then(async () => {
+        await db
+          .prepare('ALTER TABLE survey_payments ADD COLUMN receipt_email_sent_at TEXT')
+          .run()
+          .catch(() => undefined);
+      })
       .catch((err) => {
         schemaReadyPromise = null;
         throw err;
@@ -840,11 +850,18 @@ async function validateD1SmtpPayload(
   };
 }
 
-function encodeMimeUtf8Base64(text: string): string {
-  const bytes = encoder.encode(text);
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
   let bin = '';
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return `=?UTF-8?B?${btoa(bin)}?=`;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+    bin += String.fromCharCode(...slice);
+  }
+  return btoa(bin);
+}
+
+function encodeMimeUtf8Base64(text: string): string {
+  return `=?UTF-8?B?${uint8ArrayToBase64(encoder.encode(text))}?=`;
 }
 
 function wrapBase6476(b64: string): string {
@@ -861,15 +878,14 @@ function buildRawMimeMessage(params: {
   recipients: string[];
   subject: string;
   text: string;
+  html?: string;
   attachments: { filename: string; contentType: string; base64Content: string }[];
 }): string {
   const fromHeader = params.fromName
     ? `${encodeMimeUtf8Base64(sanitizeHeaderLine(params.fromName))} <${params.fromEmail}>`
     : `<${params.fromEmail}>`;
-  const textBytes = encoder.encode(params.text);
-  let textBin = '';
-  for (let i = 0; i < textBytes.length; i++) textBin += String.fromCharCode(textBytes[i]);
-  const textB64 = wrapBase6476(btoa(textBin));
+  const textB64 = wrapBase6476(uint8ArrayToBase64(encoder.encode(params.text)));
+  const htmlB64 = params.html ? wrapBase6476(uint8ArrayToBase64(encoder.encode(params.html))) : null;
 
   const commonHeaders = [
     `From: ${fromHeader}`,
@@ -879,33 +895,50 @@ function buildRawMimeMessage(params: {
     `MIME-Version: 1.0`,
   ];
 
-  if (params.attachments.length === 0) {
+  const buildBodyPartLines = (): string[] => {
+    if (!htmlB64) {
+      return [
+        'Content-Type: text/plain; charset="utf-8"',
+        'Content-Transfer-Encoding: base64',
+        '',
+        textB64,
+      ];
+    }
+    const altBoundary = `----=_Alt_${crypto.randomUUID().replace(/-/g, '')}`;
     return [
-      ...commonHeaders,
+      `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+      '',
+      `--${altBoundary}`,
       'Content-Type: text/plain; charset="utf-8"',
       'Content-Transfer-Encoding: base64',
       '',
       textB64,
+      `--${altBoundary}`,
+      'Content-Type: text/html; charset="utf-8"',
+      'Content-Transfer-Encoding: base64',
       '',
-    ].join('\r\n');
+      htmlB64,
+      `--${altBoundary}--`,
+    ];
+  };
+
+  if (params.attachments.length === 0) {
+    return [...commonHeaders, ...buildBodyPartLines(), ''].join('\r\n');
   }
 
-  const boundary = `----=_Part_${crypto.randomUUID().replace(/-/g, '')}`;
+  const mixedBoundary = `----=_Mix_${crypto.randomUUID().replace(/-/g, '')}`;
   const parts: string[] = [
     ...commonHeaders,
-    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+    `Content-Type: multipart/mixed; boundary="${mixedBoundary}"`,
     '',
-    `--${boundary}`,
-    'Content-Type: text/plain; charset="utf-8"',
-    'Content-Transfer-Encoding: base64',
-    '',
-    textB64,
+    `--${mixedBoundary}`,
+    ...buildBodyPartLines(),
   ];
 
   for (const att of params.attachments) {
     const encodedName = encodeMimeUtf8Base64(att.filename);
     parts.push(
-      `--${boundary}`,
+      `--${mixedBoundary}`,
       `Content-Type: ${att.contentType}; name="${encodedName}"`,
       `Content-Disposition: attachment; filename="${encodedName}"`,
       'Content-Transfer-Encoding: base64',
@@ -913,7 +946,7 @@ function buildRawMimeMessage(params: {
       wrapBase6476(att.base64Content)
     );
   }
-  parts.push(`--${boundary}--`, '');
+  parts.push(`--${mixedBoundary}--`, '');
   return parts.join('\r\n');
 }
 
@@ -923,7 +956,8 @@ async function sendSmtpViaWorkerSocket(
   recipients: string[],
   subject: string,
   text: string,
-  attachments: { filename: string; contentType: string; base64Content: string }[]
+  attachments: { filename: string; contentType: string; base64Content: string }[],
+  html?: string
 ): Promise<void> {
   const socketMode =
     cfg.security === 'tls' ? 'on' : cfg.security === 'starttls' ? 'starttls' : 'off';
@@ -992,6 +1026,7 @@ async function sendSmtpViaWorkerSocket(
       recipients,
       subject,
       text,
+      html,
       attachments,
     });
     const dotStuffed = rawMime.replace(/^\./gm, '..');
@@ -1055,6 +1090,7 @@ interface WorkerPaymentRow {
   customer_email: string | null;
   status: SurveyPaymentStatus;
   paid_at: string | null;
+  receipt_email_sent_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -1284,7 +1320,94 @@ function mapWorkerPaymentRow(
     stripeSessionId: row.stripe_session_id ?? null,
     stripePaymentIntentId: row.stripe_payment_intent_id ?? null,
     paidAt: row.paid_at ?? null,
+    receiptEmailSentAt: row.receipt_email_sent_at ?? null,
     issuer: issuer ?? null,
+  };
+}
+
+async function createWorkerStripePaymentIntent(params: {
+  secretKey: string;
+  amount: number;
+  currency: 'jpy' | 'usd';
+  itemName: string;
+  surveyTitle: string;
+  surveyId: string;
+  responseId: string;
+  receiptNumber: string;
+  customerEmail?: string | null;
+}): Promise<{ id: string; clientSecret: string }> {
+  const unitAmount = params.currency === 'usd' ? Math.round(params.amount * 100) : Math.round(params.amount);
+  const form = new URLSearchParams();
+  form.set('amount', String(unitAmount));
+  form.set('currency', params.currency);
+  form.set('automatic_payment_methods[enabled]', 'true');
+  form.set(
+    'description',
+    `${params.itemName || params.surveyTitle} / ${params.surveyTitle} (領収書番号: ${params.receiptNumber})`
+  );
+  if (params.customerEmail && STRICT_EMAIL_RE.test(params.customerEmail)) {
+    form.set('receipt_email', params.customerEmail);
+  }
+  form.set('metadata[survey_id]', params.surveyId);
+  form.set('metadata[response_id]', params.responseId);
+  form.set('metadata[receipt_number]', params.receiptNumber);
+
+  const res = await fetch('https://api.stripe.com/v1/payment_intents', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${params.secretKey}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: form.toString(),
+  });
+  const data = (await res.json()) as {
+    id?: string;
+    client_secret?: string;
+    error?: { message?: string };
+  };
+  if (!res.ok || !data.id || !data.client_secret) {
+    throw new Error(data?.error?.message || 'Stripe PaymentIntent の作成に失敗しました。');
+  }
+  return { id: data.id, clientSecret: data.client_secret };
+}
+
+async function retrieveWorkerStripePaymentIntent(
+  secretKey: string,
+  paymentIntentId: string
+): Promise<{
+  id: string;
+  status: string;
+  amount: number;
+  currency: string;
+  receiptEmail: string | null;
+  metadata: Record<string, string>;
+}> {
+  const res = await fetch(
+    `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(paymentIntentId)}`,
+    {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${secretKey}` },
+    }
+  );
+  const data = (await res.json()) as {
+    id?: string;
+    status?: string;
+    amount?: number;
+    currency?: string;
+    receipt_email?: string | null;
+    metadata?: Record<string, string>;
+    error?: { message?: string };
+  };
+  if (!res.ok || !data.id) {
+    throw new Error(data?.error?.message || 'Stripe PaymentIntent の取得に失敗しました。');
+  }
+  return {
+    id: data.id,
+    status: data.status ?? 'unknown',
+    amount: Number(data.amount ?? 0),
+    currency: (data.currency ?? '').toLowerCase(),
+    receiptEmail: data.receipt_email ?? null,
+    metadata: data.metadata ?? {},
   };
 }
 
@@ -1441,14 +1564,26 @@ async function dispatchWorkerSurveyEmail(
   if (cfg.username && !dec.value) {
     throw new Error('SMTPユーザー名が指定されていますがパスワードが未設定です。SMTP設定画面からパスワードを入力してください。');
   }
-  const { subject, text, attachments } = buildPlainTextNotificationEmail(
+  const { subject, text, html, attachments } = buildPlainTextNotificationEmail(
     survey,
     responseId,
     submittedAt,
     answers,
     publicOrigin
   );
-  await sendSmtpViaWorkerSocket(cfg, dec.value, recipients, subject, text, attachments);
+  const effectiveFormat: EmailFormat =
+    survey.notification?.emailFormat === 'html' || survey.notification?.emailFormat === 'plain'
+      ? survey.notification.emailFormat
+      : cfg.emailFormat;
+  await sendSmtpViaWorkerSocket(
+    cfg,
+    dec.value,
+    recipients,
+    subject,
+    text,
+    attachments,
+    effectiveFormat === 'html' ? html : undefined
+  );
   await clearD1SmtpLastError(env.DB);
 }
 
@@ -1465,14 +1600,26 @@ async function dispatchWorkerRespondentCopyEmail(
   if (!cfg.enabled || !cfg.host || !cfg.fromEmail) return;
   const dec = await decryptWebSecretResult(env, cfg.passwordEnc);
   if (!dec.ok || (cfg.username && !dec.value)) return;
-  const { subject, text } = buildRespondentCopyEmail(
+  const { subject, text, html } = buildRespondentCopyEmail(
     survey,
     responseId,
     submittedAt,
     answers,
     publicOrigin
   );
-  await sendSmtpViaWorkerSocket(cfg, dec.value, [recipientEmail], subject, text, []);
+  const effectiveFormat: EmailFormat =
+    survey.notification?.emailFormat === 'html' || survey.notification?.emailFormat === 'plain'
+      ? survey.notification.emailFormat
+      : cfg.emailFormat;
+  await sendSmtpViaWorkerSocket(
+    cfg,
+    dec.value,
+    [recipientEmail],
+    subject,
+    text,
+    [],
+    effectiveFormat === 'html' ? html : undefined
+  );
 }
 
 async function dispatchWorkerShareNotificationEmail(
@@ -1502,8 +1649,16 @@ async function dispatchWorkerShareNotificationEmail(
         emailNote: 'SMTPパスワード設定を確認してください。',
       };
     }
-    const { subject, text } = buildShareNotificationEmail(params);
-    await sendSmtpViaWorkerSocket(cfg, dec.value, [params.recipientEmail], subject, text, []);
+    const { subject, text, html } = buildShareNotificationEmail(params);
+    await sendSmtpViaWorkerSocket(
+      cfg,
+      dec.value,
+      [params.recipientEmail],
+      subject,
+      text,
+      [],
+      cfg.emailFormat === 'html' ? html : undefined
+    );
     return { emailSent: true };
   } catch (err) {
     return {
@@ -1513,14 +1668,123 @@ async function dispatchWorkerShareNotificationEmail(
   }
 }
 
+async function dispatchWorkerPaymentReceiptEmail(
+  env: Env,
+  params: {
+    survey: Survey;
+    paymentRow: WorkerPaymentRow;
+    responseId: string;
+    issuer?: ReceiptIssuerInfo | null;
+    publicOrigin?: string | null;
+    overrideRecipientEmail?: string | null;
+    forceSend?: boolean;
+  }
+): Promise<{ sent: boolean; recipientEmail?: string; reason?: string }> {
+  const { survey, paymentRow, responseId, issuer, publicOrigin } = params;
+  const recipient = (params.overrideRecipientEmail || paymentRow.customer_email || '')
+    .trim()
+    .toLowerCase();
+  if (!recipient || !STRICT_EMAIL_RE.test(recipient)) {
+    return { sent: false, reason: '有効な送付先メールアドレスがありません。' };
+  }
+
+  const cfg = await loadD1SmtpConfig(env.DB);
+  if (!cfg.enabled || !cfg.host || !cfg.fromEmail) {
+    return { sent: false, reason: 'SMTPメール送信設定が有効になっていません。' };
+  }
+  const dec = await decryptWebSecretResult(env, cfg.passwordEnc);
+  if (!dec.ok || (cfg.username && !dec.value)) {
+    return { sent: false, reason: 'SMTPパスワード設定を確認してください。' };
+  }
+
+  const nowIso = new Date().toISOString();
+  if (!params.forceSend) {
+    const claim = await env.DB.prepare(
+      `UPDATE survey_payments SET receipt_email_sent_at = ?, updated_at = ?
+       WHERE id = ? AND receipt_email_sent_at IS NULL`
+    )
+      .bind(nowIso, nowIso, paymentRow.id)
+      .run();
+    if ((claim.meta.changes ?? 0) === 0) {
+      return { sent: false, recipientEmail: recipient, reason: '既に領収書メールを送信済みです。' };
+    }
+  }
+
+  try {
+    const mappedPay = mapWorkerPaymentRow(paymentRow, issuer);
+    const pdfBytes = generateReceiptPdfBytes({
+      receiptNumber: mappedPay.receiptNumber,
+      issueDateIso: mappedPay.paidAt || nowIso,
+      addressee: mappedPay.customerName || recipient || 'お客様',
+      amount: mappedPay.amount,
+      currency: mappedPay.currency,
+      taxRatePercent: mappedPay.taxRatePercent,
+      itemName: mappedPay.itemName || survey.title,
+      surveyTitle: survey.title,
+      responseId,
+      paymentIntentId: mappedPay.stripePaymentIntentId,
+      issuer,
+    });
+    const mail = buildPaymentReceiptEmail({
+      surveyTitle: survey.title,
+      surveySlug: survey.slug,
+      responseId,
+      payment: mappedPay,
+      issuer,
+      publicOrigin,
+    });
+    const effectiveFormat: EmailFormat =
+      survey.notification?.emailFormat === 'html' || survey.notification?.emailFormat === 'plain'
+        ? survey.notification.emailFormat
+        : cfg.emailFormat;
+
+    await sendSmtpViaWorkerSocket(
+      cfg,
+      dec.value,
+      [recipient],
+      mail.subject,
+      mail.text,
+      [
+        {
+          filename: `receipt-${mappedPay.receiptNumber}.pdf`,
+          contentType: 'application/pdf',
+          base64Content: uint8ArrayToBase64(pdfBytes),
+        },
+      ],
+      effectiveFormat === 'html' ? mail.html : undefined
+    );
+
+    if (params.forceSend) {
+      await env.DB.prepare(
+        'UPDATE survey_payments SET receipt_email_sent_at = ?, customer_email = COALESCE(customer_email, ?), updated_at = ? WHERE id = ?'
+      )
+        .bind(nowIso, recipient, nowIso, paymentRow.id)
+        .run();
+    }
+    await clearD1SmtpLastError(env.DB);
+    return { sent: true, recipientEmail: recipient };
+  } catch (err) {
+    if (!params.forceSend) {
+      await env.DB.prepare('UPDATE survey_payments SET receipt_email_sent_at = NULL WHERE id = ?')
+        .bind(paymentRow.id)
+        .run()
+        .catch(() => undefined);
+    }
+    const msg = formatWorkerSmtpError(err);
+    await saveD1SmtpLastError(env.DB, msg).catch(() => undefined);
+    return { sent: false, recipientEmail: recipient, reason: msg };
+  }
+}
+
 function captureWorkerLegacySnapshot(row: SurveyRow): PublishedSurveySnapshot {
-  const { sections, questions, notification, payment, security } = deserializeSurveyPayload(
+  const { formMode, sections, questions, notification, payment, security } = deserializeSurveyPayload(
     row.questions_json
   );
   return {
     slug: row.slug,
     title: row.title,
     description: row.description ?? '',
+    formMode,
     sections,
     questions,
     notification,
@@ -1540,6 +1804,7 @@ function resolveWorkerLiveSurvey(row: SurveyRow): Survey {
       slug: row.slug,
       title: row.title,
       description: '',
+      formMode: payload.formMode,
       sections: [],
       questions: [],
       notification: payload.notification,
@@ -1558,6 +1823,7 @@ function resolveWorkerLiveSurvey(row: SurveyRow): Survey {
       slug: ps.slug || row.slug,
       title: ps.title,
       description: ps.description ?? '',
+      formMode: ps.formMode ?? payload.formMode,
       sections: ps.sections,
       questions: ps.questions,
       notification: ps.notification ?? payload.notification,
@@ -1575,6 +1841,7 @@ function resolveWorkerLiveSurvey(row: SurveyRow): Survey {
     slug: row.slug,
     title: row.title,
     description: row.description ?? '',
+    formMode: payload.formMode,
     sections: payload.sections,
     questions: payload.questions,
     notification: payload.notification,
@@ -1589,7 +1856,7 @@ function resolveWorkerLiveSurvey(row: SurveyRow): Survey {
 }
 
 function mapSurveyRow(row: SurveyRow): Survey {
-  const { sections, questions, notification, payment, security, publishedSnapshot, draftSlug } =
+  const { formMode, sections, questions, notification, payment, security, publishedSnapshot, draftSlug } =
     deserializeSurveyPayload(row.questions_json);
   const workingSlug = draftSlug || row.slug;
   const publishedStatus: SurveyStatus =
@@ -1613,6 +1880,7 @@ function mapSurveyRow(row: SurveyRow): Survey {
       slug: workingSlug,
       title: row.title,
       description: row.description ?? '',
+      formMode,
       sections,
       questions,
       notification,
@@ -1629,6 +1897,7 @@ function mapSurveyRow(row: SurveyRow): Survey {
     slug: workingSlug,
     title: row.title,
     description: row.description ?? '',
+    formMode,
     sections,
     questions,
     notification,
@@ -1875,9 +2144,19 @@ export default {
         else if (expired) reason = 'expired';
 
         let turnstileSiteKey: string | null = null;
-        let paymentOut: (NonNullable<Survey['payment']> & { stripeConfigured: boolean }) | null = null;
+        let paymentOut:
+          | (NonNullable<Survey['payment']> & {
+              stripeConfigured: boolean;
+              publishableKey?: string | null;
+              payerRequired?: boolean;
+            })
+          | null = null;
         if (reason === 'ok') {
-          const cfCfg = await loadWorkerCloudflareConfig(env.DB);
+          const needStripe = Boolean(mapped.payment?.enabled && mapped.payment.amount > 0);
+          const [cfCfg, stripeCfg] = await Promise.all([
+            loadWorkerCloudflareConfig(env.DB),
+            needStripe ? loadWorkerStripeConfig(env.DB) : Promise.resolve(null),
+          ]);
           const tsEff = await resolveWorkerEffectiveTurnstileKeys(env, cfCfg);
           const tsMode = mapped.security?.turnstileMode ?? 'default';
           if (
@@ -1887,12 +2166,18 @@ export default {
           ) {
             turnstileSiteKey = tsEff.siteKey;
           }
-          if (mapped.payment?.enabled && mapped.payment.amount > 0) {
-            const stripeCfg = await loadWorkerStripeConfig(env.DB);
+          if (needStripe && mapped.payment && stripeCfg) {
             const stripeEff = await resolveWorkerEffectiveStripeKeys(env, stripeCfg);
             paymentOut = {
               ...mapped.payment,
-              stripeConfigured: Boolean(stripeEff.secretKey && (stripeEff.enabled || stripeEff.envConfigured)),
+              stripeConfigured: Boolean(
+                stripeEff.secretKey &&
+                  stripeEff.publishableKey &&
+                  (stripeEff.enabled || stripeEff.envConfigured)
+              ),
+              publishableKey: stripeEff.publishableKey || null,
+              payerRequired:
+                mapped.formMode === 'payment_only' || mapped.payment.sendReceiptEmail !== false,
             };
           }
         }
@@ -1905,6 +2190,7 @@ export default {
             slug: mapped.slug,
             title: mapped.title,
             description: mapped.description,
+            formMode: mapped.formMode ?? 'survey',
             status: mapped.status,
             closesAt: mapped.closesAt,
             sections: reason === 'ok' ? mapped.sections ?? [] : [],
@@ -1984,6 +2270,22 @@ export default {
           validCopyEmail = copyEmailRaw;
         }
 
+        const rawPayer =
+          body.payer && typeof body.payer === 'object' ? (body.payer as Record<string, unknown>) : null;
+        const payerNameRaw =
+          typeof rawPayer?.name === 'string' ? sanitizeHeaderLine(rawPayer.name).slice(0, 100) : '';
+        const payerEmailRaw =
+          typeof rawPayer?.email === 'string' ? rawPayer.email.trim().toLowerCase() : '';
+        if (payerEmailRaw && (payerEmailRaw.length > 254 || !STRICT_EMAIL_RE.test(payerEmailRaw))) {
+          return json(
+            {
+              error: '領収書・決済通知先メールアドレスの形式が不正です。',
+              fieldErrors: { payerEmail: '有効なメールアドレス（name@example.com）を入力してください。' },
+            },
+            400
+          );
+        }
+
         const responseId = crypto.randomUUID();
         const submittedAt = new Date().toISOString();
         const ua = (request.headers.get('User-Agent') ?? '').slice(0, 240);
@@ -1997,9 +2299,16 @@ export default {
         if (paymentCfg?.enabled && paymentCfg.amount > 0) {
           const stripeCfg = await loadWorkerStripeConfig(env.DB);
           const stripeEff = await resolveWorkerEffectiveStripeKeys(env, stripeCfg);
-          if (!stripeEff.secretKey || (!stripeEff.enabled && !stripeEff.envConfigured)) {
+          if (
+            !stripeEff.secretKey ||
+            !stripeEff.publishableKey ||
+            (!stripeEff.enabled && !stripeEff.envConfigured)
+          ) {
             return json(
-              { error: 'Stripe 決済設定が完了していません。管理画面の「Stripe設定」を確認してください。' },
+              {
+                error:
+                  'Stripe の公開可能キーおよびシークレットキーが設定されていません。管理画面の「設定」→「Stripe決済」をご確認ください。',
+              },
               400
             );
           }
@@ -2007,8 +2316,24 @@ export default {
           const { customerName, customerEmail } = extractRespondentCustomerInfo(
             survey.questions,
             validation.answers,
-            validCopyEmail
+            payerEmailRaw || validCopyEmail,
+            payerNameRaw || null
           );
+
+          if (
+            survey.formMode === 'payment_only' &&
+            paymentCfg.sendReceiptEmail !== false &&
+            !customerEmail
+          ) {
+            return json(
+              {
+                error: '領収書メール送付のため、お支払い者メールアドレスを入力してください。',
+                fieldErrors: { payerEmail: 'メールアドレスを入力してください。' },
+              },
+              400
+            );
+          }
+
           const paymentId = crypto.randomUUID();
           const receiptNumber = generateWorkerReceiptNumber();
 
@@ -2047,81 +2372,56 @@ export default {
             )
             .run();
 
-          const successUrl = `${publicOrigin}/s/${encodeURIComponent(
-            survey.slug
-          )}?payment=success&session_id={CHECKOUT_SESSION_ID}&response_id=${encodeURIComponent(
-            responseId
-          )}&receipt_token=${encodeURIComponent(receiptToken)}`;
-          const cancelUrl = `${publicOrigin}/s/${encodeURIComponent(
-            survey.slug
-          )}?payment=cancelled&response_id=${encodeURIComponent(responseId)}`;
+          try {
+            const intent = await createWorkerStripePaymentIntent({
+              secretKey: stripeEff.secretKey,
+              amount: paymentCfg.amount,
+              currency: paymentCfg.currency,
+              itemName: paymentCfg.itemName || survey.title,
+              surveyTitle: survey.title,
+              surveyId: survey.id,
+              responseId,
+              receiptNumber,
+              customerEmail: customerEmail ?? validCopyEmail,
+            });
 
-          const unitAmount =
-            paymentCfg.currency === 'usd'
-              ? Math.round(paymentCfg.amount * 100)
-              : Math.round(paymentCfg.amount);
-          const form = new URLSearchParams();
-          form.set('mode', 'payment');
-          form.set('success_url', successUrl);
-          form.set('cancel_url', cancelUrl);
-          form.set('line_items[0][quantity]', '1');
-          form.set('line_items[0][price_data][currency]', paymentCfg.currency);
-          form.set('line_items[0][price_data][unit_amount]', String(unitAmount));
-          form.set('line_items[0][price_data][product_data][name]', paymentCfg.itemName || survey.title);
-          form.set(
-            'line_items[0][price_data][product_data][description]',
-            `${survey.title} (領収書番号: ${receiptNumber})`
-          );
-          if (customerEmail && STRICT_EMAIL_RE.test(customerEmail)) {
-            form.set('customer_email', customerEmail);
-          }
-          form.set('metadata[survey_id]', survey.id);
-          form.set('metadata[response_id]', responseId);
-          form.set('metadata[receipt_number]', receiptNumber);
+            await env.DB.prepare(
+              'UPDATE survey_payments SET stripe_payment_intent_id = ?, updated_at = ? WHERE id = ?'
+            )
+              .bind(intent.id, new Date().toISOString(), paymentId)
+              .run();
+            const paymentRow = await env.DB.prepare('SELECT * FROM survey_payments WHERE id = ?')
+              .bind(paymentId)
+              .first<WorkerPaymentRow>();
 
-          const stripeRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${stripeEff.secretKey}`,
-              'Content-Type': 'application/x-www-form-urlencoded',
-            },
-            body: form.toString(),
-          });
-          const stripeData = (await stripeRes.json()) as {
-            id?: string;
-            url?: string;
-            error?: { message?: string };
-          };
-          if (!stripeRes.ok || !stripeData.id || !stripeData.url) {
+            return json(
+              {
+                id: responseId,
+                surveyId: survey.id,
+                submittedAt,
+                copyRequested: Boolean(validCopyEmail),
+                paymentRequired: true,
+                clientSecret: intent.clientSecret,
+                publishableKey: stripeEff.publishableKey,
+                receiptToken,
+                payment: paymentRow ? mapWorkerPaymentRow(paymentRow, stripeCfg.issuer) : null,
+              },
+              201
+            );
+          } catch (err) {
             await env.DB.prepare('UPDATE survey_payments SET status = ?, updated_at = ? WHERE id = ?')
               .bind('failed', new Date().toISOString(), paymentId)
               .run();
             return json(
-              { error: stripeData?.error?.message || 'Stripe 決済ページの作成に失敗しました。' },
+              {
+                error:
+                  err instanceof Error
+                    ? err.message
+                    : 'Stripe PaymentIntent の作成に失敗しました。設定をご確認ください。',
+              },
               502
             );
           }
-
-          await env.DB.prepare('UPDATE survey_payments SET stripe_session_id = ?, updated_at = ? WHERE id = ?')
-            .bind(stripeData.id, new Date().toISOString(), paymentId)
-            .run();
-          const paymentRow = await env.DB.prepare('SELECT * FROM survey_payments WHERE id = ?')
-            .bind(paymentId)
-            .first<WorkerPaymentRow>();
-
-          return json(
-            {
-              id: responseId,
-              surveyId: survey.id,
-              submittedAt,
-              copyRequested: Boolean(validCopyEmail),
-              paymentRequired: true,
-              checkoutUrl: stripeData.url,
-              receiptToken,
-              payment: paymentRow ? mapWorkerPaymentRow(paymentRow, stripeCfg.issuer) : null,
-            },
-            201
-          );
         }
 
         await env.DB.prepare(
@@ -2176,6 +2476,158 @@ export default {
           },
           201
         );
+      }
+
+      const paymentConfirmMatch = pathname.match(/^\/api\/s\/([a-z0-9-]+)\/payment-confirm$/);
+      if (paymentConfirmMatch && request.method === 'POST') {
+        const slug = paymentConfirmMatch[1];
+        const body = await parseJsonBody(request);
+        if (!body) return json({ error: 'リクエスト形式が不正です。' }, 400);
+
+        const responseId = typeof body.responseId === 'string' ? body.responseId.trim() : '';
+        const paymentIntentId =
+          typeof body.paymentIntentId === 'string' ? body.paymentIntentId.trim() : '';
+        const receiptToken = typeof body.receiptToken === 'string' ? body.receiptToken.trim() : '';
+        const customerNameOverride =
+          typeof body.customerName === 'string'
+            ? sanitizeHeaderLine(body.customerName).slice(0, 100)
+            : '';
+        const customerEmailOverrideRaw =
+          typeof body.customerEmail === 'string' ? body.customerEmail.trim().toLowerCase() : '';
+        const customerEmailOverride =
+          customerEmailOverrideRaw && STRICT_EMAIL_RE.test(customerEmailOverrideRaw)
+            ? customerEmailOverrideRaw
+            : null;
+
+        if (!responseId || !paymentIntentId || !receiptToken) {
+          return json({ error: '決済確認に必要なパラメータが不足しています。' }, 400);
+        }
+
+        const secret = await getSessionSecret(env);
+        const claims = await verifyWorkerReceiptToken(secret, receiptToken);
+        if (!claims || claims.responseId !== responseId) {
+          return json({ error: '決済確認トークンが無効または期限切れです。' }, 403);
+        }
+
+        const [row, responseRow, paymentRow, stripeCfg] = await Promise.all([
+          env.DB.prepare(
+            `SELECT id, slug, title, description, questions_json, status, closes_at, created_at, updated_at
+             FROM surveys WHERE slug = ?`
+          )
+            .bind(slug)
+            .first<SurveyRow>(),
+          env.DB.prepare('SELECT * FROM responses WHERE id = ? AND survey_id = ?')
+            .bind(responseId, claims.surveyId)
+            .first<ResponseRow>(),
+          env.DB.prepare('SELECT * FROM survey_payments WHERE response_id = ? AND survey_id = ?')
+            .bind(responseId, claims.surveyId)
+            .first<WorkerPaymentRow>(),
+          loadWorkerStripeConfig(env.DB),
+        ]);
+
+        if (!row || row.id !== claims.surveyId) {
+          return json({ error: '対象のフォームが見つかりませんでした。' }, 404);
+        }
+        if (!responseRow || !paymentRow) {
+          return json({ error: '該当する決済レコードが見つかりませんでした。' }, 404);
+        }
+
+        const survey = resolveWorkerLiveSurvey(row);
+        const stripeEff = await resolveWorkerEffectiveStripeKeys(env, stripeCfg);
+        if (!stripeEff.secretKey) {
+          return json({ error: 'Stripe シークレットキーが設定されていません。' }, 400);
+        }
+        if (
+          paymentRow.stripe_payment_intent_id &&
+          paymentRow.stripe_payment_intent_id !== paymentIntentId
+        ) {
+          return json({ error: '決済IDが一致しません。' }, 400);
+        }
+
+        const pi = await retrieveWorkerStripePaymentIntent(stripeEff.secretKey, paymentIntentId);
+        const expectedUnitAmount =
+          paymentRow.currency === 'usd'
+            ? Math.round(Number(paymentRow.amount) * 100)
+            : Math.round(Number(paymentRow.amount));
+        if (pi.metadata?.response_id && pi.metadata.response_id !== responseId) {
+          return json({ error: '決済メタデータが受付番号と一致しません。' }, 403);
+        }
+        if (pi.currency !== paymentRow.currency || pi.amount !== expectedUnitAmount) {
+          return json({ error: '決済金額または通貨の検証に失敗しました。' }, 400);
+        }
+        if (pi.status !== 'succeeded') {
+          return json(
+            {
+              error: `お支払いがまだ完了していません（状態: ${pi.status}）。カード情報をご確認のうえ再度お試しください。`,
+              status: pi.status,
+            },
+            400
+          );
+        }
+
+        const now = new Date().toISOString();
+        const upd = await env.DB.prepare(
+          `UPDATE survey_payments
+           SET status = 'paid',
+               stripe_payment_intent_id = COALESCE(stripe_payment_intent_id, ?),
+               customer_name = COALESCE(NULLIF(customer_name, ''), ?),
+               customer_email = COALESCE(NULLIF(customer_email, ''), ?),
+               paid_at = COALESCE(paid_at, ?),
+               updated_at = ?
+           WHERE id = ? AND status != 'paid'`
+        )
+          .bind(
+            pi.id,
+            customerNameOverride || null,
+            customerEmailOverride || pi.receiptEmail || null,
+            now,
+            now,
+            paymentRow.id
+          )
+          .run();
+
+        const latestPaymentRow =
+          (await env.DB.prepare('SELECT * FROM survey_payments WHERE id = ?')
+            .bind(paymentRow.id)
+            .first<WorkerPaymentRow>()) ?? paymentRow;
+        const mappedResp = mapResponseRow(responseRow);
+        const publicOrigin = await resolveWorkerPublicOriginWithTunnel(env, request, url, false);
+
+        let receiptEmailSent = Boolean(latestPaymentRow.receipt_email_sent_at);
+        if ((upd.meta.changes ?? 0) > 0) {
+          const notifTask = dispatchWorkerSurveyEmail(
+            env,
+            survey,
+            mappedResp.id,
+            mappedResp.submittedAt,
+            mappedResp.answers,
+            publicOrigin
+          ).catch(() => undefined);
+          let receiptTask: Promise<void> = Promise.resolve();
+          if (survey.payment?.issueReceipt !== false && survey.payment?.sendReceiptEmail !== false) {
+            receiptTask = dispatchWorkerPaymentReceiptEmail(env, {
+              survey,
+              paymentRow: latestPaymentRow,
+              responseId: mappedResp.id,
+              issuer: stripeCfg.issuer,
+              publicOrigin,
+            })
+              .then((r) => {
+                if (r.sent) receiptEmailSent = true;
+              })
+              .catch(() => undefined);
+          }
+          const combined = Promise.allSettled([notifTask, receiptTask]);
+          if (ctx?.waitUntil) ctx.waitUntil(combined);
+          else await combined;
+        }
+
+        return json({
+          status: latestPaymentRow.status,
+          payment: mapWorkerPaymentRow(latestPaymentRow, stripeCfg.issuer),
+          response: mappedResp,
+          receiptEmailSent,
+        });
       }
 
       const paymentStatusMatch = pathname.match(/^\/api\/s\/([a-z0-9-]+)\/payment-status$/);
@@ -2263,18 +2715,32 @@ export default {
               paymentRow = await env.DB.prepare('SELECT * FROM survey_payments WHERE id = ?')
                 .bind(paymentRow.id)
                 .first<WorkerPaymentRow>();
-              if ((upd.meta.changes ?? 0) > 0) {
+              if ((upd.meta.changes ?? 0) > 0 && paymentRow) {
                 const mappedResp = mapResponseRow(responseRow);
                 const publicOrigin = await resolveWorkerPublicOriginWithTunnel(env, request, url, false);
-                const emailPromise = dispatchWorkerSurveyEmail(
-                  env,
-                  survey,
-                  mappedResp.id,
-                  mappedResp.submittedAt,
-                  mappedResp.answers,
-                  publicOrigin
-                ).catch(() => undefined);
-                if (ctx?.waitUntil) ctx.waitUntil(emailPromise);
+                const tasks: Promise<unknown>[] = [
+                  dispatchWorkerSurveyEmail(
+                    env,
+                    survey,
+                    mappedResp.id,
+                    mappedResp.submittedAt,
+                    mappedResp.answers,
+                    publicOrigin
+                  ).catch(() => undefined),
+                ];
+                if (survey.payment?.issueReceipt !== false && survey.payment?.sendReceiptEmail !== false) {
+                  tasks.push(
+                    dispatchWorkerPaymentReceiptEmail(env, {
+                      survey,
+                      paymentRow,
+                      responseId: mappedResp.id,
+                      issuer: stripeCfg.issuer,
+                      publicOrigin,
+                    }).catch(() => undefined)
+                  );
+                }
+                const combined = Promise.allSettled(tasks);
+                if (ctx?.waitUntil) ctx.waitUntil(combined);
               }
             }
           }
@@ -2306,12 +2772,88 @@ export default {
               id?: string;
               payment_status?: string;
               payment_intent?: string | null;
+              receipt_email?: string | null;
               customer_details?: { name?: string | null; email?: string | null };
             };
           };
         };
         const obj = event?.data?.object;
-        if (event?.type === 'checkout.session.completed' && obj?.id && obj.payment_status === 'paid') {
+        if (event?.type === 'payment_intent.succeeded' && obj?.id) {
+          const paymentRow = await env.DB.prepare(
+            'SELECT * FROM survey_payments WHERE stripe_payment_intent_id = ?'
+          )
+            .bind(obj.id)
+            .first<WorkerPaymentRow>();
+          if (paymentRow) {
+            const now = new Date().toISOString();
+            const upd = await env.DB.prepare(
+              `UPDATE survey_payments
+               SET status = 'paid',
+                   customer_email = COALESCE(NULLIF(customer_email, ''), ?),
+                   paid_at = COALESCE(paid_at, ?),
+                   updated_at = ?
+               WHERE id = ? AND status != 'paid'`
+            )
+              .bind(obj.receipt_email ?? null, now, now, paymentRow.id)
+              .run();
+            const refreshedPayment =
+              (await env.DB.prepare('SELECT * FROM survey_payments WHERE id = ?')
+                .bind(paymentRow.id)
+                .first<WorkerPaymentRow>()) ?? paymentRow;
+            const [sRow, rRow] = await Promise.all([
+              env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
+                .bind(paymentRow.survey_id)
+                .first<SurveyRow>(),
+              env.DB.prepare('SELECT * FROM responses WHERE id = ?')
+                .bind(paymentRow.response_id)
+                .first<ResponseRow>(),
+            ]);
+            if (sRow && rRow) {
+              const liveSurvey = resolveWorkerLiveSurvey(sRow);
+              const mappedResp = mapResponseRow(rRow);
+              const publicOrigin = await resolveWorkerPublicOriginWithTunnel(env, request, url, false);
+              const tasks: Promise<unknown>[] = [];
+              if ((upd.meta.changes ?? 0) > 0) {
+                tasks.push(
+                  dispatchWorkerSurveyEmail(
+                    env,
+                    liveSurvey,
+                    mappedResp.id,
+                    mappedResp.submittedAt,
+                    mappedResp.answers,
+                    publicOrigin
+                  ).catch(() => undefined)
+                );
+              }
+              if (
+                liveSurvey.payment?.issueReceipt !== false &&
+                liveSurvey.payment?.sendReceiptEmail !== false
+              ) {
+                tasks.push(
+                  dispatchWorkerPaymentReceiptEmail(env, {
+                    survey: liveSurvey,
+                    paymentRow: refreshedPayment,
+                    responseId: mappedResp.id,
+                    issuer: stripeCfg.issuer,
+                    publicOrigin,
+                  }).catch(() => undefined)
+                );
+              }
+              if (tasks.length > 0) {
+                const combined = Promise.allSettled(tasks);
+                if (ctx?.waitUntil) ctx.waitUntil(combined);
+                else await combined;
+              }
+            }
+          }
+        } else if (event?.type === 'payment_intent.payment_failed' && obj?.id) {
+          await env.DB.prepare(
+            `UPDATE survey_payments SET status = 'failed', updated_at = ?
+             WHERE stripe_payment_intent_id = ? AND status = 'pending'`
+          )
+            .bind(new Date().toISOString(), obj.id)
+            .run();
+        } else if (event?.type === 'checkout.session.completed' && obj?.id && obj.payment_status === 'paid') {
           const paymentRow = await env.DB.prepare(
             'SELECT * FROM survey_payments WHERE stripe_session_id = ?'
           )
@@ -2338,26 +2880,53 @@ export default {
                 paymentRow.id
               )
               .run();
-            if ((upd.meta.changes ?? 0) > 0) {
-              const sRow = await env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
+            const refreshedPayment =
+              (await env.DB.prepare('SELECT * FROM survey_payments WHERE id = ?')
+                .bind(paymentRow.id)
+                .first<WorkerPaymentRow>()) ?? paymentRow;
+            const [sRow, rRow] = await Promise.all([
+              env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
                 .bind(paymentRow.survey_id)
-                .first<SurveyRow>();
-              const rRow = await env.DB.prepare('SELECT * FROM responses WHERE id = ?')
+                .first<SurveyRow>(),
+              env.DB.prepare('SELECT * FROM responses WHERE id = ?')
                 .bind(paymentRow.response_id)
-                .first<ResponseRow>();
-              if (sRow && rRow) {
-                const liveSurvey = resolveWorkerLiveSurvey(sRow);
-                const mappedResp = mapResponseRow(rRow);
-                const publicOrigin = await resolveWorkerPublicOriginWithTunnel(env, request, url, false);
-                const mailTask = dispatchWorkerSurveyEmail(
-                  env,
-                  liveSurvey,
-                  mappedResp.id,
-                  mappedResp.submittedAt,
-                  mappedResp.answers,
-                  publicOrigin
-                ).catch(() => undefined);
-                if (ctx?.waitUntil) ctx.waitUntil(mailTask);
+                .first<ResponseRow>(),
+            ]);
+            if (sRow && rRow) {
+              const liveSurvey = resolveWorkerLiveSurvey(sRow);
+              const mappedResp = mapResponseRow(rRow);
+              const publicOrigin = await resolveWorkerPublicOriginWithTunnel(env, request, url, false);
+              const tasks: Promise<unknown>[] = [];
+              if ((upd.meta.changes ?? 0) > 0) {
+                tasks.push(
+                  dispatchWorkerSurveyEmail(
+                    env,
+                    liveSurvey,
+                    mappedResp.id,
+                    mappedResp.submittedAt,
+                    mappedResp.answers,
+                    publicOrigin
+                  ).catch(() => undefined)
+                );
+              }
+              if (
+                liveSurvey.payment?.issueReceipt !== false &&
+                liveSurvey.payment?.sendReceiptEmail !== false
+              ) {
+                tasks.push(
+                  dispatchWorkerPaymentReceiptEmail(env, {
+                    survey: liveSurvey,
+                    paymentRow: refreshedPayment,
+                    responseId: mappedResp.id,
+                    issuer: stripeCfg.issuer,
+                    publicOrigin,
+                  }).catch(() => undefined)
+                );
+              }
+              if (tasks.length > 0) {
+                const combined = Promise.allSettled(tasks);
+                if (ctx?.waitUntil) ctx.waitUntil(combined);
+                else await combined;
               }
             }
           }
@@ -2869,6 +3438,7 @@ export default {
           const title = typeof body.title === 'string' ? body.title.trim() : '';
           if (!title) return json({ error: 'アンケートタイトルを入力してください。' }, 400);
           const description = typeof body.description === 'string' ? body.description.trim() : '';
+          const formMode: SurveyFormMode = body.formMode === 'payment_only' ? 'payment_only' : 'survey';
 
           const status: SurveyStatus =
             body.status === 'draft' || body.status === 'closed' ? body.status : 'published';
@@ -2882,12 +3452,20 @@ export default {
           }
 
           const sections = validateSurveySections(body.sections);
-          const qCheck = validateSurveyQuestions(body.questions, sections);
+          const qCheck = validateSurveyQuestions(body.questions ?? [], sections);
           if (!qCheck.valid) return json({ error: qCheck.error }, 400);
+          if (formMode === 'survey' && qCheck.sanitized.length === 0) {
+            return json({ error: '最低1つ以上の質問を追加してください。' }, 400);
+          }
           const notifCheck = validateSurveyNotification(body.notification);
           if (!notifCheck.valid) return json({ error: notifCheck.error }, 400);
           const paymentCheck = validateSurveyPayment(body.payment);
-          if (!paymentCheck.valid) return json({ error: paymentCheck.error }, 400);
+          if (!paymentCheck.valid || !paymentCheck.payment) {
+            return json({ error: paymentCheck.error ?? '決済設定が正しくありません。' }, 400);
+          }
+          if (formMode === 'payment_only' && (!paymentCheck.payment.enabled || paymentCheck.payment.amount <= 0)) {
+            return json({ error: '決済専用ページでは決済を有効にし、1以上の金額を設定してください。' }, 400);
+          }
           const securityCheck = validateSurveySecurity(body.security);
 
           let slug: string;
@@ -2914,6 +3492,7 @@ export default {
                 slug,
                 title,
                 description,
+                formMode,
                 sections,
                 questions: qCheck.sanitized,
                 notification: notifCheck.notification,
@@ -2940,7 +3519,8 @@ export default {
                 initialPublishedSnapshot,
                 undefined,
                 paymentCheck.payment,
-                securityCheck.security
+                securityCheck.security,
+                formMode
               ),
               explicitPublish ? liveStatus : status,
               closesAt,
@@ -2974,9 +3554,12 @@ export default {
                     slug,
                     title,
                     description,
+                    formMode,
                     sections,
                     questions: qCheck.sanitized,
                     notification: notifCheck.notification,
+                    payment: paymentCheck.payment,
+                    security: securityCheck.security,
                     status,
                     closesAt,
                     createdAt: now,
@@ -3229,6 +3812,12 @@ export default {
             const title = typeof body.title === 'string' ? body.title.trim() : '';
             if (!title) return json({ error: 'アンケートタイトルを入力してください。' }, 400);
             const description = typeof body.description === 'string' ? body.description.trim() : '';
+            const formMode: SurveyFormMode =
+              body.formMode === 'payment_only'
+                ? 'payment_only'
+                : body.formMode === 'survey'
+                  ? 'survey'
+                  : existingPayload.formMode;
             let status: SurveyStatus =
               body.status === 'published' || body.status === 'closed' || body.status === 'draft'
                 ? body.status
@@ -3243,12 +3832,20 @@ export default {
             }
 
             const sections = validateSurveySections(body.sections);
-            const qCheck = validateSurveyQuestions(body.questions, sections);
+            const qCheck = validateSurveyQuestions(body.questions ?? [], sections);
             if (!qCheck.valid) return json({ error: qCheck.error }, 400);
+            if (formMode === 'survey' && qCheck.sanitized.length === 0) {
+              return json({ error: '最低1つ以上の質問を追加してください。' }, 400);
+            }
             const notifCheck = validateSurveyNotification(body.notification);
             if (!notifCheck.valid) return json({ error: notifCheck.error }, 400);
             const paymentCheck = validateSurveyPayment(body.payment ?? existingPayload.payment);
-            if (!paymentCheck.valid) return json({ error: paymentCheck.error }, 400);
+            if (!paymentCheck.valid || !paymentCheck.payment) {
+              return json({ error: paymentCheck.error ?? '決済設定が正しくありません。' }, 400);
+            }
+            if (formMode === 'payment_only' && (!paymentCheck.payment.enabled || paymentCheck.payment.amount <= 0)) {
+              return json({ error: '決済専用ページでは決済を有効にし、1以上の金額を設定してください。' }, 400);
+            }
             const securityCheck = validateSurveySecurity(body.security ?? existingPayload.security);
 
             let requestedSlug = existingPayload.draftSlug || existing.slug;
@@ -3276,6 +3873,7 @@ export default {
                 slug: dbSlug,
                 title,
                 description,
+                formMode,
                 sections,
                 questions: qCheck.sanitized,
                 notification: notifCheck.notification,
@@ -3314,7 +3912,8 @@ export default {
                   nextPublishedSnapshot,
                   nextDraftSlug,
                   paymentCheck.payment,
-                  securityCheck.security
+                  securityCheck.security,
+                  formMode
                 ),
                 status,
                 closesAt,
@@ -3380,6 +3979,7 @@ export default {
             slug: targetSlug,
             title: existing.title,
             description: existing.description ?? '',
+            formMode: existingPayload.formMode,
             sections: existingPayload.sections,
             questions: existingPayload.questions,
             notification: existingPayload.notification,
@@ -3401,7 +4001,8 @@ export default {
                 publishedSnapshot,
                 undefined,
                 existingPayload.payment,
-                existingPayload.security
+                existingPayload.security,
+                existingPayload.formMode
               ),
               nextStatus,
               now,
@@ -3451,7 +4052,8 @@ export default {
                 snap,
                 undefined,
                 snap.payment,
-                snap.security
+                snap.security,
+                snap.formMode
               ),
               snap.status,
               snap.closesAt ?? null,
@@ -3499,6 +4101,7 @@ export default {
               slug: existingPayload.draftSlug || existing.slug,
               title: existing.title,
               description: existing.description ?? '',
+              formMode: existingPayload.formMode,
               sections: existingPayload.sections,
               questions: existingPayload.questions,
               notification: existingPayload.notification,
@@ -3518,7 +4121,8 @@ export default {
                   nextPublishedSnapshot,
                   existingPayload.draftSlug,
                   existingPayload.payment,
-                  existingPayload.security
+                  existingPayload.security,
+                  existingPayload.formMode
                 )
               : existing.questions_json;
           await env.DB.prepare(
@@ -3536,23 +4140,20 @@ export default {
           if (!access.allowed) {
             return json({ error: 'このアンケートの集計結果を見る権限がありません。' }, 403);
           }
-          const surveyRow = await env.DB.prepare('SELECT * FROM surveys WHERE id = ?')
-            .bind(surveyId)
-            .first<SurveyRow>();
+          const [surveyRow, respRes, payRes, stripeCfg] = await Promise.all([
+            env.DB.prepare('SELECT * FROM surveys WHERE id = ?').bind(surveyId).first<SurveyRow>(),
+            env.DB.prepare('SELECT * FROM responses WHERE survey_id = ? ORDER BY submitted_at DESC')
+              .bind(surveyId)
+              .all<ResponseRow>(),
+            env.DB.prepare('SELECT * FROM survey_payments WHERE survey_id = ?')
+              .bind(surveyId)
+              .all<WorkerPaymentRow>(),
+            loadWorkerStripeConfig(env.DB),
+          ]);
           if (!surveyRow) return json({ error: 'アンケートが見つかりませんでした。' }, 404);
+          const results = respRes.results;
+          const paymentRows = payRes.results;
 
-          const { results } = await env.DB.prepare(
-            'SELECT * FROM responses WHERE survey_id = ? ORDER BY submitted_at DESC'
-          )
-            .bind(surveyId)
-            .all<ResponseRow>();
-
-          const { results: paymentRows } = await env.DB.prepare(
-            'SELECT * FROM survey_payments WHERE survey_id = ?'
-          )
-            .bind(surveyId)
-            .all<WorkerPaymentRow>();
-          const stripeCfg = await loadWorkerStripeConfig(env.DB);
           const paymentByResponseId = new Map<string, ResponsePaymentSummary>();
           let paidCount = 0;
           const totalPaidByCurrency: Partial<Record<SupportedCurrency, number>> = {};
@@ -3585,6 +4186,58 @@ export default {
               paidCount,
               totalPaidByCurrency,
             },
+          });
+        }
+
+        const sendReceiptMatch = pathname.match(
+          /^\/api\/admin\/surveys\/([^/]+)\/payments\/([^/]+)\/send-receipt$/
+        );
+        if (sendReceiptMatch && request.method === 'POST') {
+          const surveyId = decodeURIComponent(sendReceiptMatch[1]);
+          const paymentId = decodeURIComponent(sendReceiptMatch[2]);
+          const access = await canWorkerUserAccessSurvey(env.DB, auth.adminUser, surveyId);
+          if (!access.allowed) {
+            return json({ error: 'このアンケートの領収書を送信する権限がありません。' }, 403);
+          }
+          const body = (await parseJsonBody(request)) ?? {};
+          const customEmailRaw = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+          if (customEmailRaw && (customEmailRaw.length > 254 || !STRICT_EMAIL_RE.test(customEmailRaw))) {
+            return json({ error: '有効なメールアドレス（name@example.com）を入力してください。' }, 400);
+          }
+          const [surveyRow, paymentRow, stripeCfg] = await Promise.all([
+            env.DB.prepare('SELECT * FROM surveys WHERE id = ?').bind(surveyId).first<SurveyRow>(),
+            env.DB.prepare('SELECT * FROM survey_payments WHERE id = ? AND survey_id = ?')
+              .bind(paymentId, surveyId)
+              .first<WorkerPaymentRow>(),
+            loadWorkerStripeConfig(env.DB),
+          ]);
+          if (!surveyRow || !paymentRow) {
+            return json({ error: '対象の決済レコードが見つかりませんでした。' }, 404);
+          }
+          if (paymentRow.status !== 'paid') {
+            return json({ error: '決済が完了（paid）している取引のみ領収書をメール送付できます。' }, 400);
+          }
+          const liveSurvey = resolveWorkerLiveSurvey(surveyRow);
+          const publicOrigin = await resolveWorkerPublicOriginWithTunnel(env, request, url, true);
+          const result = await dispatchWorkerPaymentReceiptEmail(env, {
+            survey: liveSurvey,
+            paymentRow,
+            responseId: paymentRow.response_id,
+            issuer: stripeCfg.issuer,
+            publicOrigin,
+            overrideRecipientEmail: customEmailRaw || null,
+            forceSend: true,
+          });
+          if (!result.sent) {
+            return json({ error: result.reason || '領収書メールの送信に失敗しました。' }, 400);
+          }
+          const refreshed = await env.DB.prepare('SELECT * FROM survey_payments WHERE id = ?')
+            .bind(paymentId)
+            .first<WorkerPaymentRow>();
+          return json({
+            sent: true,
+            recipientEmail: result.recipientEmail,
+            payment: refreshed ? mapWorkerPaymentRow(refreshed, stripeCfg.issuer) : null,
           });
         }
 

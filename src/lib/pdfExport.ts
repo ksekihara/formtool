@@ -3,10 +3,11 @@ import type {
   Question,
   ReceiptIssuerInfo,
   ResponsePaymentSummary,
+  SignatureAnswerValue,
   SurveyAnalyticsPayload,
   SurveyResponseRecord,
 } from '../types/survey';
-import { formatAnswerDisplay, formatCurrencyAmount } from './surveyUtils';
+import { formatAnswerDisplay, formatCurrencyAmount, toCanonicalType } from './surveyUtils';
 
 const PAGE_W = 1240;
 const PAGE_H = 1754;
@@ -16,7 +17,7 @@ const TOP_Y = 76;
 const FOOTER_H = 74;
 const MAX_Y = PAGE_H - FOOTER_H - 22;
 
-const FONT_JP = '"Noto Sans JP", "Noto Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
+const FONT_JP = '"Meiryo", "メイリオ", "Noto Sans JP", "Noto Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
 const FONT_MONO = '"Noto Sans", "JetBrains Mono", monospace';
 
 interface PageState {
@@ -59,8 +60,8 @@ class A4PdfComposer {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, PAGE_W, PAGE_H);
 
-    // Subtle top accent bar
-    ctx.fillStyle = '#2563eb';
+    // Top HARP Navy header bar
+    ctx.fillStyle = '#0b4a8b';
     ctx.fillRect(0, 0, PAGE_W, 12);
 
     this.pages.push({ canvas, ctx });
@@ -192,6 +193,19 @@ async function prepareFonts(): Promise<void> {
   }
 }
 
+function loadSignatureImage(dataUrl: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+      resolve(null);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
 function formatDateTimeJa(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -238,7 +252,7 @@ export async function downloadAnalyticsSummaryPdf(
   doc.drawRoundRect(MARGIN_X, doc.cursorY, CONTENT_W, headerH, 14, '#f8fafc', '#cbd5e1', 1.5);
 
   let y = doc.cursorY + 38;
-  ctx().fillStyle = '#2563eb';
+  ctx().fillStyle = '#0b4a8b';
   ctx().font = `700 18px ${FONT_JP}`;
   ctx().fillText('関原賢樹　統計システム  ｜  集計結果サマリーレポート', MARGIN_X + 26, y);
   y += 38;
@@ -274,7 +288,7 @@ export async function downloadAnalyticsSummaryPdf(
     : '';
 
   const kpis = [
-    { label: '総回答数', value: `${totalResponses} 件`, accent: '#2563eb' },
+    { label: '総回答数', value: `${totalResponses} 件`, accent: '#0b4a8b' },
     { label: '設問数', value: `${survey.questions.length} 問`, accent: '#0f172a' },
     { label: '最終回答日時', value: formatDateTimeJa(lastSubmittedAt), accent: '#0f172a', small: true },
     ...(hasRevenue
@@ -431,12 +445,16 @@ export async function downloadAnalyticsSummaryPdf(
       return;
     }
 
-    // Text or File summary
+    // Text, File, or Signature summary
     const items = (qa.textAnswers ?? []).slice(0, 8).map((t) => t.value);
     const fileItems = (qa.fileAnswers ?? [])
       .slice(0, 8)
       .map((f) => f.files.map((item) => item.name).join(', '));
-    const displaySamples = items.length > 0 ? items : fileItems;
+    const sigItems = (qa.signatureAnswers ?? []).slice(0, 8).map((s) => {
+      const modeLabel = s.signature.mode === 'type' ? `文字署名: ${s.signature.typedText || ''}` : '手書き署名';
+      return `${modeLabel}（${formatDateTimeJa(s.signature.signedAt || s.submittedAt)}）`;
+    });
+    const displaySamples = items.length > 0 ? items : fileItems.length > 0 ? fileItems : sigItems;
 
     const sampleLines: string[] = [];
     for (const s of displaySamples) {
@@ -493,7 +511,7 @@ export async function downloadResponseCopyPdf(params: {
 
   doc.drawRoundRect(MARGIN_X, doc.cursorY, CONTENT_W, headerH, 14, '#f8fafc', '#cbd5e1', 1.5);
   let y = doc.cursorY + 38;
-  ctx().fillStyle = '#2563eb';
+  ctx().fillStyle = '#0b4a8b';
   ctx().font = `700 18px ${FONT_JP}`;
   ctx().fillText('ご回答内容の控え  ｜  関原賢樹　統計システム', MARGIN_X + 26, y);
   y += 38;
@@ -537,21 +555,36 @@ export async function downloadResponseCopyPdf(params: {
 
   doc.cursorY += headerH + 26;
 
+  // Preload signature PNG images
+  const sigImageCache = new Map<string, HTMLImageElement | null>();
+  for (const q of survey.questions) {
+    if (toCanonicalType(q.type) === 'signature') {
+      const val = response.answers[q.id];
+      if (val && typeof val === 'object' && !Array.isArray(val) && 'imageDataUrl' in val) {
+        const img = await loadSignatureImage((val as SignatureAnswerValue).imageDataUrl);
+        sigImageCache.set(q.id, img);
+      }
+    }
+  }
+
   // Q&A Cards
   survey.questions.forEach((q, idx) => {
+    const cType = toCanonicalType(q.type);
+    const sigImg = cType === 'signature' ? sigImageCache.get(q.id) ?? null : null;
     const answerText = formatAnswerDisplay(q, response.answers[q.id]) || '（未回答）';
     const qFont = `700 19px ${FONT_JP}`;
     const aFont = `400 19px ${FONT_JP}`;
     const qLines = doc.wrapText(`${idx + 1}. ${q.label}`, CONTENT_W - 48, qFont);
     const aLines = doc.wrapText(answerText, CONTENT_W - 48, aFont);
-    const boxH = 38 + qLines.length * 28 + 12 + aLines.length * 29 + 20;
+    const sigHeight = sigImg ? 156 : 0;
+    const boxH = 38 + qLines.length * 28 + 12 + aLines.length * 29 + sigHeight + 20;
 
-    doc.ensureSpace(Math.min(boxH, 700));
+    doc.ensureSpace(Math.min(boxH, 760));
     const startY = doc.cursorY;
     doc.drawRoundRect(MARGIN_X, startY, CONTENT_W, boxH, 10, '#ffffff', '#e2e8f0', 1.5);
 
     let cy = startY + 34;
-    ctx().fillStyle = '#2563eb';
+    ctx().fillStyle = '#0b4a8b';
     ctx().font = qFont;
     for (const ql of qLines) {
       ctx().fillText(ql, MARGIN_X + 24, cy);
@@ -563,6 +596,22 @@ export async function downloadResponseCopyPdf(params: {
     for (const al of aLines) {
       ctx().fillText(al, MARGIN_X + 24, cy);
       cy += 29;
+    }
+
+    if (sigImg) {
+      const boxW = 420;
+      const boxImgH = 134;
+      doc.drawRoundRect(MARGIN_X + 24, cy + 6, boxW, boxImgH, 8, '#ffffff', '#cbd5e1', 1.5);
+      const ratio = Math.min((boxW - 16) / sigImg.width, (boxImgH - 16) / sigImg.height);
+      const drawW = sigImg.width * ratio;
+      const drawH = sigImg.height * ratio;
+      ctx().drawImage(
+        sigImg,
+        MARGIN_X + 24 + (boxW - drawW) / 2,
+        cy + 6 + (boxImgH - drawH) / 2,
+        drawW,
+        drawH
+      );
     }
 
     doc.cursorY = startY + boxH + 16;

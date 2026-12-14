@@ -19,6 +19,7 @@ import type {
   SurveyAnalyticsPayload,
   SurveyCollaboratorPermissions,
   SurveyCollaboratorView,
+  SurveyFormMode,
   SurveyNotificationConfig,
   SurveyPaymentConfig,
   SurveyPaymentStatus,
@@ -51,50 +52,98 @@ export class ApiError extends Error {
   }
 }
 
+const inflightGets = new Map<string, Promise<unknown>>();
+const shortGetCache = new Map<string, { expiresAt: number; data: unknown }>();
+const SHORT_CACHE_TTL_MS = 2500;
+
+export function invalidateApiCache(prefix?: string) {
+  if (!prefix) {
+    shortGetCache.clear();
+    return;
+  }
+  for (const key of shortGetCache.keys()) {
+    if (key.includes(prefix)) shortGetCache.delete(key);
+  }
+}
+
 async function requestJson<T>(
   url: string,
   options: RequestInit = {},
-  token?: string | null
+  token?: string | null,
+  cacheable = false
 ): Promise<T> {
-  const headers = new Headers(options.headers);
-  if (options.body && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
+  const method = (options.method || 'GET').toUpperCase();
+  if (method !== 'GET') {
+    shortGetCache.clear();
   }
 
-  const res = await fetch(url, {
-    cache: 'no-store',
-    credentials: 'same-origin',
-    ...options,
-    headers,
-  });
-  const text = await res.text();
-  let data: Record<string, unknown> = {};
-  if (text) {
-    try {
-      data = JSON.parse(text) as Record<string, unknown>;
-    } catch {
-      data = {};
+  const cacheKey = `${method}:${token ? token.slice(-12) : 'anon'}:${url}`;
+  if (method === 'GET' && cacheable) {
+    const cached = shortGetCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data as T;
+    }
+    const pending = inflightGets.get(cacheKey);
+    if (pending) {
+      return pending as Promise<T>;
     }
   }
 
-  if (!res.ok) {
-    const message =
-      res.status === 413
-        ? '送信データのサイズが大きすぎます。ファイルサイズ（1ファイル最大25MB）をご確認ください。'
-        : typeof data.error === 'string'
-          ? data.error
-          : `リクエストに失敗しました (${res.status})`;
-    const fieldErrors =
-      data.fieldErrors && typeof data.fieldErrors === 'object'
-        ? (data.fieldErrors as Record<string, string>)
-        : undefined;
-    throw new ApiError(message, res.status, fieldErrors);
+  const exec = (async () => {
+    const headers = new Headers(options.headers);
+    if (options.body && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+
+    const res = await fetch(url, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      ...options,
+      headers,
+    });
+    const text = await res.text();
+    let data: Record<string, unknown> = {};
+    if (text) {
+      try {
+        data = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        data = {};
+      }
+    }
+
+    if (!res.ok) {
+      const message =
+        res.status === 413
+          ? '送信データのサイズが大きすぎます。ファイルサイズ（1ファイル最大25MB）をご確認ください。'
+          : typeof data.error === 'string'
+            ? data.error
+            : `リクエストに失敗しました (${res.status})`;
+      const fieldErrors =
+        data.fieldErrors && typeof data.fieldErrors === 'object'
+          ? (data.fieldErrors as Record<string, string>)
+          : undefined;
+      throw new ApiError(message, res.status, fieldErrors);
+    }
+
+    if (method === 'GET' && cacheable) {
+      shortGetCache.set(cacheKey, { expiresAt: Date.now() + SHORT_CACHE_TTL_MS, data });
+    }
+    return data as T;
+  })();
+
+  if (method === 'GET' && cacheable) {
+    inflightGets.set(cacheKey, exec);
+    try {
+      return await exec;
+    } finally {
+      inflightGets.delete(cacheKey);
+    }
   }
 
-  return data as T;
+  return exec;
 }
 
 export const api = {
@@ -191,7 +240,12 @@ export const api = {
   },
 
   getPublicSurvey(slug: string) {
-    return requestJson<PublicSurveyAvailability>(`/api/s/${encodeURIComponent(slug)}`);
+    return requestJson<PublicSurveyAvailability>(
+      `/api/s/${encodeURIComponent(slug)}`,
+      { method: 'GET' },
+      null,
+      true
+    );
   },
 
   async uploadSurveyFile(
@@ -267,7 +321,8 @@ export const api = {
     slug: string,
     answers: Record<string, AnswerValue>,
     copyEmail?: string,
-    turnstileToken?: string | null
+    turnstileToken?: string | null,
+    payer?: { name?: string; email?: string } | null
   ) {
     return requestJson<{
       id: string;
@@ -275,6 +330,9 @@ export const api = {
       submittedAt: string;
       copyRequested?: boolean;
       paymentRequired?: boolean;
+      clientSecret?: string;
+      publishableKey?: string;
+      paymentIntentId?: string;
       checkoutUrl?: string;
       receiptToken?: string;
       payment?: ResponsePaymentSummary | null;
@@ -286,7 +344,36 @@ export const api = {
         ...(turnstileToken && turnstileToken.trim()
           ? { turnstileToken: turnstileToken.trim() }
           : {}),
+        ...(payer && (payer.name?.trim() || payer.email?.trim())
+          ? {
+              payer: {
+                ...(payer.name?.trim() ? { name: payer.name.trim() } : {}),
+                ...(payer.email?.trim() ? { email: payer.email.trim() } : {}),
+              },
+            }
+          : {}),
       }),
+    });
+  },
+
+  confirmPublicPayment(
+    slug: string,
+    payload: {
+      responseId: string;
+      paymentIntentId: string;
+      receiptToken: string;
+      customerName?: string;
+      customerEmail?: string;
+    }
+  ) {
+    return requestJson<{
+      status: SurveyPaymentStatus;
+      payment: ResponsePaymentSummary | null;
+      response: SurveyResponseRecord;
+      receiptEmailSent: boolean;
+    }>(`/api/s/${encodeURIComponent(slug)}/payment-confirm`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 
@@ -311,7 +398,7 @@ export const api = {
   },
 
   listAdminSurveys(token: string | null) {
-    return requestJson<{ surveys: Survey[] }>('/api/admin/surveys', { method: 'GET' }, token);
+    return requestJson<{ surveys: Survey[] }>('/api/admin/surveys', { method: 'GET' }, token, true);
   },
 
   getAdminSurvey(token: string | null, id: string) {
@@ -337,6 +424,7 @@ export const api = {
     payload: {
       title: string;
       description: string;
+      formMode?: SurveyFormMode;
       slug?: string;
       status: SurveyStatus;
       closesAt: string | null;
@@ -362,6 +450,7 @@ export const api = {
     payload: {
       title: string;
       description: string;
+      formMode?: SurveyFormMode;
       slug: string;
       status: SurveyStatus;
       closesAt: string | null;
@@ -426,6 +515,27 @@ export const api = {
     return requestJson<SurveyAnalyticsPayload>(
       `/api/admin/surveys/${encodeURIComponent(id)}/responses`,
       { method: 'GET' },
+      token,
+      true
+    );
+  },
+
+  resendPaymentReceipt(
+    token: string | null,
+    surveyId: string,
+    paymentId: string,
+    email?: string
+  ) {
+    return requestJson<{
+      sent: boolean;
+      recipientEmail?: string;
+      payment: ResponsePaymentSummary | null;
+    }>(
+      `/api/admin/surveys/${encodeURIComponent(surveyId)}/payments/${encodeURIComponent(paymentId)}/send-receipt`,
+      {
+        method: 'POST',
+        body: JSON.stringify(email && email.trim() ? { email: email.trim() } : {}),
+      },
       token
     );
   },

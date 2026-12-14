@@ -9,9 +9,14 @@ import type {
   Question,
   QuestionAnalytics,
   QuestionType,
+  ReceiptIssuerInfo,
+  ResponsePaymentSummary,
+  SignatureAnswerItem,
+  SignatureAnswerValue,
   Survey,
   SurveyCollaboratorPermissions,
   SurveyCollaboratorRole,
+  SurveyFormMode,
   SurveyNotificationConfig,
   SurveyPaymentConfig,
   SurveyResponseRecord,
@@ -53,6 +58,7 @@ export const QUESTION_TYPE_LABELS: Record<CanonicalQuestionType, string> = {
   date: '日付',
   time: '時刻',
   file_upload: 'ファイルのアップロード',
+  signature: '電子署名',
 };
 
 export function toCanonicalType(type: QuestionType): CanonicalQuestionType {
@@ -125,7 +131,7 @@ export function isSurveyExpired(closesAt: string | null | undefined, now = new D
   return parsed.getTime() <= now.getTime();
 }
 
-// Pack sections, questions, notification, payment, security, publishedSnapshot & draftSlug inside questions_json cleanly without breaking SQL/D1 schemas
+// Pack sections, questions, formMode, notification, payment, security, publishedSnapshot & draftSlug inside questions_json cleanly without breaking SQL/D1 schemas
 export function serializeSurveyPayload(
   questions: Question[],
   sections?: SurveySection[],
@@ -133,17 +139,21 @@ export function serializeSurveyPayload(
   publishedSnapshot?: PublishedSurveySnapshot | null,
   draftSlug?: string | null,
   payment?: SurveyPaymentConfig,
-  security?: SurveySecurityConfig
+  security?: SurveySecurityConfig,
+  formMode?: SurveyFormMode
 ): string {
+  const normalizedFormMode: SurveyFormMode = formMode === 'payment_only' ? 'payment_only' : 'survey';
   if (
     (sections && sections.length > 0) ||
     notification ||
     payment ||
     security ||
+    normalizedFormMode !== 'survey' ||
     publishedSnapshot !== undefined ||
     (typeof draftSlug === 'string' && draftSlug.trim().length > 0)
   ) {
     return JSON.stringify({
+      ...(normalizedFormMode !== 'survey' ? { formMode: normalizedFormMode } : {}),
       sections: sections && sections.length > 0 ? sections : [{ id: 'sec_1', title: 'セクション 1' }],
       questions,
       ...(notification ? { notification } : {}),
@@ -173,6 +183,7 @@ function normalizePaymentForCompare(p?: SurveyPaymentConfig): SurveyPaymentConfi
     itemName: typeof p?.itemName === 'string' ? p.itemName.trim() : '',
     taxRatePercent: p?.taxRatePercent === 0 || p?.taxRatePercent === 8 ? p.taxRatePercent : 10,
     issueReceipt: p ? p.issueReceipt !== false : true,
+    sendReceiptEmail: p ? p.sendReceiptEmail !== false : true,
   };
 }
 
@@ -190,6 +201,7 @@ export function computeHasUnpublishedChanges(
     slug: string;
     title: string;
     description: string;
+    formMode?: SurveyFormMode;
     sections?: SurveySection[];
     questions: Question[];
     notification?: SurveyNotificationConfig;
@@ -207,6 +219,7 @@ export function computeHasUnpublishedChanges(
     slug: working.slug.trim().toLowerCase(),
     title: working.title.trim(),
     description: (working.description ?? '').trim(),
+    formMode: working.formMode === 'payment_only' ? 'payment_only' : 'survey',
     sections:
       working.sections && working.sections.length > 0
         ? working.sections
@@ -222,6 +235,7 @@ export function computeHasUnpublishedChanges(
     slug: (publishedSnapshot.slug || '').trim().toLowerCase(),
     title: (publishedSnapshot.title || '').trim(),
     description: (publishedSnapshot.description ?? '').trim(),
+    formMode: publishedSnapshot.formMode === 'payment_only' ? 'payment_only' : 'survey',
     sections:
       publishedSnapshot.sections && publishedSnapshot.sections.length > 0
         ? publishedSnapshot.sections
@@ -237,6 +251,7 @@ export function computeHasUnpublishedChanges(
 }
 
 export function deserializeSurveyPayload(questionsJson: string): {
+  formMode: SurveyFormMode;
   sections: SurveySection[];
   questions: Question[];
   notification?: SurveyNotificationConfig;
@@ -249,6 +264,7 @@ export function deserializeSurveyPayload(questionsJson: string): {
     const parsed = JSON.parse(questionsJson) as
       | Question[]
       | {
+          formMode?: SurveyFormMode;
           sections?: SurveySection[];
           questions?: Question[];
           notification?: SurveyNotificationConfig;
@@ -259,11 +275,13 @@ export function deserializeSurveyPayload(questionsJson: string): {
         };
     if (Array.isArray(parsed)) {
       return {
+        formMode: 'survey',
         sections: [{ id: 'sec_1', title: 'セクション 1' }],
         questions: parsed.map((q) => ({ ...q, sectionId: q.sectionId || 'sec_1' })),
       };
     }
     if (parsed && typeof parsed === 'object' && Array.isArray(parsed.questions)) {
+      const formMode: SurveyFormMode = parsed.formMode === 'payment_only' ? 'payment_only' : 'survey';
       const secs =
         Array.isArray(parsed.sections) && parsed.sections.length > 0
           ? parsed.sections
@@ -309,6 +327,7 @@ export function deserializeSurveyPayload(questionsJson: string): {
             slug: typeof ps.slug === 'string' ? ps.slug : '',
             title: typeof ps.title === 'string' ? ps.title : '',
             description: typeof ps.description === 'string' ? ps.description : '',
+            formMode: ps.formMode === 'payment_only' ? 'payment_only' : 'survey',
             sections: psSecs,
             questions: ps.questions.map((q) => ({
               ...q,
@@ -329,6 +348,7 @@ export function deserializeSurveyPayload(questionsJson: string): {
           : undefined;
 
       return {
+        formMode,
         sections: secs,
         questions: parsed.questions.map((q) => ({
           ...q,
@@ -345,6 +365,7 @@ export function deserializeSurveyPayload(questionsJson: string): {
     // ignore malformed json
   }
   return {
+    formMode: 'survey',
     sections: [{ id: 'sec_1', title: 'セクション 1' }],
     questions: [],
   };
@@ -392,6 +413,7 @@ const VALID_TYPES = new Set<string>([
   'date',
   'time',
   'file_upload',
+  'signature',
   'single_choice',
   'multiple_choice',
   'rating',
@@ -660,6 +682,18 @@ export function validateSurveyQuestions(
         allowedFileTypes: allowedFileTypes.length > 0 ? allowedFileTypes : ['any'],
         maxFiles,
         maxFileSizeMb,
+      });
+    } else if (type === 'signature') {
+      const signatureMode =
+        item.signatureMode === 'draw' || item.signatureMode === 'type' ? item.signatureMode : 'both';
+      sanitized.push({
+        id,
+        sectionId,
+        type,
+        label,
+        description,
+        required,
+        signatureMode,
       });
     }
   }
@@ -1049,6 +1083,51 @@ export function validateQuestionAnswer(q: Question, raw: unknown): {
     return { provided: true, value: sanitizedFiles };
   }
 
+  if (cType === 'signature') {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return q.required
+        ? { provided: false, error: '電子署名を入力してください。' }
+        : { provided: false };
+    }
+    const obj = raw as Record<string, unknown>;
+    const mode = obj.mode === 'type' ? 'type' : obj.mode === 'draw' ? 'draw' : null;
+    const imageDataUrl = typeof obj.imageDataUrl === 'string' ? obj.imageDataUrl.trim() : '';
+    const typedText = typeof obj.typedText === 'string' ? obj.typedText.trim().slice(0, 80) : undefined;
+    const fontStyle =
+      obj.fontStyle === 'gothic' || obj.fontStyle === 'script' ? obj.fontStyle : 'mincho';
+
+    if (!mode || !imageDataUrl) {
+      return q.required
+        ? { provided: false, error: '電子署名を入力してください。' }
+        : { provided: false };
+    }
+    if (q.signatureMode === 'draw' && mode !== 'draw') {
+      return { provided: true, error: '手書き署名でご入力ください。' };
+    }
+    if (q.signatureMode === 'type' && mode !== 'type') {
+      return { provided: true, error: '文字入力署名でご入力ください。' };
+    }
+    if (
+      imageDataUrl.length > 400_000 ||
+      !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl)
+    ) {
+      return { provided: true, error: '署名画像データの形式またはサイズが不正です。再度署名してください。' };
+    }
+    if (mode === 'type' && !typedText) {
+      return { provided: true, error: '署名テキストを入力してください。' };
+    }
+
+    const signedAtRaw = typeof obj.signedAt === 'string' ? obj.signedAt : new Date().toISOString();
+    const cleaned: SignatureAnswerValue = {
+      mode,
+      imageDataUrl,
+      ...(typedText ? { typedText } : {}),
+      ...(mode === 'type' ? { fontStyle } : {}),
+      signedAt: signedAtRaw,
+    };
+    return { provided: true, value: cleaned };
+  }
+
   return { provided: false };
 }
 
@@ -1148,6 +1227,15 @@ export function formatAnswerDisplay(q: Question, val: AnswerValue | undefined): 
         return `${f.name} (${sizeLabel})`;
       })
       .join(', ');
+  }
+
+  if (cType === 'signature') {
+    if (typeof val === 'object' && !Array.isArray(val) && 'imageDataUrl' in val) {
+      const sig = val as SignatureAnswerValue;
+      const label = sig.mode === 'type' ? `文字署名: ${sig.typedText || '署名済み'}` : '手書き署名済み';
+      return label;
+    }
+    return '';
   }
 
   return String(val);
@@ -1394,6 +1482,30 @@ export function buildSurveyAnalytics(
         type,
         answeredCount: fileAnswers.length,
         fileAnswers,
+      };
+    }
+
+    if (type === 'signature') {
+      const signatureAnswers: SignatureAnswerItem[] = responses
+        .map((res) => {
+          const val = res.answers[rawQ.id];
+          if (val && typeof val === 'object' && !Array.isArray(val) && 'imageDataUrl' in val) {
+            return {
+              responseId: res.id,
+              submittedAt: res.submittedAt,
+              signature: val as SignatureAnswerValue,
+            };
+          }
+          return null;
+        })
+        .filter((item): item is SignatureAnswerItem => item !== null);
+
+      return {
+        questionId: rawQ.id,
+        label: rawQ.label,
+        type,
+        answeredCount: signatureAnswers.length,
+        signatureAnswers,
       };
     }
 
@@ -1653,6 +1765,7 @@ export function validateSurveyPayment(raw: unknown): {
   const taxRatePercent: 0 | 8 | 10 =
     obj.taxRatePercent === 0 || obj.taxRatePercent === 8 ? obj.taxRatePercent : 10;
   const issueReceipt = obj.issueReceipt !== false;
+  const sendReceiptEmail = obj.sendReceiptEmail !== false;
 
   if (enabled) {
     const minAmount = currency === 'jpy' ? 50 : 1;
@@ -1683,6 +1796,7 @@ export function validateSurveyPayment(raw: unknown): {
       itemName,
       taxRatePercent,
       issueReceipt,
+      sendReceiptEmail,
     },
   };
 }
@@ -1714,14 +1828,24 @@ export function validateSurveySecurity(raw: unknown): {
 export function extractRespondentCustomerInfo(
   questions: Question[],
   answers: Record<string, AnswerValue>,
-  fallbackEmail?: string | null
+  fallbackEmail?: string | null,
+  fallbackName?: string | null
 ): { customerName: string | null; customerEmail: string | null } {
-  let customerName: string | null = null;
-  let customerEmail: string | null = fallbackEmail?.trim().toLowerCase() || null;
+  let customerName: string | null = fallbackName?.trim().slice(0, 100) || null;
+  let customerEmail: string | null =
+    fallbackEmail && STRICT_EMAIL_RE.test(fallbackEmail.trim().toLowerCase())
+      ? fallbackEmail.trim().toLowerCase()
+      : null;
 
   for (const q of questions) {
     const t = toCanonicalType(q.type);
     const val = answers[q.id];
+
+    if (!customerName && t === 'signature' && val && typeof val === 'object' && !Array.isArray(val) && 'typedText' in val) {
+      const typed = (val as SignatureAnswerValue).typedText?.trim();
+      if (typed) customerName = typed.slice(0, 100);
+    }
+
     if (typeof val !== 'string') continue;
     const trimmed = val.trim();
     if (!trimmed) continue;
@@ -1935,7 +2059,7 @@ function renderHtmlEmailShell(options: {
   <meta name="viewport" content="width=device-width,initial-scale=1.0" />
   <title>${escapeHtml(options.heading)}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Yu Gothic UI','Meiryo',sans-serif;color:#0f172a;line-height:1.6;">
+<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:'Meiryo','メイリオ',-apple-system,BlinkMacSystemFont,'Hiragino Sans','Yu Gothic UI',sans-serif;color:#0f172a;line-height:1.6;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f1f5f9;padding:28px 14px;">
     <tr>
       <td align="center">
@@ -2306,3 +2430,71 @@ export function buildSmtpTestEmail(params: {
 
   return { subject, text, html };
 }
+
+export function buildPaymentReceiptEmail(params: {
+  surveyTitle: string;
+  surveySlug: string;
+  responseId: string;
+  payment: ResponsePaymentSummary;
+  issuer?: ReceiptIssuerInfo | null;
+  publicOrigin?: string | null;
+}): {
+  subject: string;
+  text: string;
+  html: string;
+} {
+  const cleanTitle = sanitizeHeaderLine(params.surveyTitle || 'お支払い手続き');
+  const amtLabel = formatCurrencyAmount(params.payment.amount, params.payment.currency);
+  const subject = sanitizeHeaderLine(`【領収書送付】${cleanTitle}（領収書番号: ${params.payment.receiptNumber}）`);
+  const paidJa = (() => {
+    const raw = params.payment.paidAt || new Date().toISOString();
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return raw;
+    return d.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', hour12: false });
+  })();
+  const addressee =
+    params.payment.customerName?.trim() || params.payment.customerEmail?.trim() || 'お客様';
+  const origin = normalizePublicOrigin(params.publicOrigin);
+  const surveyUrl = origin ? `${origin}/s/${params.surveySlug}` : `/s/${params.surveySlug}`;
+  const issuerName = params.issuer?.name || params.payment.issuer?.name || '関原賢樹　統計システム';
+
+  const text = [
+    `${addressee} 様`,
+    '',
+    `「${params.surveyTitle}」のお支払い手続きが完了いたしました。`,
+    '電子領収書（PDF）を本メールに添付してお送りいたします。',
+    '',
+    `領収書番号: ${params.payment.receiptNumber}`,
+    `決済金額（税込）: ${amtLabel}（税率 ${params.payment.taxRatePercent}%）`,
+    `但し書き: ${params.payment.itemName || params.surveyTitle}`,
+    `決済日時: ${paidJa}`,
+    `受付番号: ${params.responseId}`,
+    `発行元: ${issuerName}`,
+    '',
+    '----------------------------------------',
+    '関原賢樹　統計システム',
+  ].join('\r\n');
+
+  const html = renderHtmlEmailShell({
+    badge: '電子領収書送付',
+    heading: `お支払い完了・領収書（${amtLabel}）`,
+    leadHtml: `<strong>${escapeHtml(addressee)}</strong> 様<br />「<strong>${escapeHtml(params.surveyTitle)}</strong>」のお支払いが完了いたしました。添付のPDFファイルにて電子領収書をご確認いただけます。`,
+    metaRows: [
+      { label: '領収書番号', value: params.payment.receiptNumber, mono: true },
+      { label: '決済金額（税込）', value: `${amtLabel}（税率 ${params.payment.taxRatePercent}%）`, mono: true },
+      { label: '但し書き', value: params.payment.itemName || params.surveyTitle },
+      { label: '決済日時', value: paidJa },
+      { label: '受付番号', value: params.responseId, mono: true },
+      { label: '発行元', value: issuerName },
+    ],
+    bodyHtml: `
+      <div style="padding:12px 14px;border:1px solid #bfdbfe;border-radius:8px;background-color:#eff6ff;font-size:13px;color:#1e3a8a;">
+        本メールに添付されている PDF ファイル（<strong>receipt-${escapeHtml(params.payment.receiptNumber)}.pdf</strong>）が正式な電子領収書です。
+      </div>
+    `,
+    cta: origin ? { label: 'フォームページを見る', url: surveyUrl } : undefined,
+  });
+
+  return { subject, text, html };
+}
+

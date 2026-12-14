@@ -1,8 +1,11 @@
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import express from 'express';
 import nodemailer from 'nodemailer';
+import { generateReceiptPdfBytes } from '../src/lib/receiptPdfServer.js';
 import {
   buildDailyTrend,
+  buildPaymentReceiptEmail,
   buildPlainTextNotificationEmail,
   buildRespondentCopyEmail,
   buildShareNotificationEmail,
@@ -43,11 +46,13 @@ import type {
   EmailFormat,
   PublishedSurveySnapshot,
   Question,
+  ReceiptIssuerInfo,
   SmtpSecurityMode,
   SmtpSettingsView,
   Survey,
   SurveyCollaboratorPermissions,
   SurveyCollaboratorView,
+  SurveyFormMode,
   SurveyResponseRecord,
   SurveyStatus,
   UploadedFileItem,
@@ -61,7 +66,7 @@ import {
   type DbAdapter,
 } from './db.js';
 import {
-  createStripeCheckoutSession,
+  createStripePaymentIntent,
   generateReceiptNumber,
   loadCloudflareConfig,
   loadStripeConfig,
@@ -70,6 +75,7 @@ import {
   resolveEffectiveTunnelOrigin,
   resolveEffectiveTurnstileKeys,
   retrieveStripeCheckoutSession,
+  retrieveStripePaymentIntent,
   signReceiptToken,
   testStripeAccountConnection,
   toCloudflareSettingsView,
@@ -947,14 +953,120 @@ async function resolvePublicOriginWithTunnel(
   return buildPublicOrigin(req, trustBrowserOrigin);
 }
 
+async function dispatchPaymentReceiptEmail(
+  db: DbAdapter,
+  params: {
+    survey: Survey;
+    paymentRow: SurveyPaymentRow;
+    responseId: string;
+    issuer?: ReceiptIssuerInfo | null;
+    publicOrigin?: string | null;
+    overrideRecipientEmail?: string | null;
+    forceSend?: boolean;
+  }
+): Promise<{ sent: boolean; recipientEmail?: string; reason?: string }> {
+  const { survey, paymentRow, responseId, issuer, publicOrigin } = params;
+  const recipient = (params.overrideRecipientEmail || paymentRow.customer_email || '')
+    .trim()
+    .toLowerCase();
+  if (!recipient || !STRICT_EMAIL_RE.test(recipient)) {
+    return { sent: false, reason: '有効な送付先メールアドレスがありません。' };
+  }
+
+  const cfg = await loadStoredSmtpConfig(db);
+  if (!cfg.enabled || !cfg.host || !cfg.fromEmail) {
+    return { sent: false, reason: 'SMTPメール送信設定が有効になっていません。' };
+  }
+
+  const nowIso = new Date().toISOString();
+  if (!params.forceSend) {
+    const claim = await db.execute(
+      `UPDATE survey_payments SET receipt_email_sent_at = ?, updated_at = ?
+       WHERE id = ? AND receipt_email_sent_at IS NULL`,
+      [nowIso, nowIso, paymentRow.id]
+    );
+    if (claim.changes === 0) {
+      return { sent: false, recipientEmail: recipient, reason: '既に領収書メールを送信済みです。' };
+    }
+  }
+
+  try {
+    const sessionSecret = await resolveSessionSecret(db);
+    const mappedPay = mapPaymentRow(paymentRow, issuer);
+    const pdfBytes = generateReceiptPdfBytes({
+      receiptNumber: mappedPay.receiptNumber,
+      issueDateIso: mappedPay.paidAt || nowIso,
+      addressee: mappedPay.customerName || recipient || 'お客様',
+      amount: mappedPay.amount,
+      currency: mappedPay.currency,
+      taxRatePercent: mappedPay.taxRatePercent,
+      itemName: mappedPay.itemName || survey.title,
+      surveyTitle: survey.title,
+      responseId,
+      paymentIntentId: mappedPay.stripePaymentIntentId,
+      issuer,
+    });
+    const mail = buildPaymentReceiptEmail({
+      surveyTitle: survey.title,
+      surveySlug: survey.slug,
+      responseId,
+      payment: mappedPay,
+      issuer,
+      publicOrigin,
+    });
+    const effectiveFormat: EmailFormat =
+      survey.notification?.emailFormat === 'html' || survey.notification?.emailFormat === 'plain'
+        ? survey.notification.emailFormat
+        : cfg.emailFormat;
+    const transporter = buildNodemailerTransport(sessionSecret, cfg);
+    const fromHeader = cfg.fromName
+      ? `"${sanitizeHeaderLine(cfg.fromName).replace(/"/g, '')}" <${cfg.fromEmail}>`
+      : cfg.fromEmail;
+
+    await transporter.sendMail({
+      from: fromHeader,
+      to: recipient,
+      subject: mail.subject,
+      text: mail.text,
+      ...(effectiveFormat === 'html' ? { html: mail.html } : {}),
+      attachments: [
+        {
+          filename: `receipt-${mappedPay.receiptNumber}.pdf`,
+          content: Buffer.from(pdfBytes),
+          contentType: 'application/pdf',
+        },
+      ],
+    });
+
+    if (params.forceSend) {
+      await db.execute(
+        'UPDATE survey_payments SET receipt_email_sent_at = ?, customer_email = COALESCE(customer_email, ?), updated_at = ? WHERE id = ?',
+        [nowIso, recipient, nowIso, paymentRow.id]
+      );
+    }
+    await clearSmtpLastError(db);
+    return { sent: true, recipientEmail: recipient };
+  } catch (err) {
+    if (!params.forceSend) {
+      await db
+        .execute('UPDATE survey_payments SET receipt_email_sent_at = NULL WHERE id = ?', [paymentRow.id])
+        .catch(() => undefined);
+    }
+    const msg = formatSmtpErrorMessage(err);
+    await saveSmtpLastError(db, msg).catch(() => undefined);
+    return { sent: false, recipientEmail: recipient, reason: msg };
+  }
+}
+
 function captureLegacySnapshot(row: SurveyRow): PublishedSurveySnapshot {
-  const { sections, questions, notification, payment, security } = deserializeSurveyPayload(
+  const { formMode, sections, questions, notification, payment, security } = deserializeSurveyPayload(
     row.questions_json
   );
   return {
     slug: row.slug,
     title: row.title,
     description: row.description ?? '',
+    formMode,
     sections,
     questions,
     notification,
@@ -974,6 +1086,7 @@ function resolveLiveSurvey(row: SurveyRow): Survey {
       slug: row.slug,
       title: row.title,
       description: '',
+      formMode: payload.formMode,
       sections: [],
       questions: [],
       notification: payload.notification,
@@ -992,6 +1105,7 @@ function resolveLiveSurvey(row: SurveyRow): Survey {
       slug: ps.slug || row.slug,
       title: ps.title,
       description: ps.description ?? '',
+      formMode: ps.formMode ?? payload.formMode,
       sections: ps.sections,
       questions: ps.questions,
       notification: ps.notification ?? payload.notification,
@@ -1009,6 +1123,7 @@ function resolveLiveSurvey(row: SurveyRow): Survey {
     slug: row.slug,
     title: row.title,
     description: row.description ?? '',
+    formMode: payload.formMode,
     sections: payload.sections,
     questions: payload.questions,
     notification: payload.notification,
@@ -1023,7 +1138,7 @@ function resolveLiveSurvey(row: SurveyRow): Survey {
 }
 
 function mapSurveyRow(row: SurveyRow): Survey {
-  const { sections, questions, notification, payment, security, publishedSnapshot, draftSlug } =
+  const { formMode, sections, questions, notification, payment, security, publishedSnapshot, draftSlug } =
     deserializeSurveyPayload(row.questions_json);
   const workingSlug = draftSlug || row.slug;
   const publishedStatus: SurveyStatus =
@@ -1047,6 +1162,7 @@ function mapSurveyRow(row: SurveyRow): Survey {
       slug: workingSlug,
       title: row.title,
       description: row.description ?? '',
+      formMode,
       sections,
       questions,
       notification,
@@ -1063,6 +1179,7 @@ function mapSurveyRow(row: SurveyRow): Survey {
     slug: workingSlug,
     title: row.title,
     description: row.description ?? '',
+    formMode,
     sections,
     questions,
     notification,
@@ -1128,6 +1245,26 @@ export function createApiApp(): express.Express {
 
   const app = express();
   app.set('trust proxy', 1);
+  app.use((req, res, next) => {
+    const ae = req.header('accept-encoding') || '';
+    if (!ae.includes('gzip') || req.path.includes('/files/')) {
+      next();
+      return;
+    }
+    const origJson = res.json.bind(res);
+    res.json = ((body: unknown) => {
+      const payloadStr = JSON.stringify(body);
+      if (payloadStr.length < 2048 || res.headersSent) {
+        return origJson(body);
+      }
+      const compressed = zlib.gzipSync(Buffer.from(payloadStr, 'utf8'), { level: 5 });
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      return res.send(compressed);
+    }) as express.Response['json'];
+    next();
+  });
   app.use(
     express.json({
       limit: '45mb',
@@ -1503,10 +1640,20 @@ export function createApiApp(): express.Express {
     else if (expired) reason = 'expired';
 
     let turnstileSiteKey: string | null = null;
-    let paymentOut: (NonNullable<Survey['payment']> & { stripeConfigured: boolean }) | null = null;
+    let paymentOut:
+      | (NonNullable<Survey['payment']> & {
+          stripeConfigured: boolean;
+          publishableKey?: string | null;
+          payerRequired?: boolean;
+        })
+      | null = null;
     if (reason === 'ok') {
-      const sessionSecret = await resolveSessionSecret(db);
-      const cfCfg = await loadCloudflareConfig(db);
+      const needStripe = Boolean(mapped.payment?.enabled && mapped.payment.amount > 0);
+      const [sessionSecret, cfCfg, stripeCfg] = await Promise.all([
+        resolveSessionSecret(db),
+        loadCloudflareConfig(db),
+        needStripe ? loadStripeConfig(db) : Promise.resolve(null),
+      ]);
       const tsEff = resolveEffectiveTurnstileKeys(sessionSecret, cfCfg);
       const surveyTsMode = mapped.security?.turnstileMode ?? 'default';
       const tsShouldRun =
@@ -1515,12 +1662,18 @@ export function createApiApp(): express.Express {
         turnstileSiteKey = tsEff.siteKey;
       }
 
-      if (mapped.payment?.enabled && mapped.payment.amount > 0) {
-        const stripeCfg = await loadStripeConfig(db);
+      if (needStripe && mapped.payment && stripeCfg) {
         const stripeEff = resolveEffectiveStripeKeys(sessionSecret, stripeCfg);
         paymentOut = {
           ...mapped.payment,
-          stripeConfigured: Boolean(stripeEff.secretKey && (stripeEff.enabled || stripeEff.envConfigured)),
+          stripeConfigured: Boolean(
+            stripeEff.secretKey &&
+              stripeEff.publishableKey &&
+              (stripeEff.enabled || stripeEff.envConfigured)
+          ),
+          publishableKey: stripeEff.publishableKey || null,
+          payerRequired:
+            mapped.formMode === 'payment_only' || mapped.payment.sendReceiptEmail !== false,
         };
       }
     }
@@ -1533,6 +1686,7 @@ export function createApiApp(): express.Express {
         slug: mapped.slug,
         title: mapped.title,
         description: mapped.description,
+        formMode: mapped.formMode ?? 'survey',
         status: mapped.status,
         closesAt: mapped.closesAt,
         sections: reason === 'ok' ? mapped.sections ?? [] : [],
@@ -1834,6 +1988,18 @@ export function createApiApp(): express.Express {
       validCopyEmail = copyEmailRaw;
     }
 
+    const payerNameRaw =
+      typeof req.body?.payer?.name === 'string' ? sanitizeHeaderLine(req.body.payer.name).slice(0, 100) : '';
+    const payerEmailRaw =
+      typeof req.body?.payer?.email === 'string' ? req.body.payer.email.trim().toLowerCase() : '';
+    if (payerEmailRaw && (payerEmailRaw.length > 254 || !STRICT_EMAIL_RE.test(payerEmailRaw))) {
+      res.status(400).json({
+        error: '領収書・決済通知先メールアドレスの形式が不正です。',
+        fieldErrors: { payerEmail: '有効なメールアドレス（name@example.com）を入力してください。' },
+      });
+      return;
+    }
+
     const responseId = crypto.randomUUID();
     const submittedAt = new Date().toISOString();
     const ua = (req.header('User-Agent') ?? '').slice(0, 240);
@@ -1844,9 +2010,14 @@ export function createApiApp(): express.Express {
     if (paymentCfg?.enabled && paymentCfg.amount > 0) {
       const stripeCfg = await loadStripeConfig(db);
       const stripeEff = resolveEffectiveStripeKeys(sessionSecret, stripeCfg);
-      if (!stripeEff.secretKey || (!stripeEff.enabled && !stripeEff.envConfigured)) {
+      if (
+        !stripeEff.secretKey ||
+        !stripeEff.publishableKey ||
+        (!stripeEff.enabled && !stripeEff.envConfigured)
+      ) {
         res.status(400).json({
-          error: 'Stripe 決済設定が完了していません。管理画面の「Stripe設定」を確認してください。',
+          error:
+            'Stripe の公開可能キーおよびシークレットキーが設定されていません。管理画面の「設定」→「Stripe決済」をご確認ください。',
         });
         return;
       }
@@ -1854,8 +2025,22 @@ export function createApiApp(): express.Express {
       const { customerName, customerEmail } = extractRespondentCustomerInfo(
         survey.questions,
         validation.answers,
-        validCopyEmail
+        payerEmailRaw || validCopyEmail,
+        payerNameRaw || null
       );
+
+      if (
+        survey.formMode === 'payment_only' &&
+        paymentCfg.sendReceiptEmail !== false &&
+        !customerEmail
+      ) {
+        res.status(400).json({
+          error: '領収書メール送付のため、お支払い者メールアドレスを入力してください。',
+          fieldErrors: { payerEmail: 'メールアドレスを入力してください。' },
+        });
+        return;
+      }
+
       const paymentId = crypto.randomUUID();
       const receiptNumber = generateReceiptNumber();
 
@@ -1893,16 +2078,7 @@ export function createApiApp(): express.Express {
       );
 
       try {
-        const successUrl = `${publicOrigin}/s/${encodeURIComponent(
-          survey.slug
-        )}?payment=success&session_id={CHECKOUT_SESSION_ID}&response_id=${encodeURIComponent(
-          responseId
-        )}&receipt_token=${encodeURIComponent(receiptToken)}`;
-        const cancelUrl = `${publicOrigin}/s/${encodeURIComponent(
-          survey.slug
-        )}?payment=cancelled&response_id=${encodeURIComponent(responseId)}`;
-
-        const session = await createStripeCheckoutSession({
+        const intent = await createStripePaymentIntent({
           secretKey: stripeEff.secretKey,
           amount: paymentCfg.amount,
           currency: paymentCfg.currency,
@@ -1912,13 +2088,11 @@ export function createApiApp(): express.Express {
           responseId,
           receiptNumber,
           customerEmail: customerEmail ?? validCopyEmail,
-          successUrl,
-          cancelUrl,
         });
 
         await db.execute(
-          'UPDATE survey_payments SET stripe_session_id = ?, updated_at = ? WHERE id = ?',
-          [session.id, new Date().toISOString(), paymentId]
+          'UPDATE survey_payments SET stripe_payment_intent_id = ?, updated_at = ? WHERE id = ?',
+          [intent.id, new Date().toISOString(), paymentId]
         );
 
         const paymentRow = await db.queryOne<SurveyPaymentRow>(
@@ -1932,7 +2106,8 @@ export function createApiApp(): express.Express {
           submittedAt,
           copyRequested: Boolean(validCopyEmail),
           paymentRequired: true,
-          checkoutUrl: session.url,
+          clientSecret: intent.clientSecret,
+          publishableKey: stripeEff.publishableKey,
           receiptToken,
           payment: paymentRow ? mapPaymentRow(paymentRow, stripeCfg.issuer) : null,
         });
@@ -1946,7 +2121,7 @@ export function createApiApp(): express.Express {
           error:
             err instanceof Error
               ? err.message
-              : 'Stripe 決済ページの作成に失敗しました。設定をご確認ください。',
+              : 'Stripe PaymentIntent の作成に失敗しました。設定をご確認ください。',
         });
         return;
       }
@@ -1991,7 +2166,6 @@ export function createApiApp(): express.Express {
 
     const combinedEmails = Promise.allSettled(emailTasks);
 
-    // In serverless runtimes (e.g. Vercel), wait for SMTP dispatch before finishing response
     if (process.env.VERCEL === '1') {
       await Promise.race([
         combinedEmails,
@@ -2007,6 +2181,174 @@ export function createApiApp(): express.Express {
       submittedAt,
       copyRequested: Boolean(validCopyEmail),
       receiptToken,
+    });
+  });
+
+  app.post('/api/s/:slug/payment-confirm', async (req, res) => {
+    const db = await getDb();
+    const slug = String(req.params.slug ?? '').trim().toLowerCase();
+    const responseId = typeof req.body?.responseId === 'string' ? req.body.responseId.trim() : '';
+    const paymentIntentId =
+      typeof req.body?.paymentIntentId === 'string' ? req.body.paymentIntentId.trim() : '';
+    const receiptToken =
+      typeof req.body?.receiptToken === 'string' ? req.body.receiptToken.trim() : '';
+    const customerNameOverride =
+      typeof req.body?.customerName === 'string'
+        ? sanitizeHeaderLine(req.body.customerName).slice(0, 100)
+        : '';
+    const customerEmailOverrideRaw =
+      typeof req.body?.customerEmail === 'string' ? req.body.customerEmail.trim().toLowerCase() : '';
+    const customerEmailOverride =
+      customerEmailOverrideRaw && STRICT_EMAIL_RE.test(customerEmailOverrideRaw)
+        ? customerEmailOverrideRaw
+        : null;
+
+    if (!responseId || !paymentIntentId || !receiptToken) {
+      res.status(400).json({ error: '決済確認に必要なパラメータが不足しています。' });
+      return;
+    }
+
+    const sessionSecret = await resolveSessionSecret(db);
+    const claims = verifyReceiptToken(sessionSecret, receiptToken);
+    if (!claims || claims.responseId !== responseId) {
+      res.status(403).json({ error: '決済確認トークンが無効または期限切れです。' });
+      return;
+    }
+
+    const [row, responseRow, paymentRow, stripeCfg] = await Promise.all([
+      db.queryOne<SurveyRow>(
+        `SELECT id, slug, title, description, questions_json, status, closes_at, created_at, updated_at
+         FROM surveys WHERE slug = ?`,
+        [slug]
+      ),
+      db.queryOne<ResponseRow>('SELECT * FROM responses WHERE id = ? AND survey_id = ?', [
+        responseId,
+        claims.surveyId,
+      ]),
+      db.queryOne<SurveyPaymentRow>(
+        'SELECT * FROM survey_payments WHERE response_id = ? AND survey_id = ?',
+        [responseId, claims.surveyId]
+      ),
+      loadStripeConfig(db),
+    ]);
+
+    if (!row || row.id !== claims.surveyId) {
+      res.status(404).json({ error: '対象のフォームが見つかりませんでした。' });
+      return;
+    }
+    if (!responseRow || !paymentRow) {
+      res.status(404).json({ error: '該当する決済レコードが見つかりませんでした。' });
+      return;
+    }
+
+    const survey = resolveLiveSurvey(row);
+    const stripeEff = resolveEffectiveStripeKeys(sessionSecret, stripeCfg);
+    if (!stripeEff.secretKey) {
+      res.status(400).json({ error: 'Stripe シークレットキーが設定されていません。' });
+      return;
+    }
+
+    if (
+      paymentRow.stripe_payment_intent_id &&
+      paymentRow.stripe_payment_intent_id !== paymentIntentId
+    ) {
+      res.status(400).json({ error: '決済IDが一致しません。' });
+      return;
+    }
+
+    const pi = await retrieveStripePaymentIntent(stripeEff.secretKey, paymentIntentId);
+    const expectedUnitAmount =
+      paymentRow.currency === 'usd'
+        ? Math.round(Number(paymentRow.amount) * 100)
+        : Math.round(Number(paymentRow.amount));
+
+    if (
+      pi.metadata?.response_id &&
+      pi.metadata.response_id !== responseId
+    ) {
+      res.status(403).json({ error: '決済メタデータが受付番号と一致しません。' });
+      return;
+    }
+    if (pi.currency !== paymentRow.currency || pi.amount !== expectedUnitAmount) {
+      res.status(400).json({ error: '決済金額または通貨の検証に失敗しました。' });
+      return;
+    }
+
+    if (pi.status !== 'succeeded') {
+      res.status(400).json({
+        error: `お支払いがまだ完了していません（状態: ${pi.status}）。カード情報をご確認のうえ再度お試しください。`,
+        status: pi.status,
+      });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const upd = await db.execute(
+      `UPDATE survey_payments
+       SET status = 'paid',
+           stripe_payment_intent_id = COALESCE(stripe_payment_intent_id, ?),
+           customer_name = COALESCE(NULLIF(customer_name, ''), ?),
+           customer_email = COALESCE(NULLIF(customer_email, ''), ?),
+           paid_at = COALESCE(paid_at, ?),
+           updated_at = ?
+       WHERE id = ? AND status != 'paid'`,
+      [
+        pi.id,
+        customerNameOverride || null,
+        customerEmailOverride || pi.receiptEmail || null,
+        now,
+        now,
+        paymentRow.id,
+      ]
+    );
+
+    const latestPaymentRow =
+      (await db.queryOne<SurveyPaymentRow>('SELECT * FROM survey_payments WHERE id = ?', [
+        paymentRow.id,
+      ])) ?? paymentRow;
+    const mappedResp = mapResponseRow(responseRow);
+    const publicOrigin = await resolvePublicOriginWithTunnel(db, req, false);
+
+    let receiptEmailSent = Boolean(latestPaymentRow.receipt_email_sent_at);
+    if (upd.changes > 0) {
+      const notifTask = dispatchSurveyNotificationEmail(
+        db,
+        survey,
+        mappedResp.id,
+        mappedResp.submittedAt,
+        mappedResp.answers,
+        publicOrigin
+      ).catch(() => undefined);
+
+      const receiptTask =
+        survey.payment?.issueReceipt !== false && survey.payment?.sendReceiptEmail !== false
+          ? dispatchPaymentReceiptEmail(db, {
+              survey,
+              paymentRow: latestPaymentRow,
+              responseId: mappedResp.id,
+              issuer: stripeCfg.issuer,
+              publicOrigin,
+            }).then((r) => {
+              if (r.sent) receiptEmailSent = true;
+            })
+          : Promise.resolve();
+
+      if (process.env.VERCEL === '1') {
+        await Promise.race([
+          Promise.allSettled([notifTask, receiptTask]),
+          new Promise((resolve) => setTimeout(resolve, 8000)),
+        ]);
+      } else {
+        void notifTask;
+        void receiptTask;
+      }
+    }
+
+    res.json({
+      status: latestPaymentRow.status,
+      payment: mapPaymentRow(latestPaymentRow, stripeCfg.issuer),
+      response: mappedResp,
+      receiptEmailSent,
     });
   });
 
@@ -2090,7 +2432,7 @@ export function createApiApp(): express.Express {
             'SELECT * FROM survey_payments WHERE id = ?',
             [paymentRow.id]
           );
-          if (upd.changes > 0) {
+          if (upd.changes > 0 && paymentRow) {
             const mappedResp = mapResponseRow(responseRow);
             const publicOrigin = await resolvePublicOriginWithTunnel(db, req, false);
             void dispatchSurveyNotificationEmail(
@@ -2101,6 +2443,15 @@ export function createApiApp(): express.Express {
               mappedResp.answers,
               publicOrigin
             ).catch(() => undefined);
+            if (survey.payment?.issueReceipt !== false && survey.payment?.sendReceiptEmail !== false) {
+              void dispatchPaymentReceiptEmail(db, {
+                survey,
+                paymentRow,
+                responseId: mappedResp.id,
+                issuer: stripeCfg.issuer,
+                publicOrigin,
+              }).catch(() => undefined);
+            }
           }
         }
       } catch (err) {
@@ -2140,6 +2491,7 @@ export function createApiApp(): express.Express {
           id?: string;
           payment_status?: string;
           payment_intent?: string | null;
+          receipt_email?: string | null;
           customer_details?: { name?: string | null; email?: string | null };
           metadata?: Record<string, string>;
         };
@@ -2147,7 +2499,65 @@ export function createApiApp(): express.Express {
     };
 
     const obj = event?.data?.object;
-    if (event?.type === 'checkout.session.completed' && obj?.id && obj.payment_status === 'paid') {
+    if (event?.type === 'payment_intent.succeeded' && obj?.id) {
+      const paymentRow = await db.queryOne<SurveyPaymentRow>(
+        'SELECT * FROM survey_payments WHERE stripe_payment_intent_id = ?',
+        [obj.id]
+      );
+      if (paymentRow) {
+        const now = new Date().toISOString();
+        const upd = await db.execute(
+          `UPDATE survey_payments
+           SET status = 'paid',
+               customer_email = COALESCE(NULLIF(customer_email, ''), ?),
+               paid_at = COALESCE(paid_at, ?),
+               updated_at = ?
+           WHERE id = ? AND status != 'paid'`,
+          [obj.receipt_email ?? null, now, now, paymentRow.id]
+        );
+        const refreshedPayment =
+          (await db.queryOne<SurveyPaymentRow>('SELECT * FROM survey_payments WHERE id = ?', [
+            paymentRow.id,
+          ])) ?? paymentRow;
+        const surveyRow = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [
+          paymentRow.survey_id,
+        ]);
+        const responseRow = await db.queryOne<ResponseRow>(
+          'SELECT * FROM responses WHERE id = ?',
+          [paymentRow.response_id]
+        );
+        if (surveyRow && responseRow) {
+          const liveSurvey = resolveLiveSurvey(surveyRow);
+          const mappedResp = mapResponseRow(responseRow);
+          const publicOrigin = await resolvePublicOriginWithTunnel(db, req, false);
+          if (upd.changes > 0) {
+            void dispatchSurveyNotificationEmail(
+              db,
+              liveSurvey,
+              mappedResp.id,
+              mappedResp.submittedAt,
+              mappedResp.answers,
+              publicOrigin
+            ).catch(() => undefined);
+          }
+          if (liveSurvey.payment?.issueReceipt !== false && liveSurvey.payment?.sendReceiptEmail !== false) {
+            await dispatchPaymentReceiptEmail(db, {
+              survey: liveSurvey,
+              paymentRow: refreshedPayment,
+              responseId: mappedResp.id,
+              issuer: stripeCfg.issuer,
+              publicOrigin,
+            }).catch(() => undefined);
+          }
+        }
+      }
+    } else if (event?.type === 'payment_intent.payment_failed' && obj?.id) {
+      await db.execute(
+        `UPDATE survey_payments SET status = 'failed', updated_at = ?
+         WHERE stripe_payment_intent_id = ? AND status = 'pending'`,
+        [new Date().toISOString(), obj.id]
+      );
+    } else if (event?.type === 'checkout.session.completed' && obj?.id && obj.payment_status === 'paid') {
       const paymentRow = await db.queryOne<SurveyPaymentRow>(
         'SELECT * FROM survey_payments WHERE stripe_session_id = ?',
         [obj.id]
@@ -2172,18 +2582,22 @@ export function createApiApp(): express.Express {
             paymentRow.id,
           ]
         );
-        if (upd.changes > 0) {
-          const surveyRow = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [
-            paymentRow.survey_id,
-          ]);
-          const responseRow = await db.queryOne<ResponseRow>(
-            'SELECT * FROM responses WHERE id = ?',
-            [paymentRow.response_id]
-          );
-          if (surveyRow && responseRow) {
-            const liveSurvey = resolveLiveSurvey(surveyRow);
-            const mappedResp = mapResponseRow(responseRow);
-            const publicOrigin = await resolvePublicOriginWithTunnel(db, req, false);
+        const refreshedPayment =
+          (await db.queryOne<SurveyPaymentRow>('SELECT * FROM survey_payments WHERE id = ?', [
+            paymentRow.id,
+          ])) ?? paymentRow;
+        const surveyRow = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [
+          paymentRow.survey_id,
+        ]);
+        const responseRow = await db.queryOne<ResponseRow>(
+          'SELECT * FROM responses WHERE id = ?',
+          [paymentRow.response_id]
+        );
+        if (surveyRow && responseRow) {
+          const liveSurvey = resolveLiveSurvey(surveyRow);
+          const mappedResp = mapResponseRow(responseRow);
+          const publicOrigin = await resolvePublicOriginWithTunnel(db, req, false);
+          if (upd.changes > 0) {
             void dispatchSurveyNotificationEmail(
               db,
               liveSurvey,
@@ -2192,6 +2606,15 @@ export function createApiApp(): express.Express {
               mappedResp.answers,
               publicOrigin
             ).catch(() => undefined);
+          }
+          if (liveSurvey.payment?.issueReceipt !== false && liveSurvey.payment?.sendReceiptEmail !== false) {
+            await dispatchPaymentReceiptEmail(db, {
+              survey: liveSurvey,
+              paymentRow: refreshedPayment,
+              responseId: mappedResp.id,
+              issuer: stripeCfg.issuer,
+              publicOrigin,
+            }).catch(() => undefined);
           }
         }
       }
@@ -3350,6 +3773,8 @@ export function createApiApp(): express.Express {
       return;
     }
     const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
+    const formMode: SurveyFormMode =
+      req.body?.formMode === 'payment_only' ? 'payment_only' : 'survey';
     const status: SurveyStatus =
       req.body?.status === 'published' || req.body?.status === 'closed' || req.body?.status === 'draft'
         ? req.body.status
@@ -3415,6 +3840,7 @@ export function createApiApp(): express.Express {
           slug: finalSlug,
           title,
           description,
+          formMode,
           sections,
           questions: qCheck.sanitized,
           notification: notifCheck.notification,
@@ -3442,7 +3868,8 @@ export function createApiApp(): express.Express {
             initialPublishedSnapshot,
             undefined,
             paymentCheck.payment,
-            securityCheck.security
+            securityCheck.security,
+            formMode
           ),
           explicitPublish ? liveStatus : status,
           closesAt,
@@ -3500,6 +3927,12 @@ export function createApiApp(): express.Express {
       return;
     }
     const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
+    const formMode: SurveyFormMode =
+      req.body?.formMode === 'payment_only'
+        ? 'payment_only'
+        : req.body?.formMode === 'survey'
+          ? 'survey'
+          : existingPayload.formMode;
     let status: SurveyStatus =
       req.body?.status === 'published' || req.body?.status === 'closed' || req.body?.status === 'draft'
         ? req.body.status
@@ -3567,6 +4000,7 @@ export function createApiApp(): express.Express {
         slug: dbSlug,
         title,
         description,
+        formMode,
         sections,
         questions: qCheck.sanitized,
         notification: notifCheck.notification,
@@ -3605,7 +4039,8 @@ export function createApiApp(): express.Express {
             nextPublishedSnapshot,
             nextDraftSlug,
             paymentCheck.payment,
-            securityCheck.security
+            securityCheck.security,
+            formMode
           ),
           status,
           closesAt,
@@ -3677,6 +4112,7 @@ export function createApiApp(): express.Express {
       slug: targetSlug,
       title: existing.title,
       description: existing.description ?? '',
+      formMode: existingPayload.formMode,
       sections: existingPayload.sections,
       questions: existingPayload.questions,
       notification: existingPayload.notification,
@@ -3701,7 +4137,8 @@ export function createApiApp(): express.Express {
             publishedSnapshot,
             undefined,
             existingPayload.payment,
-            existingPayload.security
+            existingPayload.security,
+            existingPayload.formMode
           ),
           nextStatus,
           now,
@@ -3771,7 +4208,8 @@ export function createApiApp(): express.Express {
           snap,
           undefined,
           snap.payment,
-          snap.security
+          snap.security,
+          snap.formMode ?? 'survey'
         ),
         snap.status,
         snap.closesAt ?? null,
@@ -3830,6 +4268,7 @@ export function createApiApp(): express.Express {
         slug: existingPayload.draftSlug || existing.slug,
         title: existing.title,
         description: existing.description ?? '',
+        formMode: existingPayload.formMode,
         sections: existingPayload.sections,
         questions: existingPayload.questions,
         notification: existingPayload.notification,
@@ -3850,7 +4289,8 @@ export function createApiApp(): express.Express {
             nextPublishedSnapshot,
             existingPayload.draftSlug,
             existingPayload.payment,
-            existingPayload.security
+            existingPayload.security,
+            existingPayload.formMode
           )
         : existing.questions_json;
 
@@ -3895,20 +4335,21 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const surveyRow = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [surveyId]);
+    const [surveyRow, rows, paymentRows, stripeCfg] = await Promise.all([
+      db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [surveyId]),
+      db.queryAll<ResponseRow>(
+        'SELECT * FROM responses WHERE survey_id = ? ORDER BY submitted_at DESC',
+        [surveyId]
+      ),
+      db.queryAll<SurveyPaymentRow>('SELECT * FROM survey_payments WHERE survey_id = ?', [
+        surveyId,
+      ]),
+      loadStripeConfig(db),
+    ]);
     if (!surveyRow) {
       res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
       return;
     }
-    const rows = await db.queryAll<ResponseRow>(
-      'SELECT * FROM responses WHERE survey_id = ? ORDER BY submitted_at DESC',
-      [surveyId]
-    );
-    const paymentRows = await db.queryAll<SurveyPaymentRow>(
-      'SELECT * FROM survey_payments WHERE survey_id = ?',
-      [surveyId]
-    );
-    const stripeCfg = await loadStripeConfig(db);
     const paymentByResponseId = new Map<string, ReturnType<typeof mapPaymentRow>>();
     let paidCount = 0;
     const totalPaidByCurrency: Partial<Record<'jpy' | 'usd', number>> = {};
@@ -3944,6 +4385,69 @@ export function createApiApp(): express.Express {
         paidCount,
         totalPaidByCurrency,
       },
+    });
+  });
+
+  app.post('/api/admin/surveys/:id/payments/:paymentId/send-receipt', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const paymentId = String(req.params.paymentId ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed || !access.permissions.canViewResults) {
+      res.status(403).json({ error: 'このアンケートの領収書を送信する権限がありません。' });
+      return;
+    }
+
+    const customEmailRaw =
+      typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (customEmailRaw && (customEmailRaw.length > 254 || !STRICT_EMAIL_RE.test(customEmailRaw))) {
+      res.status(400).json({ error: '有効なメールアドレス（name@example.com）を入力してください。' });
+      return;
+    }
+
+    const [surveyRow, paymentRow, stripeCfg] = await Promise.all([
+      db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [surveyId]),
+      db.queryOne<SurveyPaymentRow>('SELECT * FROM survey_payments WHERE id = ? AND survey_id = ?', [
+        paymentId,
+        surveyId,
+      ]),
+      loadStripeConfig(db),
+    ]);
+    if (!surveyRow || !paymentRow) {
+      res.status(404).json({ error: '対象の決済レコードが見つかりませんでした。' });
+      return;
+    }
+    if (paymentRow.status !== 'paid') {
+      res.status(400).json({ error: '決済が完了（paid）している取引のみ領収書をメール送付できます。' });
+      return;
+    }
+
+    const liveSurvey = resolveLiveSurvey(surveyRow);
+    const publicOrigin = await resolvePublicOriginWithTunnel(db, req, true);
+    const result = await dispatchPaymentReceiptEmail(db, {
+      survey: liveSurvey,
+      paymentRow,
+      responseId: paymentRow.response_id,
+      issuer: stripeCfg.issuer,
+      publicOrigin,
+      overrideRecipientEmail: customEmailRaw || null,
+      forceSend: true,
+    });
+
+    if (!result.sent) {
+      res.status(400).json({ error: result.reason || '領収書メールの送信に失敗しました。' });
+      return;
+    }
+
+    const refreshed = await db.queryOne<SurveyPaymentRow>(
+      'SELECT * FROM survey_payments WHERE id = ?',
+      [paymentId]
+    );
+    res.json({
+      sent: true,
+      recipientEmail: result.recipientEmail,
+      payment: refreshed ? mapPaymentRow(refreshed, stripeCfg.issuer) : null,
     });
   });
 

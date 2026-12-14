@@ -339,7 +339,7 @@ export function SurveyShareModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="survey-share-modal-title"
@@ -352,7 +352,7 @@ export function SurveyShareModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 18, scale: 0.98 }}
             transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
-            className="bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full max-h-[94dvh] flex flex-col overflow-hidden"
+            className="bg-white rounded-t-xl sm:rounded-lg border border-slate-300 shadow-xl max-w-2xl w-full max-h-[94dvh] flex flex-col overflow-hidden"
           >
             <div className="pt-2.5 pb-0.5 flex justify-center sm:hidden shrink-0">
               <div className="w-10 h-1 rounded-full bg-slate-300" />
@@ -461,7 +461,7 @@ export function SurveyShareModal({
                         type="button"
                         disabled={!query.trim()}
                         onClick={stageFromSearchInput}
-                        className="min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-500 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                        className="min-h-[44px] px-4 rounded-md bg-[#0b4a8b] hover:bg-[#135197] disabled:bg-slate-200 disabled:text-slate-500 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
                       >
                         <UserPlus className="w-4 h-4" aria-hidden="true" />
                         <span>追加</span>
@@ -714,7 +714,7 @@ export function SurveyShareModal({
                                       <span
                                         className={`w-4 h-4 sm:w-3.5 sm:h-3.5 rounded flex items-center justify-center border shrink-0 ${
                                           checked
-                                            ? 'bg-blue-600 border-blue-600 text-white'
+                                            ? 'bg-[#0b4a8b] border-[#0b4a8b] text-white'
                                             : 'border-slate-300 bg-white'
                                         }`}
                                       >
@@ -871,7 +871,7 @@ export function SurveyShareModal({
                                       <span
                                         className={`w-4 h-4 sm:w-3.5 sm:h-3.5 rounded flex items-center justify-center border shrink-0 ${
                                           checked
-                                            ? 'bg-blue-600 border-blue-600 text-white'
+                                            ? 'bg-[#0b4a8b] border-[#0b4a8b] text-white'
                                             : 'border-slate-300 bg-white'
                                         }`}
                                       >
@@ -984,7 +984,7 @@ export function SurveyShareModal({
                   type="button"
                   disabled={saving}
                   onClick={handleDone}
-                  className="min-h-[44px] sm:min-h-[40px] flex-1 sm:flex-initial px-6 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  className="min-h-[44px] sm:min-h-[40px] flex-1 sm:flex-initial px-6 rounded-md bg-[#0b4a8b] hover:bg-[#135197] disabled:bg-slate-400 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
                   {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
                   <span>完了</span>

@@ -53,6 +53,7 @@ export interface SurveyPaymentRow {
   customer_email: string | null;
   status: SurveyPaymentStatus;
   paid_at: string | null;
+  receipt_email_sent_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -652,6 +653,108 @@ export async function retrieveStripeCheckoutSession(
   };
 }
 
+export async function createStripePaymentIntent(params: {
+  secretKey: string;
+  amount: number;
+  currency: SupportedCurrency;
+  itemName: string;
+  surveyTitle: string;
+  surveyId: string;
+  responseId: string;
+  receiptNumber: string;
+  customerEmail?: string | null;
+}): Promise<{ id: string; clientSecret: string; amount: number; currency: SupportedCurrency }> {
+  const unitAmount =
+    params.currency === 'usd'
+      ? Math.round(params.amount * 100)
+      : Math.round(params.amount);
+
+  const form = new URLSearchParams();
+  form.set('amount', String(unitAmount));
+  form.set('currency', params.currency);
+  form.set('automatic_payment_methods[enabled]', 'true');
+  form.set(
+    'description',
+    `${params.itemName || params.surveyTitle} (${params.surveyTitle} / ${params.receiptNumber})`.slice(0, 220)
+  );
+  if (params.customerEmail && STRICT_EMAIL_RE.test(params.customerEmail)) {
+    form.set('receipt_email', params.customerEmail);
+  }
+  form.set('metadata[survey_id]', params.surveyId);
+  form.set('metadata[response_id]', params.responseId);
+  form.set('metadata[receipt_number]', params.receiptNumber);
+
+  const res = await fetch('https://api.stripe.com/v1/payment_intents', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${params.secretKey}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: form.toString(),
+    signal: AbortSignal.timeout(10000),
+  });
+
+  const data = (await res.json()) as {
+    id?: string;
+    client_secret?: string;
+    amount?: number;
+    currency?: string;
+    error?: { message?: string };
+  };
+  if (!res.ok || !data.id || !data.client_secret) {
+    throw new Error(data?.error?.message || `Stripe PaymentIntent の作成に失敗しました (${res.status})。`);
+  }
+  return {
+    id: data.id,
+    clientSecret: data.client_secret,
+    amount: Number(data.amount ?? unitAmount),
+    currency: (data.currency === 'usd' ? 'usd' : 'jpy') as SupportedCurrency,
+  };
+}
+
+export async function retrieveStripePaymentIntent(
+  secretKey: string,
+  paymentIntentId: string
+): Promise<{
+  id: string;
+  status: string;
+  amount: number;
+  currency: string;
+  receiptEmail: string | null;
+  metadata: Record<string, string>;
+}> {
+  const res = await fetch(
+    `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(paymentIntentId)}`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+      },
+      signal: AbortSignal.timeout(10000),
+    }
+  );
+  const data = (await res.json()) as {
+    id?: string;
+    status?: string;
+    amount?: number;
+    currency?: string;
+    receipt_email?: string | null;
+    metadata?: Record<string, string>;
+    error?: { message?: string };
+  };
+  if (!res.ok || !data.id) {
+    throw new Error(data?.error?.message || `Stripe 決済ステータスの取得に失敗しました (${res.status})。`);
+  }
+  return {
+    id: data.id,
+    status: data.status ?? 'requires_payment_method',
+    amount: Number(data.amount ?? 0),
+    currency: String(data.currency ?? '').toLowerCase(),
+    receiptEmail: data.receipt_email ?? null,
+    metadata: data.metadata ?? {},
+  };
+}
+
 export function verifyStripeWebhookSignature(
   rawBody: Buffer | string,
   signatureHeader: string,
@@ -751,6 +854,7 @@ export function mapPaymentRow(
     stripeSessionId: row.stripe_session_id ?? null,
     stripePaymentIntentId: row.stripe_payment_intent_id ?? null,
     paidAt: row.paid_at ?? null,
+    receiptEmailSentAt: row.receipt_email_sent_at ?? null,
     issuer: issuer ?? null,
   };
 }

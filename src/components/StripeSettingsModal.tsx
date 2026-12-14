@@ -178,10 +178,10 @@ export function StripeSettingsPanel({
           </span>
           <div className="min-w-0">
             <h2 id="stripe-modal-title" className="text-lg font-bold text-slate-900">
-              カード決済・領収書設定（Stripe）
+              カード決済・領収書設定（Stripe API）
             </h2>
             <p className="text-[13px] text-slate-700">
-              フォーム回答後の Stripe Checkout 決済と PDF 領収書に記載する発行元情報を設定します
+              ドメイン内で完結するカード決済（PaymentElement）と決済完了後のPDF領収書自動メール送付・発行元情報を設定します
             </p>
           </div>
         </div>
@@ -220,14 +220,14 @@ export function StripeSettingsPanel({
                       Stripe 決済連携を有効にする
                     </div>
                     <div className="text-xs text-slate-600 mt-0.5">
-                      有料設定されたアンケート回答時に Stripe Checkout 画面へ遷移します
+                      有料フォームや決済専用ページで、外部サイトへ遷移せずドメイン内で直接カード決済を行います
                     </div>
                   </div>
                   <input
                     type="checkbox"
                     checked={enabled}
                     onChange={(e) => setEnabled(e.target.checked)}
-                    className="w-5 h-5 accent-blue-600 rounded cursor-pointer shrink-0"
+                    className="w-5 h-5 accent-[#0b4a8b] rounded cursor-pointer shrink-0"
                   />
                 </label>
 
@@ -261,7 +261,7 @@ export function StripeSettingsPanel({
 
                   <div>
                     <label htmlFor="stripe-pk" className="block text-xs font-bold text-slate-800 mb-1">
-                      公開可能キー（Publishable Key / 任意）
+                      公開可能キー（Publishable Key / ドメイン内決済に必須）
                     </label>
                     <input
                       id="stripe-pk"
@@ -269,8 +269,11 @@ export function StripeSettingsPanel({
                       value={publishableKey}
                       onChange={(e) => setPublishableKey(e.target.value)}
                       placeholder={mode === 'live' ? 'pk_live_...' : 'pk_test_...'}
-                      className="glass-input w-full h-11 px-3.5 rounded-xl text-sm text-slate-900 font-notosans"
+                      className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-slate-900 font-notosans"
                     />
+                    <p className="mt-1 text-[11px] text-slate-600">
+                      シークレットキーと公開可能キーの両方を設定すると、画面遷移なしでカード決済フォームが組み込まれます。
+                    </p>
                   </div>
 
                   <div>
@@ -496,7 +499,7 @@ export function StripeSettingsPanel({
                       type="submit"
                       whileTap={{ scale: 0.97 }}
                       disabled={saving || testing}
-                      className="min-h-[44px] px-6 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                      className="min-h-[44px] px-6 text-sm font-bold text-white bg-[#0b4a8b] rounded-md hover:bg-[#135197] disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
                     >
                       {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                       <span>{saving ? '保存中...' : '設定を暗号化して保存'}</span>
@@ -532,7 +535,7 @@ export function StripeSettingsModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="stripe-modal-title"
@@ -542,7 +545,7 @@ export function StripeSettingsModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 28, scale: 0.98 }}
             transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-            className="glass-card rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
+            className="glass-card rounded-lg max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
           >
             <StripeSettingsPanel
               active={open}

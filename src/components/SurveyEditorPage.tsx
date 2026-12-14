@@ -34,6 +34,7 @@ import {
   Layers,
   Loader2,
   Mail,
+  PenTool,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -66,9 +67,11 @@ import type {
   CollaboratorPresence,
   Question,
   RatingIconType,
+  SignatureMode,
   SlugCheckResult,
   SupportedCurrency,
   Survey,
+  SurveyFormMode,
   SurveyNotificationConfig,
   SurveyNotificationEmailFormat,
   SurveyPaymentConfig,
@@ -86,6 +89,7 @@ import { UserAvatar } from './UserAvatar';
 interface SurveyEditorPageProps {
   token: string | null;
   surveyId?: string;
+  initialFormMode?: SurveyFormMode;
   realtimeCollab?: boolean;
   storageWarning?: string | null;
   currentUser?: {
@@ -106,6 +110,7 @@ const DEFAULT_PAYMENT_CONFIG: SurveyPaymentConfig = {
   itemName: '',
   taxRatePercent: 10,
   issueReceipt: true,
+  sendReceiptEmail: true,
 };
 
 const DEFAULT_SECURITY_CONFIG: SurveySecurityConfig = {
@@ -124,6 +129,7 @@ function normalizePaymentConfig(raw?: Partial<SurveyPaymentConfig> | null): Surv
     itemName: typeof raw.itemName === 'string' ? raw.itemName : '',
     taxRatePercent: raw.taxRatePercent === 0 || raw.taxRatePercent === 8 ? raw.taxRatePercent : 10,
     issueReceipt: raw.issueReceipt !== false,
+    sendReceiptEmail: raw.sendReceiptEmail !== false,
   };
 }
 
@@ -143,6 +149,7 @@ interface LocalEditorDraft {
   title: string;
   description: string;
   slug: string;
+  formMode?: SurveyFormMode;
   status: SurveyStatus;
   closesAtLocal: string;
   sections: SurveySection[];
@@ -172,6 +179,7 @@ function readLocalEditorDraft(id: string | null | undefined): LocalEditorDraft |
       title: typeof parsed.title === 'string' ? parsed.title : '',
       description: typeof parsed.description === 'string' ? parsed.description : '',
       slug: typeof parsed.slug === 'string' ? parsed.slug : '',
+      formMode: parsed.formMode === 'payment_only' ? 'payment_only' : 'survey',
       status:
         parsed.status === 'draft' || parsed.status === 'published' || parsed.status === 'closed'
           ? parsed.status
@@ -294,11 +302,12 @@ const QUESTION_TYPE_GROUPS: {
     ],
   },
   {
-    group: '日時・ファイル系',
+    group: '日時・ファイル・署名系',
     items: [
       { type: 'date', label: '日付', icon: Calendar },
       { type: 'time', label: '時刻', icon: Clock },
       { type: 'file_upload', label: 'ファイルアップロード', icon: FileUp },
+      { type: 'signature', label: '電子署名', icon: PenTool },
     ],
   },
 ];
@@ -409,6 +418,8 @@ function createEmptyQuestion(
       return { ...base, timeMode: 'time' };
     case 'file_upload':
       return { ...base, allowedFileTypes: ['any'], maxFiles: 5, maxFileSizeMb: 25 };
+    case 'signature':
+      return { ...base, required: true, label: '電子署名', signatureMode: 'both' };
   }
 }
 
@@ -441,6 +452,7 @@ function createPayloadSnapshotKey(params: {
   title: string;
   description: string;
   slug: string;
+  formMode: SurveyFormMode;
   status: SurveyStatus;
   closesAt: string | null;
   sections: SurveySection[];
@@ -469,6 +481,7 @@ function describeFocusedField(field: string | null, questions: Question[]): stri
 export function SurveyEditorPage({
   token,
   surveyId,
+  initialFormMode,
   realtimeCollab = true,
   storageWarning = null,
   currentUser,
@@ -477,6 +490,7 @@ export function SurveyEditorPage({
   onAuthExpired,
 }: SurveyEditorPageProps) {
   const isInitialEdit = Boolean(surveyId);
+  const resolvedInitialFormMode: SurveyFormMode = initialFormMode === 'payment_only' ? 'payment_only' : 'survey';
 
   const initialNewDraft = useMemo(
     () => (isInitialEdit ? null : readLocalEditorDraft(null)),
@@ -485,6 +499,7 @@ export function SurveyEditorPage({
   );
   const hasRestoredNewDraft = Boolean(
     initialNewDraft &&
+      (initialNewDraft.formMode ?? 'survey') === resolvedInitialFormMode &&
       (initialNewDraft.title.trim() ||
         initialNewDraft.description.trim() ||
         initialNewDraft.questions.length > 0)
@@ -495,6 +510,13 @@ export function SurveyEditorPage({
 
   const [internalId, setInternalId] = useState<string | null>(surveyId ?? null);
   const internalIdRef = useRef<string | null>(surveyId ?? null);
+  const [formMode, setFormMode] = useState<SurveyFormMode>(() =>
+    hasRestoredNewDraft
+      ? initialNewDraft!.formMode === 'payment_only'
+        ? 'payment_only'
+        : 'survey'
+      : resolvedInitialFormMode
+  );
   const [title, setTitle] = useState(() => (hasRestoredNewDraft ? initialNewDraft!.title : ''));
   const [description, setDescription] = useState(() =>
     hasRestoredNewDraft ? initialNewDraft!.description : ''
@@ -535,7 +557,11 @@ export function SurveyEditorPage({
   const [payment, setPayment] = useState<SurveyPaymentConfig>(() =>
     hasRestoredNewDraft && initialNewDraft?.payment
       ? normalizePaymentConfig(initialNewDraft.payment)
-      : { ...DEFAULT_PAYMENT_CONFIG }
+      : {
+          ...DEFAULT_PAYMENT_CONFIG,
+          enabled: resolvedInitialFormMode === 'payment_only',
+          itemName: resolvedInitialFormMode === 'payment_only' ? 'ご利用料金' : '',
+        }
   );
   const [security, setSecurity] = useState<SurveySecurityConfig>(() =>
     hasRestoredNewDraft && initialNewDraft?.security
@@ -600,6 +626,7 @@ export function SurveyEditorPage({
       title: string;
       description: string;
       slug: string;
+      formMode: SurveyFormMode;
       status: SurveyStatus;
       closesAt: string | null;
       sections: SurveySection[];
@@ -694,6 +721,7 @@ export function SurveyEditorPage({
             : 'default';
         const loadedPayment = normalizePaymentConfig(s.payment);
         const loadedSecurity = normalizeSecurityConfig(s.security);
+        const loadedFormMode: SurveyFormMode = s.formMode === 'payment_only' ? 'payment_only' : 'survey';
 
         const serverState: LocalEditorDraft = {
           savedAtMs: s.updatedAt ? new Date(s.updatedAt).getTime() : 0,
@@ -701,6 +729,7 @@ export function SurveyEditorPage({
           title: s.title,
           description: s.description,
           slug: s.slug,
+          formMode: loadedFormMode,
           status: s.status,
           closesAtLocal: localClose,
           sections: loadedSections,
@@ -719,6 +748,7 @@ export function SurveyEditorPage({
           title: s.title.trim(),
           description: s.description.trim(),
           slug: s.slug,
+          formMode: loadedFormMode,
           status: s.status,
           closesAt: closesAtIso,
           sections: loadedSections,
@@ -745,6 +775,7 @@ export function SurveyEditorPage({
           setTitle(localDraft.title);
           setDescription(localDraft.description);
           setSlug(localDraft.slug || s.slug);
+          setFormMode(localDraft.formMode === 'payment_only' ? 'payment_only' : 'survey');
           setStatus(localDraft.status);
           setClosesAtLocal(localDraft.closesAtLocal);
           setSections(localDraft.sections);
@@ -768,6 +799,7 @@ export function SurveyEditorPage({
           setTitle(s.title);
           setDescription(s.description);
           setSlug(s.slug);
+          setFormMode(loadedFormMode);
           setStatus(s.status);
           setClosesAtLocal(localClose);
           setSections(loadedSections);
@@ -806,6 +838,7 @@ export function SurveyEditorPage({
       title?: string;
       description?: string;
       slug?: string;
+      formMode?: SurveyFormMode;
       status?: SurveyStatus;
       closesAt?: string | null;
       sections?: SurveySection[];
@@ -817,6 +850,10 @@ export function SurveyEditorPage({
       const nextTitle = typeof incoming.title === 'string' ? incoming.title : title;
       const nextDesc = typeof incoming.description === 'string' ? incoming.description : description;
       const nextSlug = typeof incoming.slug === 'string' ? incoming.slug : slug;
+      const nextFormMode: SurveyFormMode =
+        incoming.formMode === 'payment_only' || incoming.formMode === 'survey'
+          ? incoming.formMode
+          : formMode;
       const nextStatus = incoming.status ?? status;
       const nextClosesAtLocal =
         incoming.closesAt !== undefined ? toDatetimeLocalValue(incoming.closesAt) : closesAtLocal;
@@ -856,6 +893,7 @@ export function SurveyEditorPage({
         title: nextTitle.trim(),
         description: nextDesc.trim(),
         slug: normalizeSlug(nextSlug) || nextSlug.trim().toLowerCase(),
+        formMode: nextFormMode,
         status: nextStatus,
         closesAt: closesAtIso,
         sections: nextSections,
@@ -876,6 +914,9 @@ export function SurveyEditorPage({
       if (typeof incoming.title === 'string') setTitle(incoming.title);
       if (typeof incoming.description === 'string') setDescription(incoming.description);
       if (typeof incoming.slug === 'string') setSlug(incoming.slug);
+      if (incoming.formMode === 'payment_only' || incoming.formMode === 'survey') {
+        setFormMode(incoming.formMode);
+      }
       if (incoming.status) setStatus(incoming.status);
       if (incoming.closesAt !== undefined) setClosesAtLocal(nextClosesAtLocal);
       if (Array.isArray(incoming.sections)) setSections(nextSections);
@@ -908,6 +949,7 @@ export function SurveyEditorPage({
       title,
       description,
       slug,
+      formMode,
       status,
       closesAtLocal,
       sections,
@@ -956,6 +998,7 @@ export function SurveyEditorPage({
               title: s.title.trim(),
               description: s.description.trim(),
               slug: s.slug,
+              formMode: s.formMode === 'payment_only' ? 'payment_only' : 'survey',
               status: s.status,
               closesAt: closesAtIso,
               sections: remoteSections,
@@ -1197,6 +1240,7 @@ export function SurveyEditorPage({
       title: title.trim(),
       description: description.trim(),
       slug: normalizeSlug(slug) || slug.trim().toLowerCase(),
+      formMode,
       status,
       closesAt: closesAtIso,
       sections,
@@ -1222,6 +1266,7 @@ export function SurveyEditorPage({
             title,
             description,
             slug,
+            formMode,
             status,
             closesAt: closesAtIso,
             sections,
@@ -1246,6 +1291,7 @@ export function SurveyEditorPage({
     title,
     description,
     slug,
+    formMode,
     status,
     closesAtLocal,
     sections,
@@ -1472,6 +1518,7 @@ export function SurveyEditorPage({
         title: string;
         description: string;
         slug: string;
+        formMode: SurveyFormMode;
         status: SurveyStatus;
         closesAt: string | null;
         sections: SurveySection[];
@@ -1613,6 +1660,7 @@ export function SurveyEditorPage({
       title: trimmedTitle,
       description: description.trim(),
       slug: fmt.normalized || normalizedSlug,
+      formMode,
       status,
       closesAt: closesAtIso,
       sections,
@@ -1637,6 +1685,7 @@ export function SurveyEditorPage({
       title,
       description,
       slug,
+      formMode,
       status,
       closesAtLocal,
       sections,
@@ -1702,6 +1751,13 @@ export function SurveyEditorPage({
       return;
     }
 
+    if (formMode === 'payment_only' && (!paymentCheck.payment.enabled || paymentCheck.payment.amount <= 0)) {
+      pendingValidPayloadRef.current = null;
+      setAutoSaveStatus('paused');
+      setAutoSaveNote('決済金額と品目を設定すると自動保存');
+      return;
+    }
+
     for (let i = 0; i < questions.length; i++) {
       const q = questions[i];
       const cType = toCanonicalType(q.type);
@@ -1736,6 +1792,7 @@ export function SurveyEditorPage({
       title: trimmedTitle,
       description: description.trim(),
       slug: fmt.normalized,
+      formMode,
       status,
       closesAt: closesAtIso,
       sections,
@@ -1764,6 +1821,7 @@ export function SurveyEditorPage({
     title,
     description,
     slug,
+    formMode,
     status,
     closesAtLocal,
     sections,
@@ -1822,6 +1880,7 @@ export function SurveyEditorPage({
       setTitle(base.title);
       setDescription(base.description);
       setSlug(base.slug);
+      setFormMode(base.formMode === 'payment_only' ? 'payment_only' : 'survey');
       setStatus(base.status);
       setClosesAtLocal(base.closesAtLocal);
       setSections(base.sections);
@@ -1836,6 +1895,7 @@ export function SurveyEditorPage({
       setTitle('');
       setDescription('');
       setSlug(generateRandomSlug(8));
+      setFormMode(resolvedInitialFormMode);
       setStatus('draft');
       setClosesAtLocal('');
       setSections([{ id: 'sec_1', title: 'セクション 1' }]);
@@ -1844,7 +1904,11 @@ export function SurveyEditorPage({
       setNotifyRecipientsText('');
       setSendRespondentCopy(false);
       setNotifyEmailFormat('default');
-      setPayment({ ...DEFAULT_PAYMENT_CONFIG });
+      setPayment({
+        ...DEFAULT_PAYMENT_CONFIG,
+        enabled: resolvedInitialFormMode === 'payment_only',
+        itemName: resolvedInitialFormMode === 'payment_only' ? 'ご利用料金' : '',
+      });
       setSecurity({ ...DEFAULT_SECURITY_CONFIG });
     }
   };
@@ -1899,6 +1963,12 @@ export function SurveyEditorPage({
     const paymentCheck = validateSurveyPayment(payment);
     if (!paymentCheck.valid || !paymentCheck.payment) {
       nextFieldErrors.payment = paymentCheck.error || '決済設定の入力内容をご確認ください。';
+    } else if (formMode === 'payment_only' && (!paymentCheck.payment.enabled || paymentCheck.payment.amount <= 0)) {
+      nextFieldErrors.payment = '決済専用ページでは、オンライン決済を有効にして請求金額を設定してください。';
+    }
+
+    if (formMode === 'survey' && questions.length === 0) {
+      nextFieldErrors._questions = 'アンケート形式では質問を1つ以上追加してください（決済のみ行う場合は基本情報で「決済専用ページ」を選択してください）。';
     }
 
     if (Object.keys(nextFieldErrors).length > 0) {
@@ -1916,6 +1986,8 @@ export function SurveyEditorPage({
       } else if (firstKey === 'payment') {
         setMobileSection('settings');
         scrollToElement('survey-payment-section', false);
+      } else if (firstKey === '_questions') {
+        setMobileSection('questions');
       } else {
         setMobileSection('questions');
         scrollToElement(`question-label-${firstKey}`, true);
@@ -1940,6 +2012,7 @@ export function SurveyEditorPage({
       title: title.trim(),
       description: description.trim(),
       slug: fmt.normalized,
+      formMode,
       status,
       closesAt: closesAtIso,
       sections,
@@ -2088,11 +2161,13 @@ export function SurveyEditorPage({
           : 'default';
       const nextPayment = normalizePaymentConfig(s.payment);
       const nextSecurity = normalizeSecurityConfig(s.security);
+      const nextFormMode: SurveyFormMode = s.formMode === 'payment_only' ? 'payment_only' : 'survey';
       const closesAtIso = localClose ? new Date(localClose).toISOString() : null;
       const snap = createPayloadSnapshotKey({
         title: s.title.trim(),
         description: s.description.trim(),
         slug: s.slug,
+        formMode: nextFormMode,
         status: s.status,
         closesAt: closesAtIso,
         sections: nextSections,
@@ -2116,6 +2191,7 @@ export function SurveyEditorPage({
       setTitle(s.title);
       setDescription(s.description);
       setSlug(s.slug);
+      setFormMode(nextFormMode);
       setStatus(s.status);
       setClosesAtLocal(localClose);
       setSections(nextSections);
@@ -2198,7 +2274,13 @@ export function SurveyEditorPage({
             </button>
             <div className="min-w-0 flex-1">
               <h1 className="text-base sm:text-xl font-bold text-slate-900 break-words [overflow-wrap:anywhere]">
-                {isEditing ? 'アンケートの編集' : '新しいアンケートの作成'}
+                {isEditing
+                  ? formMode === 'payment_only'
+                    ? '決済ページの編集'
+                    : 'アンケートの編集'
+                  : formMode === 'payment_only'
+                    ? '新規決済ページの作成'
+                    : '新しいアンケートの作成'}
               </h1>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600">
                 <span className="inline-flex items-center gap-1 font-semibold">
@@ -2363,17 +2445,16 @@ export function SurveyEditorPage({
                   </button>
                 )}
 
-                <motion.button
+                <button
                   type="button"
-                  whileTap={{ scale: 0.97 }}
                   disabled={publishing || (!isNeverPublished && !hasUnpublishedChanges && Boolean(internalId))}
                   onClick={() => void handlePublish()}
-                  className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 text-xs sm:text-sm font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 text-xs sm:text-sm font-bold rounded-md transition-all whitespace-nowrap cursor-pointer ${
                     publishing
-                      ? 'bg-blue-500 text-white shadow-sm'
+                      ? 'bg-[#135197] text-white shadow-xs'
                       : isNeverPublished || hasUnpublishedChanges || !internalId
-                        ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-600/20'
-                        : 'bg-emerald-50 border border-emerald-200 text-emerald-800 cursor-default'
+                        ? 'bg-[#0b4a8b] hover:bg-[#135197] text-white shadow-xs'
+                        : 'bg-emerald-50 border border-emerald-300 text-emerald-800 cursor-default'
                   }`}
                 >
                   {publishing ? (
@@ -2397,7 +2478,7 @@ export function SurveyEditorPage({
                       <span>公開済み</span>
                     </>
                   )}
-                </motion.button>
+                </button>
               </>
             )}
           </div>
@@ -2543,15 +2624,67 @@ export function SurveyEditorPage({
           }`}
         >
           {/* Step 1: Basic Info */}
-          <section className="glass-card rounded-2xl p-5 sm:p-6 space-y-4">
-            <h2 className="text-base font-bold text-slate-900">1. 基本情報</h2>
+          <section className="glass-card rounded-lg p-5 sm:p-6 space-y-4">
+            <h2 className="text-base font-bold text-slate-900">1. 基本情報・ページ形式</h2>
+
+            <div>
+              <span className="block text-sm font-semibold text-slate-800 mb-2">
+                ページの運用形式
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={!canEditSurvey}
+                  onClick={() => setFormMode('survey')}
+                  className={`min-h-[44px] px-3.5 py-2.5 rounded-md border text-left transition-colors cursor-pointer ${
+                    formMode === 'survey'
+                      ? 'bg-[#eef4fb] border-[#0b4a8b] text-[#0b4a8b]'
+                      : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="text-sm font-bold">アンケート＋任意決済</div>
+                  <div className="text-xs text-slate-600 mt-0.5">
+                    設問を配置し、最後に任意でStripe決済を接続します
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  disabled={!canEditSurvey}
+                  onClick={() => {
+                    setFormMode('payment_only');
+                    setPayment((prev) => ({
+                      ...prev,
+                      enabled: true,
+                      itemName: prev.itemName || title.trim() || 'ご利用料金',
+                    }));
+                  }}
+                  className={`min-h-[44px] px-3.5 py-2.5 rounded-md border text-left transition-colors cursor-pointer ${
+                    formMode === 'payment_only'
+                      ? 'bg-[#eef4fb] border-[#0b4a8b] text-[#0b4a8b]'
+                      : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="text-sm font-bold">決済専用ページ</div>
+                  <div className="text-xs text-slate-600 mt-0.5">
+                    設問なしで請求金額・お支払い者情報・カード決済のみを提供します
+                  </div>
+                </button>
+              </div>
+              {formMode === 'payment_only' && (
+                <div className="mt-3 rounded-md border border-[#bfd4ea] bg-[#eef4fb] px-3.5 py-2.5 text-xs text-[#083769] leading-relaxed">
+                  決済専用モードでは、公開ページにお支払い金額の内訳・お支払い者情報（氏名・メールアドレス）・ドメイン内カード決済フォームが自動表示されます（下の「3. 質問項目」は0問のまま公開可能です）。
+                </div>
+              )}
+            </div>
+
             <div>
               <div className="flex items-center justify-between gap-2 mb-1.5">
                 <label htmlFor="survey-title" className="block text-sm font-semibold text-slate-800">
-                  アンケートタイトル <span className="text-red-700 font-bold">（必須）</span>
+                  {formMode === 'payment_only' ? '決済ページタイトル' : 'アンケートタイトル'}{' '}
+                  <span className="text-red-700 font-bold">（必須）</span>
                 </label>
                 {titleFocusUsers.length > 0 && (
-                  <span className="text-xs font-bold text-blue-700">
+                  <span className="text-xs font-bold text-[#0b4a8b]">
                     {titleFocusUsers.map((u) => u.displayName).join(', ')} さんが入力中
                   </span>
                 )}
@@ -2567,8 +2700,12 @@ export function SurveyEditorPage({
                   setTitle(e.target.value);
                   clearFieldError('title');
                 }}
-                placeholder="例: 2026年 サービス満足度調査"
-                className={`glass-input w-full h-12 px-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500 ${
+                placeholder={
+                  formMode === 'payment_only'
+                    ? '例: 2026年 セミナー参加費のお支払い'
+                    : '例: 2026年 サービス満足度調査'
+                }
+                className={`glass-input w-full h-12 px-4 rounded-md text-[15px] text-slate-900 placeholder:text-slate-500 ${
                   fieldErrors.title
                     ? 'border-red-500 ring-2 ring-red-200'
                     : titleFocusUsers.length > 0
@@ -2584,10 +2721,10 @@ export function SurveyEditorPage({
             <div>
               <div className="flex items-center justify-between gap-2 mb-1.5">
                 <label htmlFor="survey-desc" className="block text-sm font-semibold text-slate-800">
-                  回答者への案内文（任意）
+                  案内文・お支払いに関するご説明（任意）
                 </label>
                 {descFocusUsers.length > 0 && (
-                  <span className="text-xs font-bold text-blue-700">
+                  <span className="text-xs font-bold text-[#0b4a8b]">
                     {descFocusUsers.map((u) => u.displayName).join(', ')} さんが入力中
                   </span>
                 )}
@@ -2599,8 +2736,8 @@ export function SurveyEditorPage({
                 onFocus={() => emitCollabFocus('survey-desc')}
                 onBlur={() => emitCollabFocus(null)}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="所要時間の目安やアンケートの目的をご記入ください"
-                className={`glass-input w-full px-4 py-3 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500 ${
+                placeholder="手続きの概要や注意事項をご記入ください"
+                className={`glass-input w-full px-4 py-3 rounded-md text-[15px] text-slate-900 placeholder:text-slate-500 ${
                   descFocusUsers.length > 0 ? 'ring-2 ring-blue-300' : ''
                 }`}
               />
@@ -2733,8 +2870,8 @@ export function SurveyEditorPage({
                     aria-expanded={inlineInsertAt === 0}
                     className={`relative z-10 inline-flex items-center gap-1.5 h-8 rounded-full border text-xs font-bold transition-all cursor-pointer ${
                       inlineInsertAt === 0
-                        ? 'px-3 bg-blue-600 border-blue-600 text-white shadow-sm'
-                        : 'px-2.5 bg-white border-slate-300 text-slate-500 hover:border-blue-500 hover:text-blue-700 hover:bg-blue-50 hover:px-3 shadow-xs'
+                        ? 'px-3 bg-[#0b4a8b] border-[#0b4a8b] text-white shadow-xs'
+                        : 'px-2.5 bg-white border-slate-300 text-slate-600 hover:border-[#0b4a8b] hover:text-[#0b4a8b] hover:bg-blue-50 hover:px-3 shadow-xs'
                     }`}
                   >
                     <Plus
@@ -3618,6 +3755,33 @@ export function SurveyEditorPage({
                           </div>
                         </div>
                       )}
+                      {/* Electronic Signature Configuration */}
+                      {cType === 'signature' && (
+                        <div className="glass-subcard rounded-md p-4 space-y-2.5">
+                          <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                            <PenTool className="w-3.5 h-3.5 text-[#0b4a8b]" aria-hidden="true" />
+                            <span>電子署名方式の指定（回答控えPDFに画像として埋め込まれます）</span>
+                          </div>
+                          <div>
+                            <label className="block text-[13px] font-semibold text-slate-800 mb-1">
+                              許可する署名方法
+                            </label>
+                            <select
+                              value={q.signatureMode ?? 'both'}
+                              onChange={(e) =>
+                                updateQuestion(index, {
+                                  signatureMode: e.target.value as SignatureMode,
+                                })
+                              }
+                              className="glass-input h-11 px-3 rounded-md text-sm text-slate-900"
+                            >
+                              <option value="both">手書き署名・文字入力署名の両方</option>
+                              <option value="draw">手書き署名のみ（指・マウス・ペン）</option>
+                              <option value="type">文字入力署名のみ（書体選択）</option>
+                            </select>
+                          </div>
+                        </div>
+                      )}
                             </div>
 
                             {/* Smart inline + insert trigger between questions */}
@@ -3638,8 +3802,8 @@ export function SurveyEditorPage({
                                   aria-expanded={isInlineOpenHere}
                                   className={`relative z-10 inline-flex items-center gap-1.5 h-8 rounded-full border text-xs font-bold transition-all cursor-pointer ${
                                     isInlineOpenHere
-                                      ? 'px-3 bg-blue-600 border-blue-600 text-white shadow-sm'
-                                      : 'px-2.5 bg-white border-slate-300 text-slate-500 hover:border-blue-500 hover:text-blue-700 hover:bg-blue-50 hover:px-3 shadow-xs'
+                                      ? 'px-3 bg-[#0b4a8b] border-[#0b4a8b] text-white shadow-xs'
+                                      : 'px-2.5 bg-white border-slate-300 text-slate-600 hover:border-[#0b4a8b] hover:text-[#0b4a8b] hover:bg-blue-50 hover:px-3 shadow-xs'
                                   }`}
                                 >
                                   <Plus
@@ -3911,8 +4075,8 @@ export function SurveyEditorPage({
               <input
                 id="survey-payment-enabled"
                 type="checkbox"
-                disabled={!canEditSurvey}
-                checked={payment.enabled}
+                disabled={!canEditSurvey || formMode === 'payment_only'}
+                checked={formMode === 'payment_only' ? true : payment.enabled}
                 onChange={(e) => {
                   clearFieldError('payment');
                   setPayment((prev) => ({
@@ -3921,12 +4085,16 @@ export function SurveyEditorPage({
                     itemName: prev.itemName || title.trim() || 'フォーム利用・回答費用',
                   }));
                 }}
-                className="mt-0.5 w-5 h-5 rounded accent-blue-600 cursor-pointer shrink-0"
+                className="mt-0.5 w-5 h-5 rounded accent-[#0b4a8b] cursor-pointer shrink-0"
               />
-              <span>回答送信後にオンライン決済（Stripe）を行う</span>
+              <span>
+                {formMode === 'payment_only'
+                  ? '決済専用ページ（Stripe ドメイン内決済が常時有効）'
+                  : '回答送信後にオンライン決済（Stripe ドメイン内決済）を行う'}
+              </span>
             </label>
 
-            {payment.enabled && (
+            {(payment.enabled || formMode === 'payment_only') && (
               <div className="space-y-3.5 pt-2 border-t border-slate-200">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -3955,7 +4123,7 @@ export function SurveyEditorPage({
                                   : prev.amount,
                           }));
                         }}
-                        className="glass-input appearance-none w-full h-11 pl-3 pr-8 rounded-xl text-sm font-semibold text-slate-900 cursor-pointer disabled:opacity-70"
+                        className="glass-input appearance-none w-full h-11 pl-3 pr-8 rounded-md text-sm font-semibold text-slate-900 cursor-pointer disabled:opacity-70"
                       >
                         <option value="jpy">日本円 (JPY ¥)</option>
                         <option value="usd">米ドル (USD $)</option>
@@ -3990,7 +4158,7 @@ export function SurveyEditorPage({
                           amount: Number.isNaN(val) ? 0 : val,
                         }));
                       }}
-                      className="glass-input w-full h-11 px-3 rounded-xl text-sm font-semibold text-slate-900 tabular-nums"
+                      className="glass-input w-full h-11 px-3 rounded-md text-sm font-semibold text-slate-900 tabular-nums"
                     />
                   </div>
                 </div>
@@ -4012,7 +4180,7 @@ export function SurveyEditorPage({
                       setPayment((prev) => ({ ...prev, itemName: e.target.value }));
                     }}
                     placeholder="例: セミナー参加費 / 調査協力費用"
-                    className="glass-input w-full h-11 px-3.5 rounded-xl text-sm text-slate-900 placeholder:text-slate-500"
+                    className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-slate-900 placeholder:text-slate-500"
                   />
                 </div>
 
@@ -4035,7 +4203,7 @@ export function SurveyEditorPage({
                           taxRatePercent: rate === 0 || rate === 8 ? rate : 10,
                         }));
                       }}
-                      className="glass-input appearance-none w-full h-11 pl-3.5 pr-9 rounded-xl text-sm font-semibold text-slate-900 cursor-pointer disabled:opacity-70"
+                      className="glass-input appearance-none w-full h-11 pl-3.5 pr-9 rounded-md text-sm font-semibold text-slate-900 cursor-pointer disabled:opacity-70"
                     >
                       <option value={10}>10%（標準税率）</option>
                       <option value={8}>8%（軽減税率）</option>
@@ -4057,25 +4225,41 @@ export function SurveyEditorPage({
                     onChange={(e) =>
                       setPayment((prev) => ({ ...prev, issueReceipt: e.target.checked }))
                     }
-                    className="mt-0.5 w-5 h-5 rounded accent-blue-600 cursor-pointer shrink-0"
+                    className="mt-0.5 w-5 h-5 rounded accent-[#0b4a8b] cursor-pointer shrink-0"
                   />
                   <span>決済完了後に回答者・管理者へ領収書PDFの発行を許可する</span>
                 </label>
 
-                <div className="rounded-xl bg-slate-100/80 px-3.5 py-2.5 text-xs text-slate-700 space-y-1">
+                {payment.issueReceipt && (
+                  <label className="flex items-start gap-2.5 text-sm font-semibold text-slate-900 cursor-pointer select-none pl-2">
+                    <input
+                      id="survey-payment-receipt-email"
+                      type="checkbox"
+                      disabled={!canEditSurvey}
+                      checked={payment.sendReceiptEmail !== false}
+                      onChange={(e) =>
+                        setPayment((prev) => ({ ...prev, sendReceiptEmail: e.target.checked }))
+                      }
+                      className="mt-0.5 w-5 h-5 rounded accent-[#0b4a8b] cursor-pointer shrink-0"
+                    />
+                    <span>決済完了時にお支払い者へPDF領収書メールを自動送付する</span>
+                  </label>
+                )}
+
+                <div className="rounded-md bg-slate-100 px-3.5 py-2.5 text-xs text-slate-700 space-y-1">
                   <div className="font-bold text-slate-900 tabular-nums">
                     請求額プレビュー: {formatCurrencyAmount(payment.amount, payment.currency)}
                   </div>
                   <p className="leading-relaxed">
-                    ※ カード決済のAPIキーや領収書発行元情報は
+                    ※ ドメイン内決済を利用するには
                     <button
                       type="button"
                       onClick={() => onNavigate('/admin/settings?tab=stripe')}
-                      className="mx-1 font-bold text-blue-700 hover:underline cursor-pointer"
+                      className="mx-1 font-bold text-[#0b4a8b] hover:underline cursor-pointer"
                     >
                       システム設定（Stripe）
                     </button>
-                    から設定できます。
+                    で公開可能キー（pk_...）とシークレットキー（sk_...）の両方を設定してください。
                   </p>
                 </div>
 

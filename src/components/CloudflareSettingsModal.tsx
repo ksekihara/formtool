@@ -472,7 +472,7 @@ export function CloudflareSettingsPanel({
                     type="submit"
                     whileTap={{ scale: 0.97 }}
                     disabled={saving}
-                    className="min-h-[44px] px-6 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                    className="min-h-[44px] px-6 text-sm font-bold text-white bg-[#0b4a8b] rounded-md hover:bg-[#135197] disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
                   >
                     {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                     <span>{saving ? '保存中...' : '設定を暗号化して保存'}</span>
@@ -507,7 +507,7 @@ export function CloudflareSettingsModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="cf-modal-title"
@@ -517,7 +517,7 @@ export function CloudflareSettingsModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 28, scale: 0.98 }}
             transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-            className="glass-card rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
+            className="glass-card rounded-lg max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
           >
             <CloudflareSettingsPanel
               active={open}

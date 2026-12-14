@@ -13,6 +13,7 @@ export type QuestionType =
   | 'date'
   | 'time'
   | 'file_upload'
+  | 'signature'
   // Legacy aliases kept for seamless backward compatibility
   | 'single_choice'
   | 'multiple_choice'
@@ -33,14 +34,18 @@ export type CanonicalQuestionType =
   | 'checkbox_grid'
   | 'date'
   | 'time'
-  | 'file_upload';
+  | 'file_upload'
+  | 'signature';
 
 export type SurveyStatus = 'draft' | 'published' | 'closed';
+export type SurveyFormMode = 'survey' | 'payment_only';
 
 export type TextFormatRule = 'any' | 'email' | 'number' | 'url';
 export type RatingIconType = 'star' | 'heart' | 'thumb';
 export type TimeMode = 'time' | 'duration';
 export type AllowedFileCategory = 'image' | 'pdf' | 'document' | 'spreadsheet' | 'any';
+export type SignatureMode = 'both' | 'draw' | 'type';
+export type SignatureFontStyle = 'mincho' | 'gothic' | 'script';
 
 export interface SurveySection {
   id: string;
@@ -93,6 +98,9 @@ export interface Question {
   allowedFileTypes?: AllowedFileCategory[];
   maxFiles?: number;
   maxFileSizeMb?: number;
+
+  // Electronic signature
+  signatureMode?: SignatureMode;
 }
 
 export type EmailFormat = 'html' | 'plain';
@@ -114,6 +122,7 @@ export interface SurveyPaymentConfig {
   itemName: string;
   taxRatePercent: 0 | 8 | 10;
   issueReceipt: boolean;
+  sendReceiptEmail?: boolean;
 }
 
 export type SurveyTurnstileMode = 'default' | 'required' | 'disabled';
@@ -144,6 +153,7 @@ export interface ResponsePaymentSummary {
   stripeSessionId?: string | null;
   stripePaymentIntentId?: string | null;
   paidAt?: string | null;
+  receiptEmailSentAt?: string | null;
   issuer?: ReceiptIssuerInfo | null;
 }
 
@@ -187,6 +197,7 @@ export interface PublishedSurveySnapshot {
   slug: string;
   title: string;
   description: string;
+  formMode?: SurveyFormMode;
   sections: SurveySection[];
   questions: Question[];
   notification?: SurveyNotificationConfig;
@@ -202,6 +213,7 @@ export interface Survey {
   slug: string;
   title: string;
   description: string;
+  formMode?: SurveyFormMode;
   sections?: SurveySection[];
   questions: Question[];
   notification?: SurveyNotificationConfig;
@@ -241,6 +253,14 @@ export interface UploadedFileItem {
   dataUrl?: string;
 }
 
+export interface SignatureAnswerValue {
+  mode: 'draw' | 'type';
+  imageDataUrl: string;
+  typedText?: string;
+  fontStyle?: SignatureFontStyle;
+  signedAt: string;
+}
+
 export type AnswerValue =
   | string
   | string[]
@@ -249,7 +269,8 @@ export type AnswerValue =
   | OtherMultiChoiceAnswer
   | Record<string, string>
   | Record<string, string[]>
-  | UploadedFileItem[];
+  | UploadedFileItem[]
+  | SignatureAnswerValue;
 
 export interface SurveyResponseRecord {
   id: string;
@@ -294,6 +315,12 @@ export interface FileAnswerItem {
   files: UploadedFileItem[];
 }
 
+export interface SignatureAnswerItem {
+  responseId: string;
+  submittedAt: string;
+  signature: SignatureAnswerValue;
+}
+
 export interface QuestionAnalytics {
   questionId: string;
   label: string;
@@ -309,6 +336,7 @@ export interface QuestionAnalytics {
   gridStats?: GridRowStat[];
   textAnswers?: TextAnswerItem[];
   fileAnswers?: FileAnswerItem[];
+  signatureAnswers?: SignatureAnswerItem[];
 }
 
 export interface DailyTrendPoint {
@@ -373,13 +401,18 @@ export interface PublicSurveyAvailability {
     slug: string;
     title: string;
     description: string;
+    formMode?: SurveyFormMode;
     status: SurveyStatus;
     closesAt: string | null;
     sections: SurveySection[];
     questions: Question[];
     allowRespondentCopy?: boolean;
     turnstileSiteKey?: string | null;
-    payment?: (SurveyPaymentConfig & { stripeConfigured: boolean }) | null;
+    payment?: (SurveyPaymentConfig & {
+      stripeConfigured: boolean;
+      publishableKey?: string | null;
+      payerRequired?: boolean;
+    }) | null;
   };
 }
 

@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS survey_payments (
   customer_email TEXT,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'failed', 'cancelled', 'refunded')),
   paid_at TEXT,
+  receipt_email_sent_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE CASCADE,
@@ -98,4 +99,5 @@ CREATE TABLE IF NOT EXISTS survey_payments (
 
 CREATE INDEX IF NOT EXISTS idx_survey_payments_survey ON survey_payments(survey_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_survey_payments_response ON survey_payments(response_id);
+CREATE INDEX IF NOT EXISTS idx_survey_payments_intent ON survey_payments(stripe_payment_intent_id);
 

@@ -138,6 +138,16 @@ export function buildSurveyXlsx(survey: Survey, responses: SurveyResponseRecord[
       for (const r of q.gridStats) {
         summaryRows.push([r.rowLabel, ...r.cells.map((c) => `${c.count} (${c.percentage}%)`)]);
       }
+    } else if (q.signatureAnswers) {
+      summaryHeaders.add(summaryRows.length);
+      summaryRows.push(['回答日時', '署名方式', '署名テキスト']);
+      for (const s of q.signatureAnswers) {
+        summaryRows.push([
+          s.submittedAt,
+          s.signature.mode === 'type' ? '文字入力署名' : '手書き署名',
+          s.signature.typedText ?? '（手書き画像）',
+        ]);
+      }
     } else if (q.textAnswers) {
       summaryHeaders.add(summaryRows.length);
       summaryRows.push(['回答日時', '回答内容']);

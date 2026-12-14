@@ -26,6 +26,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  PenTool,
   Receipt,
   RefreshCw,
   Send,
@@ -37,7 +38,11 @@ import {
   User,
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
-import { downloadReceiptPdf, downloadResponseCopyPdf } from '../lib/pdfExport';
+import {
+  createStripeClient,
+  type StripeElementsInstance,
+  type StripeJsInstance,
+} from '../lib/stripeClient';
 import {
   formatCurrencyAmount,
   OTHER_OPTION_TOKEN,
@@ -54,10 +59,12 @@ import type {
   PublicSurveyAvailability,
   Question,
   ResponsePaymentSummary,
+  SignatureAnswerValue,
   SurveyPaymentStatus,
   SurveyResponseRecord,
   UploadedFileItem,
 } from '../types/survey';
+import { SignaturePadField } from './SignaturePadField';
 import { RespondentSurveySkeleton } from './Skeletons';
 import { formatJaDateTime } from './StatusLabel';
 
@@ -133,14 +140,30 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileError, setTurnstileError] = useState<string | null>(null);
 
-  // Stripe checkout & completion state
-  const [pendingCheckout, setPendingCheckout] = useState<{
-    checkoutUrl: string;
+  // Payer info for payment_only or paid forms without explicit email/name questions
+  const [payerName, setPayerName] = useState('');
+  const [payerEmail, setPayerEmail] = useState('');
+
+  // In-domain Stripe PaymentIntents + PaymentElement state
+  const [paymentSession, setPaymentSession] = useState<{
     responseId: string;
     submittedAt: string;
     receiptToken: string;
+    clientSecret: string;
+    publishableKey: string;
+    paymentIntentId?: string;
+    customerName?: string;
+    customerEmail?: string;
     answersSnapshot: Record<string, AnswerValue>;
   } | null>(null);
+  const stripeElementMountRef = useRef<HTMLDivElement | null>(null);
+  const stripeInstanceRef = useRef<StripeJsInstance | null>(null);
+  const stripeElementsRef = useRef<StripeElementsInstance | null>(null);
+  const [stripeReady, setStripeReady] = useState(false);
+  const [stripeMountError, setStripeMountError] = useState<string | null>(null);
+  const [confirmingPayment, setConfirmingPayment] = useState(false);
+  const [paymentCardError, setPaymentCardError] = useState<string | null>(null);
+
   const [verifyingPayment, setVerifyingPayment] = useState(false);
   const [paymentVerificationError, setPaymentVerificationError] = useState<string | null>(null);
   const [paymentCancelledBanner, setPaymentCancelledBanner] = useState(false);
@@ -149,6 +172,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     payment: ResponsePaymentSummary | null;
     response: SurveyResponseRecord;
     sessionId?: string | null;
+    paymentIntentId?: string | null;
     receiptToken: string;
   } | null>(null);
   const [receiptAddressee, setReceiptAddressee] = useState('');
@@ -159,20 +183,52 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
   const [sectionHistory, setSectionHistory] = useState<string[]>([]);
 
   const verifyPaymentQuery = useCallback(
-    async (responseId: string, receiptToken: string, sessionId?: string | null) => {
+    async (
+      responseId: string,
+      receiptToken: string,
+      opts?: {
+        sessionId?: string | null;
+        paymentIntentId?: string | null;
+        customerName?: string;
+        customerEmail?: string;
+      }
+    ) => {
       setVerifyingPayment(true);
       setPaymentVerificationError(null);
       try {
+        if (opts?.paymentIntentId) {
+          const confirmed = await api.confirmPublicPayment(slug, {
+            responseId,
+            paymentIntentId: opts.paymentIntentId,
+            receiptToken,
+            customerName: opts.customerName,
+            customerEmail: opts.customerEmail,
+          });
+          setPaidCompletion({
+            status: confirmed.status,
+            payment: confirmed.payment,
+            response: confirmed.response,
+            paymentIntentId: opts.paymentIntentId,
+            receiptToken,
+          });
+          setReceiptAddressee(confirmed.payment?.customerName || opts.customerName || '');
+          try {
+            window.sessionStorage.removeItem(`kikuform_pending_pay_${slug}`);
+          } catch {
+            // ignore
+          }
+          return;
+        }
         const res = await api.getPublicPaymentStatus(slug, {
           responseId,
-          sessionId,
+          sessionId: opts?.sessionId,
           receiptToken,
         });
         setPaidCompletion({
           status: res.status,
           payment: res.payment,
           response: res.response,
-          sessionId,
+          sessionId: opts?.sessionId,
           receiptToken,
         });
         setReceiptAddressee(res.payment?.customerName || '');
@@ -192,13 +248,17 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     setLoading(true);
     setNotFoundError(null);
     setSubmittedInfo(null);
-    setPendingCheckout(null);
+    setPaymentSession(null);
     setPaidCompletion(null);
     setPaymentVerificationError(null);
     setPaymentCancelledBanner(false);
+    setPaymentCardError(null);
+    setStripeMountError(null);
     setTurnstileToken(null);
     setTurnstileError(null);
     setAnswers({});
+    setPayerName('');
+    setPayerEmail('');
     setFieldErrors({});
     setSubmitError(null);
     setWantCopy(false);
@@ -208,12 +268,35 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
       typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const payState = searchParams?.get('payment');
     const qSessionId = searchParams?.get('session_id');
+    const qPaymentIntentId = searchParams?.get('payment_intent');
     const qResponseId = searchParams?.get('response_id');
     const qReceiptToken = searchParams?.get('receipt_token');
 
     if (payState === 'cancelled') {
       setPaymentCancelledBanner(true);
     }
+
+    const pendingStored: {
+      responseId?: string;
+      receiptToken?: string;
+      customerName?: string;
+      customerEmail?: string;
+    } | null = (() => {
+      try {
+        const rawStored = window.sessionStorage.getItem(`kikuform_pending_pay_${slug}`);
+        if (rawStored) {
+          return JSON.parse(rawStored) as {
+            responseId?: string;
+            receiptToken?: string;
+            customerName?: string;
+            customerEmail?: string;
+          };
+        }
+      } catch {
+        // ignore storage errors
+      }
+      return null;
+    })();
 
     api
       .getPublicSurvey(slug)
@@ -222,15 +305,23 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
         setData(res);
         const firstSec = res.survey.sections?.[0]?.id ?? 'sec_1';
         setSectionHistory([firstSec]);
-        if (payState === 'success' && qResponseId && qReceiptToken) {
-          void verifyPaymentQuery(qResponseId, qReceiptToken, qSessionId);
+        const effectiveResponseId = qResponseId || pendingStored?.responseId;
+        const effectiveReceiptToken = qReceiptToken || pendingStored?.receiptToken;
+        if (qPaymentIntentId && effectiveResponseId && effectiveReceiptToken) {
+          void verifyPaymentQuery(effectiveResponseId, effectiveReceiptToken, {
+            paymentIntentId: qPaymentIntentId,
+            customerName: pendingStored?.customerName,
+            customerEmail: pendingStored?.customerEmail,
+          });
+        } else if (payState === 'success' && qResponseId && qReceiptToken) {
+          void verifyPaymentQuery(qResponseId, qReceiptToken, { sessionId: qSessionId });
         }
       })
       .catch((err) => {
         if (active) {
           setData(null);
           setNotFoundError(
-            err instanceof Error ? err.message : 'アンケートを取得できませんでした。'
+            err instanceof Error ? err.message : 'ページを取得できませんでした。'
           );
         }
       })
@@ -242,6 +333,71 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
       active = false;
     };
   }, [slug, verifyPaymentQuery]);
+
+  // Mount in-domain Stripe PaymentElement whenever paymentSession becomes active
+  useEffect(() => {
+    if (!paymentSession) {
+      stripeInstanceRef.current = null;
+      stripeElementsRef.current = null;
+      setStripeReady(false);
+      return;
+    }
+
+    let cancelled = false;
+    let paymentEl: { unmount: () => void; destroy: () => void } | null = null;
+    setStripeReady(false);
+    setStripeMountError(null);
+    setPaymentCardError(null);
+
+    createStripeClient(paymentSession.publishableKey)
+      .then((stripe) => {
+        if (cancelled) return;
+        const container = stripeElementMountRef.current;
+        if (!container) return;
+        const elements = stripe.elements({
+          clientSecret: paymentSession.clientSecret,
+          locale: 'ja',
+          appearance: {
+            theme: 'stripe',
+            variables: {
+              colorPrimary: '#0b4a8b',
+              colorBackground: '#ffffff',
+              colorText: '#0f172a',
+              borderRadius: '6px',
+            },
+          },
+        });
+        const el = elements.create('payment', { layout: 'tabs' });
+        el.mount(container);
+        paymentEl = el;
+        stripeInstanceRef.current = stripe;
+        stripeElementsRef.current = elements;
+        setStripeReady(true);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setStripeMountError(
+            err instanceof Error
+              ? err.message
+              : 'カード決済フォームの読み込みに失敗しました。再読み込みして再度お試しください。'
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      if (paymentEl) {
+        try {
+          paymentEl.unmount();
+          paymentEl.destroy();
+        } catch {
+          // ignore
+        }
+      }
+      stripeInstanceRef.current = null;
+      stripeElementsRef.current = null;
+    };
+  }, [paymentSession]);
 
   const sections = useMemo(() => {
     if (!data?.survey) return [];
@@ -274,8 +430,15 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     });
   };
 
-  const setAnswer = (questionId: string, value: AnswerValue) => {
-    setAnswers((prev) => ({ ...prev, [questionId]: value }));
+  const setAnswer = (questionId: string, value: AnswerValue | undefined) => {
+    setAnswers((prev) => {
+      if (value === undefined) {
+        const copy = { ...prev };
+        delete copy[questionId];
+        return copy;
+      }
+      return { ...prev, [questionId]: value };
+    });
     clearError(questionId);
   };
 
@@ -486,7 +649,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
       !turnstileSiteKey ||
       !isLastStep ||
       submittedInfo ||
-      pendingCheckout ||
+      paymentSession ||
       paidCompletion ||
       verifyingPayment
     ) {
@@ -571,7 +734,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
         turnstileWidgetIdRef.current = null;
       }
     };
-  }, [turnstileSiteKey, isLastStep, submittedInfo, pendingCheckout, paidCompletion, verifyingPayment]);
+  }, [turnstileSiteKey, isLastStep, submittedInfo, paymentSession, paidCompletion, verifyingPayment]);
 
   const handleDownloadAnswerCopy = async (
     responseId: string,
@@ -583,6 +746,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     setPdfError(null);
     setDownloadingPdfType('copy');
     try {
+      const { downloadResponseCopyPdf } = await import('../lib/pdfExport');
       await downloadResponseCopyPdf({
         survey: data.survey,
         response: {
@@ -611,6 +775,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     setPdfError(null);
     setDownloadingPdfType('receipt');
     try {
+      const { downloadReceiptPdf } = await import('../lib/pdfExport');
       await downloadReceiptPdf({
         surveyTitle: data.survey.title,
         responseId,
@@ -645,6 +810,50 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
       setSectionHistory((prev) => [...prev, nextTarget]);
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
+    }
+
+    const isPaymentRequiredFlow = Boolean(data.survey.payment?.enabled && data.survey.payment.amount > 0);
+    const shouldValidatePayerInputs =
+      isPaymentRequiredFlow &&
+      (data.survey.formMode === 'payment_only' || Boolean(data.survey.payment?.payerRequired));
+
+    let cleanPayerName: string | undefined;
+    let cleanPayerEmail: string | undefined;
+
+    if (shouldValidatePayerInputs) {
+      const trimmedName = payerName.trim();
+      const normalizedEmail = payerEmail.trim().toLowerCase();
+      if (data.survey.formMode === 'payment_only' && !trimmedName) {
+        setFieldErrors((prev) => ({
+          ...prev,
+          payerName: 'お名前または法人名を入力してください。',
+        }));
+        setSubmitError('お支払い者情報（お名前）をご入力ください。');
+        document.getElementById('payer-info-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      const emailRequiredForReceipt =
+        data.survey.formMode === 'payment_only' && data.survey.payment?.sendReceiptEmail !== false;
+      if (emailRequiredForReceipt && !normalizedEmail) {
+        setFieldErrors((prev) => ({
+          ...prev,
+          payerEmail: '領収書メールの送付先メールアドレスを入力してください。',
+        }));
+        setSubmitError('お支払い者情報（メールアドレス）をご入力ください。');
+        document.getElementById('payer-info-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      if (normalizedEmail && (normalizedEmail.length > 254 || !STRICT_EMAIL_RE.test(normalizedEmail))) {
+        setFieldErrors((prev) => ({
+          ...prev,
+          payerEmail: '有効なメールアドレス（name@example.com）を入力してください。',
+        }));
+        setSubmitError('メールアドレスの形式をご確認ください。');
+        document.getElementById('payer-info-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      if (trimmedName) cleanPayerName = trimmedName;
+      if (normalizedEmail) cleanPayerEmail = normalizedEmail;
     }
 
     let trimmedCopyEmail: string | undefined;
@@ -682,26 +891,37 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
         slug,
         snapshot,
         trimmedCopyEmail,
-        turnstileToken
+        turnstileToken,
+        cleanPayerName || cleanPayerEmail
+          ? { name: cleanPayerName, email: cleanPayerEmail }
+          : undefined
       );
-      if (res.paymentRequired && res.checkoutUrl) {
-        setPendingCheckout({
-          checkoutUrl: res.checkoutUrl,
+      if (res.paymentRequired && res.clientSecret && res.publishableKey) {
+        setPaymentSession({
           responseId: res.id,
           submittedAt: res.submittedAt,
           receiptToken: res.receiptToken ?? '',
+          clientSecret: res.clientSecret,
+          publishableKey: res.publishableKey,
+          paymentIntentId: res.paymentIntentId,
+          customerName: cleanPayerName,
+          customerEmail: cleanPayerEmail,
           answersSnapshot: snapshot,
         });
-        window.scrollTo({ top: 0, behavior: 'smooth' });
         try {
-          if (window.top && window.top !== window) {
-            window.top.location.href = res.checkoutUrl;
-          } else {
-            window.location.href = res.checkoutUrl;
-          }
+          window.sessionStorage.setItem(
+            `kikuform_pending_pay_${slug}`,
+            JSON.stringify({
+              responseId: res.id,
+              receiptToken: res.receiptToken ?? '',
+              customerName: cleanPayerName,
+              customerEmail: cleanPayerEmail,
+            })
+          );
         } catch {
-          // Cross-origin iframe blocks top navigation; fallback link card is already displayed
+          // ignore storage errors
         }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
       setSubmittedInfo({
@@ -729,6 +949,74 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
       }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleConfirmInDomainPayment = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!paymentSession || confirmingPayment) return;
+    const stripe = stripeInstanceRef.current;
+    const elements = stripeElementsRef.current;
+    if (!stripe || !elements) {
+      setPaymentCardError('決済モジュールの準備が完了していません。数秒お待ちください。');
+      return;
+    }
+
+    setConfirmingPayment(true);
+    setPaymentCardError(null);
+    try {
+      const returnUrl = `${window.location.origin}/s/${encodeURIComponent(slug)}?response_id=${encodeURIComponent(paymentSession.responseId)}&receipt_token=${encodeURIComponent(paymentSession.receiptToken)}`;
+      const confirmRes = await stripe.confirmPayment({
+        elements,
+        confirmParams: {
+          return_url: returnUrl,
+        },
+        redirect: 'if_required',
+      });
+
+      if (confirmRes.error) {
+        setPaymentCardError(
+          confirmRes.error.message || 'カード決済に失敗しました。カード情報をご確認のうえ再度お試しください。'
+        );
+        return;
+      }
+
+      const piId = confirmRes.paymentIntent?.id || paymentSession.paymentIntentId;
+      if (!piId) {
+        setPaymentCardError('決済トランザクションIDを確認できませんでした。');
+        return;
+      }
+
+      const confirmed = await api.confirmPublicPayment(slug, {
+        responseId: paymentSession.responseId,
+        paymentIntentId: piId,
+        receiptToken: paymentSession.receiptToken,
+        customerName: paymentSession.customerName,
+        customerEmail: paymentSession.customerEmail,
+      });
+
+      try {
+        window.sessionStorage.removeItem(`kikuform_pending_pay_${slug}`);
+      } catch {
+        // ignore
+      }
+
+      setPaidCompletion({
+        status: confirmed.status,
+        payment: confirmed.payment,
+        response: confirmed.response,
+        paymentIntentId: piId,
+        receiptToken: paymentSession.receiptToken,
+      });
+      setReceiptAddressee(confirmed.payment?.customerName || paymentSession.customerName || '');
+      setPaymentSession(null);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      setPaymentCardError(
+        err instanceof Error ? err.message : 'お支払い確定処理中にエラーが発生しました。'
+      );
+    } finally {
+      setConfirmingPayment(false);
     }
   };
 
@@ -843,222 +1131,289 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     const canDownloadReceipt = isPaid && pay && data.survey.payment?.issueReceipt !== false;
 
     return (
-      <main className="max-w-lg mx-auto px-4 sm:px-6 py-12 sm:py-16">
-        <motion.div
-          initial={{ opacity: 0, y: 16, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.4, ease: EASE_OUT_EXPO }}
-          className="glass-card rounded-2xl p-6 sm:p-8 space-y-6"
-        >
-          <div className="text-center space-y-3">
-            <div
-              className={`w-14 h-14 rounded-2xl border flex items-center justify-center mx-auto ${
-                isPaid
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                  : 'bg-amber-50 border-amber-200 text-amber-700'
-              }`}
-            >
-              {isPaid ? (
-                <CheckCircle2 className="w-7 h-7" aria-hidden="true" />
-              ) : (
-                <Clock className="w-7 h-7" aria-hidden="true" />
-              )}
-            </div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              {isPaid ? 'お支払いが完了しました' : '決済確認中です'}
-            </h1>
-            <p className="text-[15px] text-slate-700 leading-relaxed break-words [overflow-wrap:anywhere]">
-              {isPaid
-                ? `「${data.survey.title}」へのご回答と決済を受け付けました。必要に応じて領収書・回答控えPDFをダウンロードしてください。`
-                : '決済の反映を確認中です。数秒後に「最新の状態を再確認」を押してください。'}
-            </p>
+      <main className="max-w-xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
+        <div className="glass-card rounded-lg overflow-hidden">
+          <div className="bg-[#f8fafc] border-b border-slate-300 px-5 py-3 flex items-center justify-between text-xs font-bold">
+            <span className="text-slate-500">1. 内容入力</span>
+            <span className="text-slate-400">→</span>
+            <span className="text-slate-500">2. お支払い</span>
+            <span className="text-slate-400">→</span>
+            <span className="text-[#0b4a8b]">3. 手続き完了</span>
           </div>
 
-          {pay && (
-            <div className="glass-subcard rounded-xl p-4 space-y-2 text-sm">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-600 font-semibold">お支払い金額</span>
-                <span className="text-base font-bold text-slate-900 tabular-nums">
-                  {formatCurrencyAmount(pay.amount, pay.currency)}
-                </span>
+          <div className="p-6 sm:p-8 space-y-6">
+            <div className="text-center space-y-3">
+              <div
+                className={`w-14 h-14 rounded-lg border flex items-center justify-center mx-auto ${
+                  isPaid
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                    : 'bg-amber-50 border-amber-300 text-amber-700'
+                }`}
+              >
+                {isPaid ? (
+                  <CheckCircle2 className="w-7 h-7" aria-hidden="true" />
+                ) : (
+                  <Clock className="w-7 h-7" aria-hidden="true" />
+                )}
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-600 font-semibold">品目</span>
-                <span className="font-semibold text-slate-900 text-right break-words">
-                  {pay.itemName}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-600 font-semibold">領収書番号</span>
-                <span className="font-notosans text-xs font-bold text-slate-800">
-                  {pay.receiptNumber}
-                </span>
-              </div>
-              {pay.paidAt && (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-600 font-semibold">決済日時</span>
-                  <span className="tabular-nums text-slate-800">{formatJaDateTime(pay.paidAt)}</span>
+              <h1 className="text-2xl font-bold text-slate-900">
+                {isPaid ? 'お支払いが完了しました' : '決済確認中です'}
+              </h1>
+              <p className="text-[15px] text-slate-700 leading-relaxed break-words [overflow-wrap:anywhere]">
+                {isPaid
+                  ? `「${data.survey.title}」のお手続きと決済が完了しました。必要に応じて領収書PDFや受付控えPDFを保存してください。`
+                  : '決済の反映を確認中です。数秒後に「最新の状態を再確認」を押してください。'}
+              </p>
+            </div>
+
+            {pay && (
+              <div className="rounded-md border border-slate-300 bg-slate-50 divide-y divide-slate-200 text-sm">
+                <div className="px-4 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-slate-600 font-semibold">お支払い金額</span>
+                  <span className="text-base font-bold text-slate-900 tabular-nums">
+                    {formatCurrencyAmount(pay.amount, pay.currency)}
+                  </span>
                 </div>
-              )}
-            </div>
-          )}
+                <div className="px-4 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-slate-600 font-semibold">品目</span>
+                  <span className="font-semibold text-slate-900 text-right break-words">
+                    {pay.itemName}
+                  </span>
+                </div>
+                <div className="px-4 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-slate-600 font-semibold">領収書番号</span>
+                  <span className="font-notosans text-xs font-bold text-slate-800">
+                    {pay.receiptNumber}
+                  </span>
+                </div>
+                {pay.paidAt && (
+                  <div className="px-4 py-2.5 flex items-center justify-between gap-2">
+                    <span className="text-slate-600 font-semibold">決済日時</span>
+                    <span className="tabular-nums text-slate-800">{formatJaDateTime(pay.paidAt)}</span>
+                  </div>
+                )}
+              </div>
+            )}
 
-          {canDownloadReceipt && pay && (
-            <div className="space-y-2.5 pt-1">
-              <label
-                htmlFor="receipt-addressee-input"
-                className="block text-xs font-bold text-slate-800"
-              >
-                領収書の宛名（変更可能）
-              </label>
-              <input
-                id="receipt-addressee-input"
-                type="text"
-                value={receiptAddressee}
-                onChange={(e) => setReceiptAddressee(e.target.value)}
-                placeholder="例: 株式会社〇〇 / 山田 太郎"
-                className="glass-input w-full h-11 px-3.5 rounded-xl text-sm text-slate-900 placeholder:text-slate-500"
-              />
-            </div>
-          )}
-
-          {pdfError && (
-            <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
-              {pdfError}
-            </p>
-          )}
-
-          <div className="space-y-2.5">
-            {!isPaid && (
-              <button
-                type="button"
-                onClick={() =>
-                  void verifyPaymentQuery(
-                    paidCompletion.response.id,
-                    paidCompletion.receiptToken,
-                    paidCompletion.sessionId
-                  )
-                }
-                className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 cursor-pointer"
-              >
-                <RefreshCw className="w-4 h-4" aria-hidden="true" />
-                <span>最新の状態を再確認</span>
-              </button>
+            {isPaid && pay?.receiptEmailSentAt && (
+              <div className="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900 flex items-start gap-2">
+                <Mail className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  領収書PDF（<span className="font-notosans">{pay.customerEmail || 'ご登録メールアドレス'}</span>宛）をメールで自動送付しました。
+                </span>
+              </div>
             )}
 
             {canDownloadReceipt && pay && (
+              <div className="space-y-2 pt-1">
+                <label
+                  htmlFor="receipt-addressee-input"
+                  className="block text-xs font-bold text-slate-800"
+                >
+                  領収書の宛名（変更可能）
+                </label>
+                <input
+                  id="receipt-addressee-input"
+                  type="text"
+                  value={receiptAddressee}
+                  onChange={(e) => setReceiptAddressee(e.target.value)}
+                  placeholder="例: 株式会社〇〇 / 山田 太郎"
+                  className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-slate-900 placeholder:text-slate-500"
+                />
+              </div>
+            )}
+
+            {pdfError && (
+              <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-md px-3.5 py-2.5">
+                {pdfError}
+              </p>
+            )}
+
+            <div className="space-y-2.5">
+              {!isPaid && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void verifyPaymentQuery(
+                      paidCompletion.response.id,
+                      paidCompletion.receiptToken,
+                      {
+                        sessionId: paidCompletion.sessionId,
+                        paymentIntentId: paidCompletion.paymentIntentId,
+                      }
+                    )
+                  }
+                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 text-sm font-bold text-white bg-[#0b4a8b] rounded-md hover:bg-[#135197] cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                  <span>最新の状態を再確認</span>
+                </button>
+              )}
+
+              {canDownloadReceipt && pay && (
+                <button
+                  type="button"
+                  disabled={downloadingPdfType !== null}
+                  onClick={() =>
+                    void handleDownloadPaidReceipt(
+                      paidCompletion.response.id,
+                      paidCompletion.response.submittedAt,
+                      pay
+                    )
+                  }
+                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 text-sm font-bold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 cursor-pointer disabled:opacity-60"
+                >
+                  {downloadingPdfType === 'receipt' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Receipt className="w-4 h-4" aria-hidden="true" />
+                  )}
+                  <span>領収書PDFをダウンロード</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 disabled={downloadingPdfType !== null}
                 onClick={() =>
-                  void handleDownloadPaidReceipt(
+                  void handleDownloadAnswerCopy(
                     paidCompletion.response.id,
                     paidCompletion.response.submittedAt,
+                    paidCompletion.response.answers,
                     pay
                   )
                 }
-                className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 text-sm font-bold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 cursor-pointer disabled:opacity-60 shadow-sm"
+                className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 text-sm font-bold text-slate-800 glass-subcard rounded-md hover:bg-slate-50 cursor-pointer disabled:opacity-60"
               >
-                {downloadingPdfType === 'receipt' ? (
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Receipt className="w-4 h-4" aria-hidden="true" />
-                )}
-                <span>領収書PDFをダウンロード</span>
+                <FileDown className="w-4 h-4 text-[#0b4a8b]" aria-hidden="true" />
+                <span>受付控えPDFをダウンロード</span>
               </button>
-            )}
+            </div>
 
-            <button
-              type="button"
-              disabled={downloadingPdfType !== null}
-              onClick={() =>
-                void downloadResponseCopyPdf({
-                  survey: data.survey,
-                  response: paidCompletion.response,
-                  payment: pay,
-                }).catch((err) =>
-                  setPdfError(err instanceof Error ? err.message : '回答控えPDFの出力に失敗しました。')
-                )
-              }
-              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 text-sm font-bold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer disabled:opacity-60"
-            >
-              <FileDown className="w-4 h-4 text-blue-700" aria-hidden="true" />
-              <span>回答控えPDFをダウンロード</span>
-            </button>
+            <div className="pt-4 border-t border-slate-200 text-xs text-slate-600 text-center font-notosans break-all">
+              受付番号: {paidCompletion.response.id}
+            </div>
           </div>
-
-          <div className="pt-4 border-t border-slate-200 text-xs text-slate-600 text-center font-notosans break-all">
-            受付番号: {paidCompletion.response.id}
-          </div>
-        </motion.div>
+        </div>
       </main>
     );
   }
 
-  if (pendingCheckout) {
+  if (paymentSession) {
     const payConf = data.survey.payment;
     return (
-      <main className="max-w-lg mx-auto px-4 sm:px-6 py-12 sm:py-16">
-        <motion.div
-          initial={{ opacity: 0, y: 16, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.35, ease: EASE_OUT_EXPO }}
-          className="glass-card rounded-2xl p-6 sm:p-8 text-center space-y-5"
-        >
-          <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center mx-auto text-blue-700">
-            <CreditCard className="w-7 h-7" aria-hidden="true" />
-          </div>
-          <div className="space-y-2">
-            <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
-              Stripe お支払いページへ進みます
-            </h1>
-            <p className="text-sm text-slate-700 leading-relaxed">
-              ご回答内容は一時保存されました。下記のボタンを押して Stripe の決済ページでお支払いを完了してください。
-            </p>
+      <main className="max-w-xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
+        <div className="glass-card rounded-lg overflow-hidden">
+          <div className="bg-[#f8fafc] border-b border-slate-300 px-5 py-3 flex items-center justify-between text-xs font-bold">
+            <span className="text-slate-500">1. 内容入力</span>
+            <span className="text-slate-400">→</span>
+            <span className="text-[#0b4a8b]">2. お支払い</span>
+            <span className="text-slate-400">→</span>
+            <span className="text-slate-400">3. 手続き完了</span>
           </div>
 
-          {payConf && (
-            <div className="glass-subcard rounded-xl p-4 text-sm space-y-1.5">
-              <div className="font-bold text-slate-900">{payConf.itemName || data.survey.title}</div>
-              <div className="text-2xl font-bold text-blue-700 tabular-nums">
-                {formatCurrencyAmount(payConf.amount, payConf.currency)}
+          <form onSubmit={handleConfirmInDomainPayment} className="p-6 sm:p-8 space-y-5">
+            <div className="flex items-start gap-3 pb-4 border-b border-slate-200">
+              <div className="w-10 h-10 rounded-md bg-[#eef4fb] border border-[#bfd4ea] flex items-center justify-center shrink-0 text-[#0b4a8b]">
+                <CreditCard className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-lg sm:text-xl font-bold text-slate-900">
+                  お支払い情報の入力
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+                  ご入力内容は保存されました。カード情報をご入力のうえ、お支払いを確定してください。
+                </p>
               </div>
             </div>
-          )}
 
-          {pdfError && (
-            <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
-              {pdfError}
-            </p>
-          )}
+            {payConf && (
+              <div className="rounded-md border border-slate-300 bg-slate-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-sm">
+                  <div className="font-bold text-slate-900">{payConf.itemName || data.survey.title}</div>
+                  <div className="text-xs text-slate-600">
+                    消費税（{payConf.taxRatePercent}%）込
+                    {paymentSession.customerName ? ` ／ 宛名: ${paymentSession.customerName}` : ''}
+                  </div>
+                </div>
+                <div className="text-xl font-bold text-[#0b4a8b] tabular-nums">
+                  {formatCurrencyAmount(payConf.amount, payConf.currency)}
+                </div>
+              </div>
+            )}
 
-          <div className="space-y-2.5">
-            <a
-              href={pendingCheckout.checkoutUrl}
-              target="_top"
-              rel="noopener noreferrer"
-              className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 text-[15px] font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 shadow-md shadow-blue-600/20"
-            >
-              <span>Stripe 決済ページへ進む</span>
-              <ExternalLink className="w-4 h-4" aria-hidden="true" />
-            </a>
-            <button
-              type="button"
-              disabled={downloadingPdfType !== null}
-              onClick={() =>
-                void handleDownloadAnswerCopy(
-                  pendingCheckout.responseId,
-                  pendingCheckout.submittedAt,
-                  pendingCheckout.answersSnapshot
-                )
-              }
-              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer disabled:opacity-60"
-            >
-              <FileDown className="w-4 h-4 text-blue-700" aria-hidden="true" />
-              <span>回答控えPDFを事前保存</span>
-            </button>
-          </div>
-        </motion.div>
+            <div className="rounded-md border border-slate-300 bg-white p-4 min-h-[180px] space-y-3">
+              {!stripeReady && !stripeMountError && (
+                <div className="py-8 flex flex-col items-center justify-center gap-2 text-xs text-slate-600">
+                  <Loader2 className="w-5 h-5 animate-spin text-[#0b4a8b]" aria-hidden="true" />
+                  <span>決済フォームを読み込んでいます...</span>
+                </div>
+              )}
+              {stripeMountError && (
+                <div className="p-3 rounded-md bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                  {stripeMountError}
+                </div>
+              )}
+              <div ref={stripeElementMountRef} className={stripeReady ? 'block' : 'hidden'} />
+            </div>
+
+            {paymentCardError && (
+              <div
+                role="alert"
+                className="p-3.5 rounded-md border border-red-300 bg-red-50 text-sm font-bold text-red-800 flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{paymentCardError}</span>
+              </div>
+            )}
+
+            {pdfError && (
+              <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-md px-3.5 py-2.5">
+                {pdfError}
+              </p>
+            )}
+
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="submit"
+                disabled={!stripeReady || confirmingPayment}
+                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 text-[15px] font-bold text-white bg-[#0b4a8b] rounded-md hover:bg-[#135197] disabled:opacity-60 cursor-pointer"
+              >
+                {confirmingPayment ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    <span>決済を処理しています...</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="w-4 h-4" aria-hidden="true" />
+                    <span>
+                      {payConf
+                        ? `お支払いを確定する（${formatCurrencyAmount(payConf.amount, payConf.currency)}）`
+                        : 'お支払いを確定する'}
+                    </span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={downloadingPdfType !== null || confirmingPayment}
+                onClick={() =>
+                  void handleDownloadAnswerCopy(
+                    paymentSession.responseId,
+                    paymentSession.submittedAt,
+                    paymentSession.answersSnapshot
+                  )
+                }
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 text-sm font-semibold text-slate-800 glass-subcard rounded-md hover:bg-slate-50 cursor-pointer disabled:opacity-60"
+              >
+                <FileDown className="w-4 h-4 text-[#0b4a8b]" aria-hidden="true" />
+                <span>受付控えPDFを事前保存</span>
+              </button>
+            </div>
+          </form>
+        </div>
       </main>
     );
   }
@@ -1137,78 +1492,88 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
   const hasActiveUploads = Object.keys(uploadingByQuestion).length > 0;
   const { survey } = data;
+  const isPaymentOnly = survey.formMode === 'payment_only';
   const isPaidSurvey = Boolean(survey.payment?.enabled && survey.payment.amount > 0);
+  const showPayerInfoInputs = Boolean(
+    isPaidSurvey && isLastStep && (isPaymentOnly || survey.payment?.payerRequired)
+  );
 
   return (
-    <main className="max-w-3xl mx-auto px-4 sm:px-6 py-5 sm:py-10">
-      <motion.div
-        initial={{ opacity: 0, y: 14 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, ease: EASE_OUT_EXPO }}
-        className="glass-card rounded-2xl p-5 sm:p-8"
-      >
-        {paymentCancelledBanner && (
-          <div
-            role="status"
-            className="mb-5 p-4 rounded-xl border border-amber-300 bg-amber-50/90 text-sm font-semibold text-amber-950 flex items-start gap-2.5"
-          >
-            <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>
-              Stripe での決済がキャンセルされました。内容をご確認のうえ、再度お支払いへお進みいただけます。
-            </span>
+    <main className="max-w-3xl mx-auto px-4 sm:px-6 py-5 sm:py-9">
+      <div className="glass-card rounded-lg overflow-hidden">
+        {isPaidSurvey && (
+          <div className="bg-[#f8fafc] border-b border-slate-300 px-5 sm:px-8 py-3 flex items-center justify-between text-xs font-bold">
+            <span className="text-[#0b4a8b]">1. 内容入力</span>
+            <span className="text-slate-400">→</span>
+            <span className="text-slate-500">2. お支払い</span>
+            <span className="text-slate-400">→</span>
+            <span className="text-slate-500">3. 手続き完了</span>
           </div>
         )}
 
-        <header className="pb-6 border-b border-slate-200">
-          {(sections.length > 1 || survey.closesAt) && (
-            <div className="mb-3 flex flex-wrap items-center gap-2 text-sm font-medium text-slate-700 tabular-nums">
-              {sections.length > 1 && (
-                <span>
-                  ステップ {currentSectionIdx + 1} / {sections.length}
-                </span>
-              )}
-              {sections.length > 1 && survey.closesAt && <span aria-hidden="true">·</span>}
-              {survey.closesAt && (
-                <span>回答期限: {formatJaDateTime(survey.closesAt)}</span>
-              )}
+        <div className="p-5 sm:p-8">
+          {paymentCancelledBanner && (
+            <div
+              role="status"
+              className="mb-5 p-4 rounded-md border border-amber-300 bg-amber-50 text-sm font-semibold text-amber-950 flex items-start gap-2.5"
+            >
+              <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                決済が中断されました。内容をご確認のうえ、再度お支払いへお進みいただけます。
+              </span>
             </div>
           )}
 
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance] break-words [overflow-wrap:anywhere]">
-            {survey.title}
-          </h1>
-          {survey.description && (
-            <p className="mt-3 text-[15px] sm:text-base text-slate-700 leading-relaxed whitespace-pre-line break-words [overflow-wrap:anywhere]">
-              {survey.description}
-            </p>
-          )}
-
-          {sections.length > 1 && currentSection && (
-            <div className="mt-4 pt-4 border-t border-slate-200">
-              <div className="text-base font-bold text-slate-900 break-words [overflow-wrap:anywhere]">
-                {currentSection.title}
+          <header className="pb-6 border-b border-slate-200">
+            {(sections.length > 1 || survey.closesAt) && (
+              <div className="mb-3 flex flex-wrap items-center gap-2 text-sm font-medium text-slate-700 tabular-nums">
+                {sections.length > 1 && (
+                  <span>
+                    ステップ {currentSectionIdx + 1} / {sections.length}
+                  </span>
+                )}
+                {sections.length > 1 && survey.closesAt && <span aria-hidden="true">·</span>}
+                {survey.closesAt && (
+                  <span>受付期限: {formatJaDateTime(survey.closesAt)}</span>
+                )}
               </div>
-              {currentSection.description && (
-                <p className="mt-1 text-sm text-slate-700 break-words [overflow-wrap:anywhere]">
-                  {currentSection.description}
-                </p>
-              )}
-            </div>
-          )}
-        </header>
+            )}
 
-        {survey.questions.length === 0 ? (
-          <div className="mt-6 rounded-xl border border-slate-200 bg-white/85 p-6 text-center space-y-2">
-            <p className="text-base font-bold text-slate-900">このアンケートにはまだ設問がありません</p>
-            <p className="text-sm text-slate-700">設問が登録されるまでしばらくお待ちください。</p>
-          </div>
-        ) : (
-        <form
-          id="respondent-survey-form"
-          onSubmit={handleNextOrSubmit}
-          noValidate
-          className="mt-6 space-y-6"
-        >
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance] break-words [overflow-wrap:anywhere]">
+              {survey.title}
+            </h1>
+            {survey.description && (
+              <p className="mt-3 text-[15px] sm:text-base text-slate-700 leading-relaxed whitespace-pre-line break-words [overflow-wrap:anywhere]">
+                {survey.description}
+              </p>
+            )}
+
+            {sections.length > 1 && currentSection && (
+              <div className="mt-4 pt-4 border-t border-slate-200">
+                <div className="text-base font-bold text-slate-900 break-words [overflow-wrap:anywhere]">
+                  {currentSection.title}
+                </div>
+                {currentSection.description && (
+                  <p className="mt-1 text-sm text-slate-700 break-words [overflow-wrap:anywhere]">
+                    {currentSection.description}
+                  </p>
+                )}
+              </div>
+            )}
+          </header>
+
+          {survey.questions.length === 0 && !isPaymentOnly && !isPaidSurvey ? (
+            <div className="mt-6 rounded-md border border-slate-200 bg-slate-50 p-6 text-center space-y-2">
+              <p className="text-base font-bold text-slate-900">このアンケートにはまだ設問がありません</p>
+              <p className="text-sm text-slate-700">設問が登録されるまでしばらくお待ちください。</p>
+            </div>
+          ) : (
+          <form
+            id="respondent-survey-form"
+            onSubmit={handleNextOrSubmit}
+            noValidate
+            className="mt-6 space-y-6"
+          >
           <AnimatePresence mode="wait">
             <motion.div
               key={currentSectionId}
@@ -1403,7 +1768,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                 <span
                                   className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
                                     checked
-                                      ? 'border-blue-600 bg-blue-600'
+                                      ? 'border-[#0b4a8b] bg-[#0b4a8b]'
                                       : 'border-slate-400 bg-white'
                                   }`}
                                   aria-hidden="true"
@@ -1415,7 +1780,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                 </span>
                               </div>
                               {checked && (
-                                <Check className="w-4 h-4 text-blue-600 shrink-0" aria-hidden="true" />
+                                <Check className="w-4 h-4 text-[#0b4a8b] shrink-0" aria-hidden="true" />
                               )}
                             </motion.label>
                           );
@@ -1434,9 +1799,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
                           return (
                             <div
-                              className={`rounded-xl border p-3.5 transition-colors ${
+                              className={`rounded-md border p-3.5 transition-colors ${
                                 isOther
-                                  ? 'border-blue-600 ring-2 ring-blue-100 bg-blue-50/90'
+                                  ? 'border-[#0b4a8b] ring-1 ring-[#0b4a8b]/30 bg-blue-50/75'
                                   : 'border-slate-300 bg-white'
                               }`}
                             >
@@ -1454,7 +1819,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                 <span
                                   className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
                                     isOther
-                                      ? 'border-blue-600 bg-blue-600'
+                                      ? 'border-[#0b4a8b] bg-[#0b4a8b]'
                                       : 'border-slate-400 bg-white'
                                   }`}
                                 >
@@ -1507,8 +1872,8 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                 whileTap={{ scale: 0.99 }}
                                 className={`flex items-center justify-between gap-3.5 min-h-[52px] px-4 py-3 rounded-xl border text-[15px] cursor-pointer transition-all ${
                                   checked
-                                    ? 'border-blue-600 ring-2 ring-blue-100 bg-blue-50/90 text-slate-900 font-bold shadow-xs'
-                                    : 'border-slate-200 bg-white text-slate-800 hover:border-blue-300 hover:bg-slate-50/80 shadow-2xs'
+                                    ? 'border-[#0b4a8b] ring-1 ring-[#0b4a8b]/30 bg-blue-50/75 text-slate-900 font-bold shadow-xs'
+                                    : 'border-slate-300 bg-white text-slate-800 hover:border-[#0b4a8b] hover:bg-slate-50 shadow-2xs'
                                 }`}
                               >
                                 <div className="flex items-center gap-3.5 min-w-0 flex-1">
@@ -1520,9 +1885,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                     className="sr-only"
                                   />
                                   <span
-                                    className={`w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition-colors ${
+                                    className={`w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${
                                       checked
-                                        ? 'border-blue-600 bg-blue-600 text-white'
+                                        ? 'border-[#0b4a8b] bg-[#0b4a8b] text-white'
                                         : 'border-slate-400 bg-white'
                                     }`}
                                     aria-hidden="true"
@@ -1541,9 +1906,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             const hasOther = selectedList.includes(OTHER_OPTION_TOKEN);
                             return (
                               <div
-                                className={`rounded-xl border p-3.5 transition-colors ${
+                                className={`rounded-md border p-3.5 transition-colors ${
                                   hasOther
-                                    ? 'border-blue-600 ring-2 ring-blue-100 bg-blue-50/90'
+                                    ? 'border-[#0b4a8b] ring-1 ring-[#0b4a8b]/30 bg-blue-50/75'
                                     : 'border-slate-300 bg-white'
                                 }`}
                               >
@@ -1557,7 +1922,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                   <span
                                     className={`w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 ${
                                       hasOther
-                                        ? 'border-blue-600 bg-blue-600 text-white'
+                                        ? 'border-[#0b4a8b] bg-[#0b4a8b] text-white'
                                         : 'border-slate-400 bg-white'
                                     }`}
                                   >
@@ -1623,9 +1988,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                 whileTap={{ scale: 0.94 }}
                                 onClick={() => setAnswer(q.id, val)}
                                 aria-pressed={selected}
-                                className={`flex-1 sm:flex-none sm:min-w-[52px] min-h-[50px] px-3 rounded-xl border text-base font-bold tabular-nums transition-colors cursor-pointer ${
+                                className={`flex-1 sm:flex-none sm:min-w-[52px] min-h-[50px] px-3 rounded-md border text-base font-bold tabular-nums transition-colors cursor-pointer ${
                                   selected
-                                    ? 'border-blue-600 bg-blue-600 text-white shadow-sm ring-2 ring-blue-100'
+                                    ? 'border-[#0b4a8b] bg-[#0b4a8b] text-white shadow-xs'
                                     : 'border-slate-300 bg-white text-slate-800 hover:border-slate-400 hover:bg-slate-50'
                                 }`}
                               >
@@ -1741,16 +2106,16 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                         key={colLabel}
                                         type="button"
                                         onClick={() => setChoiceGridCell(q, rowLabel, colLabel)}
-                                        className={`min-h-[44px] w-full px-3.5 py-2 rounded-xl border text-sm font-semibold inline-flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+                                        className={`min-h-[44px] w-full px-3.5 py-2 rounded-md border text-sm font-semibold inline-flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
                                           selected
-                                            ? 'border-blue-600 bg-blue-50 text-blue-900 ring-1 ring-blue-200'
-                                            : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+                                            ? 'border-[#0b4a8b] bg-blue-50 text-[#083769] ring-1 ring-[#0b4a8b]/30'
+                                            : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
                                         }`}
                                       >
                                         <span
                                           className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
                                             selected
-                                              ? 'border-blue-600 bg-blue-600'
+                                              ? 'border-[#0b4a8b] bg-[#0b4a8b]'
                                               : 'border-slate-400 bg-white'
                                           }`}
                                           aria-hidden="true"
@@ -1769,10 +2134,10 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           </div>
 
                           {/* Desktop matrix table */}
-                          <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
+                          <div className="hidden sm:block overflow-x-auto rounded-md border border-slate-300 bg-white shadow-2xs">
                             <table className="w-full text-sm border-collapse">
                               <thead>
-                                <tr className="border-b border-slate-200 bg-slate-50/90">
+                                <tr className="border-b border-slate-200 bg-slate-50">
                                   <th className="py-3 px-4 text-left font-bold text-slate-700">
                                     項目
                                   </th>
@@ -1818,7 +2183,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                             <span
                                               className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${
                                                 selected
-                                                  ? 'border-blue-600 bg-blue-600'
+                                                  ? 'border-[#0b4a8b] bg-[#0b4a8b]'
                                                   : 'border-slate-400 bg-white'
                                               }`}
                                             >
@@ -1868,16 +2233,16 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                           key={colLabel}
                                           type="button"
                                           onClick={() => toggleCheckboxGridCell(q.id, rowLabel, colLabel)}
-                                          className={`min-h-[44px] w-full px-3.5 py-2 rounded-xl border text-sm font-semibold inline-flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+                                          className={`min-h-[44px] w-full px-3.5 py-2 rounded-md border text-sm font-semibold inline-flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
                                             selected
-                                              ? 'border-blue-600 bg-blue-50 text-blue-900 ring-1 ring-blue-200'
-                                              : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+                                              ? 'border-[#0b4a8b] bg-blue-50 text-[#083769] ring-1 ring-[#0b4a8b]/30'
+                                              : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
                                           }`}
                                         >
                                           <span
                                             className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 ${
                                               selected
-                                                ? 'border-blue-600 bg-blue-600 text-white'
+                                                ? 'border-[#0b4a8b] bg-[#0b4a8b] text-white'
                                                 : 'border-slate-400 bg-white'
                                             }`}
                                             aria-hidden="true"
@@ -1896,10 +2261,10 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             })}
                           </div>
 
-                          <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
+                          <div className="hidden sm:block overflow-x-auto rounded-md border border-slate-300 bg-white shadow-2xs">
                             <table className="w-full text-sm border-collapse">
                               <thead>
-                                <tr className="border-b border-slate-200 bg-slate-50/90">
+                                <tr className="border-b border-slate-200 bg-slate-50">
                                   <th className="py-3 px-4 text-left font-bold text-slate-700">
                                     項目
                                   </th>
@@ -1949,9 +2314,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                               className="w-11 h-11 inline-flex items-center justify-center rounded-lg hover:bg-blue-100/70 cursor-pointer"
                                             >
                                               <span
-                                                className={`w-5 h-5 rounded-md border-2 flex items-center justify-center transition-colors ${
+                                                className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-colors ${
                                                   selected
-                                                    ? 'border-blue-600 bg-blue-600 text-white'
+                                                    ? 'border-[#0b4a8b] bg-[#0b4a8b] text-white'
                                                     : 'border-slate-400 bg-white'
                                                 }`}
                                               >
@@ -2088,9 +2453,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                 <span className="truncate min-w-0 flex-1">{uploadStatus.fileName}</span>
                                 <span className="tabular-nums shrink-0">{uploadStatus.progress}%</span>
                               </div>
-                              <div className="w-full h-2 bg-blue-200 overflow-hidden">
+                              <div className="w-full h-2 bg-slate-200 overflow-hidden">
                                 <div
-                                  className="h-full bg-blue-600 transition-all duration-150"
+                                  className="h-full bg-[#0b4a8b] transition-all duration-150"
                                   style={{ width: `${uploadStatus.progress}%` }}
                                 />
                               </div>
@@ -2143,14 +2508,26 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                       );
                     })()}
 
+                    {/* 13. Electronic Signature */}
+                    {cType === 'signature' && (
+                      <div className="pt-1">
+                        <SignaturePadField
+                          value={answers[q.id] as SignatureAnswerValue | undefined}
+                          mode={q.signatureMode ?? 'both'}
+                          disabled={submitting}
+                          onChange={(val) => setAnswer(q.id, val)}
+                        />
+                      </div>
+                    )}
+
                     <AnimatePresence initial={false}>
                       {error && (
                         <motion.p
                           initial={{ opacity: 0, y: -4 }}
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: -4 }}
-                          transition={{ duration: 0.18 }}
-                          className="text-sm font-bold text-red-700 flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5"
+                          transition={{ duration: 0.16 }}
+                          className="text-sm font-bold text-red-700 flex items-center gap-2 bg-red-50 border border-red-200 rounded-md px-3.5 py-2.5"
                         >
                           <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                           <span>{error}</span>
@@ -2163,8 +2540,78 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             </motion.div>
           </AnimatePresence>
 
-          {isLastStep && survey.allowRespondentCopy && (
-            <div className="glass-subcard rounded-xl p-5 space-y-3">
+          {showPayerInfoInputs && (
+            <div
+              id="payer-info-card"
+              className="glass-subcard rounded-md p-5 space-y-4 border border-slate-300"
+            >
+              <div className="flex items-center gap-2 text-base font-bold text-slate-900">
+                <User className="w-4 h-4 text-[#0b4a8b]" aria-hidden="true" />
+                <span>お支払い者情報（領収書宛名・送付先）</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="payer-name-input" className="block text-sm font-bold text-slate-800 mb-1.5">
+                    お名前・法人名
+                    {isPaymentOnly ? (
+                      <span className="ml-1 text-red-600 font-bold">（必須）</span>
+                    ) : (
+                      <span className="ml-1 text-slate-500 font-medium">（任意）</span>
+                    )}
+                  </label>
+                  <input
+                    id="payer-name-input"
+                    type="text"
+                    autoComplete="name"
+                    value={payerName}
+                    onChange={(e) => {
+                      setPayerName(e.target.value);
+                      clearError('payerName');
+                    }}
+                    placeholder="例: 山田 太郎 / 株式会社〇〇"
+                    className={`glass-input w-full h-11 px-3.5 rounded-md text-sm text-slate-900 placeholder:text-slate-500 ${
+                      fieldErrors.payerName ? 'border-red-500 ring-2 ring-red-200' : ''
+                    }`}
+                  />
+                  {fieldErrors.payerName && (
+                    <p className="mt-1 text-xs font-bold text-red-700">{fieldErrors.payerName}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="payer-email-input" className="block text-sm font-bold text-slate-800 mb-1.5">
+                    メールアドレス（領収書送付先）
+                    {isPaymentOnly && survey.payment?.sendReceiptEmail !== false ? (
+                      <span className="ml-1 text-red-600 font-bold">（必須）</span>
+                    ) : (
+                      <span className="ml-1 text-slate-500 font-medium">（任意）</span>
+                    )}
+                  </label>
+                  <input
+                    id="payer-email-input"
+                    type="email"
+                    autoComplete="email"
+                    value={payerEmail}
+                    onChange={(e) => {
+                      setPayerEmail(e.target.value);
+                      clearError('payerEmail');
+                    }}
+                    placeholder="name@example.com"
+                    className={`glass-input w-full h-11 px-3.5 rounded-md text-sm text-slate-900 placeholder:text-slate-500 ${
+                      fieldErrors.payerEmail ? 'border-red-500 ring-2 ring-red-200' : ''
+                    }`}
+                  />
+                  {fieldErrors.payerEmail && (
+                    <p className="mt-1 text-xs font-bold text-red-700">{fieldErrors.payerEmail}</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {isLastStep && survey.allowRespondentCopy && !isPaymentOnly && (
+            <div className="glass-subcard rounded-md p-5 space-y-3">
               <label className="flex items-center gap-2.5 text-[15px] font-bold text-slate-900 cursor-pointer select-none">
                 <input
                   id="respondent-want-copy"
@@ -2181,13 +2628,13 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                       });
                       const existingEmail = emailQ && typeof answers[emailQ.id] === 'string'
                         ? (answers[emailQ.id] as string).trim()
-                        : '';
+                        : payerEmail.trim();
                       if (existingEmail && STRICT_EMAIL_RE.test(existingEmail)) {
                         setCopyEmail(existingEmail);
                       }
                     }
                   }}
-                  className="w-5 h-5 rounded accent-blue-600 cursor-pointer shrink-0"
+                  className="w-5 h-5 rounded accent-[#0b4a8b] cursor-pointer shrink-0"
                 />
                 <span>回答内容のコピーを自分のメールアドレスに送信する（任意）</span>
               </label>
@@ -2215,7 +2662,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                         clearError('copyEmail');
                       }}
                       placeholder="name@example.com"
-                      className={`glass-input w-full h-12 pl-10 pr-4 rounded-xl text-[15px] text-slate-900 placeholder:text-slate-500 ${
+                      className={`glass-input w-full h-12 pl-10 pr-4 rounded-md text-[15px] text-slate-900 placeholder:text-slate-500 ${
                         fieldErrors.copyEmail ? 'border-red-500 ring-2 ring-red-200' : ''
                       }`}
                     />
@@ -2232,13 +2679,13 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           )}
 
           {isLastStep && isPaidSurvey && survey.payment && (
-            <div className="glass-subcard rounded-xl p-5 space-y-3 border border-blue-200/80 bg-blue-50/40">
+            <div className="rounded-md p-5 space-y-3 border border-[#bfd4ea] bg-[#eef4fb]">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-[15px] font-bold text-slate-900">
-                  <CreditCard className="w-5 h-5 text-blue-700 shrink-0" aria-hidden="true" />
-                  <span>オンライン決済（Stripe）のご案内</span>
+                  <CreditCard className="w-5 h-5 text-[#0b4a8b] shrink-0" aria-hidden="true" />
+                  <span>オンライン決済のご案内</span>
                 </div>
-                <span className="text-xl font-bold text-blue-700 tabular-nums shrink-0">
+                <span className="text-xl font-bold text-[#0b4a8b] tabular-nums shrink-0">
                   {formatCurrencyAmount(survey.payment.amount, survey.payment.currency)}
                 </span>
               </div>
@@ -2248,13 +2695,13 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                   （消費税 {survey.payment.taxRatePercent}% 込）
                 </div>
                 <div>
-                  「お支払いへ進む」を押すと安全な Stripe Checkout ページへ移動します。
-                  {survey.payment.issueReceipt && ' 決済完了後、領収書PDFを即時発行できます。'}
+                  次の画面（本サイト内）でカード情報をご入力いただきます。
+                  {survey.payment.issueReceipt && ' 決済完了後、PDF領収書の発行・メール送付に対応しています。'}
                 </div>
               </div>
               {!survey.payment.stripeConfigured && (
-                <p className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                  ※ 現在、管理者による Stripe APIキーの設定が完了していないため決済に進めない場合があります。
+                <p className="text-xs font-bold text-amber-900 bg-amber-50 border border-amber-300 rounded-md px-3 py-2">
+                  ※ 現在、管理者による Stripe APIキー（公開可能キー・シークレットキー）の設定が完了していないため決済に進めない場合があります。
                 </p>
               )}
             </div>
@@ -2263,10 +2710,10 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           {isLastStep && turnstileSiteKey && (
             <div
               id="turnstile-widget-box"
-              className="glass-subcard rounded-xl p-4 sm:p-5 space-y-2.5"
+              className="glass-subcard rounded-md p-4 sm:p-5 space-y-2.5"
             >
               <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
+                <ShieldCheck className="w-4 h-4 text-[#0b4a8b] shrink-0" aria-hidden="true" />
                 <span>セキュリティ認証（Cloudflare Turnstile）</span>
               </div>
               <div ref={turnstileContainerRef} className="min-h-[65px] flex items-center" />
@@ -2285,8 +2732,8 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2 }}
-                className="p-4 rounded-xl border border-red-300 bg-red-50 text-sm font-bold text-red-800 flex items-center gap-2"
+                transition={{ duration: 0.16 }}
+                className="p-4 rounded-md border border-red-300 bg-red-50 text-sm font-bold text-red-800 flex items-center gap-2"
               >
                 <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
                 <span>{submitError}</span>
@@ -2301,18 +2748,17 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                 <button
                   type="button"
                   onClick={handleBackSection}
-                  className="w-full sm:w-auto min-h-[48px] px-5 inline-flex items-center justify-center gap-2 text-[15px] font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
+                  className="w-full sm:w-auto min-h-[48px] px-5 inline-flex items-center justify-center gap-2 text-[15px] font-semibold text-slate-800 glass-subcard rounded-md hover:bg-slate-50 cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                   <span>前のページへ戻る</span>
                 </button>
               )}
             </div>
-            <motion.button
+            <button
               type="submit"
               disabled={submitting || hasActiveUploads}
-              whileTap={{ scale: 0.98 }}
-              className="w-full sm:w-auto min-h-[48px] px-7 inline-flex items-center justify-center gap-2 text-[15px] font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-md shadow-blue-600/20"
+              className="w-full sm:w-auto min-h-[48px] px-7 inline-flex items-center justify-center gap-2 text-[15px] font-bold text-white bg-[#0b4a8b] rounded-md hover:bg-[#135197] disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
             >
               {isLastStep &&
                 (isPaidSurvey ? (
@@ -2325,20 +2771,21 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                   ? 'アップロード中...'
                   : submitting
                     ? isPaidSurvey
-                      ? '決済ページを準備中...'
+                      ? '決済フォームを準備中...'
                       : '送信中...'
                     : isLastStep
                       ? isPaidSurvey && survey.payment
-                        ? `お支払いへ進む（${formatCurrencyAmount(survey.payment.amount, survey.payment.currency)}）`
+                        ? `お支払い手続きへ（${formatCurrencyAmount(survey.payment.amount, survey.payment.currency)}）`
                         : '回答を送信する'
                       : '次へ進む'}
               </span>
               {!isLastStep && <ArrowRight className="w-4 h-4" aria-hidden="true" />}
-            </motion.button>
+            </button>
           </div>
         </form>
         )}
-      </motion.div>
+        </div>
+      </div>
     </main>
   );
 }

@@ -439,7 +439,7 @@ export function UserManagementPanel({
                                 type="button"
                                 disabled={rowBusy}
                                 onClick={() => handleSaveResetPassword(user)}
-                                className="min-h-[40px] px-4 text-xs font-bold text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+                                className="min-h-[40px] px-4 text-xs font-bold text-white bg-[#0b4a8b] rounded-md hover:bg-[#135197] disabled:opacity-60 cursor-pointer"
                               >
                                 {rowBusy ? '更新中...' : 'パスワードを更新'}
                               </button>
@@ -594,7 +594,7 @@ export function UserManagementPanel({
                   type="submit"
                   whileTap={{ scale: 0.97 }}
                   disabled={creating}
-                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-[#0b4a8b] rounded-md hover:bg-[#135197] disabled:opacity-60 cursor-pointer"
                 >
                   {creating ? '追加中...' : 'ユーザーを追加する'}
                 </motion.button>
@@ -631,7 +631,7 @@ export function UserManagementModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="user-mgmt-modal-title"
@@ -641,7 +641,7 @@ export function UserManagementModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 28, scale: 0.98 }}
             transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-            className="glass-card rounded-t-3xl sm:rounded-2xl max-w-3xl w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-7 pb-safe"
+            className="glass-card rounded-t-xl sm:rounded-lg max-w-3xl w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-7 pb-safe"
           >
             <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto mb-3 sm:hidden" />
             <UserManagementPanel

@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  CreditCard,
   ExternalLink,
   FolderOpen,
   Link2,
@@ -146,6 +147,7 @@ export function AdminDashboardPage({
         title: editingSlugSurvey.title,
         description: editingSlugSurvey.description,
         slug: fmt.normalized,
+        formMode: editingSlugSurvey.formMode,
         status: editingSlugSurvey.status,
         closesAt: editingSlugSurvey.closesAt,
         sections: editingSlugSurvey.sections,
@@ -189,61 +191,64 @@ export function AdminDashboardPage({
 
   return (
     <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-300/70">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-300">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900">アンケート管理一覧</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900">フォーム・決済管理一覧</h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-slate-700 tabular-nums">
             <span>登録数 {surveys.length} 件</span>
             <span aria-hidden="true">·</span>
             <span>公開中 {publishedCount} 件</span>
             <span aria-hidden="true">·</span>
-            <span>累計回答 {totalResponsesAll} 件</span>
+            <span>累計回答・受付 {totalResponsesAll} 件</span>
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 shrink-0 w-full sm:w-auto">
-          <div className="flex items-center gap-2">
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.96 }}
-              onClick={() => setFilesOpen(true)}
-              title="収集ファイル一覧"
-              aria-label="収集ファイル一覧"
-              className="min-h-[44px] px-3.5 inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer shrink-0 whitespace-nowrap"
-            >
-              <FolderOpen className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
-              <span>収集ファイル</span>
-            </motion.button>
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.96 }}
-              onClick={() =>
-                onNavigate(
-                  smtpStatus?.lastDeliveryError || smtpStatus?.passwordUnreadable
-                    ? '/admin/settings?tab=smtp'
-                    : '/admin/settings'
-                )
-              }
-              title="設定（カード決済・メール・Cloudflare・API・ユーザー）"
-              aria-label="システム設定ページを開く"
-              className="relative min-h-[44px] px-3.5 inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer shrink-0 whitespace-nowrap"
-            >
-              <Settings className="w-4 h-4 text-slate-700 shrink-0" aria-hidden="true" />
-              <span>設定</span>
-              {(smtpStatus?.lastDeliveryError || smtpStatus?.passwordUnreadable) && (
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-label="要確認" />
-              )}
-            </motion.button>
-          </div>
-          <motion.button
+        <div className="flex flex-wrap items-center gap-2 shrink-0 w-full lg:w-auto">
+          <button
             type="button"
-            whileTap={{ scale: 0.97 }}
-            onClick={() => onNavigate('/admin/new')}
-            className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-5 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 transition-colors cursor-pointer whitespace-nowrap shadow-sm"
+            onClick={() => setFilesOpen(true)}
+            title="収集ファイル一覧"
+            aria-label="収集ファイル一覧"
+            className="min-h-[44px] px-3.5 inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-slate-800 glass-subcard rounded-md hover:bg-slate-50 cursor-pointer shrink-0 whitespace-nowrap"
           >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-            <span>新しくアンケートを作る</span>
-          </motion.button>
+            <FolderOpen className="w-4 h-4 text-[#0b4a8b] shrink-0" aria-hidden="true" />
+            <span>収集ファイル</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              onNavigate(
+                smtpStatus?.lastDeliveryError || smtpStatus?.passwordUnreadable
+                  ? '/admin/settings?tab=smtp'
+                  : '/admin/settings'
+              )
+            }
+            title="設定（カード決済・メール・Cloudflare・API・ユーザー）"
+            aria-label="システム設定ページを開く"
+            className="relative min-h-[44px] px-3.5 inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-slate-800 glass-subcard rounded-md hover:bg-slate-50 cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <Settings className="w-4 h-4 text-slate-700 shrink-0" aria-hidden="true" />
+            <span>設定</span>
+            {(smtpStatus?.lastDeliveryError || smtpStatus?.passwordUnreadable) && (
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-label="要確認" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('/admin/new?mode=payment')}
+            className="min-h-[44px] flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 text-sm font-bold text-[#0b4a8b] bg-[#eef4fb] border border-[#bfd4ea] rounded-md hover:bg-[#dfeafa] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <CreditCard className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>新規決済ページ作成</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('/admin/new')}
+            className="min-h-[44px] flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 text-sm font-bold text-white bg-[#0b4a8b] rounded-md hover:bg-[#135197] transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+          >
+            <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>新規アンケート作成</span>
+          </button>
         </div>
       </div>
 
@@ -336,36 +341,41 @@ export function AdminDashboardPage({
       )}
 
       {filteredSurveys.length === 0 ? (
-        <motion.section
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="mt-6 glass-card rounded-2xl p-10 text-center space-y-3"
-        >
-          <p className="text-base font-bold text-slate-900">一致するアンケートがありません</p>
+        <section className="mt-6 glass-card rounded-lg p-10 text-center space-y-3">
+          <p className="text-base font-bold text-slate-900">一致するフォーム・決済ページがありません</p>
           <p className="text-sm text-slate-700">
-            検索条件を変更するか、右上のボタンから新しいアンケートを作成してください。
+            検索条件を変更するか、右上のボタンから新しいアンケートや決済ページを作成してください。
           </p>
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.97 }}
-            onClick={() => onNavigate('/admin/new')}
-            className="mt-2 min-h-[44px] px-5 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 cursor-pointer"
-          >
-            新規アンケートを作成する
-          </motion.button>
-        </motion.section>
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => onNavigate('/admin/new?mode=payment')}
+              className="min-h-[44px] px-5 text-sm font-bold text-[#0b4a8b] bg-[#eef4fb] border border-[#bfd4ea] rounded-md hover:bg-[#dfeafa] cursor-pointer whitespace-nowrap"
+            >
+              新規決済ページを作成
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/admin/new')}
+              className="min-h-[44px] px-5 text-sm font-bold text-white bg-[#0b4a8b] rounded-md hover:bg-[#135197] cursor-pointer whitespace-nowrap"
+            >
+              新規アンケートを作成
+            </button>
+          </div>
+        </section>
       ) : (
         <>
           {/* Mobile clean structured list (no nested card borders, crisp full-width touch targets) */}
-          <section className="mt-5 md:hidden glass-card rounded-2xl divide-y divide-slate-200 overflow-hidden">
+          <section className="mt-5 md:hidden glass-card rounded-lg divide-y divide-slate-200 overflow-hidden">
             {filteredSurveys.map((s) => {
               const canEdit = s.myPermissions?.canEdit ?? true;
               const canViewResults = s.myPermissions?.canViewResults ?? true;
               const canDelete = s.myPermissions?.canDelete ?? true;
               const liveSlug = s.publishedSlug || s.slug;
               const slugDiffers = Boolean(s.publishedSlug && s.publishedSlug !== s.slug);
+              const isPaymentOnly = s.formMode === 'payment_only';
               return (
-                <article key={s.id} className="p-4 space-y-3 bg-white/60">
+                <article key={s.id} className="p-4 space-y-3 bg-white">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <button
@@ -377,20 +387,24 @@ export function AdminDashboardPage({
                               : `/admin/surveys/${s.id}/results`
                           )
                         }
-                        className="group max-w-full inline-flex items-start gap-1.5 text-left text-base font-bold text-slate-900 hover:text-blue-700 leading-snug cursor-pointer"
+                        className="group max-w-full inline-flex items-start gap-1.5 text-left text-base font-bold text-slate-900 hover:text-[#0b4a8b] leading-snug cursor-pointer"
                       >
                         <span className="min-w-0 break-words [overflow-wrap:anywhere] group-hover:underline underline-offset-4">
                           {s.title}
                         </span>
                         {canEdit && (
                           <Pencil
-                            className="w-3.5 h-3.5 mt-1 text-blue-600/75 shrink-0"
+                            className="w-3.5 h-3.5 mt-1 text-[#0b4a8b]/80 shrink-0"
                             aria-hidden="true"
                           />
                         )}
                       </button>
 
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium text-slate-700 tabular-nums">
+                        <span className="font-bold text-[#0b4a8b]">
+                          {isPaymentOnly ? '決済専用' : 'アンケート'}
+                        </span>
+                        <span aria-hidden="true">·</span>
                         <StatusLabel status={s.publishedStatus ?? s.status} closesAt={s.closesAt} />
                         {s.hasUnpublishedChanges && (
                           <>
@@ -401,13 +415,19 @@ export function AdminDashboardPage({
                       </div>
 
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] font-medium text-slate-600 tabular-nums">
-                        <span>質問 {s.questions.length} 問</span>
+                        {isPaymentOnly ? (
+                          <span>
+                            金額 {s.payment?.amount ?? 0} {(s.payment?.currency || 'jpy').toUpperCase()}
+                          </span>
+                        ) : (
+                          <span>質問 {s.questions.length} 問</span>
+                        )}
                         <span aria-hidden="true">·</span>
-                        <span>回答 {s.responseCount ?? 0} 件</span>
+                        <span>受付 {s.responseCount ?? 0} 件</span>
                         {(s.collaboratorCount ?? 0) > 1 && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="text-blue-700 font-semibold">
+                            <span className="text-[#0b4a8b] font-semibold">
                               共有 {s.collaboratorCount}名
                             </span>
                           </>
@@ -534,18 +554,19 @@ export function AdminDashboardPage({
           </section>
 
           {/* Desktop clean structured list (zero horizontal clipping or table overflow) */}
-          <section className="mt-6 hidden md:block glass-card rounded-2xl divide-y divide-slate-200 overflow-hidden">
+          <section className="mt-6 hidden md:block glass-card rounded-lg divide-y divide-slate-200 overflow-hidden">
             {filteredSurveys.map((s) => {
               const canEdit = s.myPermissions?.canEdit ?? true;
               const canViewResults = s.myPermissions?.canViewResults ?? true;
               const canDelete = s.myPermissions?.canDelete ?? true;
               const liveSlug = s.publishedSlug || s.slug;
               const slugDiffers = Boolean(s.publishedSlug && s.publishedSlug !== s.slug);
+              const isPaymentOnly = s.formMode === 'payment_only';
 
               return (
                 <article
                   key={s.id}
-                  className="px-6 py-4.5 flex items-center justify-between gap-6 hover:bg-white/75 transition-colors"
+                  className="px-6 py-4.5 flex items-center justify-between gap-6 hover:bg-slate-50/70 transition-colors"
                 >
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
@@ -558,23 +579,27 @@ export function AdminDashboardPage({
                               : `/admin/surveys/${s.id}/results`
                           )
                         }
-                        className="group inline-flex items-center gap-1.5 max-w-full text-left font-bold text-base text-slate-900 hover:text-blue-700 cursor-pointer transition-colors min-w-0"
+                        className="group inline-flex items-center gap-1.5 max-w-full text-left font-bold text-base text-slate-900 hover:text-[#0b4a8b] cursor-pointer transition-colors min-w-0"
                       >
                         <span className="break-words [overflow-wrap:anywhere] group-hover:underline underline-offset-4">
                           {s.title}
                         </span>
                         {canEdit && (
                           <Pencil
-                            className="w-3.5 h-3.5 text-blue-600/70 shrink-0 opacity-70 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all"
+                            className="w-3.5 h-3.5 text-[#0b4a8b]/80 shrink-0 opacity-75 group-hover:opacity-100"
                             aria-hidden="true"
                           />
                         )}
                       </button>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0 text-xs">
+                        <span className="font-bold text-[#0b4a8b]">
+                          {isPaymentOnly ? '決済専用' : 'アンケート'}
+                        </span>
+                        <span aria-hidden="true" className="text-slate-400">·</span>
                         <StatusLabel status={s.publishedStatus ?? s.status} closesAt={s.closesAt} />
                         {s.hasUnpublishedChanges && (
-                          <span className="text-xs font-bold text-amber-700">
+                          <span className="font-bold text-amber-700">
                             · 未公開の変更あり
                           </span>
                         )}
@@ -582,8 +607,14 @@ export function AdminDashboardPage({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-slate-700 tabular-nums">
-                      <span>質問 {s.questions.length} 問</span>
-                      {s.sections && s.sections.length > 1 && (
+                      {isPaymentOnly ? (
+                        <span>
+                          請求額 {s.payment?.amount ?? 0} {(s.payment?.currency || 'jpy').toUpperCase()}
+                        </span>
+                      ) : (
+                        <span>質問 {s.questions.length} 問</span>
+                      )}
+                      {!isPaymentOnly && s.sections && s.sections.length > 1 && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span>{s.sections.length} セクション</span>
@@ -591,12 +622,12 @@ export function AdminDashboardPage({
                       )}
                       <span aria-hidden="true">·</span>
                       <span className="font-semibold text-slate-900">
-                        回答 {s.responseCount ?? 0} 件
+                        受付 {s.responseCount ?? 0} 件
                       </span>
                       {(s.collaboratorCount ?? 0) > 1 && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="text-blue-700 font-semibold">
+                          <span className="text-[#0b4a8b] font-semibold">
                             共有 {s.collaboratorCount}名
                           </span>
                         </>
@@ -735,7 +766,7 @@ export function AdminDashboardPage({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
-            className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+            className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-labelledby="permalink-modal-title"
@@ -744,18 +775,18 @@ export function AdminDashboardPage({
               initial={{ opacity: 0, y: 40, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 32, scale: 0.98 }}
-              transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-              className="glass-card rounded-2xl max-w-md w-full p-6 pb-safe space-y-4"
+              transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
+              className="glass-card rounded-lg max-w-md w-full p-6 pb-safe space-y-4"
             >
               <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto sm:hidden" />
               <div className="flex items-center gap-2 text-slate-900">
-                <Link2 className="w-5 h-5 text-blue-700" aria-hidden="true" />
+                <Link2 className="w-5 h-5 text-[#0b4a8b]" aria-hidden="true" />
                 <h2 id="permalink-modal-title" className="text-lg font-bold">
-                  回答用URLを変更
+                  回答・手続き用URLを変更
                 </h2>
               </div>
               <p className="text-sm text-slate-700 leading-relaxed">
-                「{editingSlugSurvey.title}」のパーマリンクを変更します。URLを変更しても過去の回答データはすべて維持されます。
+                「{editingSlugSurvey.title}」のパーマリンクを変更します。URLを変更しても過去の受付データはすべて維持されます。
               </p>
               <div>
                 <label
@@ -764,7 +795,7 @@ export function AdminDashboardPage({
                 >
                   新しいスラッグ（半角英小文字・数字・ハイフン）
                 </label>
-                <div className="glass-input flex items-center rounded-xl overflow-hidden">
+                <div className="glass-input flex items-center rounded-md overflow-hidden">
                   <span className="px-3 text-sm font-notosans text-slate-700 border-r border-slate-300 select-none">
                     /s/
                   </span>
@@ -781,8 +812,8 @@ export function AdminDashboardPage({
                   />
                 </div>
                 {editingSlugSurvey.hasUnpublishedChanges && (
-                  <p className="mt-2 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                    このアンケートには未公開の変更があるため、下書きURLのみ更新されます。本番URLへ反映するには編集画面で「変更を公開」を押してください。
+                  <p className="mt-2 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+                    このページには未公開の変更があるため、下書きURLのみ更新されます。本番URLへ反映するには編集画面で「変更を公開」を押してください。
                   </p>
                 )}
                 {slugError && <p className="mt-2 text-sm font-semibold text-red-700">{slugError}</p>}
@@ -792,19 +823,18 @@ export function AdminDashboardPage({
                 <button
                   type="button"
                   onClick={() => setEditingSlugSurvey(null)}
-                  className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
+                  className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-md hover:bg-slate-50 cursor-pointer"
                 >
                   キャンセル
                 </button>
-                <motion.button
+                <button
                   type="button"
-                  whileTap={{ scale: 0.97 }}
                   onClick={handleSaveQuickSlug}
                   disabled={savingSlug}
-                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-[#0b4a8b] rounded-md hover:bg-[#135197] disabled:opacity-60 cursor-pointer"
                 >
                   {savingSlug ? '更新中...' : 'URLを更新する'}
-                </motion.button>
+                </button>
               </div>
             </motion.div>
           </motion.div>
@@ -818,8 +848,8 @@ export function AdminDashboardPage({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+            transition={{ duration: 0.16 }}
+            className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-labelledby="delete-modal-title"
@@ -828,33 +858,32 @@ export function AdminDashboardPage({
               initial={{ opacity: 0, y: 40, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 32, scale: 0.98 }}
-              transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-              className="glass-card rounded-2xl max-w-md w-full p-6 pb-safe space-y-4"
+              transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
+              className="glass-card rounded-lg max-w-md w-full p-6 pb-safe space-y-4"
             >
               <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto sm:hidden" />
               <h2 id="delete-modal-title" className="text-lg font-bold text-slate-900">
-                アンケートを削除しますか？
+                アンケート・決済ページを削除しますか？
               </h2>
               <p className="text-sm text-slate-700 leading-relaxed">
-                「{confirmDelete.title}」およびこれまでに集まった回答データ（{confirmDelete.responseCount ?? 0}件）が完全に削除されます。この操作は取り消せません。
+                「{confirmDelete.title}」およびこれまでに集まった受付データ（{confirmDelete.responseCount ?? 0}件）が完全に削除されます。この操作は取り消せません。
               </p>
               <div className="flex items-center justify-end gap-2.5 pt-2">
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(null)}
-                  className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-xl hover:bg-white cursor-pointer"
+                  className="min-h-[44px] px-4 text-sm font-semibold text-slate-800 glass-subcard rounded-md hover:bg-slate-50 cursor-pointer"
                 >
                   キャンセル
                 </button>
-                <motion.button
+                <button
                   type="button"
-                  whileTap={{ scale: 0.97 }}
                   onClick={handleDelete}
                   disabled={deleting}
-                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-red-600 rounded-xl hover:bg-red-700 disabled:opacity-60 cursor-pointer"
+                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-red-600 rounded-md hover:bg-red-700 disabled:opacity-60 cursor-pointer"
                 >
                   {deleting ? '削除中...' : '完全に削除する'}
-                </motion.button>
+                </button>
               </div>
             </motion.div>
           </motion.div>
