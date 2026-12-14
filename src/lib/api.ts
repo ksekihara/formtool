@@ -8,6 +8,7 @@ import type {
   CollaboratorPresence,
   CollectedFileRecord,
   PublicSurveyAvailability,
+  QrVerificationResult,
   Question,
   ResponsePaymentSummary,
   SlugCheckResult,
@@ -723,6 +724,15 @@ export const api = {
       livemode?: boolean;
       error?: string;
     }>('/api/admin/stripe/test', { method: 'POST', body: JSON.stringify(payload) }, token);
+  },
+
+  verifyQrCode(token: string | null, code: string) {
+    return requestJson<QrVerificationResult>(
+      `/api/admin/verify-qr?code=${encodeURIComponent(code.trim())}`,
+      {},
+      token,
+      false
+    );
   },
 
   async downloadResponsesCsv(token: string | null, id: string, slug: string) {

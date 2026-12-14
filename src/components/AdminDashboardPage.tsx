@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Link2,
   Plus,
+  QrCode,
   Search,
   Trash2,
 } from 'lucide-react';
@@ -199,6 +200,16 @@ export function AdminDashboardPage({
         </div>
 
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0 w-full lg:w-auto">
+          <button
+            type="button"
+            onClick={() => onNavigate('/admin/verify')}
+            title="領収書・受付控えのQRコード照合"
+            aria-label="領収書・受付控えのQRコード照合"
+            className="min-h-[44px] px-2.5 sm:px-3.5 inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold text-black glass-subcard rounded-md hover:bg-slate-50 cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <QrCode className="w-4 h-4 text-[#005aa0] shrink-0" aria-hidden="true" />
+            <span>QR照合</span>
+          </button>
           <button
             type="button"
             onClick={() => setFilesOpen(true)}

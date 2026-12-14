@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
-import { Link2, LogOut, Settings, UserCog } from 'lucide-react';
+import { Link2, LogOut, QrCode, Settings, UserCog } from 'lucide-react';
 import { AccountProfileModal } from './components/AccountProfileModal';
 import { AdminAuthGate } from './components/AdminAuthGate';
 import type { AdminSettingsTab } from './components/AdminSettingsPage';
@@ -30,6 +30,9 @@ const SurveyEditorPage = lazy(() =>
 const SurveyResultsPage = lazy(() =>
   import('./components/SurveyResultsPage').then((m) => ({ default: m.SurveyResultsPage }))
 );
+const QrVerifyPage = lazy(() =>
+  import('./components/QrVerifyPage').then((m) => ({ default: m.QrVerifyPage }))
+);
 
 const VALID_SETTINGS_TABS: AdminSettingsTab[] = [
   'stripe',
@@ -54,6 +57,7 @@ type RouteMatch =
   | { view: 'admin_list' }
   | { view: 'admin_new'; formMode: SurveyFormMode }
   | { view: 'admin_settings'; tab: AdminSettingsTab }
+  | { view: 'admin_verify'; code?: string }
   | { view: 'admin_edit'; id: string }
   | { view: 'admin_results'; id: string };
 
@@ -81,6 +85,10 @@ function matchRoute(locationPath: string): RouteMatch {
   if (clean === '/admin/settings') {
     const tab = parseSettingsTab(new URLSearchParams(rawQuery).get('tab'));
     return { view: 'admin_settings', tab };
+  }
+  if (clean === '/admin/verify') {
+    const code = new URLSearchParams(rawQuery).get('code')?.trim() || undefined;
+    return { view: 'admin_verify', code };
   }
 
   const editMatch = clean.match(/^\/admin\/surveys\/([^/]+)\/edit$/);
@@ -185,6 +193,7 @@ export default function App() {
     route.view === 'admin_list' ||
     route.view === 'admin_new' ||
     route.view === 'admin_settings' ||
+    route.view === 'admin_verify' ||
     route.view === 'admin_edit' ||
     route.view === 'admin_results';
 
@@ -293,6 +302,17 @@ export default function App() {
                         </div>
 
                         <div className="py-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAccountMenuOpen(false);
+                              navigate('/admin/verify');
+                            }}
+                            className="w-full px-4 py-2.5 text-left text-sm font-medium text-black hover:bg-slate-100 inline-flex items-center gap-2.5 cursor-pointer"
+                          >
+                            <QrCode className="w-4 h-4 text-[#005aa0] shrink-0" aria-hidden="true" />
+                            <span>QRコード照合</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => {
@@ -475,6 +495,15 @@ export default function App() {
                       onNavigate={navigate}
                       onSurveyCreated={handleSurveyCreatedInPlace}
                       onAuthExpired={handleLogout}
+                    />
+                  </Suspense>
+                )}
+                {route.view === 'admin_verify' && (
+                  <Suspense fallback={<AdminDashboardSkeleton />}>
+                    <QrVerifyPage
+                      token={adminToken}
+                      initialCode={route.code}
+                      onNavigate={navigate}
                     />
                   </Suspense>
                 )}

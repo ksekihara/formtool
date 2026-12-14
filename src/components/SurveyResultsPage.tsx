@@ -12,6 +12,7 @@ import {
   Loader2,
   Mail,
   PieChart,
+  QrCode,
   Receipt,
   Search,
   Send,
@@ -760,6 +761,14 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
         </div>
 
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 shrink-0 w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={() => onNavigate('/admin/verify')}
+            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 text-xs sm:text-sm font-semibold text-black glass-subcard rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+          >
+            <QrCode className="w-4 h-4 text-[#005aa0] shrink-0" aria-hidden="true" />
+            <span>QR照合</span>
+          </button>
           <button
             type="button"
             onClick={() => onNavigate(`/s/${survey.publishedSlug || survey.slug}`)}

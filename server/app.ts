@@ -4453,6 +4453,147 @@ export function createApiApp(): express.Express {
     });
   });
 
+  app.get('/api/admin/verify-qr', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const rawInput = typeof req.query.code === 'string' ? req.query.code.trim() : '';
+
+    if (!rawInput) {
+      res.status(400).json({ error: '照合するQRコードまたは番号を入力してください。' });
+      return;
+    }
+    if (rawInput.length > 240) {
+      res.status(400).json({ error: 'コードが長すぎます（240文字以内）。' });
+      return;
+    }
+
+    let normalizedCode = rawInput.replace(/^No\.\s*/i, '').trim();
+    if (/^(https?:\/\/|\/)/i.test(normalizedCode)) {
+      try {
+        const parsedUrl = new URL(normalizedCode, 'https://example.invalid');
+        const qpResponseId = parsedUrl.searchParams.get('response_id');
+        const qpReceipt = parsedUrl.searchParams.get('receipt_number');
+        if (qpReceipt && qpReceipt.trim()) {
+          normalizedCode = qpReceipt.trim();
+        } else if (qpResponseId && qpResponseId.trim()) {
+          normalizedCode = qpResponseId.trim();
+        }
+      } catch {
+        // Ignore malformed URL and fall back to raw trimmed string
+      }
+    }
+
+    if (!normalizedCode) {
+      res.status(400).json({ error: '照合するQRコードまたは番号を入力してください。' });
+      return;
+    }
+
+    let matchedBy: 'receipt_number' | 'response_id' | 'payment_intent_id' | null = null;
+    let matchedCode = normalizedCode;
+    let paymentRow: SurveyPaymentRow | undefined;
+    let responseRow: ResponseRow | undefined;
+
+    paymentRow = await db.queryOne<SurveyPaymentRow>(
+      'SELECT * FROM survey_payments WHERE LOWER(receipt_number) = LOWER(?) ORDER BY created_at DESC LIMIT 1',
+      [normalizedCode]
+    );
+    if (paymentRow) {
+      matchedBy = 'receipt_number';
+      matchedCode = paymentRow.receipt_number;
+      responseRow = await db.queryOne<ResponseRow>(
+        'SELECT * FROM responses WHERE id = ?',
+        [paymentRow.response_id]
+      );
+    }
+
+    if (!matchedBy) {
+      const piRow = await db.queryOne<SurveyPaymentRow>(
+        'SELECT * FROM survey_payments WHERE stripe_payment_intent_id = ? ORDER BY created_at DESC LIMIT 1',
+        [normalizedCode]
+      );
+      if (piRow) {
+        paymentRow = piRow;
+        matchedBy = 'payment_intent_id';
+        matchedCode = piRow.stripe_payment_intent_id || normalizedCode;
+        responseRow = await db.queryOne<ResponseRow>(
+          'SELECT * FROM responses WHERE id = ?',
+          [piRow.response_id]
+        );
+      }
+    }
+
+    if (!matchedBy) {
+      const exactResp = await db.queryOne<ResponseRow>(
+        'SELECT * FROM responses WHERE id = ?',
+        [normalizedCode]
+      );
+      if (exactResp) {
+        responseRow = exactResp;
+        matchedBy = 'response_id';
+        matchedCode = exactResp.id;
+      } else if (/^[a-f0-9-]{8,35}$/i.test(normalizedCode)) {
+        const prefixMatches = await db.queryAll<ResponseRow>(
+          'SELECT * FROM responses WHERE LOWER(id) LIKE ? LIMIT 2',
+          [`${normalizedCode.toLowerCase()}%`]
+        );
+        if (prefixMatches.length > 1) {
+          res.status(400).json({
+            error: '複数の回答番号に一致しました。完全な受付番号またはQRコードを読み取ってください。',
+          });
+          return;
+        }
+        if (prefixMatches.length === 1) {
+          responseRow = prefixMatches[0];
+          matchedBy = 'response_id';
+          matchedCode = prefixMatches[0].id;
+        }
+      }
+    }
+
+    if (!matchedBy || !responseRow) {
+      res.status(404).json({
+        error: '一致する回答データまたは領収書が見つかりませんでした。番号やQRコードをご確認ください。',
+      });
+      return;
+    }
+
+    const [surveyRow, stripeCfg] = await Promise.all([
+      db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [responseRow.survey_id]),
+      loadStripeConfig(db),
+    ]);
+    if (!surveyRow) {
+      res.status(404).json({ error: '対象のフォームデータが見つかりませんでした。' });
+      return;
+    }
+
+    const access = await canUserAccessSurvey(db, caller, surveyRow.id);
+    if (!access.allowed || !access.permissions.canViewResults) {
+      res.status(403).json({ error: 'この回答データを閲覧・照合する権限がありません。' });
+      return;
+    }
+
+    if (!paymentRow) {
+      paymentRow = await db.queryOne<SurveyPaymentRow>(
+        'SELECT * FROM survey_payments WHERE response_id = ? ORDER BY created_at DESC LIMIT 1',
+        [responseRow.id]
+      );
+    }
+
+    res.json({
+      matchedBy,
+      matchedCode,
+      survey: {
+        ...mapSurveyRow(surveyRow),
+        myCollaboratorRole: access.collaboratorRole,
+        myPermissions: access.permissions,
+      },
+      response: {
+        ...mapResponseRow(responseRow),
+        payment: paymentRow ? mapPaymentRow(paymentRow, stripeCfg.issuer) : null,
+      },
+    });
+  });
+
   app.get('/api/admin/files', requireAdmin, async (req, res) => {
     const db = await getDb();
     const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
