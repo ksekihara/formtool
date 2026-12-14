@@ -37,7 +37,6 @@ export function pickAvatarColor(seed: string): string {
 export function getAvatarInitials(displayName?: string, email?: string): string {
   const source = (displayName || email || 'U').trim();
   if (!source) return 'U';
-  // Use first visible character (supports Japanese kanji/kana and ASCII)
   const chars = Array.from(source);
   return chars[0].toUpperCase();
 }

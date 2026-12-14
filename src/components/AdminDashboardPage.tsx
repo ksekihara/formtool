@@ -2,18 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
-  BarChart3,
   Check,
   ChevronDown,
   Copy,
-  CreditCard,
   ExternalLink,
-  FolderOpen,
   Link2,
-  Pencil,
   Plus,
   Search,
-  Settings,
   Trash2,
 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -209,9 +204,8 @@ export function AdminDashboardPage({
             onClick={() => setFilesOpen(true)}
             title="収集ファイル一覧"
             aria-label="収集ファイル一覧"
-            className="min-h-[44px] px-3.5 inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-slate-800 glass-subcard rounded-md hover:bg-slate-50 cursor-pointer shrink-0 whitespace-nowrap"
+            className="min-h-[44px] px-3.5 inline-flex items-center justify-center text-sm font-semibold text-slate-800 glass-subcard rounded-md hover:bg-slate-50 cursor-pointer shrink-0 whitespace-nowrap"
           >
-            <FolderOpen className="w-4 h-4 text-[#0b4a8b] shrink-0" aria-hidden="true" />
             <span>収集ファイル</span>
           </button>
           <button
@@ -227,7 +221,6 @@ export function AdminDashboardPage({
             aria-label="システム設定ページを開く"
             className="relative min-h-[44px] px-3.5 inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-slate-800 glass-subcard rounded-md hover:bg-slate-50 cursor-pointer shrink-0 whitespace-nowrap"
           >
-            <Settings className="w-4 h-4 text-slate-700 shrink-0" aria-hidden="true" />
             <span>設定</span>
             {(smtpStatus?.lastDeliveryError || smtpStatus?.passwordUnreadable) && (
               <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-label="要確認" />
@@ -236,9 +229,8 @@ export function AdminDashboardPage({
           <button
             type="button"
             onClick={() => onNavigate('/admin/new?mode=payment')}
-            className="min-h-[44px] flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 text-sm font-bold text-[#0b4a8b] bg-[#eef4fb] border border-[#bfd4ea] rounded-md hover:bg-[#dfeafa] transition-colors cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] flex-1 sm:flex-none inline-flex items-center justify-center px-4 text-sm font-bold text-[#0b4a8b] bg-[#eef4fb] border border-[#bfd4ea] rounded-md hover:bg-[#dfeafa] transition-colors cursor-pointer whitespace-nowrap"
           >
-            <CreditCard className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>新規決済ページ作成</span>
           </button>
           <button
@@ -387,17 +379,11 @@ export function AdminDashboardPage({
                               : `/admin/surveys/${s.id}/results`
                           )
                         }
-                        className="group max-w-full inline-flex items-start gap-1.5 text-left text-base font-bold text-slate-900 hover:text-[#0b4a8b] leading-snug cursor-pointer"
+                        className="group max-w-full inline-flex items-start text-left text-base font-bold text-slate-900 hover:text-[#0b4a8b] leading-snug cursor-pointer"
                       >
                         <span className="min-w-0 break-words [overflow-wrap:anywhere] group-hover:underline underline-offset-4">
                           {s.title}
                         </span>
-                        {canEdit && (
-                          <Pencil
-                            className="w-3.5 h-3.5 mt-1 text-[#0b4a8b]/80 shrink-0"
-                            aria-hidden="true"
-                          />
-                        )}
                       </button>
 
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium text-slate-700 tabular-nums">
@@ -531,9 +517,8 @@ export function AdminDashboardPage({
                       <button
                         type="button"
                         onClick={() => onNavigate(`/admin/surveys/${s.id}/results`)}
-                        className="min-h-[44px] inline-flex items-center justify-center gap-1 text-[13px] font-bold text-blue-800 bg-blue-50/80 border border-blue-200/80 rounded-xl hover:bg-blue-100/80 cursor-pointer"
+                        className="min-h-[44px] inline-flex items-center justify-center text-[13px] font-bold text-blue-800 bg-blue-50/80 border border-blue-200/80 rounded-xl hover:bg-blue-100/80 cursor-pointer"
                       >
-                        <BarChart3 className="w-4 h-4 shrink-0" aria-hidden="true" />
                         <span>集計</span>
                       </button>
                     )}
@@ -541,9 +526,8 @@ export function AdminDashboardPage({
                       <button
                         type="button"
                         onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
-                        className="min-h-[44px] inline-flex items-center justify-center gap-1 text-[13px] font-bold text-slate-900 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 cursor-pointer"
+                        className="min-h-[44px] inline-flex items-center justify-center text-[13px] font-bold text-slate-900 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 cursor-pointer"
                       >
-                        <Pencil className="w-4 h-4 shrink-0" aria-hidden="true" />
                         <span>編集</span>
                       </button>
                     )}
@@ -579,17 +563,11 @@ export function AdminDashboardPage({
                               : `/admin/surveys/${s.id}/results`
                           )
                         }
-                        className="group inline-flex items-center gap-1.5 max-w-full text-left font-bold text-base text-slate-900 hover:text-[#0b4a8b] cursor-pointer transition-colors min-w-0"
+                        className="group inline-flex items-center max-w-full text-left font-bold text-base text-slate-900 hover:text-[#0b4a8b] cursor-pointer transition-colors min-w-0"
                       >
                         <span className="break-words [overflow-wrap:anywhere] group-hover:underline underline-offset-4">
                           {s.title}
                         </span>
-                        {canEdit && (
-                          <Pencil
-                            className="w-3.5 h-3.5 text-[#0b4a8b]/80 shrink-0 opacity-75 group-hover:opacity-100"
-                            aria-hidden="true"
-                          />
-                        )}
                       </button>
 
                       <div className="flex items-center gap-2 shrink-0 text-xs">
@@ -722,9 +700,8 @@ export function AdminDashboardPage({
                         type="button"
                         whileTap={{ scale: 0.96 }}
                         onClick={() => onNavigate(`/admin/surveys/${s.id}/results`)}
-                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 text-[13px] font-bold text-blue-800 bg-blue-50/90 border border-blue-200 rounded-xl hover:bg-blue-100/90 cursor-pointer whitespace-nowrap"
+                        className="min-h-[40px] inline-flex items-center px-3.5 text-[13px] font-bold text-blue-800 bg-blue-50/90 border border-blue-200 rounded-xl hover:bg-blue-100/90 cursor-pointer whitespace-nowrap"
                       >
-                        <BarChart3 className="w-4 h-4" aria-hidden="true" />
                         <span>集計を見る</span>
                       </motion.button>
                     )}
@@ -733,9 +710,8 @@ export function AdminDashboardPage({
                         type="button"
                         whileTap={{ scale: 0.96 }}
                         onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
-                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 text-[13px] font-bold text-slate-800 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                        className="min-h-[40px] inline-flex items-center px-3.5 text-[13px] font-bold text-slate-800 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 cursor-pointer whitespace-nowrap"
                       >
-                        <Pencil className="w-4 h-4" aria-hidden="true" />
                         <span>編集</span>
                       </motion.button>
                     )}

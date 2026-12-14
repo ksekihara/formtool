@@ -28,7 +28,6 @@ import {
   CreditCard,
   FileUp,
   GitBranch,
-  Globe,
   GripVertical,
   Grid,
   Layers,
@@ -37,9 +36,7 @@ import {
   PenTool,
   Plus,
   RefreshCw,
-  RotateCcw,
   Settings,
-  Share2,
   ShieldCheck,
   SlidersHorizontal,
   Star,
@@ -111,6 +108,7 @@ const DEFAULT_PAYMENT_CONFIG: SurveyPaymentConfig = {
   taxRatePercent: 10,
   issueReceipt: true,
   sendReceiptEmail: true,
+  showPayerName: true,
 };
 
 const DEFAULT_SECURITY_CONFIG: SurveySecurityConfig = {
@@ -130,6 +128,7 @@ function normalizePaymentConfig(raw?: Partial<SurveyPaymentConfig> | null): Surv
     taxRatePercent: raw.taxRatePercent === 0 || raw.taxRatePercent === 8 ? raw.taxRatePercent : 10,
     issueReceipt: raw.issueReceipt !== false,
     sendReceiptEmail: raw.sendReceiptEmail !== false,
+    showPayerName: raw.showPayerName !== false,
   };
 }
 
@@ -2412,10 +2411,8 @@ export function SurveyEditorPage({
               onClick={handleOpenShare}
               className="min-h-[44px] inline-flex items-center gap-1.5 px-3 sm:px-3.5 text-xs sm:text-sm font-semibold text-blue-800 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap disabled:opacity-60"
             >
-              {sharePromptPending ? (
+              {sharePromptPending && (
                 <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Share2 className="w-4 h-4" aria-hidden="true" />
               )}
               <span>共有</span>
             </button>
@@ -2437,9 +2434,8 @@ export function SurveyEditorPage({
                     type="button"
                     disabled={discarding || publishing}
                     onClick={() => setConfirmDiscardOpen(true)}
-                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3 text-xs sm:text-sm font-semibold text-slate-700 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    className="min-h-[44px] inline-flex items-center px-3 text-xs sm:text-sm font-semibold text-slate-700 glass-subcard rounded-xl hover:bg-white cursor-pointer whitespace-nowrap disabled:opacity-50"
                   >
-                    <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span className="hidden sm:inline">変更を取り消す</span>
                     <span className="sm:hidden">取消</span>
                   </button>
@@ -2463,15 +2459,9 @@ export function SurveyEditorPage({
                       <span>公開中...</span>
                     </>
                   ) : isNeverPublished || !internalId ? (
-                    <>
-                      <Globe className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>公開する</span>
-                    </>
+                    <span>公開する</span>
                   ) : hasUnpublishedChanges ? (
-                    <>
-                      <Globe className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>変更を公開</span>
-                    </>
+                    <span>変更を公開</span>
                   ) : (
                     <>
                       <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -4215,6 +4205,20 @@ export function SurveyEditorPage({
                     />
                   </div>
                 </div>
+
+                <label className="flex items-start gap-2.5 text-sm font-semibold text-slate-900 cursor-pointer select-none">
+                  <input
+                    id="survey-payment-show-payer-name"
+                    type="checkbox"
+                    disabled={!canEditSurvey}
+                    checked={payment.showPayerName !== false}
+                    onChange={(e) =>
+                      setPayment((prev) => ({ ...prev, showPayerName: e.target.checked }))
+                    }
+                    className="mt-0.5 w-5 h-5 rounded accent-[#0b4a8b] cursor-pointer shrink-0"
+                  />
+                  <span>お支払い者名・社名（領収書宛名）の入力欄を表示する（任意入力）</span>
+                </label>
 
                 <label className="flex items-start gap-2.5 text-sm font-semibold text-slate-900 cursor-pointer select-none">
                   <input

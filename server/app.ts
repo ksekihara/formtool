@@ -993,10 +993,10 @@ async function dispatchPaymentReceiptEmail(
   try {
     const sessionSecret = await resolveSessionSecret(db);
     const mappedPay = mapPaymentRow(paymentRow, issuer);
-    const pdfBytes = generateReceiptPdfBytes({
+    const pdfBytes = await generateReceiptPdfBytes({
       receiptNumber: mappedPay.receiptNumber,
       issueDateIso: mappedPay.paidAt || nowIso,
-      addressee: mappedPay.customerName || recipient || 'お客様',
+      addressee: mappedPay.customerName || 'お客様',
       amount: mappedPay.amount,
       currency: mappedPay.currency,
       taxRatePercent: mappedPay.taxRatePercent,
@@ -1673,7 +1673,9 @@ export function createApiApp(): express.Express {
           ),
           publishableKey: stripeEff.publishableKey || null,
           payerRequired:
-            mapped.formMode === 'payment_only' || mapped.payment.sendReceiptEmail !== false,
+            mapped.formMode === 'payment_only' ||
+            mapped.payment.sendReceiptEmail !== false ||
+            mapped.payment.showPayerName !== false,
         };
       }
     }

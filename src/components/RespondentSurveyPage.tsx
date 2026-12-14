@@ -29,8 +29,6 @@ import {
   PenTool,
   Receipt,
   RefreshCw,
-  Send,
-  ShieldCheck,
   Star,
   ThumbsUp,
   Trash2,
@@ -821,17 +819,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     let cleanPayerEmail: string | undefined;
 
     if (shouldValidatePayerInputs) {
-      const trimmedName = payerName.trim();
+      const showNameInput = data.survey.payment?.showPayerName !== false;
+      const trimmedName = showNameInput ? payerName.trim() : '';
       const normalizedEmail = payerEmail.trim().toLowerCase();
-      if (data.survey.formMode === 'payment_only' && !trimmedName) {
-        setFieldErrors((prev) => ({
-          ...prev,
-          payerName: 'お名前または法人名を入力してください。',
-        }));
-        setSubmitError('お支払い者情報（お名前）をご入力ください。');
-        document.getElementById('payer-info-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        return;
-      }
       const emailRequiredForReceipt =
         data.survey.formMode === 'payment_only' && data.survey.payment?.sendReceiptEmail !== false;
       if (emailRequiredForReceipt && !normalizedEmail) {
@@ -1494,8 +1484,13 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
   const { survey } = data;
   const isPaymentOnly = survey.formMode === 'payment_only';
   const isPaidSurvey = Boolean(survey.payment?.enabled && survey.payment.amount > 0);
+  const showPayerNameField = survey.payment?.showPayerName !== false;
+  const showPayerEmailField = Boolean(isPaymentOnly || survey.payment?.sendReceiptEmail !== false);
   const showPayerInfoInputs = Boolean(
-    isPaidSurvey && isLastStep && (isPaymentOnly || survey.payment?.payerRequired)
+    isPaidSurvey &&
+      isLastStep &&
+      (isPaymentOnly || survey.payment?.payerRequired) &&
+      (showPayerNameField || showPayerEmailField)
   );
 
   return (
@@ -2545,67 +2540,74 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               id="payer-info-card"
               className="glass-subcard rounded-md p-5 space-y-4 border border-slate-300"
             >
-              <div className="flex items-center gap-2 text-base font-bold text-slate-900">
-                <User className="w-4 h-4 text-[#0b4a8b]" aria-hidden="true" />
-                <span>お支払い者情報（領収書宛名・送付先）</span>
+              <div className="text-base font-bold text-slate-900">
+                {showPayerNameField
+                  ? 'お支払い者情報（領収書宛名・送付先）'
+                  : 'お支払い者情報（領収書送付先）'}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="payer-name-input" className="block text-sm font-bold text-slate-800 mb-1.5">
-                    お名前・法人名
-                    {isPaymentOnly ? (
-                      <span className="ml-1 text-red-600 font-bold">（必須）</span>
-                    ) : (
+              <div
+                className={
+                  showPayerNameField && showPayerEmailField
+                    ? 'grid grid-cols-1 sm:grid-cols-2 gap-4'
+                    : 'grid grid-cols-1 gap-4'
+                }
+              >
+                {showPayerNameField && (
+                  <div>
+                    <label htmlFor="payer-name-input" className="block text-sm font-bold text-slate-800 mb-1.5">
+                      お名前・法人名
                       <span className="ml-1 text-slate-500 font-medium">（任意）</span>
+                    </label>
+                    <input
+                      id="payer-name-input"
+                      type="text"
+                      autoComplete="name"
+                      value={payerName}
+                      onChange={(e) => {
+                        setPayerName(e.target.value);
+                        clearError('payerName');
+                      }}
+                      placeholder="例: 山田 太郎 / 株式会社〇〇"
+                      className={`glass-input w-full h-11 px-3.5 rounded-md text-sm text-slate-900 placeholder:text-slate-500 ${
+                        fieldErrors.payerName ? 'border-red-500 ring-2 ring-red-200' : ''
+                      }`}
+                    />
+                    {fieldErrors.payerName && (
+                      <p className="mt-1 text-xs font-bold text-red-700">{fieldErrors.payerName}</p>
                     )}
-                  </label>
-                  <input
-                    id="payer-name-input"
-                    type="text"
-                    autoComplete="name"
-                    value={payerName}
-                    onChange={(e) => {
-                      setPayerName(e.target.value);
-                      clearError('payerName');
-                    }}
-                    placeholder="例: 山田 太郎 / 株式会社〇〇"
-                    className={`glass-input w-full h-11 px-3.5 rounded-md text-sm text-slate-900 placeholder:text-slate-500 ${
-                      fieldErrors.payerName ? 'border-red-500 ring-2 ring-red-200' : ''
-                    }`}
-                  />
-                  {fieldErrors.payerName && (
-                    <p className="mt-1 text-xs font-bold text-red-700">{fieldErrors.payerName}</p>
-                  )}
-                </div>
+                  </div>
+                )}
 
-                <div>
-                  <label htmlFor="payer-email-input" className="block text-sm font-bold text-slate-800 mb-1.5">
-                    メールアドレス（領収書送付先）
-                    {isPaymentOnly && survey.payment?.sendReceiptEmail !== false ? (
-                      <span className="ml-1 text-red-600 font-bold">（必須）</span>
-                    ) : (
-                      <span className="ml-1 text-slate-500 font-medium">（任意）</span>
+                {showPayerEmailField && (
+                  <div>
+                    <label htmlFor="payer-email-input" className="block text-sm font-bold text-slate-800 mb-1.5">
+                      メールアドレス（領収書送付先）
+                      {isPaymentOnly && survey.payment?.sendReceiptEmail !== false ? (
+                        <span className="ml-1 text-red-600 font-bold">（必須）</span>
+                      ) : (
+                        <span className="ml-1 text-slate-500 font-medium">（任意）</span>
+                      )}
+                    </label>
+                    <input
+                      id="payer-email-input"
+                      type="email"
+                      autoComplete="email"
+                      value={payerEmail}
+                      onChange={(e) => {
+                        setPayerEmail(e.target.value);
+                        clearError('payerEmail');
+                      }}
+                      placeholder="name@example.com"
+                      className={`glass-input w-full h-11 px-3.5 rounded-md text-sm text-slate-900 placeholder:text-slate-500 ${
+                        fieldErrors.payerEmail ? 'border-red-500 ring-2 ring-red-200' : ''
+                      }`}
+                    />
+                    {fieldErrors.payerEmail && (
+                      <p className="mt-1 text-xs font-bold text-red-700">{fieldErrors.payerEmail}</p>
                     )}
-                  </label>
-                  <input
-                    id="payer-email-input"
-                    type="email"
-                    autoComplete="email"
-                    value={payerEmail}
-                    onChange={(e) => {
-                      setPayerEmail(e.target.value);
-                      clearError('payerEmail');
-                    }}
-                    placeholder="name@example.com"
-                    className={`glass-input w-full h-11 px-3.5 rounded-md text-sm text-slate-900 placeholder:text-slate-500 ${
-                      fieldErrors.payerEmail ? 'border-red-500 ring-2 ring-red-200' : ''
-                    }`}
-                  />
-                  {fieldErrors.payerEmail && (
-                    <p className="mt-1 text-xs font-bold text-red-700">{fieldErrors.payerEmail}</p>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -2681,9 +2683,8 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           {isLastStep && isPaidSurvey && survey.payment && (
             <div className="rounded-md p-5 space-y-3 border border-[#bfd4ea] bg-[#eef4fb]">
               <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-[15px] font-bold text-slate-900">
-                  <CreditCard className="w-5 h-5 text-[#0b4a8b] shrink-0" aria-hidden="true" />
-                  <span>オンライン決済のご案内</span>
+                <div className="text-[15px] font-bold text-slate-900">
+                  オンライン決済のご案内
                 </div>
                 <span className="text-xl font-bold text-[#0b4a8b] tabular-nums shrink-0">
                   {formatCurrencyAmount(survey.payment.amount, survey.payment.currency)}
@@ -2712,9 +2713,8 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               id="turnstile-widget-box"
               className="glass-subcard rounded-md p-4 sm:p-5 space-y-2.5"
             >
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                <ShieldCheck className="w-4 h-4 text-[#0b4a8b] shrink-0" aria-hidden="true" />
-                <span>セキュリティ認証（Cloudflare Turnstile）</span>
+              <div className="text-sm font-bold text-slate-900">
+                セキュリティ認証（Cloudflare Turnstile）
               </div>
               <div ref={turnstileContainerRef} className="min-h-[65px] flex items-center" />
               {turnstileError && (
@@ -2760,12 +2760,6 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               disabled={submitting || hasActiveUploads}
               className="w-full sm:w-auto min-h-[48px] px-7 inline-flex items-center justify-center gap-2 text-[15px] font-bold text-white bg-[#0b4a8b] rounded-md hover:bg-[#135197] disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
             >
-              {isLastStep &&
-                (isPaidSurvey ? (
-                  <CreditCard className="w-4 h-4" aria-hidden="true" />
-                ) : (
-                  <Send className="w-4 h-4" aria-hidden="true" />
-                ))}
               <span>
                 {hasActiveUploads
                   ? 'アップロード中...'

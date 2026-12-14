@@ -4,14 +4,7 @@ import {
   ArrowLeft,
   Check,
   Copy,
-  CreditCard,
   ExternalLink,
-  Globe,
-  Mail,
-  ShieldCheck,
-  UserCog,
-  Users,
-  Webhook,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import type {
@@ -140,8 +133,6 @@ export function AdminSettingsPage({
     label: string;
     meta: string;
     alert?: boolean;
-    icon: typeof CreditCard;
-    iconColor: string;
   }> = [
     {
       id: 'stripe',
@@ -151,8 +142,6 @@ export function AdminSettingsPage({
           ? `${stripeSummary.mode === 'live' ? '本番' : 'テスト'} · 有効`
           : '無効 · 領収書設定'
         : '決済・インボイス番号',
-      icon: CreditCard,
-      iconColor: 'text-indigo-700',
     },
     {
       id: 'smtp',
@@ -165,8 +154,6 @@ export function AdminSettingsPage({
             : '停止中'
           : '配信サーバー設定',
       alert: smtpNeedsAttention,
-      icon: Mail,
-      iconColor: 'text-blue-700',
     },
     {
       id: 'cloudflare',
@@ -179,29 +166,21 @@ export function AdminSettingsPage({
             .filter(Boolean)
             .join(' · ') || '未設定'
         : 'Turnstile · Tunnel',
-      icon: ShieldCheck,
-      iconColor: 'text-orange-600',
     },
     {
       id: 'api',
       label: 'API・Webhook情報',
       meta: '連携URL・稼働状況',
-      icon: Webhook,
-      iconColor: 'text-emerald-700',
     },
     {
       id: 'users',
       label: '管理者ユーザー',
       meta: '権限・アカウント管理',
-      icon: Users,
-      iconColor: 'text-slate-700',
     },
     {
       id: 'profile',
       label: 'マイアカウント',
       meta: '表示名・アイコン',
-      icon: UserCog,
-      iconColor: 'text-blue-700',
     },
   ];
 
@@ -238,7 +217,6 @@ export function AdminSettingsPage({
         className="mt-5 lg:hidden flex items-center gap-1.5 overflow-x-auto pb-2 -mx-1 px-1"
       >
         {navItems.map((item) => {
-          const Icon = item.icon;
           const isSelected = activeTab === item.id;
           return (
             <button
@@ -251,10 +229,6 @@ export function AdminSettingsPage({
                   : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
               }`}
             >
-              <Icon
-                className={`w-4 h-4 shrink-0 ${isSelected ? 'text-white' : item.iconColor}`}
-                aria-hidden="true"
-              />
               <span>{item.label}</span>
               {item.alert && (
                 <AlertTriangle
@@ -273,7 +247,6 @@ export function AdminSettingsPage({
         <aside className="hidden lg:block w-64 shrink-0 sticky top-24">
           <nav aria-label="設定カテゴリ" className="glass-card rounded-lg p-2 space-y-1">
             {navItems.map((item) => {
-              const Icon = item.icon;
               const isSelected = activeTab === item.id;
               return (
                 <button
@@ -286,12 +259,6 @@ export function AdminSettingsPage({
                       : 'text-slate-800 hover:bg-slate-100'
                   }`}
                 >
-                  <Icon
-                    className={`w-4.5 h-4.5 shrink-0 ${
-                      isSelected ? 'text-[#0b4a8b]' : item.iconColor
-                    }`}
-                    aria-hidden="true"
-                  />
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-bold truncate">{item.label}</div>
                     <div
@@ -306,6 +273,9 @@ export function AdminSettingsPage({
                       {item.meta}
                     </div>
                   </div>
+                  {item.alert && (
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" aria-label="要確認" />
+                  )}
                 </button>
               );
             })}
@@ -345,16 +315,11 @@ export function AdminSettingsPage({
 
           {activeTab === 'api' && (
             <div className="space-y-6">
-              <div className="flex items-center gap-3 pb-4 border-b border-slate-200">
-                <span className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0">
-                  <Webhook className="w-5 h-5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="text-lg font-bold text-slate-900">API・Webhook エンドポイント情報</h2>
-                  <p className="text-[13px] text-slate-700">
-                    外部サービス連携用のエンドポイントURLおよび各API機能の連携状況を確認できます
-                  </p>
-                </div>
+              <div className="pb-4 border-b border-slate-200">
+                <h2 className="text-lg font-bold text-slate-900">API・Webhook エンドポイント情報</h2>
+                <p className="text-[13px] text-slate-700 mt-0.5">
+                  外部サービス連携用のエンドポイントURLおよび各API機能の連携状況を確認できます
+                </p>
               </div>
 
               {/* Integration Summary Table */}
@@ -419,9 +384,8 @@ export function AdminSettingsPage({
 
               {/* Copyable API & Webhook Endpoints */}
               <div className="space-y-3">
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Globe className="w-4 h-4 text-blue-700" aria-hidden="true" />
-                  <span>外部サービス登録用 URL 一覧</span>
+                <h3 className="text-sm font-bold text-slate-900">
+                  外部サービス登録用 URL 一覧
                 </h3>
 
                 {[
@@ -499,16 +463,11 @@ export function AdminSettingsPage({
 
           {activeTab === 'profile' && authStatus?.userEmail && (
             <div className="space-y-5">
-              <div className="flex items-center gap-3 pb-4 border-b border-slate-200">
-                <span className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700 shrink-0">
-                  <UserCog className="w-5 h-5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="text-lg font-bold text-slate-900">マイアカウント設定</h2>
-                  <p className="text-xs text-slate-600 mt-0.5 font-notosans break-words [overflow-wrap:anywhere]">
-                    {authStatus.userEmail}
-                  </p>
-                </div>
+              <div className="pb-4 border-b border-slate-200">
+                <h2 className="text-lg font-bold text-slate-900">マイアカウント設定</h2>
+                <p className="text-xs text-slate-600 mt-0.5 font-notosans break-words [overflow-wrap:anywhere]">
+                  {authStatus.userEmail}
+                </p>
               </div>
 
               <AccountProfilePanel

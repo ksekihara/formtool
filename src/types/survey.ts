@@ -123,6 +123,7 @@ export interface SurveyPaymentConfig {
   taxRatePercent: 0 | 8 | 10;
   issueReceipt: boolean;
   sendReceiptEmail?: boolean;
+  showPayerName?: boolean;
 }
 
 export type SurveyTurnstileMode = 'default' | 'required' | 'disabled';

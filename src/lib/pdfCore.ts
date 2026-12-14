@@ -1,0 +1,697 @@
+import {
+  PDFDocument,
+  rgb,
+  setLineWidth,
+  setStrokingColor,
+  setTextRenderingMode,
+  TextRenderingMode,
+  type PDFFont,
+  type PDFPage,
+} from 'pdf-lib';
+import fontkit from '@pdf-lib/fontkit';
+import QRCode from 'qrcode';
+import type { ReceiptIssuerInfo, SupportedCurrency } from '../types/survey';
+
+export const A4_WIDTH = 595.28;
+export const A4_HEIGHT = 841.89;
+export const MARGIN_X = 46;
+export const CONTENT_W = A4_WIDTH - MARGIN_X * 2;
+export const TOP_Y = 48;
+export const FOOTER_H = 44;
+export const MAX_TOP_Y = A4_HEIGHT - FOOTER_H - 18;
+
+export const COLOR_BLACK = rgb(0, 0, 0);
+export const COLOR_DARK = rgb(0.14, 0.14, 0.14);
+export const COLOR_MUTED = rgb(0.38, 0.38, 0.38);
+export const COLOR_BORDER = rgb(0.68, 0.68, 0.68);
+export const COLOR_HAIRLINE = rgb(0.84, 0.84, 0.84);
+export const COLOR_TINT = rgb(0.95, 0.95, 0.95);
+export const COLOR_BAR_TRACK = rgb(0.91, 0.91, 0.91);
+export const COLOR_BAR_FILL = rgb(0.16, 0.16, 0.16);
+export const COLOR_WHITE = rgb(1, 1, 1);
+
+export interface PdfFontBuffers {
+  regular: Uint8Array;
+}
+
+export interface EmbeddedPdfFonts {
+  regular: PDFFont;
+  regularChars: Set<number>;
+}
+
+export async function createMonochromePdfDoc(fonts: PdfFontBuffers): Promise<{
+  doc: PDFDocument;
+  fonts: EmbeddedPdfFonts;
+}> {
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  // IMPORTANT: subset: false avoids @pdf-lib/fontkit CJK CID/GID corruption (tofu boxes)
+  const regular = await doc.embedFont(fonts.regular, { subset: false });
+  return {
+    doc,
+    fonts: {
+      regular,
+      regularChars: new Set(regular.getCharacterSet()),
+    },
+  };
+}
+
+export function sanitizeTextForFont(text: string, supportedChars?: Set<number>): string {
+  const normalized = (text || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(/\t/g, ' ');
+  let out = '';
+  for (const ch of Array.from(normalized)) {
+    if (ch === '\n') {
+      out += ch;
+      continue;
+    }
+    const cp = ch.codePointAt(0);
+    if (cp === undefined || cp < 0x20) {
+      out += ' ';
+      continue;
+    }
+    if (supportedChars && !supportedChars.has(cp)) {
+      out += ' ';
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+export function measureTextWidth(
+  text: string,
+  font: PDFFont,
+  size: number,
+  chars?: Set<number>
+): number {
+  const safe = sanitizeTextForFont(text, chars).replace(/\n/g, ' ');
+  if (!safe) return 0;
+  try {
+    return font.widthOfTextAtSize(safe, size);
+  } catch {
+    return safe.length * size * 0.7;
+  }
+}
+
+export function fitFontSizeToWidth(
+  text: string,
+  preferredSize: number,
+  maxWidth: number,
+  font: PDFFont,
+  chars?: Set<number>,
+  minSize = 7
+): number {
+  let size = preferredSize;
+  while (size > minSize && measureTextWidth(text, font, size, chars) > maxWidth) {
+    size = Math.max(minSize, Number((size - 0.5).toFixed(2)));
+  }
+  return size;
+}
+
+export function wrapTextLines(
+  text: string,
+  maxWidth: number,
+  font: PDFFont,
+  size: number,
+  chars?: Set<number>
+): string[] {
+  const safe = sanitizeTextForFont(text, chars);
+  const rawLines = safe.split('\n');
+  const out: string[] = [];
+
+  for (const rawLine of rawLines) {
+    if (!rawLine) {
+      out.push('');
+      continue;
+    }
+    let current = '';
+    for (const ch of Array.from(rawLine)) {
+      const candidate = current + ch;
+      if (measureTextWidth(candidate, font, size, chars) > maxWidth && current.length > 0) {
+        out.push(current);
+        current = ch;
+      } else {
+        current = candidate;
+      }
+    }
+    if (current) out.push(current);
+  }
+  return out.length > 0 ? out : [''];
+}
+
+export function drawTextTop(
+  page: PDFPage,
+  text: string,
+  x: number,
+  topBaselineY: number,
+  options: {
+    font: PDFFont;
+    size: number;
+    color?: ReturnType<typeof rgb>;
+    chars?: Set<number>;
+    bold?: boolean;
+  }
+): void {
+  const safe = sanitizeTextForFont(text, options.chars).replace(/\n/g, ' ');
+  if (!safe) return;
+  const color = options.color ?? COLOR_BLACK;
+  if (options.bold) {
+    page.pushOperators(
+      setTextRenderingMode(TextRenderingMode.FillAndOutline),
+      setLineWidth(Math.max(0.18, Number((options.size * 0.025).toFixed(3)))),
+      setStrokingColor(color)
+    );
+  }
+  page.drawText(safe, {
+    x,
+    y: A4_HEIGHT - topBaselineY,
+    size: options.size,
+    font: options.font,
+    color,
+  });
+  if (options.bold) {
+    page.pushOperators(setTextRenderingMode(TextRenderingMode.Fill));
+  }
+}
+
+export function drawLineTop(
+  page: PDFPage,
+  x1: number,
+  topY1: number,
+  x2: number,
+  topY2: number,
+  thickness = 0.6,
+  color = COLOR_BORDER
+): void {
+  page.drawLine({
+    start: { x: x1, y: A4_HEIGHT - topY1 },
+    end: { x: x2, y: A4_HEIGHT - topY2 },
+    thickness,
+    color,
+  });
+}
+
+export function drawRectTop(
+  page: PDFPage,
+  x: number,
+  topY: number,
+  width: number,
+  height: number,
+  options?: {
+    color?: ReturnType<typeof rgb>;
+    borderColor?: ReturnType<typeof rgb>;
+    borderWidth?: number;
+  }
+): void {
+  page.drawRectangle({
+    x,
+    y: A4_HEIGHT - topY - height,
+    width,
+    height,
+    color: options?.color,
+    borderColor: options?.borderColor,
+    borderWidth: options?.borderWidth,
+  });
+}
+
+export function drawVectorQrCodeTop(
+  page: PDFPage,
+  value: string,
+  x: number,
+  topY: number,
+  sizePt: number,
+  caption?: string,
+  captionFont?: { font: PDFFont; chars?: Set<number> }
+): void {
+  const cleanValue = (value || '').trim();
+  if (!cleanValue) return;
+
+  const qr = QRCode.create(cleanValue, { errorCorrectionLevel: 'M' });
+  const moduleCount = qr.modules.size;
+  const quiet = 2;
+  const totalUnits = moduleCount + quiet * 2;
+  const cellSize = sizePt / totalUnits;
+
+  drawRectTop(page, x, topY, sizePt, sizePt, {
+    color: COLOR_WHITE,
+    borderColor: COLOR_BORDER,
+    borderWidth: 0.5,
+  });
+
+  for (let row = 0; row < moduleCount; row++) {
+    let col = 0;
+    while (col < moduleCount) {
+      if (!qr.modules.get(row, col)) {
+        col++;
+        continue;
+      }
+      let runEnd = col + 1;
+      while (runEnd < moduleCount && qr.modules.get(row, runEnd)) {
+        runEnd++;
+      }
+      const rx = x + (col + quiet) * cellSize;
+      const ry = topY + (row + quiet) * cellSize;
+      const rw = (runEnd - col) * cellSize;
+      drawRectTop(page, rx, ry, rw, cellSize, {
+        color: COLOR_BLACK,
+      });
+      col = runEnd;
+    }
+  }
+
+  if (caption && captionFont) {
+    const capSize = 6.8;
+    const w = measureTextWidth(caption, captionFont.font, capSize, captionFont.chars);
+    const cx = x + Math.max(0, (sizePt - w) / 2);
+    drawTextTop(page, caption, cx, topY + sizePt + 9, {
+      font: captionFont.font,
+      size: capSize,
+      color: COLOR_MUTED,
+      chars: captionFont.chars,
+    });
+  }
+}
+
+export class MonochromeVectorComposer {
+  readonly doc: PDFDocument;
+  readonly fonts: EmbeddedPdfFonts;
+  readonly pages: PDFPage[] = [];
+  private readonly docSubtitle: string;
+  cursorY = TOP_Y;
+
+  constructor(doc: PDFDocument, fonts: EmbeddedPdfFonts, docSubtitle: string) {
+    this.doc = doc;
+    this.fonts = fonts;
+    this.docSubtitle = docSubtitle;
+    this.addPage();
+  }
+
+  get page(): PDFPage {
+    return this.pages[this.pages.length - 1];
+  }
+
+  addPage(): void {
+    const page = this.doc.addPage([A4_WIDTH, A4_HEIGHT]);
+    this.pages.push(page);
+
+    if (this.pages.length === 1) {
+      drawLineTop(page, MARGIN_X, 28, A4_WIDTH - MARGIN_X, 28, 1.4, COLOR_BLACK);
+      this.cursorY = TOP_Y;
+    } else {
+      drawLineTop(page, MARGIN_X, 28, A4_WIDTH - MARGIN_X, 28, 0.8, COLOR_BLACK);
+      drawTextTop(page, this.docSubtitle, MARGIN_X, 42, {
+        font: this.fonts.regular,
+        size: 8.5,
+        color: COLOR_MUTED,
+        chars: this.fonts.regularChars,
+      });
+      drawLineTop(page, MARGIN_X, 48, A4_WIDTH - MARGIN_X, 48, 0.5, COLOR_HAIRLINE);
+      this.cursorY = 66;
+    }
+  }
+
+  ensureSpace(heightNeeded: number): void {
+    if (this.cursorY + heightNeeded > MAX_TOP_Y) {
+      this.addPage();
+    }
+  }
+
+  async finalizeBytes(): Promise<Uint8Array> {
+    const total = this.pages.length;
+    const footerLineY = A4_HEIGHT - FOOTER_H;
+    const footerTextY = footerLineY + 18;
+
+    this.pages.forEach((p, idx) => {
+      drawLineTop(p, MARGIN_X, footerLineY, A4_WIDTH - MARGIN_X, footerLineY, 0.5, COLOR_BORDER);
+      drawTextTop(p, '©Kenki Sekihara All Rights Reserved', MARGIN_X, footerTextY, {
+        font: this.fonts.regular,
+        size: 8,
+        color: COLOR_MUTED,
+        chars: this.fonts.regularChars,
+      });
+      const pageLabel = `${idx + 1} / ${total}`;
+      const labelW = measureTextWidth(pageLabel, this.fonts.regular, 8, this.fonts.regularChars);
+      drawTextTop(p, pageLabel, A4_WIDTH - MARGIN_X - labelW, footerTextY, {
+        font: this.fonts.regular,
+        size: 8,
+        color: COLOR_MUTED,
+        chars: this.fonts.regularChars,
+      });
+    });
+
+    return this.doc.save();
+  }
+}
+
+export function formatCurrencySimple(amount: number, currency: SupportedCurrency): string {
+  const safe = Number.isFinite(amount) ? Math.max(0, Math.round(amount)) : 0;
+  if (currency === 'usd') {
+    return `$${safe.toLocaleString('en-US')}`;
+  }
+  return `¥${safe.toLocaleString('en-US')}`;
+}
+
+export function formatDateYmdJa(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10) || '—';
+  return d.toLocaleDateString('ja-JP', {
+    timeZone: 'Asia/Tokyo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+}
+
+export function formatDateTimeJa(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('ja-JP', {
+    timeZone: 'Asia/Tokyo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+}
+
+export function computeTaxBreakdown(
+  grossAmount: number,
+  taxRatePercent: number
+): { netAmount: number; taxAmount: number; rate: number } {
+  if (!taxRatePercent || taxRatePercent <= 0) {
+    return { netAmount: grossAmount, taxAmount: 0, rate: 0 };
+  }
+  const taxAmount = Math.floor((grossAmount * taxRatePercent) / (100 + taxRatePercent));
+  return {
+    netAmount: grossAmount - taxAmount,
+    taxAmount,
+    rate: taxRatePercent,
+  };
+}
+
+export interface ReceiptPdfPayload {
+  receiptNumber: string;
+  issueDateIso: string;
+  addressee: string;
+  amount: number;
+  currency: SupportedCurrency;
+  taxRatePercent: number;
+  itemName: string;
+  surveyTitle: string;
+  responseId: string;
+  paymentIntentId?: string | null;
+  issuer?: ReceiptIssuerInfo | null;
+}
+
+export async function buildReceiptPdfBytes(
+  input: ReceiptPdfPayload,
+  fontBuffers: PdfFontBuffers
+): Promise<Uint8Array> {
+  const { doc, fonts } = await createMonochromePdfDoc(fontBuffers);
+  const composer = new MonochromeVectorComposer(
+    doc,
+    fonts,
+    `領収書 — ${input.receiptNumber}`
+  );
+  const page = composer.page;
+  const issuer = input.issuer ?? {
+    name: '関原賢樹　統計システム',
+    address: '',
+    phone: '',
+    registrationNumber: '',
+  };
+  const issuerDisplayName = (issuer.name || '関原賢樹　統計システム').trim();
+  const breakdown = computeTaxBreakdown(input.amount, input.taxRatePercent);
+  const issueDateStr = formatDateYmdJa(input.issueDateIso);
+
+  // Subtitle row
+  drawTextTop(page, `${issuerDisplayName}  ｜  電子領収書`, MARGIN_X, 46, {
+    font: fonts.regular,
+    size: 8.5,
+    color: COLOR_MUTED,
+    chars: fonts.regularChars,
+  });
+  drawLineTop(page, MARGIN_X, 54, A4_WIDTH - MARGIN_X, 54, 0.5, COLOR_HAIRLINE);
+
+  // Title + Right-aligned No./Date + QR Code for Receipt Number
+  const qrSize = 60;
+  const qrX = A4_WIDTH - MARGIN_X - qrSize;
+  const qrTopY = 70;
+  drawVectorQrCodeTop(page, input.receiptNumber, qrX, qrTopY, qrSize, '領収書番号QR', {
+    font: fonts.regular,
+    chars: fonts.regularChars,
+  });
+
+  const titleText = '領　収　書';
+  drawTextTop(page, titleText, MARGIN_X, 98, {
+    font: fonts.regular,
+    size: 22,
+    color: COLOR_BLACK,
+    chars: fonts.regularChars,
+    bold: true,
+  });
+  const titleRight = MARGIN_X + measureTextWidth(titleText, fonts.regular, 22, fonts.regularChars);
+  const metaMaxW = Math.max(120, qrX - 16 - (titleRight + 16));
+
+  const noText = `No. ${input.receiptNumber}`;
+  const dateText = `発行日: ${issueDateStr}`;
+  const noSize = fitFontSizeToWidth(noText, 9.5, metaMaxW, fonts.regular, fonts.regularChars, 7);
+  const dateSize = fitFontSizeToWidth(dateText, 9, metaMaxW, fonts.regular, fonts.regularChars, 7);
+  const noW = measureTextWidth(noText, fonts.regular, noSize, fonts.regularChars);
+  const dateW = measureTextWidth(dateText, fonts.regular, dateSize, fonts.regularChars);
+  drawTextTop(page, noText, qrX - 12 - noW, 84, {
+    font: fonts.regular,
+    size: noSize,
+    color: COLOR_BLACK,
+    chars: fonts.regularChars,
+    bold: true,
+  });
+  drawTextTop(page, dateText, qrX - 12 - dateW, 100, {
+    font: fonts.regular,
+    size: dateSize,
+    color: COLOR_DARK,
+    chars: fonts.regularChars,
+  });
+
+  // Addressee (宛名)
+  const addresseeTopY = 162;
+  const rawAddressee = (input.addressee || '').trim().slice(0, 48);
+  const addresseeText = rawAddressee ? `${rawAddressee}　様` : 'お客様　様';
+  const addrSize = fitFontSizeToWidth(
+    addresseeText,
+    14,
+    CONTENT_W - 24,
+    fonts.regular,
+    fonts.regularChars,
+    10
+  );
+  drawTextTop(page, addresseeText, MARGIN_X, addresseeTopY, {
+    font: fonts.regular,
+    size: addrSize,
+    color: COLOR_BLACK,
+    chars: fonts.regularChars,
+    bold: true,
+  });
+  const addrW = measureTextWidth(addresseeText, fonts.regular, addrSize, fonts.regularChars);
+  const underlineEnd = Math.min(A4_WIDTH - MARGIN_X, Math.max(MARGIN_X + 240, MARGIN_X + addrW + 24));
+  drawLineTop(page, MARGIN_X, addresseeTopY + 8, underlineEnd, addresseeTopY + 8, 1, COLOR_BLACK);
+
+  // Amount Box (純白黒・シンプル)
+  const amtBoxTop = 194;
+  const amtBoxH = 66;
+  drawRectTop(page, MARGIN_X, amtBoxTop, CONTENT_W, amtBoxH, {
+    color: COLOR_TINT,
+    borderColor: COLOR_BLACK,
+    borderWidth: 1.2,
+  });
+  drawTextTop(page, '領収金額（税込）', MARGIN_X + 18, amtBoxTop + 26, {
+    font: fonts.regular,
+    size: 10,
+    color: COLOR_DARK,
+    chars: fonts.regularChars,
+    bold: true,
+  });
+  const formattedAmount = `${formatCurrencySimple(input.amount, input.currency)}-`;
+  const amtSize = fitFontSizeToWidth(
+    formattedAmount,
+    24,
+    CONTENT_W - 160,
+    fonts.regular,
+    fonts.regularChars,
+    14
+  );
+  const amtTextW = measureTextWidth(formattedAmount, fonts.regular, amtSize, fonts.regularChars);
+  drawTextTop(page, formattedAmount, A4_WIDTH - MARGIN_X - 20 - amtTextW, amtBoxTop + 48, {
+    font: fonts.regular,
+    size: amtSize,
+    color: COLOR_BLACK,
+    chars: fonts.regularChars,
+    bold: true,
+  });
+
+  // Tadashigaki (但し書き)
+  let curY = amtBoxTop + amtBoxH + 26;
+  const tadashiLines = wrapTextLines(
+    `但し、${input.itemName || input.surveyTitle || 'オンライン申請・利用料'} として`,
+    CONTENT_W - 8,
+    fonts.regular,
+    10.5,
+    fonts.regularChars
+  ).slice(0, 2);
+  for (const line of tadashiLines) {
+    drawTextTop(page, line, MARGIN_X + 4, curY, {
+      font: fonts.regular,
+      size: 10.5,
+      color: COLOR_BLACK,
+      chars: fonts.regularChars,
+    });
+    curY += 16;
+  }
+  drawTextTop(page, '上記正に領収いたしました。', MARGIN_X + 4, curY + 2, {
+    font: fonts.regular,
+    size: 9.5,
+    color: COLOR_MUTED,
+    chars: fonts.regularChars,
+  });
+  curY += 26;
+
+  // Details table (純白黒罫線)
+  const valColW = CONTENT_W - 148;
+  const details: Array<{ label: string; value: string }> = [
+    {
+      label: '対象フォーム',
+      value:
+        wrapTextLines(
+          input.surveyTitle || 'オンラインフォーム',
+          valColW,
+          fonts.regular,
+          9.5,
+          fonts.regularChars
+        )[0] || '',
+    },
+    {
+      label: '税抜金額',
+      value: formatCurrencySimple(breakdown.netAmount, input.currency),
+    },
+    {
+      label: `消費税等 (${breakdown.rate}%)`,
+      value: formatCurrencySimple(breakdown.taxAmount, input.currency),
+    },
+    {
+      label: '決済方法',
+      value: 'クレジットカード / オンライン決済（Stripe）',
+    },
+    {
+      label: '受付番号',
+      value: input.responseId,
+    },
+    {
+      label: '取引ID',
+      value: input.paymentIntentId || input.receiptNumber,
+    },
+  ];
+
+  const rowH = 25;
+  const tableH = details.length * rowH;
+  drawRectTop(page, MARGIN_X, curY, CONTENT_W, tableH, {
+    color: COLOR_WHITE,
+    borderColor: COLOR_BORDER,
+    borderWidth: 0.7,
+  });
+
+  details.forEach((row, idx) => {
+    const rTop = curY + idx * rowH;
+    const textBase = rTop + 16;
+    drawTextTop(page, row.label, MARGIN_X + 14, textBase, {
+      font: fonts.regular,
+      size: 9,
+      color: COLOR_MUTED,
+      chars: fonts.regularChars,
+      bold: true,
+    });
+    const valSize = fitFontSizeToWidth(
+      row.value,
+      9.5,
+      valColW,
+      fonts.regular,
+      fonts.regularChars,
+      7.2
+    );
+    drawTextTop(page, row.value, MARGIN_X + 135, textBase, {
+      font: fonts.regular,
+      size: valSize,
+      color: COLOR_BLACK,
+      chars: fonts.regularChars,
+    });
+    if (idx < details.length - 1) {
+      drawLineTop(page, MARGIN_X, rTop + rowH, MARGIN_X + CONTENT_W, rTop + rowH, 0.4, COLOR_HAIRLINE);
+    }
+  });
+
+  curY += tableH + 18;
+  drawTextTop(
+    page,
+    '※ 本領収書は電子決済に基づき電子的記録として発行されたものであり、印紙税は課税されません。',
+    MARGIN_X,
+    curY,
+    {
+      font: fonts.regular,
+      size: 8.2,
+      color: COLOR_MUTED,
+      chars: fonts.regularChars,
+    }
+  );
+
+  // Issuer block (bottom-right monochrome box)
+  const issuerBoxW = 264;
+  const issuerBoxX = A4_WIDTH - MARGIN_X - issuerBoxW;
+  const issuerLines: string[] = [issuerDisplayName];
+  if (issuer.address) {
+    issuerLines.push(
+      ...wrapTextLines(issuer.address, issuerBoxW - 28, fonts.regular, 8.8, fonts.regularChars).slice(0, 2)
+    );
+  }
+  if (issuer.phone) issuerLines.push(`TEL: ${issuer.phone}`);
+  if (issuer.registrationNumber) {
+    issuerLines.push(`登録番号: ${issuer.registrationNumber}`);
+  }
+  const issuerBoxH = 32 + issuerLines.length * 15;
+  const issuerTopY = Math.min(A4_HEIGHT - FOOTER_H - 22 - issuerBoxH, curY + 34);
+
+  drawRectTop(page, issuerBoxX, issuerTopY, issuerBoxW, issuerBoxH, {
+    color: COLOR_WHITE,
+    borderColor: COLOR_BORDER,
+    borderWidth: 0.7,
+  });
+  drawTextTop(page, '発行元', issuerBoxX + 14, issuerTopY + 18, {
+    font: fonts.regular,
+    size: 8,
+    color: COLOR_MUTED,
+    chars: fonts.regularChars,
+    bold: true,
+  });
+  let iy = issuerTopY + 35;
+  issuerLines.forEach((line, idx) => {
+    const lineSize =
+      idx === 0
+        ? fitFontSizeToWidth(line, 10.5, issuerBoxW - 28, fonts.regular, fonts.regularChars, 8.5)
+        : 8.8;
+    drawTextTop(page, line, issuerBoxX + 14, iy, {
+      font: fonts.regular,
+      size: lineSize,
+      color: idx === 0 ? COLOR_BLACK : COLOR_DARK,
+      chars: fonts.regularChars,
+      bold: idx === 0,
+    });
+    iy += 15;
+  });
+
+  return composer.finalizeBytes();
+}

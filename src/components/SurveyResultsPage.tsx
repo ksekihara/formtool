@@ -3,13 +3,10 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   BarChart2,
-  CreditCard,
   Download,
-  ExternalLink,
   File as FileIcon,
   FileDown,
   FileSpreadsheet,
-  FileText,
   FolderOpen,
   Image as ImageIcon,
   Loader2,
@@ -766,9 +763,8 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
           <button
             type="button"
             onClick={() => onNavigate(`/s/${survey.publishedSlug || survey.slug}`)}
-            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 text-xs sm:text-sm font-semibold text-slate-800 glass-subcard rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] inline-flex items-center justify-center px-3 sm:px-3.5 text-xs sm:text-sm font-semibold text-slate-800 glass-subcard rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap"
           >
-            <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>フォームを開く</span>
           </button>
           {canEditSurvey && (
@@ -906,23 +902,18 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
 
       {hasPayments && (
         <section className="mt-4 glass-card rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0">
-              <CreditCard className="w-5 h-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-slate-600">Stripe 決済集計</div>
-              <div className="text-base sm:text-lg font-bold text-slate-900 tabular-nums">
-                決済完了 {paymentStats?.paidCount ?? 0} 件
-                {paymentStats &&
-                  Object.entries(paymentStats.totalPaidByCurrency)
-                    .filter(([, amt]) => typeof amt === 'number' && amt > 0)
-                    .map(([cur, amt]) => (
-                      <span key={cur} className="ml-3 text-emerald-700">
-                        {formatCurrencyAmount(amt as number, cur === 'usd' ? 'usd' : 'jpy')}
-                      </span>
-                    ))}
-              </div>
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-slate-600">Stripe 決済集計</div>
+            <div className="text-base sm:text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+              決済完了 {paymentStats?.paidCount ?? 0} 件
+              {paymentStats &&
+                Object.entries(paymentStats.totalPaidByCurrency)
+                  .filter(([, amt]) => typeof amt === 'number' && amt > 0)
+                  .map(([cur, amt]) => (
+                    <span key={cur} className="ml-3 text-emerald-700">
+                      {formatCurrencyAmount(amt as number, cur === 'usd' ? 'usd' : 'jpy')}
+                    </span>
+                  ))}
             </div>
           </div>
           {survey.payment?.enabled && (
@@ -940,19 +931,19 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
         <div className="glass-segmented grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 rounded-xl w-full sm:w-auto">
           {(
             [
-              { key: 'summary', label: '質問別の集計', icon: BarChart2 },
-              { key: 'crosstab', label: 'クロス集計', icon: Table2 },
-              { key: 'responses', label: `回答一覧（${totalResponses}件）`, icon: FileText },
-              { key: 'files', label: `ファイル（${surveyFiles.length}件）`, icon: FolderOpen },
+              { key: 'summary', label: '質問別の集計' },
+              { key: 'crosstab', label: 'クロス集計' },
+              { key: 'responses', label: `回答一覧（${totalResponses}件）` },
+              { key: 'files', label: `ファイル（${surveyFiles.length}件）` },
             ] as const
-          ).map(({ key, label, icon: Icon }) => {
+          ).map(({ key, label }) => {
             const active = tab === key;
             return (
               <button
                 key={key}
                 type="button"
                 onClick={() => setTab(key)}
-                className={`relative min-h-[44px] sm:min-h-[42px] px-3 sm:px-4 inline-flex items-center justify-center sm:justify-start gap-1.5 text-xs sm:text-sm font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                className={`relative min-h-[44px] sm:min-h-[42px] px-3 sm:px-4 inline-flex items-center justify-center text-xs sm:text-sm font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                   active ? 'text-slate-900' : 'text-slate-700 hover:text-slate-900'
                 }`}
               >
@@ -963,7 +954,6 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                     className="absolute inset-0 bg-white rounded-lg shadow-xs"
                   />
                 )}
-                <Icon className="w-4 h-4 relative z-10 shrink-0" aria-hidden="true" />
                 <span className="relative z-10 tabular-nums truncate">{label}</span>
               </button>
             );

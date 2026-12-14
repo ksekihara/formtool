@@ -1712,10 +1712,10 @@ async function dispatchWorkerPaymentReceiptEmail(
 
   try {
     const mappedPay = mapWorkerPaymentRow(paymentRow, issuer);
-    const pdfBytes = generateReceiptPdfBytes({
+    const pdfBytes = await generateReceiptPdfBytes({
       receiptNumber: mappedPay.receiptNumber,
       issueDateIso: mappedPay.paidAt || nowIso,
-      addressee: mappedPay.customerName || recipient || 'お客様',
+      addressee: mappedPay.customerName || 'お客様',
       amount: mappedPay.amount,
       currency: mappedPay.currency,
       taxRatePercent: mappedPay.taxRatePercent,
@@ -1724,6 +1724,7 @@ async function dispatchWorkerPaymentReceiptEmail(
       responseId,
       paymentIntentId: mappedPay.stripePaymentIntentId,
       issuer,
+      publicOrigin,
     });
     const mail = buildPaymentReceiptEmail({
       surveyTitle: survey.title,
@@ -2177,7 +2178,9 @@ export default {
               ),
               publishableKey: stripeEff.publishableKey || null,
               payerRequired:
-                mapped.formMode === 'payment_only' || mapped.payment.sendReceiptEmail !== false,
+                mapped.formMode === 'payment_only' ||
+                mapped.payment.sendReceiptEmail !== false ||
+                mapped.payment.showPayerName !== false,
             };
           }
         }

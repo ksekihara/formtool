@@ -184,6 +184,7 @@ function normalizePaymentForCompare(p?: SurveyPaymentConfig): SurveyPaymentConfi
     taxRatePercent: p?.taxRatePercent === 0 || p?.taxRatePercent === 8 ? p.taxRatePercent : 10,
     issueReceipt: p ? p.issueReceipt !== false : true,
     sendReceiptEmail: p ? p.sendReceiptEmail !== false : true,
+    showPayerName: p ? p.showPayerName !== false : true,
   };
 }
 
@@ -1766,6 +1767,7 @@ export function validateSurveyPayment(raw: unknown): {
     obj.taxRatePercent === 0 || obj.taxRatePercent === 8 ? obj.taxRatePercent : 10;
   const issueReceipt = obj.issueReceipt !== false;
   const sendReceiptEmail = obj.sendReceiptEmail !== false;
+  const showPayerName = obj.showPayerName !== false;
 
   if (enabled) {
     const minAmount = currency === 'jpy' ? 50 : 1;
@@ -1797,6 +1799,7 @@ export function validateSurveyPayment(raw: unknown): {
       taxRatePercent,
       issueReceipt,
       sendReceiptEmail,
+      showPayerName,
     },
   };
 }
@@ -2452,8 +2455,7 @@ export function buildPaymentReceiptEmail(params: {
     if (Number.isNaN(d.getTime())) return raw;
     return d.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', hour12: false });
   })();
-  const addressee =
-    params.payment.customerName?.trim() || params.payment.customerEmail?.trim() || 'お客様';
+  const addressee = params.payment.customerName?.trim() || 'お客様';
   const origin = normalizePublicOrigin(params.publicOrigin);
   const surveyUrl = origin ? `${origin}/s/${params.surveySlug}` : `/s/${params.surveySlug}`;
   const issuerName = params.issuer?.name || params.payment.issuer?.name || '関原賢樹　統計システム';
