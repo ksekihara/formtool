@@ -51,7 +51,7 @@ export function StripeSettingsPanel({
   const [envConfigured, setEnvConfigured] = useState(false);
 
   const [issuer, setIssuer] = useState<ReceiptIssuerInfo>({
-    name: '関原賢樹　統計システム',
+    name: '関原賢樹　集計システム',
     address: '',
     phone: '',
     registrationNumber: '',
@@ -87,7 +87,7 @@ export function StripeSettingsPanel({
         setWebhookSecretUnreadable(Boolean(s.webhookSecretUnreadable));
         setEnvConfigured(Boolean(s.envConfigured));
         setIssuer({
-          name: s.issuer?.name || '関原賢樹　統計システム',
+          name: s.issuer?.name || '関原賢樹　集計システム',
           address: s.issuer?.address || '',
           phone: s.issuer?.phone || '',
           registrationNumber: s.issuer?.registrationNumber || '',
@@ -117,7 +117,7 @@ export function StripeSettingsPanel({
     webhookSecret: webhookSecret.trim() || undefined,
     clearWebhookSecret,
     issuer: {
-      name: issuer.name.trim() || '関原賢樹　統計システム',
+      name: issuer.name.trim() || '関原賢樹　集計システム',
       address: issuer.address.trim(),
       phone: issuer.phone?.trim() || '',
       registrationNumber: issuer.registrationNumber?.trim().toUpperCase() || '',
@@ -395,7 +395,7 @@ export function StripeSettingsPanel({
                         type="text"
                         value={issuer.name}
                         onChange={(e) => setIssuer((p) => ({ ...p, name: e.target.value }))}
-                        placeholder="例: 関原賢樹　統計システム"
+                        placeholder="例: 関原賢樹　集計システム"
                         className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500"
                       />
                     </div>

@@ -63,7 +63,7 @@ type RouteMatch =
   | { view: 'admin_results'; id: string };
 
 const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
-const SYSTEM_TITLE = '関原賢樹　統計システム';
+const SYSTEM_TITLE = '関原賢樹　集計システム';
 
 function matchRoute(locationPath: string): RouteMatch {
   const [rawPath, rawQuery = ''] = locationPath.split('?');
@@ -360,7 +360,7 @@ export default function App() {
             <div className="h-1 bg-gradient-to-r from-[#005aa0] to-[#00a0e9]" aria-hidden="true" />
             <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
               <span className="min-w-0 flex-1 text-base sm:text-lg font-bold tracking-tight text-[#005aa0] whitespace-nowrap truncate">
-                関原賢樹　集計システム
+                {SYSTEM_TITLE}
               </span>
             </div>
           </header>

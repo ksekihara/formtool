@@ -139,7 +139,7 @@ export async function generateAnalyticsSummaryPdfBytes(
     ? wrapTextLines(survey.description, textMaxW, fonts.regular, 9, fonts.regularChars).slice(0, 2)
     : [];
 
-  drawTextTop(composer.page, '関原賢樹　統計システム  ｜  集計結果レポート', MARGIN_X, 46, {
+  drawTextTop(composer.page, '関原賢樹　集計システム  ｜  集計結果レポート', MARGIN_X, 46, {
     font: fonts.regular,
     size: 8.5,
     color: COLOR_MUTED,
@@ -584,7 +584,7 @@ export async function generateResponseCopyPdfBytes(
     fonts.regularChars
   );
 
-  drawTextTop(composer.page, 'ご回答内容の控え  ｜  関原賢樹　統計システム', MARGIN_X, 46, {
+  drawTextTop(composer.page, 'ご回答内容の控え  ｜  関原賢樹　集計システム', MARGIN_X, 46, {
     font: fonts.regular,
     size: 8.5,
     color: COLOR_MUTED,
@@ -831,7 +831,7 @@ export async function generateResponseCopyPdfBytes(
           ? boxW - sealReserve - 24
           : boxW - 28;
       const issuerNameLines = wrapTextLines(
-        (issuer.name || '関原賢樹　統計システム').trim(),
+        (issuer.name || '関原賢樹　集計システム').trim(),
         textMax,
         fonts.regular,
         9.2,

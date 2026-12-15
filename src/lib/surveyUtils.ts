@@ -2488,7 +2488,7 @@ function renderHtmlEmailShell(options: {
           </tr>
           <tr>
             <td style="padding:16px 24px;background-color:#f8fafc;border-top:1px solid #e2e8f0;text-align:center;font-size:12px;color:#64748b;">
-              <div style="font-weight:700;color:#334155;margin-bottom:2px;">関原賢樹　統計システム</div>
+              <div style="font-weight:700;color:#334155;margin-bottom:2px;">関原賢樹　集計システム</div>
               <div>©Kenki Sekihara All Rights Reserved</div>
             </td>
           </tr>
@@ -2622,7 +2622,7 @@ export function buildPlainTextNotificationEmail(
   }
 
   lines.push('----------------------------------------');
-  lines.push('関原賢樹　統計システム');
+  lines.push('関原賢樹　集計システム');
 
   const html = renderHtmlEmailShell({
     badge: '回答受信通知',
@@ -2726,7 +2726,7 @@ export function buildRespondentCopyEmail(
   }
 
   lines.push('----------------------------------------');
-  lines.push('関原賢樹　統計システム');
+  lines.push('関原賢樹　集計システム');
 
   const html = renderHtmlEmailShell({
     badge: 'ご回答内容の控え',
@@ -2793,7 +2793,7 @@ export function buildShareNotificationEmail(params: {
     '管理画面へログインのうえ、上記URLまたはアンケート管理一覧からアクセスできます。',
     '',
     '----------------------------------------',
-    '関原賢樹　統計システム',
+    '関原賢樹　集計システム',
   ];
 
   const permListHtml = permDetails
@@ -2841,9 +2841,9 @@ export function buildSmtpTestEmail(params: {
   text: string;
   html: string;
 } {
-  const subject = '【テスト送信】関原賢樹　統計システム SMTP連携確認';
+  const subject = '【テスト送信】関原賢樹　集計システム SMTP連携確認';
   const text = [
-    'このメールは「関原賢樹　統計システム」のSMTP設定テスト送信です。',
+    'このメールは「関原賢樹　集計システム」のSMTP設定テスト送信です。',
     '',
     `送信日時: ${params.sentAtJa}`,
     `SMTPホスト: ${params.host}:${params.port}`,
@@ -2855,7 +2855,7 @@ export function buildSmtpTestEmail(params: {
   const html = renderHtmlEmailShell({
     badge: 'SMTP連携テスト',
     heading: 'メール送信設定の確認が完了しました',
-    leadHtml: 'このメールは「関原賢樹　統計システム」のSMTP設定テスト送信です。メール配信は正常に動作しています。',
+    leadHtml: 'このメールは「関原賢樹　集計システム」のSMTP設定テスト送信です。メール配信は正常に動作しています。',
     metaRows: [
       { label: '送信日時', value: params.sentAtJa },
       { label: 'SMTPホスト', value: `${params.host}:${params.port}`, mono: true },
@@ -2898,7 +2898,7 @@ export function buildPaymentReceiptEmail(params: {
   const addressee = params.payment.customerName?.trim() || 'お客様';
   const origin = normalizePublicOrigin(params.publicOrigin);
   const surveyUrl = origin ? `${origin}/s/${params.surveySlug}` : `/s/${params.surveySlug}`;
-  const issuerName = params.issuer?.name || params.payment.issuer?.name || '関原賢樹　統計システム';
+  const issuerName = params.issuer?.name || params.payment.issuer?.name || '関原賢樹　集計システム';
 
   const textLines = [
     `${addressee} 様`,
@@ -2934,7 +2934,7 @@ export function buildPaymentReceiptEmail(params: {
     `;
   }
 
-  textLines.push('', '----------------------------------------', '関原賢樹　統計システム');
+  textLines.push('', '----------------------------------------', '関原賢樹　集計システム');
 
   const html = renderHtmlEmailShell({
     badge: '電子領収書送付',

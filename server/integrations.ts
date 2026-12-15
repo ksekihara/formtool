@@ -72,7 +72,7 @@ const DEFAULT_CLOUDFLARE_CONFIG: StoredCloudflareConfig = {
 };
 
 const DEFAULT_ISSUER: ReceiptIssuerInfo = {
-  name: '関原賢樹　統計システム',
+  name: '関原賢樹　集計システム',
   address: '',
   phone: '',
   registrationNumber: '',

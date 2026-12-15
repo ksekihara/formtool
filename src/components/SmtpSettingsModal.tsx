@@ -47,7 +47,7 @@ export function SmtpSettingsPanel({
   } | null>(null);
   const [clearPassword, setClearPassword] = useState(false);
   const [fromEmail, setFromEmail] = useState('');
-  const [fromName, setFromName] = useState('関原賢樹　統計システム');
+  const [fromName, setFromName] = useState('関原賢樹　集計システム');
   const [recipientsText, setRecipientsText] = useState('');
   const [emailFormat, setEmailFormat] = useState<EmailFormat>('html');
   const [testRecipient, setTestRecipient] = useState('');
@@ -79,7 +79,7 @@ export function SmtpSettingsPanel({
         setPasswordUnreadable(Boolean(s.passwordUnreadable));
         setLastDeliveryError(s.lastDeliveryError ?? null);
         setFromEmail(s.fromEmail);
-        setFromName(s.fromName || '関原賢樹　統計システム');
+        setFromName(s.fromName || '関原賢樹　集計システム');
         setRecipientsText(s.defaultRecipients.join(', '));
         setEmailFormat(s.emailFormat === 'plain' ? 'plain' : 'html');
         setTestRecipient((prev) => prev || s.defaultRecipients[0] || s.fromEmail || '');
@@ -107,7 +107,7 @@ export function SmtpSettingsPanel({
     password: password || undefined,
     clearPassword,
     fromEmail: fromEmail.trim(),
-    fromName: fromName.trim() || '関原賢樹　統計システム',
+    fromName: fromName.trim() || '関原賢樹　集計システム',
     defaultRecipients: recipientsText
       .split(/[,;\n\r\s]+/)
       .map((item) => item.trim())
@@ -414,7 +414,7 @@ export function SmtpSettingsPanel({
                       type="text"
                       value={fromName}
                       onChange={(e) => setFromName(e.target.value)}
-                      placeholder="関原賢樹　統計システム"
+                      placeholder="関原賢樹　集計システム"
                       className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500"
                     />
                   </div>

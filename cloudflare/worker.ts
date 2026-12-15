@@ -597,7 +597,7 @@ const DEFAULT_SMTP_CONFIG: StoredSmtpConfig = {
   username: '',
   passwordEnc: null,
   fromEmail: '',
-  fromName: '関原賢樹　統計システム',
+  fromName: '関原賢樹　集計システム',
   defaultRecipients: [],
   emailFormat: 'html',
   updatedAt: null,
@@ -743,7 +743,7 @@ async function loadD1SmtpConfig(db: D1Database): Promise<StoredSmtpConfig> {
       username: typeof parsed.username === 'string' ? parsed.username : '',
       passwordEnc: typeof parsed.passwordEnc === 'string' ? parsed.passwordEnc : null,
       fromEmail: typeof parsed.fromEmail === 'string' ? parsed.fromEmail : '',
-      fromName: typeof parsed.fromName === 'string' && parsed.fromName ? parsed.fromName : '関原賢樹　統計システム',
+      fromName: typeof parsed.fromName === 'string' && parsed.fromName ? parsed.fromName : '関原賢樹　集計システム',
       defaultRecipients: Array.isArray(parsed.defaultRecipients)
         ? parsed.defaultRecipients.filter((e): e is string => typeof e === 'string')
         : [],
@@ -806,7 +806,7 @@ async function validateD1SmtpPayload(
   const fromName =
     typeof rawBody.fromName === 'string' && sanitizeHeaderLine(rawBody.fromName)
       ? sanitizeHeaderLine(rawBody.fromName).slice(0, 120)
-      : '関原賢樹　統計システム';
+      : '関原賢樹　集計システム';
 
   const recParsed = parseRecipientEmailList(rawBody.defaultRecipients);
   if (recParsed.invalid.length > 0) {
@@ -1107,7 +1107,7 @@ const DEFAULT_WORKER_CF_CONFIG: WorkerStoredCloudflareConfig = {
 };
 
 const DEFAULT_WORKER_ISSUER: ReceiptIssuerInfo = {
-  name: '関原賢樹　統計システム',
+  name: '関原賢樹　集計システム',
   address: '',
   phone: '',
   registrationNumber: '',
@@ -3158,9 +3158,9 @@ export default {
               check.config,
               dec.value,
               [testRecipient],
-              '【テスト送信】関原賢樹　統計システム SMTP連携確認',
+              '【テスト送信】関原賢樹　集計システム SMTP連携確認',
               [
-                'このメールは「関原賢樹　統計システム」のSMTP設定テスト送信です。',
+                'このメールは「関原賢樹　集計システム」のSMTP設定テスト送信です。',
                 '',
                 `送信日時: ${nowJa}`,
                 `SMTPホスト: ${check.config.host}:${check.config.port}`,

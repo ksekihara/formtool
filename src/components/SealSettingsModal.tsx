@@ -160,7 +160,7 @@ export function SealSettingsPanel({
 
   const [sealPosition, setSealPosition] = useState<SealPosition>('bottom-right');
   const [issuer, setIssuer] = useState<ReceiptIssuerInfo>({
-    name: '関原賢樹　統計システム',
+    name: '関原賢樹　集計システム',
     address: '',
     phone: '',
     registrationNumber: '',
@@ -191,7 +191,7 @@ export function SealSettingsPanel({
         setSignatureImageDataUrl(s.signatureImageDataUrl ?? null);
         setSealPosition(s.sealPosition === 'top-right' ? 'top-right' : 'bottom-right');
         setIssuer({
-          name: s.issuer?.name || '関原賢樹　統計システム',
+          name: s.issuer?.name || '関原賢樹　集計システム',
           address: s.issuer?.address || '',
           phone: s.issuer?.phone || '',
           registrationNumber: s.issuer?.registrationNumber || '',
@@ -351,7 +351,7 @@ export function SealSettingsPanel({
             : {}),
         sealPosition,
         issuer: {
-          name: issuer.name.trim() || '関原賢樹　統計システム',
+          name: issuer.name.trim() || '関原賢樹　集計システム',
           address: issuer.address.trim(),
           phone: issuer.phone?.trim() || '',
           registrationNumber: issuer.registrationNumber?.trim().toUpperCase() || '',
@@ -408,7 +408,7 @@ export function SealSettingsPanel({
                   type="text"
                   value={issuer.name}
                   onChange={(e) => setIssuer((p) => ({ ...p, name: e.target.value }))}
-                  placeholder="例: 関原賢樹　統計システム"
+                  placeholder="例: 関原賢樹　集計システム"
                   className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500"
                 />
               </div>
@@ -672,7 +672,7 @@ export function SealSettingsPanel({
             <h3 className="text-sm font-bold text-black">書類押印イメージ（プレビュー）</h3>
             <div className="bg-white border border-slate-300 rounded-md p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="min-w-0 space-y-1 text-xs text-black">
-                <div className="font-bold text-sm">{issuer.name || '関原賢樹　統計システム'}</div>
+                <div className="font-bold text-sm">{issuer.name || '関原賢樹　集計システム'}</div>
                 {issuer.address && <div>{issuer.address}</div>}
                 {issuer.phone && <div className="font-notosans">TEL: {issuer.phone}</div>}
                 {issuer.registrationNumber && (

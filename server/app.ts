@@ -164,7 +164,7 @@ const DEFAULT_SMTP_CONFIG: StoredSmtpConfig = {
   username: '',
   passwordEnc: null,
   fromEmail: '',
-  fromName: '関原賢樹　統計システム',
+  fromName: '関原賢樹　集計システム',
   defaultRecipients: [],
   emailFormat: 'html',
   updatedAt: null,
@@ -620,7 +620,7 @@ async function loadStoredSmtpConfig(db: DbAdapter): Promise<StoredSmtpConfig> {
       fromName:
         typeof parsed.fromName === 'string' && parsed.fromName
           ? parsed.fromName
-          : '関原賢樹　統計システム',
+          : '関原賢樹　集計システム',
       defaultRecipients: Array.isArray(parsed.defaultRecipients)
         ? parsed.defaultRecipients.filter((e): e is string => typeof e === 'string')
         : [],
@@ -688,7 +688,7 @@ function validateSmtpPayload(
   const fromName =
     typeof rawBody.fromName === 'string' && sanitizeHeaderLine(rawBody.fromName)
       ? sanitizeHeaderLine(rawBody.fromName).slice(0, 120)
-      : '関原賢樹　統計システム';
+      : '関原賢樹　集計システム';
 
   const recParsed = parseRecipientEmailList(rawBody.defaultRecipients);
   if (recParsed.invalid.length > 0) {

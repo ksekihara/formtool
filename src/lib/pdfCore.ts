@@ -489,12 +489,12 @@ export async function buildReceiptPdfBytes(
   );
   const page = composer.page;
   const issuer = input.issuer ?? {
-    name: '関原賢樹　統計システム',
+    name: '関原賢樹　集計システム',
     address: '',
     phone: '',
     registrationNumber: '',
   };
-  const issuerDisplayName = (issuer.name || '関原賢樹　統計システム').trim();
+  const issuerDisplayName = (issuer.name || '関原賢樹　集計システム').trim();
   const breakdown = computeTaxBreakdown(input.amount, input.taxRatePercent);
   const issueDateStr = formatDateYmdJa(input.issueDateIso);
 

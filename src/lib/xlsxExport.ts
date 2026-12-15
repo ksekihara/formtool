@@ -92,7 +92,7 @@ export function buildSurveyXlsx(survey: Survey, responses: SurveyResponseRecord[
 
   // Sheet 1: 集計サマリー
   const summaryRows: CellValue[][] = [
-    ['関原賢樹　統計システム — 集計レポート'],
+    ['関原賢樹　集計システム — 集計レポート'],
     ['タイトル', survey.title],
     ['パーマリンク', `/s/${survey.slug}`],
     ['総回答数', responses.length],
