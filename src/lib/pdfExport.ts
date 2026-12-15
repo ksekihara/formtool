@@ -714,8 +714,9 @@ export async function generateResponseCopyPdfBytes(
       fonts.regularChars
     );
     const aLines = wrapTextLines(answerText, CONTENT_W - 16, fonts.regular, 9.5, fonts.regularChars);
-    const sigBoxH = sigImg ? 76 : 0;
-    const blockH = 18 + qLines.length * 14 + aLines.length * 14 + sigBoxH + 12;
+    const sigAreaW = Math.min(CONTENT_W - 24, 340);
+    const sigBlockH = sigImg ? 124 : 0;
+    const blockH = 18 + qLines.length * 14 + aLines.length * 14 + sigBlockH + 12;
 
     composer.ensureSpace(Math.min(blockH, 360));
     const p = composer.page;
@@ -753,29 +754,38 @@ export async function generateResponseCopyPdfBytes(
     }
 
     if (sigImg) {
-      const boxW = 210;
-      const boxImgH = 68;
-      if (cy + boxImgH + 10 > MAX_TOP_Y) {
+      const maxImgW = sigAreaW - 12;
+      const maxImgH = 100;
+      if (cy + sigBlockH > MAX_TOP_Y) {
         composer.addPage();
         cy = composer.cursorY + 6;
       }
       const curPage = composer.page;
-      drawRectTop(curPage, MARGIN_X + 10, cy + 2, boxW, boxImgH, {
-        color: COLOR_WHITE,
-        borderColor: COLOR_BORDER,
-        borderWidth: 0.6,
-      });
-      const ratio = Math.min((boxW - 12) / sigImg.width, (boxImgH - 12) / sigImg.height);
+      const ratio = Math.min(maxImgW / sigImg.width, maxImgH / sigImg.height);
       const drawW = sigImg.width * ratio;
       const drawH = sigImg.height * ratio;
-      const imgTopY = cy + 2 + (boxImgH - drawH) / 2;
+      const lineX1 = MARGIN_X + 14;
+      const lineX2 = lineX1 + sigAreaW;
+      const baseLineTopY = cy + maxImgH + 4;
+
+      drawLineTop(curPage, lineX1, baseLineTopY, lineX2, baseLineTopY, 0.7, COLOR_BORDER);
+
+      const imgTopY = baseLineTopY - drawH - 3;
       curPage.drawImage(sigImg, {
-        x: MARGIN_X + 10 + (boxW - drawW) / 2,
-        y: 841.89 - imgTopY - drawH,
+        x: lineX1 + (sigAreaW - drawW) / 2,
+        y: A4_HEIGHT - imgTopY - drawH,
         width: drawW,
         height: drawH,
+        opacity: 0.96,
       });
-      cy += boxImgH + 6;
+
+      drawTextTop(curPage, 'ご署名', lineX1 + 2, baseLineTopY + 11, {
+        font: fonts.regular,
+        size: 7.2,
+        color: COLOR_MUTED,
+        chars: fonts.regularChars,
+      });
+      cy += sigBlockH;
     }
 
     composer.cursorY = cy + 10;
@@ -788,8 +798,17 @@ export async function generateResponseCopyPdfBytes(
     ]);
     if (sealImg || sigImg || issuer.name) {
       const hasStamp = Boolean(sealImg || sigImg);
-      const boxW = sealImg && sigImg ? 305 : hasStamp ? 250 : 210;
-      const boxH = hasStamp ? 74 : 52;
+      const sigZoneW = sigImg ? 162 : 0;
+      const sealReserve = sealImg ? 70 : 14;
+      const boxW =
+        sealImg && sigImg
+          ? Math.min(CONTENT_W, 440)
+          : sigImg
+            ? 372
+            : sealImg
+              ? 276
+              : 220;
+      const boxH = sigImg ? 108 : hasStamp ? 84 : 54;
       composer.ensureSpace(boxH + 14);
       const boxX = A4_WIDTH - MARGIN_X - boxW;
       const boxTopY = Math.min(A4_HEIGHT - FOOTER_H - 18 - boxH, composer.cursorY + 6);
@@ -799,41 +818,44 @@ export async function generateResponseCopyPdfBytes(
         borderColor: COLOR_BORDER,
         borderWidth: 0.7,
       });
-      drawTextTop(curPage, '発行・受付印', boxX + 12, boxTopY + 16, {
+      drawTextTop(curPage, '発行・受付印', boxX + 14, boxTopY + 18, {
         font: fonts.regular,
         size: 7.8,
         color: COLOR_MUTED,
         chars: fonts.regularChars,
         bold: true,
       });
-      const textMax =
-        sealImg && sigImg ? boxW - 128 : hasStamp ? boxW - 74 : boxW - 24;
+      const textMax = sigImg
+        ? Math.max(116, boxW - sigZoneW - sealReserve - 20)
+        : sealImg
+          ? boxW - sealReserve - 24
+          : boxW - 28;
       const issuerNameLines = wrapTextLines(
         (issuer.name || '関原賢樹　統計システム').trim(),
         textMax,
         fonts.regular,
-        9,
+        9.2,
         fonts.regularChars
-      ).slice(0, 2);
+      ).slice(0, 3);
       issuerNameLines.forEach((line, i) => {
-        drawTextTop(curPage, line, boxX + 12, boxTopY + 32 + i * 13, {
+        drawTextTop(curPage, line, boxX + 14, boxTopY + 35 + i * 14, {
           font: fonts.regular,
-          size: 9,
+          size: 9.2,
           color: COLOR_BLACK,
           chars: fonts.regularChars,
           bold: i === 0,
         });
       });
       if (sealImg) {
-        const maxSealDim = 48;
+        const maxSealDim = 54;
         const ratio = Math.min(maxSealDim / sealImg.width, maxSealDim / sealImg.height);
         const drawW = sealImg.width * ratio;
         const drawH = sealImg.height * ratio;
-        const sealX = boxX + boxW - drawW - 12;
+        const sealX = boxX + boxW - drawW - 14;
         const sealTopY =
           issuer.sealPosition === 'top-right'
-            ? boxTopY + 10
-            : boxTopY + Math.max(10, (boxH - drawH) / 2);
+            ? boxTopY + 12
+            : boxTopY + Math.max(12, (boxH - drawH) / 2);
         curPage.drawImage(sealImg, {
           x: sealX,
           y: A4_HEIGHT - sealTopY - drawH,
@@ -843,20 +865,33 @@ export async function generateResponseCopyPdfBytes(
         });
       }
       if (sigImg) {
-        const maxSigW = 62;
-        const maxSigH = 34;
+        const zoneRight = boxX + boxW - sealReserve;
+        const zoneLeft = zoneRight - sigZoneW;
+        const sigLineTopY = boxTopY + boxH - 20;
+        drawLineTop(curPage, zoneLeft + 4, sigLineTopY, zoneRight - 4, sigLineTopY, 0.6, COLOR_BORDER);
+
+        const sigCaption = '署名';
+        const capW = measureTextWidth(sigCaption, fonts.regular, 6.8, fonts.regularChars);
+        drawTextTop(curPage, sigCaption, zoneLeft + (sigZoneW - capW) / 2, sigLineTopY + 11, {
+          font: fonts.regular,
+          size: 6.8,
+          color: COLOR_MUTED,
+          chars: fonts.regularChars,
+        });
+
+        const maxSigW = 152;
+        const maxSigH = Math.max(54, boxH - 34);
         const ratio = Math.min(maxSigW / sigImg.width, maxSigH / sigImg.height);
         const drawW = sigImg.width * ratio;
         const drawH = sigImg.height * ratio;
-        const rightReserve = sealImg ? 64 : 12;
-        const sigX = boxX + boxW - rightReserve - drawW;
-        const sigTopY = boxTopY + Math.max(12, (boxH - drawH) / 2);
+        const sigX = zoneLeft + (sigZoneW - drawW) / 2;
+        const sigTopY = Math.max(boxTopY + 10, sigLineTopY - drawH - 3);
         curPage.drawImage(sigImg, {
           x: sigX,
           y: A4_HEIGHT - sigTopY - drawH,
           width: drawW,
           height: drawH,
-          opacity: 0.92,
+          opacity: 0.94,
         });
       }
       composer.cursorY = boxTopY + boxH + 10;

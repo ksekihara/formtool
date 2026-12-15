@@ -719,10 +719,22 @@ export async function buildReceiptPdfBytes(
     embedSealImageInPdf(doc, issuer.signatureImageDataUrl),
   ]);
   const hasStampVisual = Boolean(sealImg || sigImg);
-  const issuerBoxW = sealImg && sigImg ? 330 : hasStampVisual ? 286 : 264;
+  const sigZoneW = sigImg ? 166 : 0;
+  const sealReserve = sealImg ? 74 : 14;
+  const issuerBoxW =
+    sealImg && sigImg
+      ? Math.min(CONTENT_W, 446)
+      : sigImg
+        ? 382
+        : sealImg
+          ? 294
+          : 264;
   const issuerBoxX = A4_WIDTH - MARGIN_X - issuerBoxW;
-  const textWrapMaxW =
-    sealImg && sigImg ? issuerBoxW - 126 : hasStampVisual ? issuerBoxW - 78 : issuerBoxW - 28;
+  const textWrapMaxW = sigImg
+    ? Math.max(120, issuerBoxW - sigZoneW - sealReserve - 20)
+    : sealImg
+      ? issuerBoxW - sealReserve - 24
+      : issuerBoxW - 28;
   const issuerLines: string[] = [issuerDisplayName];
   if (issuer.address) {
     issuerLines.push(
@@ -733,8 +745,8 @@ export async function buildReceiptPdfBytes(
   if (issuer.registrationNumber) {
     issuerLines.push(`登録番号: ${issuer.registrationNumber}`);
   }
-  const issuerBoxH = Math.max(hasStampVisual ? 78 : 0, 32 + issuerLines.length * 15);
-  const issuerTopY = Math.min(A4_HEIGHT - FOOTER_H - 22 - issuerBoxH, curY + 34);
+  const issuerBoxH = Math.max(sigImg ? 110 : hasStampVisual ? 86 : 0, 34 + issuerLines.length * 15);
+  const issuerTopY = Math.min(A4_HEIGHT - FOOTER_H - 20 - issuerBoxH, curY + 30);
 
   drawRectTop(page, issuerBoxX, issuerTopY, issuerBoxW, issuerBoxH, {
     color: COLOR_WHITE,
@@ -765,15 +777,15 @@ export async function buildReceiptPdfBytes(
   });
 
   if (sealImg) {
-    const maxSealDim = 50;
+    const maxSealDim = 56;
     const ratio = Math.min(maxSealDim / sealImg.width, maxSealDim / sealImg.height);
     const drawW = sealImg.width * ratio;
     const drawH = sealImg.height * ratio;
-    const sealX = issuerBoxX + issuerBoxW - drawW - 12;
+    const sealX = issuerBoxX + issuerBoxW - drawW - 14;
     const sealTopY =
       issuer.sealPosition === 'top-right'
-        ? issuerTopY + 10
-        : issuerTopY + Math.max(10, (issuerBoxH - drawH) / 2);
+        ? issuerTopY + 12
+        : issuerTopY + Math.max(12, (issuerBoxH - drawH) / 2);
     page.drawImage(sealImg, {
       x: sealX,
       y: A4_HEIGHT - sealTopY - drawH,
@@ -784,20 +796,33 @@ export async function buildReceiptPdfBytes(
   }
 
   if (sigImg) {
-    const maxSigW = 68;
-    const maxSigH = 34;
+    const zoneRight = issuerBoxX + issuerBoxW - sealReserve;
+    const zoneLeft = zoneRight - sigZoneW;
+    const sigLineTopY = issuerTopY + issuerBoxH - 21;
+    drawLineTop(page, zoneLeft + 4, sigLineTopY, zoneRight - 4, sigLineTopY, 0.6, COLOR_BORDER);
+
+    const sigCaption = '署名';
+    const capW = measureTextWidth(sigCaption, fonts.regular, 6.8, fonts.regularChars);
+    drawTextTop(page, sigCaption, zoneLeft + (sigZoneW - capW) / 2, sigLineTopY + 11, {
+      font: fonts.regular,
+      size: 6.8,
+      color: COLOR_MUTED,
+      chars: fonts.regularChars,
+    });
+
+    const maxSigW = 156;
+    const maxSigH = Math.max(54, issuerBoxH - 36);
     const ratio = Math.min(maxSigW / sigImg.width, maxSigH / sigImg.height);
     const drawW = sigImg.width * ratio;
     const drawH = sigImg.height * ratio;
-    const rightReserve = sealImg ? 64 : 12;
-    const sigX = issuerBoxX + issuerBoxW - rightReserve - drawW;
-    const sigTopY = issuerTopY + Math.max(12, (issuerBoxH - drawH) / 2);
+    const sigX = zoneLeft + (sigZoneW - drawW) / 2;
+    const sigTopY = Math.max(issuerTopY + 10, sigLineTopY - drawH - 3);
     page.drawImage(sigImg, {
       x: sigX,
       y: A4_HEIGHT - sigTopY - drawH,
       width: drawW,
       height: drawH,
-      opacity: 0.92,
+      opacity: 0.94,
     });
   }
 
@@ -846,19 +871,24 @@ export async function stampContractPdfBytes(
           const p = pages[pageIdx];
           if (!p) continue;
           const { width, height } = p.getSize();
-          const margin = 24;
+          const margin = 28;
+          const minLeftX = pageIdx === 0 && position !== 'first-page-top-right' ? margin + qrDim + 12 : margin;
           let sealLeftX = width - margin;
+          let sealBottomY = position === 'first-page-top-right' ? Math.max(margin, height - margin - 72) : margin;
+          let sealH = 0;
 
           if (sealImg) {
-            const maxSealDim = Math.min(62, Math.max(38, width * 0.1));
+            const maxSealDim = Math.min(68, Math.max(44, width * 0.115));
             const ratio = Math.min(maxSealDim / sealImg.width, maxSealDim / sealImg.height);
             const drawW = sealImg.width * ratio;
             const drawH = sealImg.height * ratio;
-            const x = Math.max(margin, width - drawW - margin);
+            sealH = drawH;
+            const x = Math.max(minLeftX, width - drawW - margin);
             const y =
               position === 'first-page-top-right'
                 ? Math.max(margin, height - drawH - margin)
                 : margin;
+            sealBottomY = y;
             p.drawImage(sealImg, {
               x,
               y,
@@ -866,26 +896,40 @@ export async function stampContractPdfBytes(
               height: drawH,
               opacity: 0.9,
             });
-            sealLeftX = x - 10;
+            sealLeftX = x - 14;
           }
 
           if (sigImg) {
-            const maxSigW = Math.min(110, Math.max(68, width * 0.17));
-            const maxSigH = Math.min(44, Math.max(28, height * 0.06));
+            const maxSigW = Math.min(220, Math.max(130, width * 0.3));
+            const maxSigH = Math.min(78, Math.max(48, height * 0.095));
             const ratio = Math.min(maxSigW / sigImg.width, maxSigH / sigImg.height);
             const drawW = sigImg.width * ratio;
             const drawH = sigImg.height * ratio;
-            const x = Math.max(margin, sealLeftX - drawW);
-            const y =
+            const lineW = Math.min(Math.max(drawW + 24, 150), Math.max(110, sealLeftX - minLeftX));
+            const lineX2 = sealLeftX;
+            const lineX1 = Math.max(minLeftX, lineX2 - lineW);
+            const baseLineY =
               position === 'first-page-top-right'
-                ? Math.max(margin, height - drawH - margin - 4)
+                ? Math.max(margin, Math.min(sealBottomY, height - drawH - margin - 6))
                 : margin + 4;
+
+            p.drawLine({
+              start: { x: lineX1, y: baseLineY },
+              end: { x: lineX2, y: baseLineY },
+              thickness: 0.65,
+              color: COLOR_BORDER,
+            });
+
+            const sigX = lineX1 + Math.max(0, (lineX2 - lineX1 - drawW) / 2);
+            const sigY = sealImg && sealH > drawH
+              ? baseLineY + 3
+              : baseLineY + 3;
             p.drawImage(sigImg, {
-              x,
-              y,
+              x: sigX,
+              y: sigY,
               width: drawW,
               height: drawH,
-              opacity: 0.92,
+              opacity: 0.94,
             });
           }
         }

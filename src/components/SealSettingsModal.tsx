@@ -31,11 +31,58 @@ export interface SealSettingsPanelProps {
   onStatusUpdated?: (summary?: DocumentSealSettingsView) => void;
 }
 
+function cropCanvasToInkBounds(
+  canvas: HTMLCanvasElement,
+  padX: number,
+  padY: number,
+  maxOutW: number,
+  maxOutH: number
+): string | null {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const { width, height } = canvas;
+  const imgData = ctx.getImageData(0, 0, width, height);
+  const data = imgData.data;
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const alpha = data[(y * width + x) * 4 + 3];
+      if (alpha > 10) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (maxX < minX || maxY < minY) return null;
+
+  const sx = Math.max(0, minX - padX);
+  const sy = Math.max(0, minY - padY);
+  const sw = Math.min(width - sx, maxX - minX + 1 + padX * 2);
+  const sh = Math.min(height - sy, maxY - minY + 1 + padY * 2);
+
+  const outCanvas = document.createElement('canvas');
+  const scale = Math.min(maxOutW / Math.max(1, sw), maxOutH / Math.max(1, sh), 1);
+  outCanvas.width = Math.max(1, Math.round(sw * scale));
+  outCanvas.height = Math.max(1, Math.round(sh * scale));
+  const outCtx = outCanvas.getContext('2d');
+  if (!outCtx) return null;
+  outCtx.drawImage(canvas, sx, sy, sw, sh, 0, 0, outCanvas.width, outCanvas.height);
+  return outCanvas.toDataURL('image/png');
+}
+
 function renderImageFileToPngDataUrl(
   file: File,
   maxWidth: number,
   maxHeight: number,
-  removeWhiteBackground: boolean
+  removeWhiteBackground: boolean,
+  autoTrimBounds = false
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -77,7 +124,9 @@ function renderImageFileToPngDataUrl(
           ctx.putImageData(imgData, 0, 0);
         }
 
-        const out = canvas.toDataURL('image/png');
+        const out = autoTrimBounds
+          ? cropCanvasToInkBounds(canvas, 14, 10, maxWidth, maxHeight) || canvas.toDataURL('image/png')
+          : canvas.toDataURL('image/png');
         resolve(out);
       };
       img.src = String(reader.result || '');
@@ -87,44 +136,7 @@ function renderImageFileToPngDataUrl(
 }
 
 function cropAndExportSignatureCanvas(canvas: HTMLCanvasElement): string | null {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  const { width, height } = canvas;
-  const imgData = ctx.getImageData(0, 0, width, height);
-  const data = imgData.data;
-  let minX = width;
-  let minY = height;
-  let maxX = -1;
-  let maxY = -1;
-
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const alpha = data[(y * width + x) * 4 + 3];
-      if (alpha > 12) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
-  }
-
-  if (maxX < minX || maxY < minY) return null;
-
-  const pad = 10;
-  const sx = Math.max(0, minX - pad);
-  const sy = Math.max(0, minY - pad);
-  const sw = Math.min(width - sx, maxX - minX + 1 + pad * 2);
-  const sh = Math.min(height - sy, maxY - minY + 1 + pad * 2);
-
-  const outCanvas = document.createElement('canvas');
-  const scale = Math.min(520 / Math.max(1, sw), 200 / Math.max(1, sh), 1);
-  outCanvas.width = Math.max(1, Math.round(sw * scale));
-  outCanvas.height = Math.max(1, Math.round(sh * scale));
-  const outCtx = outCanvas.getContext('2d');
-  if (!outCtx) return null;
-  outCtx.drawImage(canvas, sx, sy, sw, sh, 0, 0, outCanvas.width, outCanvas.height);
-  return outCanvas.toDataURL('image/png');
+  return cropCanvasToInkBounds(canvas, 16, 12, 720, 260);
 }
 
 export function SealSettingsPanel({
@@ -159,6 +171,7 @@ export function SealSettingsPanel({
   const sigCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const isDrawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
+  const lastMidRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (!active) return;
@@ -221,7 +234,7 @@ export function SealSettingsPanel({
     setError(null);
     setNotice(null);
     try {
-      const dataUrl = await renderImageFileToPngDataUrl(file, 520, 200, transparentBgForSig);
+      const dataUrl = await renderImageFileToPngDataUrl(file, 720, 260, transparentBgForSig, true);
       setSignatureImageDataUrl(dataUrl);
       setClearSignatureImage(false);
     } catch (err) {
@@ -246,16 +259,15 @@ export function SealSettingsPanel({
     const pt = getCanvasPoint(e);
     isDrawingRef.current = true;
     lastPointRef.current = pt;
+    lastMidRef.current = pt;
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = '#111827';
-      ctx.lineWidth = 3.2;
+      ctx.fillStyle = '#0f172a';
       ctx.beginPath();
-      ctx.moveTo(pt.x, pt.y);
-      ctx.lineTo(pt.x + 0.1, pt.y + 0.1);
-      ctx.stroke();
+      ctx.arc(pt.x, pt.y, 1.9, 0, Math.PI * 2);
+      ctx.fill();
     }
   };
 
@@ -265,16 +277,19 @@ export function SealSettingsPanel({
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     const prev = lastPointRef.current;
+    const prevMid = lastMidRef.current;
     const pt = getCanvasPoint(e);
-    if (ctx && prev) {
+    if (ctx && prev && prevMid) {
+      const mid = { x: (prev.x + pt.x) / 2, y: (prev.y + pt.y) / 2 };
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = '#111827';
-      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 3.8;
       ctx.beginPath();
-      ctx.moveTo(prev.x, prev.y);
-      ctx.lineTo(pt.x, pt.y);
+      ctx.moveTo(prevMid.x, prevMid.y);
+      ctx.quadraticCurveTo(prev.x, prev.y, mid.x, mid.y);
       ctx.stroke();
+      lastMidRef.current = mid;
     }
     lastPointRef.current = pt;
   };
@@ -282,8 +297,24 @@ export function SealSettingsPanel({
   const handleSigPointerUp = () => {
     if (!isDrawingRef.current) return;
     isDrawingRef.current = false;
-    lastPointRef.current = null;
     const canvas = sigCanvasRef.current;
+    const prev = lastPointRef.current;
+    const prevMid = lastMidRef.current;
+    if (canvas && prev && prevMid) {
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 3.8;
+        ctx.beginPath();
+        ctx.moveTo(prevMid.x, prevMid.y);
+        ctx.lineTo(prev.x, prev.y);
+        ctx.stroke();
+      }
+    }
+    lastPointRef.current = null;
+    lastMidRef.current = null;
     if (canvas) {
       const exported = cropAndExportSignatureCanvas(canvas);
       if (exported) {
@@ -551,13 +582,13 @@ export function SealSettingsPanel({
                 <div className="border border-slate-300 rounded-md bg-white overflow-hidden">
                   <canvas
                     ref={sigCanvasRef}
-                    width={640}
-                    height={180}
+                    width={720}
+                    height={220}
                     onPointerDown={handleSigPointerDown}
                     onPointerMove={handleSigPointerMove}
                     onPointerUp={handleSigPointerUp}
                     onPointerCancel={handleSigPointerUp}
-                    className="w-full h-36 sm:h-40 touch-none cursor-crosshair block"
+                    className="w-full h-40 sm:h-48 touch-none cursor-crosshair block"
                   />
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -606,12 +637,12 @@ export function SealSettingsPanel({
             <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <span className="text-xs font-bold text-black shrink-0">登録中サイン:</span>
-                <div className="h-14 min-w-[140px] max-w-[260px] px-3 rounded-md border border-slate-300 bg-white flex items-center justify-center">
+                <div className="h-20 min-w-[180px] max-w-[300px] px-4 rounded-md border border-slate-300 bg-white flex items-center justify-center">
                   {signatureImageDataUrl && !clearSignatureImage ? (
                     <img
                       src={signatureImageDataUrl}
                       alt="登録中の電子サイン"
-                      className="max-h-11 w-auto object-contain"
+                      className="max-h-16 w-auto object-contain"
                     />
                   ) : (
                     <span className="text-xs font-semibold text-black">サイン未設定</span>
@@ -639,7 +670,7 @@ export function SealSettingsPanel({
           {/* Live Document Stamp Preview */}
           <div className="glass-subcard rounded-lg p-4 sm:p-5 space-y-3">
             <h3 className="text-sm font-bold text-black">書類押印イメージ（プレビュー）</h3>
-            <div className="bg-white border border-slate-300 rounded-md p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="bg-white border border-slate-300 rounded-md p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="min-w-0 space-y-1 text-xs text-black">
                 <div className="font-bold text-sm">{issuer.name || '関原賢樹　統計システム'}</div>
                 {issuer.address && <div>{issuer.address}</div>}
@@ -649,19 +680,24 @@ export function SealSettingsPanel({
                 )}
               </div>
 
-              <div className="flex items-center gap-3 self-end sm:self-center">
+              <div className="flex items-end gap-4 self-end sm:self-center">
                 {signatureImageDataUrl && !clearSignatureImage && (
-                  <img
-                    src={signatureImageDataUrl}
-                    alt="電子サイン表示"
-                    className="h-11 w-auto max-w-[160px] object-contain"
-                  />
+                  <div className="flex flex-col items-center">
+                    <div className="px-2 pb-1 border-b border-slate-400">
+                      <img
+                        src={signatureImageDataUrl}
+                        alt="電子サイン表示"
+                        className="h-16 sm:h-20 w-auto max-w-[240px] object-contain"
+                      />
+                    </div>
+                    <span className="text-[10px] font-medium text-slate-600 mt-0.5">署名</span>
+                  </div>
                 )}
                 {sealImageDataUrl && !clearSealImage && (
                   <img
                     src={sealImageDataUrl}
                     alt="電子印鑑表示"
-                    className="w-16 h-16 object-contain"
+                    className="w-16 h-16 sm:w-[70px] sm:h-[70px] object-contain shrink-0"
                   />
                 )}
                 {(!sealImageDataUrl || clearSealImage) &&

@@ -35,9 +35,57 @@ interface Point {
 
 type Stroke = Point[];
 
+function cropCanvasTransparentBounds(
+  srcCanvas: HTMLCanvasElement,
+  padX: number,
+  padY: number,
+  maxOutW: number,
+  maxOutH: number
+): string {
+  const ctx = srcCanvas.getContext('2d');
+  if (!ctx) return '';
+  const { width, height } = srcCanvas;
+  const imgData = ctx.getImageData(0, 0, width, height);
+  const data = imgData.data;
+
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] > 8) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (maxX < minX || maxY < minY) return '';
+
+  const sx = Math.max(0, minX - padX);
+  const sy = Math.max(0, minY - padY);
+  const sw = Math.min(width - sx, maxX - minX + 1 + padX * 2);
+  const sh = Math.min(height - sy, maxY - minY + 1 + padY * 2);
+
+  const outCanvas = document.createElement('canvas');
+  const scale = Math.min(maxOutW / Math.max(1, sw), maxOutH / Math.max(1, sh), 1);
+  outCanvas.width = Math.max(1, Math.round(sw * scale));
+  outCanvas.height = Math.max(1, Math.round(sh * scale));
+  const outCtx = outCanvas.getContext('2d');
+  if (!outCtx) return '';
+
+  outCtx.clearRect(0, 0, outCanvas.width, outCanvas.height);
+  outCtx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, outCanvas.width, outCanvas.height);
+  return outCanvas.toDataURL('image/png');
+}
+
 function renderStrokesToDataUrl(strokes: Stroke[], width: number, height: number): string {
-  const safeW = Math.max(360, Math.round(width));
-  const safeH = Math.max(150, Math.round(height));
+  const safeW = Math.max(480, Math.round(width));
+  const safeH = Math.max(180, Math.round(height));
   const canvas = document.createElement('canvas');
   const dpr = 2;
   canvas.width = safeW * dpr;
@@ -46,19 +94,19 @@ function renderStrokesToDataUrl(strokes: Stroke[], width: number, height: number
   if (!ctx) return '';
 
   ctx.scale(dpr, dpr);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, safeW, safeH);
+  ctx.clearRect(0, 0, safeW, safeH);
 
   ctx.strokeStyle = '#0f172a';
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.lineWidth = Math.max(2.4, Math.min(4, safeW * 0.0055));
+  const strokeWidth = Math.max(2.6, Math.min(4.2, safeW * 0.0056));
+  ctx.lineWidth = strokeWidth;
 
   for (const stroke of strokes) {
     if (stroke.length === 0) continue;
     ctx.beginPath();
     if (stroke.length === 1) {
-      ctx.arc(stroke[0].x * safeW, stroke[0].y * safeH, 1.5, 0, Math.PI * 2);
+      ctx.arc(stroke[0].x * safeW, stroke[0].y * safeH, strokeWidth * 0.55, 0, Math.PI * 2);
       ctx.fillStyle = '#0f172a';
       ctx.fill();
       continue;
@@ -76,14 +124,14 @@ function renderStrokesToDataUrl(strokes: Stroke[], width: number, height: number
     ctx.stroke();
   }
 
-  return canvas.toDataURL('image/png');
+  return cropCanvasTransparentBounds(canvas, 28, 22, 760, 280) || canvas.toDataURL('image/png');
 }
 
 function renderTypedTextToDataUrl(text: string, fontStyle: SignatureFontStyle): string {
   const trimmed = text.trim();
   if (!trimmed) return '';
-  const width = 560;
-  const height = 160;
+  const width = 760;
+  const height = 200;
   const canvas = document.createElement('canvas');
   const dpr = 2;
   canvas.width = width * dpr;
@@ -92,30 +140,22 @@ function renderTypedTextToDataUrl(text: string, fontStyle: SignatureFontStyle): 
   if (!ctx) return '';
 
   ctx.scale(dpr, dpr);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, width, height);
-
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(32, height - 34);
-  ctx.lineTo(width - 32, height - 34);
-  ctx.stroke();
+  ctx.clearRect(0, 0, width, height);
 
   const fontDef = FONT_STYLE_LABELS.find((f) => f.id === fontStyle) ?? FONT_STYLE_LABELS[0];
-  let fontSize = 42;
-  while (fontSize > 18) {
+  let fontSize = 56;
+  while (fontSize > 22) {
     ctx.font = `${fontStyle === 'script' ? 'italic ' : ''}600 ${fontSize}px ${fontDef.cssFont}`;
-    if (ctx.measureText(trimmed).width <= width - 64) break;
+    if (ctx.measureText(trimmed).width <= width - 56) break;
     fontSize -= 2;
   }
 
   ctx.fillStyle = '#0f172a';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(trimmed, width / 2, height / 2 - 4);
+  ctx.fillText(trimmed, width / 2, height / 2);
 
-  return canvas.toDataURL('image/png');
+  return cropCanvasTransparentBounds(canvas, 32, 22, 760, 240) || canvas.toDataURL('image/png');
 }
 
 export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
@@ -198,10 +238,12 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
           if (!c2) return;
           c2.save();
           c2.setTransform(dpr, 0, 0, dpr, 0, 0);
-          const ratio = Math.min(width / img.width, height / img.height);
+          const availW = Math.max(40, width - 36);
+          const availH = Math.max(40, height - 48);
+          const ratio = Math.min(availW / img.width, availH / img.height);
           const dw = img.width * ratio;
           const dh = img.height * ratio;
-          c2.drawImage(img, (width - dw) / 2, (height - dh) / 2, dw, dh);
+          c2.drawImage(img, (width - dw) / 2, (height - 16 - dh) / 2, dw, dh);
           c2.restore();
         };
         img.src = value.imageDataUrl;
