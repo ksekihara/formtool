@@ -360,7 +360,7 @@ export default function App() {
             <div className="h-1 bg-gradient-to-r from-[#005aa0] to-[#00a0e9]" aria-hidden="true" />
             <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
               <span className="min-w-0 flex-1 text-base sm:text-lg font-bold tracking-tight text-[#005aa0] whitespace-nowrap truncate">
-                {SYSTEM_TITLE}
+                関原賢樹　集計システム
               </span>
             </div>
           </header>
