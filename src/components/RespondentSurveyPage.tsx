@@ -29,6 +29,7 @@ import {
   PenTool,
   Receipt,
   RefreshCw,
+  Stamp,
   Star,
   ThumbsUp,
   Trash2,
@@ -736,6 +737,49 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     };
   }, [turnstileSiteKey, isLastStep, submittedInfo, paymentSession, paidCompletion, verifyingPayment]);
 
+  const emailQuestions = useMemo(() => {
+    const qs = data?.available ? data.survey.questions : [];
+    return qs.filter((item) => {
+      const t = toCanonicalType(item.type);
+      return t === 'email' || (t === 'short_text' && item.textFormat === 'email');
+    });
+  }, [data]);
+
+  const fullNameQuestions = useMemo(() => {
+    const qs = data?.available ? data.survey.questions : [];
+    return qs.filter((item) => toCanonicalType(item.type) === 'full_name');
+  }, [data]);
+
+  const extractEmailFromQuestionAnswers = useCallback(
+    (ansMap: Record<string, AnswerValue>): string | undefined => {
+      for (const eq of emailQuestions) {
+        const raw = ansMap[eq.id];
+        if (typeof raw === 'string') {
+          const normalized = raw.trim().toLowerCase();
+          if (normalized && normalized.length <= 254 && STRICT_EMAIL_RE.test(normalized)) {
+            return normalized;
+          }
+        }
+      }
+      return undefined;
+    },
+    [emailQuestions]
+  );
+
+  const extractNameFromQuestionAnswers = useCallback(
+    (ansMap: Record<string, AnswerValue>): string | undefined => {
+      for (const nq of fullNameQuestions) {
+        const raw = ansMap[nq.id];
+        if (typeof raw === 'string') {
+          const trimmed = raw.trim();
+          if (trimmed) return trimmed.slice(0, 100);
+        }
+      }
+      return undefined;
+    },
+    [fullNameQuestions]
+  );
+
   useEffect(() => {
     const survey = data?.survey;
     if (!survey || (!paidCompletion?.response && !submittedInfo)) {
@@ -769,6 +813,8 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                 payment: paidCompletion.payment,
               },
               payment: paidCompletion.payment,
+              issuer: survey.issuer ?? paidCompletion.payment?.issuer ?? null,
+              referenceFiles: survey.referenceFiles,
             });
             if (cancelled) {
               URL.revokeObjectURL(copyUrl);
@@ -786,6 +832,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                 responseId: paidCompletion.response.id,
                 submittedAt: paidCompletion.response.submittedAt,
                 payment: pay,
+                issuer: survey.issuer ?? pay.issuer ?? null,
                 customAddressee: receiptAddressee.trim() || undefined,
               });
               if (cancelled) {
@@ -805,6 +852,8 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                 submittedAt: submittedInfo.submittedAt,
                 userAgentOrMeta: null,
               },
+              issuer: survey.issuer ?? null,
+              referenceFiles: survey.referenceFiles,
             });
             if (cancelled) {
               URL.revokeObjectURL(copyUrl);
@@ -849,6 +898,8 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           payment,
         },
         payment,
+        issuer: data.survey.issuer ?? payment?.issuer ?? null,
+        referenceFiles: data.survey.referenceFiles,
       });
     } catch (err) {
       setPdfError(err instanceof Error ? err.message : '回答控えPDFの出力に失敗しました。');
@@ -872,6 +923,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
         responseId,
         submittedAt,
         payment,
+        issuer: data.survey.issuer ?? payment.issuer ?? null,
         customAddressee: receiptAddressee.trim() || undefined,
       });
     } catch (err) {
@@ -904,19 +956,28 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     }
 
     const isPaymentRequiredFlow = Boolean(data.survey.payment?.enabled && data.survey.payment.amount > 0);
+    const hasEmailQuestion = emailQuestions.length > 0;
+    const hasFullNameQuestion = fullNameQuestions.length > 0;
+    const answerEmail = extractEmailFromQuestionAnswers(answers);
+    const answerName = extractNameFromQuestionAnswers(answers);
     const shouldValidatePayerInputs =
       isPaymentRequiredFlow &&
       (data.survey.formMode === 'payment_only' || Boolean(data.survey.payment?.payerRequired));
 
-    let cleanPayerName: string | undefined;
-    let cleanPayerEmail: string | undefined;
+    let cleanPayerName: string | undefined = answerName;
+    let cleanPayerEmail: string | undefined = answerEmail;
 
     if (shouldValidatePayerInputs) {
-      const showNameInput = data.survey.payment?.showPayerName !== false;
-      const trimmedName = showNameInput ? payerName.trim() : '';
-      const normalizedEmail = payerEmail.trim().toLowerCase();
+      const showNameInput = data.survey.payment?.showPayerName !== false && !hasFullNameQuestion;
+      const showEmailInput =
+        !hasEmailQuestion &&
+        (data.survey.formMode === 'payment_only' || data.survey.payment?.sendReceiptEmail !== false);
+      const trimmedName = showNameInput ? payerName.trim() : answerName || '';
+      const normalizedEmail = showEmailInput ? payerEmail.trim().toLowerCase() : answerEmail || '';
       const emailRequiredForReceipt =
-        data.survey.formMode === 'payment_only' && data.survey.payment?.sendReceiptEmail !== false;
+        showEmailInput &&
+        data.survey.formMode === 'payment_only' &&
+        data.survey.payment?.sendReceiptEmail !== false;
       if (emailRequiredForReceipt && !normalizedEmail) {
         setFieldErrors((prev) => ({
           ...prev,
@@ -940,21 +1001,25 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     }
 
     let trimmedCopyEmail: string | undefined;
-    if (data.survey.allowRespondentCopy && wantCopy) {
-      const normalizedCopy = copyEmail.trim().toLowerCase();
-      if (!normalizedCopy || normalizedCopy.length > 254 || !STRICT_EMAIL_RE.test(normalizedCopy)) {
-        setFieldErrors((prev) => ({
-          ...prev,
-          copyEmail: '有効なメールアドレス（name@example.com）を入力してください。',
-        }));
-        setSubmitError('回答コピーの送信先メールアドレスを確認してください。');
-        document.getElementById('respondent-copy-email')?.scrollIntoView({
-          behavior: 'smooth',
-          block: 'center',
-        });
-        return;
+    if (data.survey.allowRespondentCopy) {
+      if (hasEmailQuestion) {
+        trimmedCopyEmail = answerEmail;
+      } else if (wantCopy) {
+        const normalizedCopy = copyEmail.trim().toLowerCase();
+        if (!normalizedCopy || normalizedCopy.length > 254 || !STRICT_EMAIL_RE.test(normalizedCopy)) {
+          setFieldErrors((prev) => ({
+            ...prev,
+            copyEmail: '有効なメールアドレス（name@example.com）を入力してください。',
+          }));
+          setSubmitError('回答コピーの送信先メールアドレスを確認してください。');
+          document.getElementById('respondent-copy-email')?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'center',
+          });
+          return;
+        }
+        trimmedCopyEmail = normalizedCopy;
       }
-      trimmedCopyEmail = normalizedCopy;
     }
 
     if (turnstileSiteKey && !turnstileToken) {
@@ -1197,7 +1262,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             <Loader2 className="w-8 h-8 animate-spin text-[#005aa0] mx-auto" aria-hidden="true" />
             <h1 className="text-lg font-bold text-black">決済状況を確認しています...</h1>
             <p className="text-sm text-black">
-              Stripe での決済完了を確認し、領収書データを用意しています。
+              オンライン決済の完了を確認し、領収書データを用意しています。
             </p>
           </div>
         </div>
@@ -1411,6 +1476,29 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               )}
             </div>
 
+            {data.survey.referenceFiles && data.survey.referenceFiles.length > 0 && (
+              <div className="pt-4 border-t border-slate-200 space-y-2.5 text-left">
+                <div className="text-xs font-bold text-black">関連書類・契約書（別タブで表示）</div>
+                <div className="space-y-2">
+                  {data.survey.referenceFiles.map((rf) => (
+                    <a
+                      key={rf.id}
+                      href={api.getPublicReferenceFileUrl(data.survey.slug, rf.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[42px] px-3.5 py-2 rounded-md border border-slate-300 bg-white hover:bg-[#f0f7ff] flex items-center justify-between gap-3 text-sm font-semibold text-black"
+                    >
+                      <span className="min-w-0 truncate">{rf.fileName}</span>
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-[#005aa0] shrink-0">
+                        <span>開く</span>
+                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="pt-4 border-t border-slate-200 text-xs text-black text-center font-notosans break-all">
               受付番号: {paidCompletion.response.id}
             </div>
@@ -1614,6 +1702,28 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                 </button>
               )}
             </div>
+            {data.survey.referenceFiles && data.survey.referenceFiles.length > 0 && (
+              <div className="mt-5 pt-4 border-t border-slate-200 space-y-2.5 text-left">
+                <div className="text-xs font-bold text-black">関連書類・契約書（別タブで表示）</div>
+                <div className="space-y-2">
+                  {data.survey.referenceFiles.map((rf) => (
+                    <a
+                      key={rf.id}
+                      href={api.getPublicReferenceFileUrl(data.survey.slug, rf.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[42px] px-3.5 py-2 rounded-md border border-slate-300 bg-white hover:bg-[#f0f7ff] flex items-center justify-between gap-3 text-sm font-semibold text-black"
+                    >
+                      <span className="min-w-0 truncate">{rf.fileName}</span>
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-[#005aa0] shrink-0">
+                        <span>開く</span>
+                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="mt-6 pt-5 border-t border-slate-200 text-sm text-black tabular-nums space-y-1.5">
               <div>受付日時: {formatJaDateTime(submittedInfo.submittedAt)}</div>
               <div className="text-[13px] font-notosans text-black break-all">
@@ -1630,8 +1740,12 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
   const { survey } = data;
   const isPaymentOnly = survey.formMode === 'payment_only';
   const isPaidSurvey = Boolean(survey.payment?.enabled && survey.payment.amount > 0);
-  const showPayerNameField = survey.payment?.showPayerName !== false;
-  const showPayerEmailField = Boolean(isPaymentOnly || survey.payment?.sendReceiptEmail !== false);
+  const hasEmailQuestion = emailQuestions.length > 0;
+  const hasFullNameQuestion = fullNameQuestions.length > 0;
+  const showPayerNameField = Boolean(survey.payment?.showPayerName !== false && !hasFullNameQuestion);
+  const showPayerEmailField = Boolean(
+    !hasEmailQuestion && (isPaymentOnly || survey.payment?.sendReceiptEmail !== false)
+  );
   const showPayerInfoInputs = Boolean(
     isPaidSurvey &&
       isLastStep &&
@@ -1703,6 +1817,56 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               </div>
             )}
           </header>
+
+          {survey.referenceFiles && survey.referenceFiles.length > 0 && (
+            <section
+              aria-label="参照用書類・契約書"
+              className="mt-5 rounded-md border border-[#cce3f8] bg-[#f8fbff] p-4 space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-bold text-black">
+                  <FileText className="w-4 h-4 text-[#005aa0] shrink-0" aria-hidden="true" />
+                  <span>ご参照書類・契約書（別タブで表示）</span>
+                </div>
+                {survey.hasElectronicSeal && (
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-800">
+                    <Stamp className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>電子印鑑・サイン対応</span>
+                  </span>
+                )}
+              </div>
+              <div className="space-y-2">
+                {survey.referenceFiles.map((rf) => {
+                  const isPdf =
+                    rf.mimeType.toLowerCase().includes('pdf') ||
+                    rf.fileName.toLowerCase().endsWith('.pdf');
+                  return (
+                    <a
+                      key={rf.id}
+                      href={api.getPublicReferenceFileUrl(survey.slug, rf.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] px-3.5 py-2.5 rounded-md border border-slate-300 bg-white hover:border-[#005aa0] hover:bg-[#f0f7ff] flex items-center justify-between gap-3 transition-colors"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-bold text-black truncate">{rf.fileName}</div>
+                        <div className="text-xs font-medium text-black tabular-nums">
+                          {formatFileSize(rf.fileSize)}
+                          {isPdf && rf.stampSeal && survey.hasElectronicSeal
+                            ? ' · 電子印鑑・サイン押印済み'
+                            : ''}
+                        </div>
+                      </div>
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-[#005aa0] shrink-0 whitespace-nowrap">
+                        <span>別タブで開く</span>
+                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                      </span>
+                    </a>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           {survey.questions.length === 0 && !isPaymentOnly && !isPaidSurvey ? (
             <div className="mt-6 rounded-md border border-slate-200 bg-slate-50 p-6 text-center space-y-2">
@@ -2780,71 +2944,74 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           )}
 
           {isLastStep && survey.allowRespondentCopy && !isPaymentOnly && (
-            <div className="bg-[#f8fafc] border border-gray-200 rounded-md p-4 sm:p-5 space-y-3">
-              <label className="flex items-start sm:items-center gap-2.5 text-[15px] font-bold text-black cursor-pointer select-none">
-                <input
-                  id="respondent-want-copy"
-                  type="checkbox"
-                  checked={wantCopy}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setWantCopy(checked);
-                    clearError('copyEmail');
-                    if (checked && !copyEmail.trim()) {
-                      const emailQ = survey.questions.find((item) => {
-                        const t = toCanonicalType(item.type);
-                        return t === 'email' || (t === 'short_text' && item.textFormat === 'email');
-                      });
-                      const existingEmail = emailQ && typeof answers[emailQ.id] === 'string'
-                        ? (answers[emailQ.id] as string).trim()
-                        : payerEmail.trim();
-                      if (existingEmail && STRICT_EMAIL_RE.test(existingEmail)) {
-                        setCopyEmail(existingEmail);
+            hasEmailQuestion ? (
+              <div className="bg-[#f0f7ff] border border-[#cce3f8] rounded-md px-4 py-3 text-xs sm:text-sm font-semibold text-black flex items-center gap-2">
+                <Mail className="w-4 h-4 text-[#005aa0] shrink-0" aria-hidden="true" />
+                <span>
+                  回答内容の控え・関連書類は、設問でご入力いただいたメールアドレス宛に自動送信されます。
+                </span>
+              </div>
+            ) : (
+              <div className="bg-[#f8fafc] border border-gray-200 rounded-md p-4 sm:p-5 space-y-3">
+                <label className="flex items-start sm:items-center gap-2.5 text-[15px] font-bold text-black cursor-pointer select-none">
+                  <input
+                    id="respondent-want-copy"
+                    type="checkbox"
+                    checked={wantCopy}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setWantCopy(checked);
+                      clearError('copyEmail');
+                      if (checked && !copyEmail.trim()) {
+                        const existingEmail = payerEmail.trim();
+                        if (existingEmail && STRICT_EMAIL_RE.test(existingEmail)) {
+                          setCopyEmail(existingEmail);
+                        }
                       }
-                    }
-                  }}
-                  className="w-5 h-5 mt-0.5 sm:mt-0 rounded accent-[#005aa0] cursor-pointer shrink-0"
-                />
-                <span className="leading-snug">回答内容のコピーを自分のメールアドレスに送信する（任意）</span>
-              </label>
+                    }}
+                    className="w-5 h-5 mt-0.5 sm:mt-0 rounded accent-[#005aa0] cursor-pointer shrink-0"
+                  />
+                  <span className="leading-snug">回答内容のコピーを自分のメールアドレスに送信する（任意）</span>
+                </label>
 
-              {wantCopy && (
-                <div className="space-y-1.5 pl-0 sm:pl-7">
-                  <label
-                    htmlFor="respondent-copy-email"
-                    className="block text-sm font-semibold text-black"
-                  >
-                    送信先メールアドレス
-                  </label>
-                  <div className="relative">
-                    <Mail
-                      className="w-4 h-4 text-black absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                    <input
-                      id="respondent-copy-email"
-                      type="email"
-                      autoComplete="email"
-                      value={copyEmail}
-                      onChange={(e) => {
-                        setCopyEmail(e.target.value);
-                        clearError('copyEmail');
-                      }}
-                      placeholder="name@example.com"
-                      className={`glass-input w-full h-12 pl-10 pr-4 rounded-md text-[15px] text-black placeholder:text-gray-500 ${
-                        fieldErrors.copyEmail ? 'border-red-500 ring-2 ring-red-200' : ''
-                      }`}
-                    />
+                {wantCopy && (
+                  <div className="space-y-1.5 pl-0 sm:pl-7">
+                    <label
+                      htmlFor="respondent-copy-email"
+                      className="block text-sm font-semibold text-black"
+                    >
+                      送信先メールアドレス
+                    </label>
+                    <div className="relative">
+                      <Mail
+                        className="w-4 h-4 text-black absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        id="respondent-copy-email"
+                        type="email"
+                        autoComplete="email"
+                        value={copyEmail}
+                        onChange={(e) => {
+                          setCopyEmail(e.target.value);
+                          clearError('copyEmail');
+                        }}
+                        placeholder="name@example.com"
+                        className={`glass-input w-full h-12 pl-10 pr-4 rounded-md text-[15px] text-black placeholder:text-gray-500 ${
+                          fieldErrors.copyEmail ? 'border-red-500 ring-2 ring-red-200' : ''
+                        }`}
+                      />
+                    </div>
+                    {fieldErrors.copyEmail && (
+                      <p className="text-sm font-bold text-red-700 flex items-center gap-1.5">
+                        <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>{fieldErrors.copyEmail}</span>
+                      </p>
+                    )}
                   </div>
-                  {fieldErrors.copyEmail && (
-                    <p className="text-sm font-bold text-red-700 flex items-center gap-1.5">
-                      <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>{fieldErrors.copyEmail}</span>
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )
           )}
 
           {isLastStep && isPaidSurvey && survey.payment && (
@@ -2869,7 +3036,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               </div>
               {!survey.payment.stripeConfigured && (
                 <p className="text-xs font-bold text-amber-900 bg-amber-50 border border-amber-300 rounded-md px-3 py-2">
-                  ※ 現在、管理者による Stripe APIキー（公開可能キー・シークレットキー）の設定が完了していないため決済に進めない場合があります。
+                  ※ 現在、管理者によるオンライン決済の設定が完了していないため、お支払い手続きに進めない場合があります。
                 </p>
               )}
             </div>

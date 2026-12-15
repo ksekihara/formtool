@@ -49,7 +49,7 @@ export function loadStripeScript(): Promise<void> {
     const existing = document.querySelector<HTMLScriptElement>('script[src="https://js.stripe.com/v3/"]');
     if (existing) {
       existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener('error', () => reject(new Error('Stripe.js の読み込みに失敗しました。')), {
+      existing.addEventListener('error', () => reject(new Error('オンライン決済モジュールの読み込みに失敗しました。')), {
         once: true,
       });
       return;
@@ -61,7 +61,7 @@ export function loadStripeScript(): Promise<void> {
     script.onload = () => resolve();
     script.onerror = () => {
       stripeScriptPromise = null;
-      reject(new Error('Stripe決済モジュールの読み込みに失敗しました。通信環境をご確認ください。'));
+      reject(new Error('オンライン決済モジュールの読み込みに失敗しました。通信環境をご確認ください。'));
     };
     document.head.appendChild(script);
   });
@@ -72,7 +72,7 @@ export function loadStripeScript(): Promise<void> {
 export async function createStripeClient(publishableKey: string): Promise<StripeJsInstance> {
   await loadStripeScript();
   if (typeof window.Stripe !== 'function') {
-    throw new Error('Stripe.js の初期化に失敗しました。');
+    throw new Error('オンライン決済モジュールの初期化に失敗しました。');
   }
   return window.Stripe(publishableKey, { locale: 'ja' });
 }

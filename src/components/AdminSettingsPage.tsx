@@ -10,17 +10,20 @@ import { api } from '../lib/api';
 import type {
   AuthStatus,
   CloudflareSettingsView,
+  DocumentSealSettingsView,
   SmtpSettingsView,
   StripeSettingsView,
 } from '../types/survey';
 import { AccountProfilePanel } from './AccountProfileModal';
 import { CloudflareSettingsPanel } from './CloudflareSettingsModal';
+import { SealSettingsPanel } from './SealSettingsModal';
 import { SmtpSettingsPanel } from './SmtpSettingsModal';
 import { StripeSettingsPanel } from './StripeSettingsModal';
 import { UserManagementPanel } from './UserManagementModal';
 
 export type AdminSettingsTab =
   | 'stripe'
+  | 'seal'
   | 'smtp'
   | 'cloudflare'
   | 'api'
@@ -38,6 +41,7 @@ interface AdminSettingsPageProps {
 
 const VALID_TABS: AdminSettingsTab[] = [
   'stripe',
+  'seal',
   'smtp',
   'cloudflare',
   'api',
@@ -70,6 +74,7 @@ export function AdminSettingsPage({
   });
 
   const [stripeSummary, setStripeSummary] = useState<StripeSettingsView | null>(null);
+  const [sealSummary, setSealSummary] = useState<DocumentSealSettingsView | null>(null);
   const [smtpSummary, setSmtpSummary] = useState<SmtpSettingsView | null>(null);
   const [cfSummary, setCfSummary] = useState<CloudflareSettingsView | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -84,6 +89,10 @@ export function AdminSettingsPage({
     api
       .getStripeSettings(token)
       .then((res) => setStripeSummary(res.settings))
+      .catch(() => undefined);
+    api
+      .getSealSettings(token)
+      .then((res) => setSealSummary(res.settings))
       .catch(() => undefined);
     api
       .getSmtpSettings(token)
@@ -142,6 +151,18 @@ export function AdminSettingsPage({
           ? `${stripeSummary.mode === 'live' ? '本番' : 'テスト'} · 有効`
           : '無効 · 領収書設定'
         : '決済・インボイス番号',
+    },
+    {
+      id: 'seal',
+      label: '発行元・電子印鑑',
+      meta: sealSummary
+        ? [
+            sealSummary.sealImageDataUrl ? '印鑑設定済み' : null,
+            sealSummary.signatureImageDataUrl ? 'サイン設定済み' : null,
+          ]
+            .filter(Boolean)
+            .join(' · ') || '印鑑・サイン未設定'
+        : '電子印鑑・署名登録',
     },
     {
       id: 'smtp',
@@ -284,6 +305,17 @@ export function AdminSettingsPage({
               publicOriginHint={activeOrigin}
               onStatusUpdated={(s) => {
                 if (s) setStripeSummary(s);
+              }}
+            />
+          )}
+
+          {activeTab === 'seal' && (
+            <SealSettingsPanel
+              active={activeTab === 'seal'}
+              token={token}
+              onStatusUpdated={(s) => {
+                if (s) setSealSummary(s);
+                refreshSummaries();
               }}
             />
           )}

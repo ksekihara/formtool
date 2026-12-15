@@ -7,6 +7,8 @@ import type {
   CloudflareSettingsView,
   CollaboratorPresence,
   CollectedFileRecord,
+  DocumentSealSettingsView,
+  DocumentSealUpdatePayload,
   PublicSurveyAvailability,
   QrVerificationResult,
   Question,
@@ -24,6 +26,7 @@ import type {
   SurveyNotificationConfig,
   SurveyPaymentConfig,
   SurveyPaymentStatus,
+  SurveyReferenceFile,
   SurveyResponseRecord,
   SurveySection,
   SurveySecurityConfig,
@@ -434,6 +437,7 @@ export const api = {
       notification?: SurveyNotificationConfig;
       payment?: SurveyPaymentConfig;
       security?: SurveySecurityConfig;
+      referenceFiles?: SurveyReferenceFile[];
       publish?: boolean;
     },
     requestOptions?: { keepalive?: boolean }
@@ -460,6 +464,7 @@ export const api = {
       notification?: SurveyNotificationConfig;
       payment?: SurveyPaymentConfig;
       security?: SurveySecurityConfig;
+      referenceFiles?: SurveyReferenceFile[];
       collabClientId?: string;
       publish?: boolean;
     },
@@ -724,6 +729,108 @@ export const api = {
       livemode?: boolean;
       error?: string;
     }>('/api/admin/stripe/test', { method: 'POST', body: JSON.stringify(payload) }, token);
+  },
+
+  getSealSettings(token: string | null) {
+    return requestJson<{ settings: DocumentSealSettingsView }>(
+      '/api/admin/seal',
+      { method: 'GET' },
+      token
+    );
+  },
+
+  saveSealSettings(token: string | null, payload: DocumentSealUpdatePayload) {
+    return requestJson<{ settings: DocumentSealSettingsView }>(
+      '/api/admin/seal',
+      { method: 'PUT', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  async uploadSurveyReferenceFile(
+    token: string | null,
+    surveyId: string,
+    file: File,
+    onProgress?: (percent: number) => void
+  ): Promise<SurveyReferenceFile> {
+    const initRes = await requestJson<{
+      fileId: string;
+      chunkSize: number;
+      totalChunks: number;
+    }>(
+      `/api/admin/surveys/${encodeURIComponent(surveyId)}/reference-files/init`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          fileName: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          fileSize: file.size,
+        }),
+      },
+      token
+    );
+
+    const { fileId, chunkSize, totalChunks } = initRes;
+    for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+      const start = chunkIndex * chunkSize;
+      const end = Math.min(file.size, start + chunkSize);
+      const buf = file.size === 0 ? new ArrayBuffer(0) : await file.slice(start, end).arrayBuffer();
+      const dataBase64 = file.size === 0 ? '' : arrayBufferToBase64(buf);
+
+      let uploaded = false;
+      let lastErr: unknown;
+      for (let attempt = 0; attempt < 2 && !uploaded; attempt++) {
+        try {
+          await requestJson<{ ok: boolean }>(
+            `/api/admin/surveys/${encodeURIComponent(surveyId)}/reference-files/${encodeURIComponent(fileId)}/chunk`,
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                chunkIndex,
+                dataBase64,
+              }),
+            },
+            token
+          );
+          uploaded = true;
+        } catch (err) {
+          lastErr = err;
+          if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+            throw err;
+          }
+          await new Promise((r) => setTimeout(r, 350));
+        }
+      }
+      if (!uploaded) {
+        throw lastErr instanceof Error ? lastErr : new Error('参照資料のアップロードに失敗しました。');
+      }
+      if (onProgress) {
+        onProgress(Math.round(((chunkIndex + 1) / totalChunks) * 100));
+      }
+    }
+
+    const isPdf =
+      (file.type || '').toLowerCase() === 'application/pdf' ||
+      file.name.toLowerCase().endsWith('.pdf');
+
+    return {
+      id: fileId,
+      fileName: file.name,
+      mimeType: file.type || (isPdf ? 'application/pdf' : 'application/octet-stream'),
+      fileSize: file.size,
+      stampSeal: isPdf,
+      sealPosition: 'last-page-bottom-right',
+      attachToEmail: true,
+      uploadedAt: new Date().toISOString(),
+    };
+  },
+
+  getPublicReferenceFileUrl(slug: string, fileId: string): string {
+    return `/api/s/${encodeURIComponent(slug)}/reference-files/${encodeURIComponent(fileId)}`;
+  },
+
+  getAdminReferenceFileUrl(surveyId: string, fileId: string): string {
+    return `/api/admin/surveys/${encodeURIComponent(surveyId)}/reference-files/${encodeURIComponent(fileId)}`;
   },
 
   verifyQrCode(token: string | null, code: string) {

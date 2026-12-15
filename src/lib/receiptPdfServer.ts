@@ -1,5 +1,13 @@
-import type { ReceiptIssuerInfo, SupportedCurrency } from '../types/survey.js';
+import type {
+  Question,
+  ReceiptIssuerInfo,
+  ResponsePaymentSummary,
+  SupportedCurrency,
+  SurveyReferenceFile,
+  SurveyResponseRecord,
+} from '../types/survey.js';
 import { buildReceiptPdfBytes, type PdfFontBuffers } from './pdfCore.js';
+import { generateResponseCopyPdfBytes } from './pdfExport.js';
 
 export interface ServerReceiptPdfInput {
   receiptNumber: string;
@@ -62,7 +70,7 @@ async function fetchFontFromUrls(urls: string[]): Promise<Uint8Array> {
   throw lastErr instanceof Error ? lastErr : new Error('PDFフォントの取得に失敗しました。');
 }
 
-async function loadServerFontBuffers(publicOrigin?: string | null): Promise<PdfFontBuffers> {
+export async function loadServerFontBuffers(publicOrigin?: string | null): Promise<PdfFontBuffers> {
   if (!cachedFontBuffers) {
     cachedFontBuffers = (async () => {
       const diskReg = await readFontFromNodeDisk('BIZUDPGothic-Regular.ttf');
@@ -88,4 +96,30 @@ async function loadServerFontBuffers(publicOrigin?: string | null): Promise<PdfF
 export async function generateReceiptPdfBytes(input: ServerReceiptPdfInput): Promise<Uint8Array> {
   const fonts = await loadServerFontBuffers(input.publicOrigin);
   return buildReceiptPdfBytes(input, fonts);
+}
+
+export async function generateServerResponseCopyPdfBytes(params: {
+  survey: {
+    title: string;
+    slug: string;
+    questions: Question[];
+    referenceFiles?: SurveyReferenceFile[];
+  };
+  response: SurveyResponseRecord;
+  payment?: ResponsePaymentSummary | null;
+  issuer?: ReceiptIssuerInfo | null;
+  referenceFiles?: SurveyReferenceFile[];
+  publicOrigin?: string | null;
+}): Promise<Uint8Array> {
+  const fonts = await loadServerFontBuffers(params.publicOrigin);
+  return generateResponseCopyPdfBytes(
+    {
+      survey: params.survey,
+      response: params.response,
+      payment: params.payment,
+      issuer: params.issuer,
+      referenceFiles: params.referenceFiles,
+    },
+    fonts
+  );
 }

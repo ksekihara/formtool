@@ -26,6 +26,9 @@ import {
   Clock,
   Copy,
   CreditCard,
+  Download,
+  ExternalLink,
+  FileText,
   FileUp,
   GitBranch,
   GripVertical,
@@ -39,10 +42,12 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Stamp,
   Star,
   Table2,
   Trash2,
   Type,
+  Upload,
   User,
   Users,
   X,
@@ -57,6 +62,7 @@ import {
   toCanonicalType,
   validateSlugFormat,
   validateSurveyPayment,
+  validateSurveyReferenceFiles,
 } from '../lib/surveyUtils';
 import type {
   AllowedFileCategory,
@@ -64,6 +70,7 @@ import type {
   CollaboratorPresence,
   Question,
   RatingIconType,
+  ReferenceSealPosition,
   SignatureMode,
   SlugCheckResult,
   SupportedCurrency,
@@ -72,6 +79,7 @@ import type {
   SurveyNotificationConfig,
   SurveyNotificationEmailFormat,
   SurveyPaymentConfig,
+  SurveyReferenceFile,
   SurveySection,
   SurveySecurityConfig,
   SurveyStatus,
@@ -159,6 +167,7 @@ interface LocalEditorDraft {
   notifyEmailFormat?: SurveyNotificationEmailFormat;
   payment?: SurveyPaymentConfig;
   security?: SurveySecurityConfig;
+  referenceFiles?: SurveyReferenceFile[];
 }
 
 function getDraftStorageKey(id: string | null | undefined): string {
@@ -199,6 +208,7 @@ function readLocalEditorDraft(id: string | null | undefined): LocalEditorDraft |
           : 'default',
       payment: normalizePaymentConfig(parsed.payment),
       security: normalizeSecurityConfig(parsed.security),
+      referenceFiles: validateSurveyReferenceFiles(parsed.referenceFiles).referenceFiles,
     };
   } catch {
     return null;
@@ -459,8 +469,12 @@ function createPayloadSnapshotKey(params: {
   notification: SurveyNotificationConfig;
   payment: SurveyPaymentConfig;
   security: SurveySecurityConfig;
+  referenceFiles?: SurveyReferenceFile[];
 }): string {
-  return JSON.stringify(params);
+  return JSON.stringify({
+    ...params,
+    referenceFiles: validateSurveyReferenceFiles(params.referenceFiles).referenceFiles,
+  });
 }
 
 function describeFocusedField(field: string | null, questions: Question[]): string | null {
@@ -567,6 +581,16 @@ export function SurveyEditorPage({
       ? normalizeSecurityConfig(initialNewDraft.security)
       : { ...DEFAULT_SECURITY_CONFIG }
   );
+  const [referenceFiles, setReferenceFiles] = useState<SurveyReferenceFile[]>(() =>
+    hasRestoredNewDraft && Array.isArray(initialNewDraft?.referenceFiles)
+      ? validateSurveyReferenceFiles(initialNewDraft.referenceFiles).referenceFiles
+      : []
+  );
+  const [refUploading, setRefUploading] = useState(false);
+  const [refUploadProgress, setRefUploadProgress] = useState(0);
+  const [refUploadError, setRefUploadError] = useState<string | null>(null);
+  const [openingRefId, setOpeningRefId] = useState<string | null>(null);
+  const refFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const isEditing = Boolean(internalId);
 
@@ -633,6 +657,7 @@ export function SurveyEditorPage({
       notification: SurveyNotificationConfig;
       payment: SurveyPaymentConfig;
       security: SurveySecurityConfig;
+      referenceFiles: SurveyReferenceFile[];
     };
     snapshotKey: string;
   } | null>(null);
@@ -720,6 +745,7 @@ export function SurveyEditorPage({
             : 'default';
         const loadedPayment = normalizePaymentConfig(s.payment);
         const loadedSecurity = normalizeSecurityConfig(s.security);
+        const loadedReferenceFiles = validateSurveyReferenceFiles(s.referenceFiles).referenceFiles;
         const loadedFormMode: SurveyFormMode = s.formMode === 'payment_only' ? 'payment_only' : 'survey';
 
         const serverState: LocalEditorDraft = {
@@ -739,6 +765,7 @@ export function SurveyEditorPage({
           notifyEmailFormat: loadedEmailFormat,
           payment: loadedPayment,
           security: loadedSecurity,
+          referenceFiles: loadedReferenceFiles,
         };
         serverBaseStateRef.current = serverState;
 
@@ -760,6 +787,7 @@ export function SurveyEditorPage({
           },
           payment: loadedPayment,
           security: loadedSecurity,
+          referenceFiles: loadedReferenceFiles,
         });
         lastSavedSnapshotRef.current = initialSnap;
         lastBroadcastSnapshotRef.current = initialSnap;
@@ -791,6 +819,10 @@ export function SurveyEditorPage({
           setNotifyEmailFormat(localDraft.notifyEmailFormat ?? 'default');
           setPayment(normalizePaymentConfig(localDraft.payment));
           setSecurity(normalizeSecurityConfig(localDraft.security));
+          setReferenceFiles(
+            validateSurveyReferenceFiles(localDraft.referenceFiles ?? loadedReferenceFiles)
+              .referenceFiles
+          );
           setHasUnpublishedChanges(true);
           setDraftRestoredNotice('前回未保存のまま中断された編集内容を復元しました。');
         } else {
@@ -809,6 +841,7 @@ export function SurveyEditorPage({
           setNotifyEmailFormat(loadedEmailFormat);
           setPayment(loadedPayment);
           setSecurity(loadedSecurity);
+          setReferenceFiles(loadedReferenceFiles);
           setDraftRestoredNotice(null);
         }
 
@@ -845,6 +878,7 @@ export function SurveyEditorPage({
       notification?: SurveyNotificationConfig;
       payment?: SurveyPaymentConfig;
       security?: SurveySecurityConfig;
+      referenceFiles?: SurveyReferenceFile[];
     }) => {
       const nextTitle = typeof incoming.title === 'string' ? incoming.title : title;
       const nextDesc = typeof incoming.description === 'string' ? incoming.description : description;
@@ -886,6 +920,9 @@ export function SurveyEditorPage({
           : notifyEmailFormat;
       const nextPayment = incoming.payment ? normalizePaymentConfig(incoming.payment) : payment;
       const nextSecurity = incoming.security ? normalizeSecurityConfig(incoming.security) : security;
+      const nextReferenceFiles = Array.isArray(incoming.referenceFiles)
+        ? validateSurveyReferenceFiles(incoming.referenceFiles).referenceFiles
+        : referenceFiles;
 
       const closesAtIso = nextClosesAtLocal ? new Date(nextClosesAtLocal).toISOString() : null;
       const mergedSnap = createPayloadSnapshotKey({
@@ -905,6 +942,7 @@ export function SurveyEditorPage({
         },
         payment: nextPayment,
         security: nextSecurity,
+        referenceFiles: nextReferenceFiles,
       });
 
       lastBroadcastSnapshotRef.current = mergedSnap;
@@ -928,6 +966,7 @@ export function SurveyEditorPage({
       }
       if (incoming.payment) setPayment(nextPayment);
       if (incoming.security) setSecurity(nextSecurity);
+      if (Array.isArray(incoming.referenceFiles)) setReferenceFiles(nextReferenceFiles);
       const incomingSurvey = incoming as Partial<Survey>;
       if (typeof incomingSurvey.hasUnpublishedChanges === 'boolean') {
         setHasUnpublishedChanges(incomingSurvey.hasUnpublishedChanges);
@@ -959,6 +998,7 @@ export function SurveyEditorPage({
       notifyEmailFormat,
       payment,
       security,
+      referenceFiles,
     ]
   );
 
@@ -1013,6 +1053,7 @@ export function SurveyEditorPage({
               },
               payment: normalizePaymentConfig(s.payment),
               security: normalizeSecurityConfig(s.security),
+              referenceFiles: validateSurveyReferenceFiles(s.referenceFiles).referenceFiles,
             });
             if (remoteSnap !== lastSavedSnapshotRef.current) {
               applyRemoteRef.current(s);
@@ -1247,6 +1288,7 @@ export function SurveyEditorPage({
       notification: notificationConfig,
       payment,
       security,
+      referenceFiles,
     });
 
     if (snapshotKey === lastBroadcastSnapshotRef.current) {
@@ -1273,6 +1315,7 @@ export function SurveyEditorPage({
             notification: notificationConfig,
             payment,
             security,
+            referenceFiles,
           },
         })
       );
@@ -1301,6 +1344,7 @@ export function SurveyEditorPage({
     notifyEmailFormat,
     payment,
     security,
+    referenceFiles,
   ]);
 
   const otherCollaborators = useMemo(
@@ -1525,6 +1569,7 @@ export function SurveyEditorPage({
         notification: SurveyNotificationConfig;
         payment: SurveyPaymentConfig;
         security: SurveySecurityConfig;
+        referenceFiles: SurveyReferenceFile[];
       },
       snapshotKey: string,
       options: { isManual: boolean; keepalive?: boolean }
@@ -1667,6 +1712,7 @@ export function SurveyEditorPage({
       notification: notificationConfig,
       payment,
       security,
+      referenceFiles,
     });
 
     if (snapshotKey === lastSavedSnapshotRef.current) {
@@ -1695,6 +1741,7 @@ export function SurveyEditorPage({
       notifyEmailFormat,
       payment,
       security,
+      referenceFiles,
     });
     setHasUnpublishedChanges(true);
 
@@ -1799,6 +1846,7 @@ export function SurveyEditorPage({
       notification: notificationConfig,
       payment: paymentCheck.payment,
       security,
+      referenceFiles,
     };
 
     pendingValidPayloadRef.current = { payload, snapshotKey };
@@ -1831,6 +1879,7 @@ export function SurveyEditorPage({
     notifyEmailFormat,
     payment,
     security,
+    referenceFiles,
     checkingSlug,
     slugCheck,
     slugCheckError,
@@ -1890,6 +1939,7 @@ export function SurveyEditorPage({
       setNotifyEmailFormat(base.notifyEmailFormat ?? 'default');
       setPayment(normalizePaymentConfig(base.payment));
       setSecurity(normalizeSecurityConfig(base.security));
+      setReferenceFiles(validateSurveyReferenceFiles(base.referenceFiles).referenceFiles);
     } else {
       setTitle('');
       setDescription('');
@@ -1909,6 +1959,7 @@ export function SurveyEditorPage({
         itemName: resolvedInitialFormMode === 'payment_only' ? 'ご利用料金' : '',
       });
       setSecurity({ ...DEFAULT_SECURITY_CONFIG });
+      setReferenceFiles([]);
     }
   };
 
@@ -2024,6 +2075,7 @@ export function SurveyEditorPage({
       },
       payment: paymentCheck.payment!,
       security,
+      referenceFiles,
     };
     return {
       payload,
@@ -2160,6 +2212,7 @@ export function SurveyEditorPage({
           : 'default';
       const nextPayment = normalizePaymentConfig(s.payment);
       const nextSecurity = normalizeSecurityConfig(s.security);
+      const nextReferenceFiles = validateSurveyReferenceFiles(s.referenceFiles).referenceFiles;
       const nextFormMode: SurveyFormMode = s.formMode === 'payment_only' ? 'payment_only' : 'survey';
       const closesAtIso = localClose ? new Date(localClose).toISOString() : null;
       const snap = createPayloadSnapshotKey({
@@ -2179,6 +2232,7 @@ export function SurveyEditorPage({
         },
         payment: nextPayment,
         security: nextSecurity,
+        referenceFiles: nextReferenceFiles,
       });
       lastSavedSnapshotRef.current = snap;
       lastBroadcastSnapshotRef.current = snap;
@@ -2201,6 +2255,7 @@ export function SurveyEditorPage({
       setNotifyEmailFormat(nextEmailFormat);
       setPayment(nextPayment);
       setSecurity(nextSecurity);
+      setReferenceFiles(nextReferenceFiles);
       setPublishedStatus(s.publishedStatus ?? s.status);
       setPublishedSlug(s.publishedSlug ?? s.slug);
       setPublishedAt(s.publishedAt ?? null);
@@ -2235,6 +2290,129 @@ export function SurveyEditorPage({
     if (saved && internalIdRef.current) {
       setShareOpen(true);
     }
+  };
+
+  const ensureDraftSurveyIdForUpload = async (): Promise<string | null> => {
+    if (internalIdRef.current) return internalIdRef.current;
+    if (inFlightSaveRef.current) {
+      await inFlightSaveRef.current;
+      if (internalIdRef.current) return internalIdRef.current;
+    }
+    const effectiveTitle = title.trim() || '無題のフォーム';
+    if (!title.trim()) {
+      setTitle(effectiveTitle);
+    }
+    const normSlug = normalizeSlug(slug) || generateRandomSlug(8);
+    const parsedNotify = parseRecipientEmailList(notifyRecipientsText);
+    const closesAtIso =
+      closesAtLocal && !Number.isNaN(new Date(closesAtLocal).getTime())
+        ? new Date(closesAtLocal).toISOString()
+        : null;
+    const minimalPayload = {
+      title: effectiveTitle,
+      description: description.trim(),
+      slug: normSlug,
+      formMode,
+      status,
+      closesAt: closesAtIso,
+      sections,
+      questions,
+      notification: {
+        enabled: notifyEnabled,
+        recipientEmails: parsedNotify.emails,
+        sendRespondentCopy,
+        emailFormat: notifyEmailFormat,
+      },
+      payment: validateSurveyPayment(payment).payment ?? DEFAULT_PAYMENT_CONFIG,
+      security,
+      referenceFiles,
+    };
+    const res = await api.createSurvey(token, { ...minimalPayload, publish: false });
+    internalIdRef.current = res.survey.id;
+    initialLoadedSlugRef.current = res.survey.slug;
+    serverUpdatedAtRef.current = res.survey.updatedAt ?? new Date().toISOString();
+    setInternalId(res.survey.id);
+    setSlug(res.survey.slug);
+    onSurveyCreated?.(res.survey.id);
+    return res.survey.id;
+  };
+
+  const handleReferenceFilesSelected = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0 || !canEditSurvey) return;
+    setRefUploadError(null);
+
+    const remainingSlots = Math.max(0, 20 - referenceFiles.length);
+    if (remainingSlots === 0) {
+      setRefUploadError('参照用書類は1フォームあたり最大20ファイルまで登録できます。');
+      return;
+    }
+
+    const picked = Array.from(fileList).slice(0, remainingSlots);
+    for (const f of picked) {
+      if (f.size > 25 * 1024 * 1024) {
+        setRefUploadError(`「${f.name}」は25MBを超えています。`);
+        return;
+      }
+    }
+
+    setRefUploading(true);
+    setRefUploadProgress(0);
+    try {
+      const targetId = await ensureDraftSurveyIdForUpload();
+      if (!targetId) {
+        setRefUploadError('下書き保存に失敗したためアップロードできませんでした。');
+        return;
+      }
+      const added: SurveyReferenceFile[] = [];
+      for (let i = 0; i < picked.length; i++) {
+        const f = picked[i];
+        const meta = await api.uploadSurveyReferenceFile(token, targetId, f, (pct) => {
+          setRefUploadProgress(Math.round(((i + pct / 100) / picked.length) * 100));
+        });
+        added.push(meta);
+      }
+      setReferenceFiles((prev) => [...prev, ...added].slice(0, 20));
+    } catch (err) {
+      setRefUploadError(
+        err instanceof Error ? err.message : '参照用書類のアップロードに失敗しました。'
+      );
+    } finally {
+      setRefUploading(false);
+      setRefUploadProgress(0);
+    }
+  };
+
+  const handleOpenReferencePreview = async (fileId: string) => {
+    const targetId = internalIdRef.current;
+    if (!targetId || openingRefId === fileId) return;
+    setOpeningRefId(fileId);
+    setRefUploadError(null);
+    try {
+      const url = api.getAdminReferenceFileUrl(targetId, fileId);
+      const blobUrl = await api.fetchUploadedFileBlobUrl(token, `${url}?inline=1`);
+      const anchor = document.createElement('a');
+      anchor.href = blobUrl;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    } catch (err) {
+      setRefUploadError(
+        err instanceof Error ? err.message : '参照用書類の表示に失敗しました。'
+      );
+    } finally {
+      setOpeningRefId(null);
+    }
+  };
+
+  const updateReferenceFile = (fileId: string, patch: Partial<SurveyReferenceFile>) => {
+    setReferenceFiles((prev) => prev.map((f) => (f.id === fileId ? { ...f, ...patch } : f)));
+  };
+
+  const removeReferenceFile = (fileId: string) => {
+    setReferenceFiles((prev) => prev.filter((f) => f.id !== fileId));
   };
 
   if (loading) {
@@ -2721,6 +2899,185 @@ export function SurveyEditorPage({
                 }`}
               />
             </div>
+          </section>
+
+          {/* Reference Documents / Contracts Section */}
+          <section className="bg-white border-y sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-4 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <FileText className="w-5 h-5 text-[#005aa0] shrink-0" aria-hidden="true" />
+                <h2 className="text-base font-bold text-black">
+                  参照用書類・契約書（{referenceFiles.length}件）
+                </h2>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void flushAndNavigate('/admin/settings?tab=seal')}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3 text-xs font-bold text-black bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                >
+                  <Stamp className="w-3.5 h-3.5 text-rose-700" aria-hidden="true" />
+                  <span>電子印鑑・サイン設定</span>
+                </button>
+                {canEditSurvey && (
+                  <>
+                    <input
+                      ref={refFileInputRef}
+                      type="file"
+                      multiple
+                      accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp,.txt,.csv,application/pdf,image/*"
+                      onChange={(e) => {
+                        void handleReferenceFilesSelected(e.target.files);
+                        e.target.value = '';
+                      }}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={refUploading || referenceFiles.length >= 20}
+                      onClick={() => refFileInputRef.current?.click()}
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 text-xs sm:text-sm font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] rounded-md hover:bg-[#e1effd] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    >
+                      {refUploading ? (
+                        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Upload className="w-4 h-4" aria-hidden="true" />
+                      )}
+                      <span>
+                        {refUploading
+                          ? `アップロード中 ${refUploadProgress}%`
+                          : '契約書・資料を追加'}
+                      </span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <p className="text-xs sm:text-sm text-black leading-relaxed">
+              回答者がフォーム画面や完了画面で別タブ確認できる契約書・規約PDFや資料を添付できます。PDF書類には設定済みの電子印鑑・電子サインと照合用QRコードを自動押印できます。
+            </p>
+
+            {refUploadError && (
+              <div
+                role="alert"
+                className="p-3 rounded-md border border-red-300 bg-red-50 text-xs sm:text-sm font-semibold text-red-800 flex items-center gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{refUploadError}</span>
+              </div>
+            )}
+
+            {referenceFiles.length > 0 && (
+              <div className="space-y-2.5">
+                {referenceFiles.map((rf) => {
+                  const isPdf =
+                    rf.mimeType.toLowerCase().includes('pdf') ||
+                    rf.fileName.toLowerCase().endsWith('.pdf');
+                  const sizeLabel =
+                    rf.fileSize >= 1024 * 1024
+                      ? `${(rf.fileSize / (1024 * 1024)).toFixed(1)} MB`
+                      : `${Math.max(1, Math.ceil(rf.fileSize / 1024))} KB`;
+
+                  return (
+                    <div
+                      key={rf.id}
+                      className="glass-subcard rounded-md p-3.5 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <FileText className="w-4 h-4 text-[#005aa0] shrink-0" aria-hidden="true" />
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-black truncate">{rf.fileName}</div>
+                            <div className="text-xs font-medium text-black tabular-nums">
+                              {isPdf ? 'PDF書類' : '資料ファイル'} · {sizeLabel}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {internalId && (
+                            <button
+                              type="button"
+                              disabled={openingRefId === rf.id}
+                              onClick={() => void handleOpenReferencePreview(rf.id)}
+                              className="min-h-[36px] px-3 inline-flex items-center gap-1.5 text-xs font-bold text-[#005aa0] bg-white border border-slate-300 rounded-md hover:bg-blue-50 cursor-pointer whitespace-nowrap"
+                            >
+                              {openingRefId === rf.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                              )}
+                              <span>確認（別タブ）</span>
+                            </button>
+                          )}
+                          {canEditSurvey && (
+                            <button
+                              type="button"
+                              onClick={() => removeReferenceFile(rf.id)}
+                              aria-label={`${rf.fileName} を削除`}
+                              className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-md text-black hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="pt-2.5 border-t border-slate-200 flex flex-wrap items-center gap-x-5 gap-y-2.5">
+                        {isPdf && (
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <label className="inline-flex items-center gap-2 text-xs font-bold text-black cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                disabled={!canEditSurvey}
+                                checked={Boolean(rf.stampSeal)}
+                                onChange={(e) =>
+                                  updateReferenceFile(rf.id, { stampSeal: e.target.checked })
+                                }
+                                className="w-4 h-4 accent-[#005aa0] rounded cursor-pointer shrink-0"
+                              />
+                              <span>電子印鑑・サインを押印する</span>
+                            </label>
+
+                            {rf.stampSeal && (
+                              <select
+                                aria-label={`${rf.fileName} の押印位置`}
+                                disabled={!canEditSurvey}
+                                value={rf.sealPosition ?? 'last-page-bottom-right'}
+                                onChange={(e) =>
+                                  updateReferenceFile(rf.id, {
+                                    sealPosition: e.target.value as ReferenceSealPosition,
+                                  })
+                                }
+                                className="glass-input h-9 px-2.5 rounded-md text-xs font-semibold text-black cursor-pointer"
+                              >
+                                <option value="last-page-bottom-right">最終ページ右下</option>
+                                <option value="first-page-top-right">1ページ目右上</option>
+                                <option value="all-pages-bottom-right">全ページ右下</option>
+                              </select>
+                            )}
+                          </div>
+                        )}
+
+                        <label className="inline-flex items-center gap-2 text-xs font-bold text-black cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            disabled={!canEditSurvey}
+                            checked={rf.attachToEmail !== false}
+                            onChange={(e) =>
+                              updateReferenceFile(rf.id, { attachToEmail: e.target.checked })
+                            }
+                            className="w-4 h-4 accent-[#005aa0] rounded cursor-pointer shrink-0"
+                          />
+                          <span>控え・領収書メールに添付する</span>
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
           {/* Section & Branching Management */}
@@ -3977,7 +4334,7 @@ export function SurveyEditorPage({
               </div>
             )}
 
-            <div className="pt-3 border-t border-slate-200">
+            <div className="pt-3 border-t border-slate-200 space-y-1.5">
               <label className="flex items-start gap-2.5 text-sm font-semibold text-black cursor-pointer select-none">
                 <input
                   id="survey-send-respondent-copy"
@@ -3986,8 +4343,13 @@ export function SurveyEditorPage({
                   onChange={(e) => setSendRespondentCopy(e.target.checked)}
                   className="mt-0.5 w-5 h-5 rounded accent-blue-600 cursor-pointer shrink-0"
                 />
-                <span>回答者に回答内容のコピーを送信できるようにする（任意）</span>
+                <span>回答者に回答内容の控え・添付書類をメール送信する</span>
               </label>
+              {sendRespondentCopy && (
+                <p className="text-xs text-black pl-7">
+                  ※ 設問内の「メールアドレス」欄に入力されたアドレス宛に自動配信されます。
+                </p>
+              )}
             </div>
 
             <div className="pt-3 border-t border-slate-200 space-y-1.5">
@@ -4022,7 +4384,7 @@ export function SurveyEditorPage({
           <section id="survey-payment-section" className="bg-white border-y sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-4 sm:p-6 space-y-4">
             <div className="flex items-center gap-2">
               <CreditCard className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
-              <h2 className="text-base font-bold text-black">Stripe 決済・領収書設定</h2>
+              <h2 className="text-base font-bold text-black">オンライン決済・領収書設定</h2>
             </div>
 
             <label className="flex items-start gap-2.5 text-sm font-semibold text-black cursor-pointer select-none min-h-[40px]">
@@ -4043,8 +4405,8 @@ export function SurveyEditorPage({
               />
               <span>
                 {formMode === 'payment_only'
-                  ? '決済専用ページ（Stripe ドメイン内決済が常時有効）'
-                  : '回答送信後にオンライン決済（Stripe ドメイン内決済）を行う'}
+                  ? '決済専用ページ（ドメイン内カード決済が常時有効）'
+                  : '回答送信後にオンライン決済（ドメイン内カード決済）を行う'}
               </span>
             </label>
 

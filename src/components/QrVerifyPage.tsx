@@ -27,6 +27,7 @@ import { formatAnswerDisplay, formatCurrencyAmount, toCanonicalType } from '../l
 import type {
   QrVerificationMatchedBy,
   QrVerificationResult,
+  ReceiptIssuerInfo,
   ResponsePaymentSummary,
   SignatureAnswerValue,
   UploadedFileItem,
@@ -69,19 +70,33 @@ function formatMatchedByLabel(matchedBy: QrVerificationMatchedBy): string {
       return '集計レポートQR';
     case 'survey_slug':
       return 'フォームURL';
+    case 'reference_file_id':
+      return '参照資料・契約書QR';
+    case 'uploaded_file_id':
+      return '提出ファイルQR';
     default:
       return '受付控えQR';
   }
 }
 
 function getHistoryItemKey(item: QrVerificationResult): string {
-  return item.targetType === 'report'
-    ? `report:${item.analytics.survey.id}`
-    : `resp:${item.response.id}`;
+  if (item.targetType === 'report') {
+    return `report:${item.analytics.survey.id}`;
+  }
+  if (item.targetType === 'document') {
+    return `document:${item.document.id}`;
+  }
+  return `resp:${item.response.id}`;
 }
 
 function getHistoryItemTitle(item: QrVerificationResult): string {
-  return item.targetType === 'report' ? item.analytics.survey.title : item.survey.title;
+  if (item.targetType === 'report') {
+    return item.analytics.survey.title;
+  }
+  if (item.targetType === 'document') {
+    return item.document.fileName || item.survey.title;
+  }
+  return item.survey.title;
 }
 
 function getHistoryItemTimestamp(item: QrVerificationResult): string {
@@ -89,6 +104,9 @@ function getHistoryItemTimestamp(item: QrVerificationResult): string {
     return item.analytics.lastSubmittedAt
       ? formatJaDateTime(item.analytics.lastSubmittedAt)
       : '回答なし';
+  }
+  if (item.targetType === 'document') {
+    return item.document.uploadedAt ? formatJaDateTime(item.document.uploadedAt) : '—';
   }
   return formatJaDateTime(item.response.submittedAt);
 }
@@ -348,6 +366,10 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
   const [copyBlobUrl, setCopyBlobUrl] = useState<string | null>(null);
   const [receiptBlobUrl, setReceiptBlobUrl] = useState<string | null>(null);
   const [reportBlobUrl, setReportBlobUrl] = useState<string | null>(null);
+  const [documentBlobUrl, setDocumentBlobUrl] = useState<string | null>(null);
+  const [documentOpening, setDocumentOpening] = useState(false);
+  const [documentOpenError, setDocumentOpenError] = useState<string | null>(null);
+  const [sealIssuer, setSealIssuer] = useState<ReceiptIssuerInfo | null>(null);
   const [enlargedSignature, setEnlargedSignature] = useState<{
     label: string;
     imageDataUrl: string;
@@ -395,10 +417,27 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
   }, [cameraActive, screenMode]);
 
   useEffect(() => {
+    let cancelled = false;
+    api
+      .getSealSettings(token)
+      .then((res) => {
+        if (!cancelled) {
+          setSealIssuer(res.settings.issuer);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  useEffect(() => {
     if (!result) {
       setCopyBlobUrl(null);
       setReceiptBlobUrl(null);
       setReportBlobUrl(null);
+      setDocumentBlobUrl(null);
+      setDocumentOpenError(null);
       return;
     }
 
@@ -406,13 +445,32 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
     let builtCopyUrl: string | null = null;
     let builtReceiptUrl: string | null = null;
     let builtReportUrl: string | null = null;
+    let builtDocumentUrl: string | null = null;
 
     setCopyBlobUrl(null);
     setReceiptBlobUrl(null);
     setReportBlobUrl(null);
+    setDocumentBlobUrl(null);
+    setDocumentOpenError(null);
 
     void (async () => {
       try {
+        if (result.targetType === 'document') {
+          if (result.document.fileUrl) {
+            const docUrl = await api.fetchUploadedFileBlobUrl(
+              token,
+              `${result.document.fileUrl}?inline=1`
+            );
+            if (cancelled) {
+              URL.revokeObjectURL(docUrl);
+            } else {
+              builtDocumentUrl = docUrl;
+              setDocumentBlobUrl(docUrl);
+            }
+          }
+          return;
+        }
+
         const {
           buildAnalyticsSummaryPdfBlobUrl,
           buildResponseCopyPdfBlobUrl,
@@ -430,10 +488,14 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
           return;
         }
 
+        const resolvedIssuer = sealIssuer ?? result.response.payment?.issuer ?? undefined;
+
         const copyUrl = await buildResponseCopyPdfBlobUrl({
           survey: result.survey,
           response: result.response,
           payment: result.response.payment,
+          issuer: resolvedIssuer,
+          referenceFiles: result.survey.referenceFiles,
         });
         if (cancelled) {
           URL.revokeObjectURL(copyUrl);
@@ -449,7 +511,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
             responseId: result.response.id,
             submittedAt: result.response.submittedAt,
             payment: pay,
-            issuer: pay.issuer,
+            issuer: sealIssuer ?? pay.issuer,
           });
           if (cancelled) {
             URL.revokeObjectURL(receiptUrl);
@@ -468,8 +530,9 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
       if (builtCopyUrl) URL.revokeObjectURL(builtCopyUrl);
       if (builtReceiptUrl) URL.revokeObjectURL(builtReceiptUrl);
       if (builtReportUrl) URL.revokeObjectURL(builtReportUrl);
+      if (builtDocumentUrl) URL.revokeObjectURL(builtDocumentUrl);
     };
-  }, [result]);
+  }, [result, sealIssuer, token]);
 
   const handleVerifyCode = useCallback(
     async (rawCode: string) => {
@@ -754,6 +817,8 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
         survey: result.survey,
         response: result.response,
         payment: result.response.payment,
+        issuer: sealIssuer ?? result.response.payment?.issuer,
+        referenceFiles: result.survey.referenceFiles,
       });
     } catch (err) {
       setPdfError(
@@ -777,7 +842,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
         responseId: result.response.id,
         submittedAt: result.response.submittedAt,
         payment,
-        issuer: payment.issuer,
+        issuer: sealIssuer ?? payment.issuer,
       });
     } catch (err) {
       setPdfError(
@@ -802,6 +867,32 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
       );
     } finally {
       setGeneratingPdfKey(null);
+    }
+  };
+
+  const handleOpenVerifiedDocument = async () => {
+    if (!result || result.targetType !== 'document' || !result.document.fileUrl) return;
+    setDocumentOpening(true);
+    setDocumentOpenError(null);
+    try {
+      const url = await api.fetchUploadedFileBlobUrl(
+        token,
+        `${result.document.fileUrl}?inline=1`
+      );
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
+    } catch (err) {
+      setDocumentOpenError(
+        err instanceof Error ? err.message : '書類の読み込みに失敗しました。'
+      );
+    } finally {
+      setDocumentOpening(false);
     }
   };
 
@@ -915,7 +1006,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                     <div className="p-6 text-center space-y-4">
                       <QrCode className="w-12 h-12 text-white/85 mx-auto" aria-hidden="true" />
                       <p className="text-sm sm:text-base font-semibold text-white">
-                        領収書・控え・集計レポートのQRコードを映してください
+                        領収書・控え・契約書・集計レポートのQRコードを映してください
                       </p>
                       <button
                         type="button"
@@ -1640,6 +1731,156 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                     </div>
                   </section>
                 )}
+              </div>
+            )}
+
+            {!verifying && !verifyError && result && result.targetType === 'document' && (
+              <div className="space-y-0 sm:space-y-6">
+                <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm overflow-hidden">
+                  <div className="px-4 sm:px-7 py-3.5 bg-emerald-50 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <CheckCircle2
+                        className="w-5 h-5 text-emerald-700 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="text-base sm:text-lg font-bold text-emerald-900">
+                        照合完了（正規書類データ）
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-sm text-black">
+                      <span className="font-bold text-emerald-900">
+                        {formatMatchedByLabel(result.matchedBy)}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-notosans font-bold break-all">{result.matchedCode}</span>
+                    </div>
+                  </div>
+
+                  <div className="p-4 sm:p-7 space-y-5">
+                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                      <div className="min-w-0 space-y-2">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-bold text-[#005aa0]">
+                          <span>
+                            {result.document.kind === 'reference'
+                              ? '参照用書類・契約書'
+                              : '回答提出ファイル'}
+                          </span>
+                          {result.document.stampedWithSeal && (
+                            <>
+                              <span aria-hidden="true" className="text-black">·</span>
+                              <span className="text-emerald-800 font-bold">
+                                電子印鑑・サイン押印済み
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <h1 className="text-xl sm:text-2xl font-bold text-black break-words [overflow-wrap:anywhere] [text-wrap:balance]">
+                          {result.document.fileName}
+                        </h1>
+                        <div className="text-sm font-semibold text-black break-words [overflow-wrap:anywhere]">
+                          関連フォーム: {result.survey.title}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                        {documentBlobUrl ? (
+                          <a
+                            href={documentBlobUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] whitespace-nowrap"
+                          >
+                            <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                            <span>書類を開く（別タブ）</span>
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenVerifiedDocument()}
+                            disabled={documentOpening}
+                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                          >
+                            {documentOpening ? (
+                              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                            )}
+                            <span>書類を開く（別タブ）</span>
+                          </button>
+                        )}
+
+                        {result.document.responseId && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              result.document.responseId &&
+                              void handleVerifyCode(result.document.responseId)
+                            }
+                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-black bg-white border border-gray-300 rounded-md hover:bg-gray-50 cursor-pointer whitespace-nowrap"
+                          >
+                            <FileIcon className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
+                            <span>紐づく回答を表示</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => onNavigate(`/admin/surveys/${result.survey.id}/results`)}
+                          className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] rounded-md hover:bg-[#e1effd] cursor-pointer whitespace-nowrap"
+                        >
+                          <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                          <span>集計・回答一覧</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {documentOpenError && (
+                      <div
+                        role="alert"
+                        className="p-3.5 rounded-md border border-red-300 bg-red-50 text-sm font-semibold text-red-800"
+                      >
+                        {documentOpenError}
+                      </div>
+                    )}
+
+                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-4 pt-4 border-t border-gray-200 text-sm">
+                      <div className="pb-3 border-b border-gray-200">
+                        <dt className="text-xs font-bold text-black">書類ID</dt>
+                        <dd className="mt-1 font-notosans font-bold text-black break-all">
+                          {result.document.id}
+                        </dd>
+                      </div>
+                      <div className="pb-3 border-b border-gray-200">
+                        <dt className="text-xs font-bold text-black">登録日時</dt>
+                        <dd className="mt-1 font-semibold text-black tabular-nums">
+                          {result.document.uploadedAt
+                            ? formatJaDateTime(result.document.uploadedAt)
+                            : '—'}
+                        </dd>
+                      </div>
+                      <div className="pb-3 border-b border-gray-200">
+                        <dt className="text-xs font-bold text-black">ファイル形式・サイズ</dt>
+                        <dd className="mt-1 font-semibold text-black tabular-nums">
+                          {result.document.mimeType} · {formatFileSize(result.document.fileSize)}
+                        </dd>
+                      </div>
+                      <div className="pb-3 border-b border-gray-200">
+                        <dt className="text-xs font-bold text-black">電子印鑑・サイン設定</dt>
+                        <dd className="mt-1 font-semibold text-black">
+                          {result.document.stampedWithSeal ? '押印対象（PDF押印有効）' : '押印なし'}
+                        </dd>
+                      </div>
+                      {result.document.responseId && (
+                        <div className="sm:col-span-2 pb-1">
+                          <dt className="text-xs font-bold text-black">紐づく受付番号</dt>
+                          <dd className="mt-1 font-notosans font-bold text-black break-all">
+                            {result.document.responseId}
+                          </dd>
+                        </div>
+                      )}
+                    </dl>
+                  </div>
+                </section>
               </div>
             )}
           </motion.div>

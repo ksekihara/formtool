@@ -375,9 +375,14 @@ export function StripeSettingsPanel({
 
                 {/* Receipt Issuer Info */}
                 <div className="glass-subcard rounded-lg p-4 sm:p-5 space-y-3.5">
-                  <div className="flex items-center gap-2">
-                    <Building2 className="w-4 h-4 text-indigo-700" aria-hidden="true" />
-                    <h3 className="text-sm font-bold text-black">領収書（PDF）発行元情報</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Building2 className="w-4 h-4 text-indigo-700" aria-hidden="true" />
+                      <h3 className="text-sm font-bold text-black">領収書（PDF）発行元情報</h3>
+                    </div>
+                    <span className="text-xs font-semibold text-black">
+                      ※ 電子印鑑・電子サインは「発行元・電子印鑑」タブから設定できます
+                    </span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

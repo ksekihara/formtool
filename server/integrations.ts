@@ -6,8 +6,10 @@ import {
 } from '../src/lib/surveyUtils.js';
 import type {
   CloudflareSettingsView,
+  DocumentSealSettingsView,
   ReceiptIssuerInfo,
   ResponsePaymentSummary,
+  SealPosition,
   StripeMode,
   StripeSettingsView,
   SupportedCurrency,
@@ -74,7 +76,68 @@ const DEFAULT_ISSUER: ReceiptIssuerInfo = {
   address: '',
   phone: '',
   registrationNumber: '',
+  sealImageDataUrl: null,
+  signatureImageDataUrl: null,
+  sealPosition: 'bottom-right',
 };
+
+export function validateSealImageDataUrl(raw: unknown): {
+  valid: boolean;
+  value: string | null;
+  error?: string;
+} {
+  if (raw === undefined || raw === null || raw === '') {
+    return { valid: true, value: null };
+  }
+  if (typeof raw !== 'string') {
+    return { valid: false, value: null, error: '電子印鑑画像の形式が不正です。' };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return { valid: true, value: null };
+  const match = trimmed.match(/^data:(image\/(?:png|jpeg|jpg));base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) {
+    return {
+      valid: false,
+      value: null,
+      error: '電子印鑑は PNG または JPEG 画像のみアップロードできます。',
+    };
+  }
+  const rawMime = match[1].toLowerCase();
+  const normalizedMime = rawMime === 'image/png' ? 'image/png' : 'image/jpeg';
+  const b64 = match[2].replace(/\s+/g, '');
+  let buf: Buffer;
+  try {
+    buf = Buffer.from(b64, 'base64');
+  } catch {
+    return { valid: false, value: null, error: '電子印鑑画像データのデコードに失敗しました。' };
+  }
+  if (buf.byteLength === 0 || buf.byteLength > 512 * 1024) {
+    return {
+      valid: false,
+      value: null,
+      error: '電子印鑑画像サイズは 512KB 以内にしてください。',
+    };
+  }
+  const isPng =
+    buf.byteLength >= 8 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47;
+  const isJpeg =
+    buf.byteLength >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  if ((normalizedMime === 'image/png' && !isPng) || (normalizedMime === 'image/jpeg' && !isJpeg)) {
+    return {
+      valid: false,
+      value: null,
+      error: 'アップロードされたファイルの画像ヘッダー（PNG/JPEG）が一致しません。',
+    };
+  }
+  return {
+    valid: true,
+    value: `data:${normalizedMime};base64,${buf.toString('base64')}`,
+  };
+}
 
 const DEFAULT_STRIPE_CONFIG: StoredStripeConfig = {
   enabled: false,
@@ -326,29 +389,36 @@ export async function loadStripeConfig(db: DbAdapter): Promise<StoredStripeConfi
     const parsed = JSON.parse(row.value) as Partial<StoredStripeConfig>;
     const rawIssuer: Partial<ReceiptIssuerInfo> =
       parsed.issuer && typeof parsed.issuer === 'object' ? parsed.issuer : {};
-    return {
-      enabled: Boolean(parsed.enabled),
-      mode: parsed.mode === 'live' ? 'live' : 'test',
-      publishableKey: typeof parsed.publishableKey === 'string' ? parsed.publishableKey.trim() : '',
-      secretKeyEnc: typeof parsed.secretKeyEnc === 'string' ? parsed.secretKeyEnc : null,
-      webhookSecretEnc: typeof parsed.webhookSecretEnc === 'string' ? parsed.webhookSecretEnc : null,
-      issuer: {
-        name:
-          typeof rawIssuer.name === 'string' && rawIssuer.name.trim()
-            ? rawIssuer.name.trim()
-            : DEFAULT_ISSUER.name,
-        address: typeof rawIssuer.address === 'string' ? rawIssuer.address.trim() : '',
-        phone: typeof rawIssuer.phone === 'string' ? rawIssuer.phone.trim() : '',
-        registrationNumber:
-          typeof rawIssuer.registrationNumber === 'string'
-            ? rawIssuer.registrationNumber.trim()
-            : '',
-      },
-      updatedAt: row.updated_at || parsed.updatedAt || null,
-    };
-  } catch {
-    return { ...DEFAULT_STRIPE_CONFIG, issuer: { ...DEFAULT_ISSUER } };
-  }
+      const sealCheck = validateSealImageDataUrl(rawIssuer.sealImageDataUrl);
+      const sigCheck = validateSealImageDataUrl(rawIssuer.signatureImageDataUrl);
+      const sealPosition: SealPosition =
+        rawIssuer.sealPosition === 'top-right' ? 'top-right' : 'bottom-right';
+      return {
+        enabled: Boolean(parsed.enabled),
+        mode: parsed.mode === 'live' ? 'live' : 'test',
+        publishableKey: typeof parsed.publishableKey === 'string' ? parsed.publishableKey.trim() : '',
+        secretKeyEnc: typeof parsed.secretKeyEnc === 'string' ? parsed.secretKeyEnc : null,
+        webhookSecretEnc: typeof parsed.webhookSecretEnc === 'string' ? parsed.webhookSecretEnc : null,
+        issuer: {
+          name:
+            typeof rawIssuer.name === 'string' && rawIssuer.name.trim()
+              ? rawIssuer.name.trim()
+              : DEFAULT_ISSUER.name,
+          address: typeof rawIssuer.address === 'string' ? rawIssuer.address.trim() : '',
+          phone: typeof rawIssuer.phone === 'string' ? rawIssuer.phone.trim() : '',
+          registrationNumber:
+            typeof rawIssuer.registrationNumber === 'string'
+              ? rawIssuer.registrationNumber.trim()
+              : '',
+          sealImageDataUrl: sealCheck.valid ? sealCheck.value : null,
+          signatureImageDataUrl: sigCheck.valid ? sigCheck.value : null,
+          sealPosition,
+        },
+        updatedAt: row.updated_at || parsed.updatedAt || null,
+      };
+    } catch {
+      return { ...DEFAULT_STRIPE_CONFIG, issuer: { ...DEFAULT_ISSUER } };
+    }
 }
 
 export function resolveEffectiveStripeKeys(
@@ -482,6 +552,31 @@ export function validateStripePayload(
     };
   }
 
+  let nextSealImageDataUrl: string | null = existing.issuer.sealImageDataUrl ?? null;
+  if (Object.prototype.hasOwnProperty.call(rawIssuer, 'sealImageDataUrl')) {
+    const sealCheck = validateSealImageDataUrl(rawIssuer.sealImageDataUrl);
+    if (!sealCheck.valid) {
+      return { valid: false, error: sealCheck.error };
+    }
+    nextSealImageDataUrl = sealCheck.value;
+  }
+  let nextSignatureImageDataUrl: string | null = existing.issuer.signatureImageDataUrl ?? null;
+  if (Object.prototype.hasOwnProperty.call(rawIssuer, 'signatureImageDataUrl')) {
+    const sigCheck = validateSealImageDataUrl(rawIssuer.signatureImageDataUrl);
+    if (!sigCheck.valid) {
+      return { valid: false, error: sigCheck.error };
+    }
+    nextSignatureImageDataUrl = sigCheck.value;
+  }
+  const nextSealPosition: SealPosition =
+    rawIssuer.sealPosition === 'top-right'
+      ? 'top-right'
+      : rawIssuer.sealPosition === 'bottom-right'
+        ? 'bottom-right'
+        : existing.issuer.sealPosition === 'top-right'
+          ? 'top-right'
+          : 'bottom-right';
+
   if (enabled) {
     const decSk = decryptIntegrationSecret(sessionSecret, nextSecretKeyEnc);
     const hasSecret = Boolean((decSk.ok && decSk.value) || process.env.STRIPE_SECRET_KEY?.trim());
@@ -506,6 +601,111 @@ export function validateStripePayload(
         address: issuerAddress,
         phone: issuerPhone,
         registrationNumber: regNumRaw,
+        sealImageDataUrl: nextSealImageDataUrl,
+        signatureImageDataUrl: nextSignatureImageDataUrl,
+        sealPosition: nextSealPosition,
+      },
+      updatedAt: new Date().toISOString(),
+    },
+  };
+}
+
+export function toDocumentSealSettingsView(cfg: StoredStripeConfig): DocumentSealSettingsView {
+  const sealPos: SealPosition =
+    cfg.issuer.sealPosition === 'top-right' ? 'top-right' : 'bottom-right';
+  const sealImg = cfg.issuer.sealImageDataUrl ?? null;
+  const sigImg = cfg.issuer.signatureImageDataUrl ?? null;
+  return {
+    sealImageDataUrl: sealImg,
+    signatureImageDataUrl: sigImg,
+    sealPosition: sealPos,
+    issuer: {
+      name: cfg.issuer.name,
+      address: cfg.issuer.address,
+      phone: cfg.issuer.phone,
+      registrationNumber: cfg.issuer.registrationNumber,
+      sealImageDataUrl: sealImg,
+      signatureImageDataUrl: sigImg,
+      sealPosition: sealPos,
+    },
+    updatedAt: cfg.updatedAt,
+  };
+}
+
+export function validateDocumentSealPayload(
+  rawBody: Record<string, unknown>,
+  existing: StoredStripeConfig
+): { valid: boolean; config?: StoredStripeConfig; error?: string } {
+  const rawIssuer =
+    rawBody.issuer && typeof rawBody.issuer === 'object'
+      ? (rawBody.issuer as Record<string, unknown>)
+      : rawBody;
+  const issuerName =
+    typeof rawIssuer.name === 'string' && sanitizeHeaderLine(rawIssuer.name)
+      ? sanitizeHeaderLine(rawIssuer.name).slice(0, 120)
+      : existing.issuer.name || DEFAULT_ISSUER.name;
+  const issuerAddress =
+    typeof rawIssuer.address === 'string'
+      ? sanitizeHeaderLine(rawIssuer.address).slice(0, 200)
+      : existing.issuer.address;
+  const issuerPhone =
+    typeof rawIssuer.phone === 'string'
+      ? sanitizeHeaderLine(rawIssuer.phone).slice(0, 40)
+      : existing.issuer.phone;
+  const regNumRaw =
+    typeof rawIssuer.registrationNumber === 'string'
+      ? sanitizeHeaderLine(rawIssuer.registrationNumber).toUpperCase().slice(0, 20)
+      : existing.issuer.registrationNumber;
+  if (regNumRaw && !/^T\d{13}$/.test(regNumRaw)) {
+    return {
+      valid: false,
+      error: '適格請求書発行事業者登録番号は「T」＋13桁の数字（例: T1234567890123）で入力してください。',
+    };
+  }
+
+  let nextSeal = existing.issuer.sealImageDataUrl ?? null;
+  if (rawBody.clearSealImage === true) {
+    nextSeal = null;
+  } else if (Object.prototype.hasOwnProperty.call(rawBody, 'sealImageDataUrl')) {
+    const sealCheck = validateSealImageDataUrl(rawBody.sealImageDataUrl);
+    if (!sealCheck.valid) {
+      return { valid: false, error: sealCheck.error };
+    }
+    nextSeal = sealCheck.value;
+  }
+
+  let nextSig = existing.issuer.signatureImageDataUrl ?? null;
+  if (rawBody.clearSignatureImage === true) {
+    nextSig = null;
+  } else if (Object.prototype.hasOwnProperty.call(rawBody, 'signatureImageDataUrl')) {
+    const sigCheck = validateSealImageDataUrl(rawBody.signatureImageDataUrl);
+    if (!sigCheck.valid) {
+      return { valid: false, error: sigCheck.error };
+    }
+    nextSig = sigCheck.value;
+  }
+
+  const nextSealPosition: SealPosition =
+    rawBody.sealPosition === 'top-right'
+      ? 'top-right'
+      : rawBody.sealPosition === 'bottom-right'
+        ? 'bottom-right'
+        : existing.issuer.sealPosition === 'top-right'
+          ? 'top-right'
+          : 'bottom-right';
+
+  return {
+    valid: true,
+    config: {
+      ...existing,
+      issuer: {
+        name: issuerName,
+        address: issuerAddress,
+        phone: issuerPhone,
+        registrationNumber: regNumRaw,
+        sealImageDataUrl: nextSeal,
+        signatureImageDataUrl: nextSig,
+        sealPosition: nextSealPosition,
       },
       updatedAt: new Date().toISOString(),
     },

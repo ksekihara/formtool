@@ -6,11 +6,16 @@ import {
   setTextRenderingMode,
   TextRenderingMode,
   type PDFFont,
+  type PDFImage,
   type PDFPage,
 } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import QRCode from 'qrcode';
-import type { ReceiptIssuerInfo, SupportedCurrency } from '../types/survey';
+import type {
+  ReceiptIssuerInfo,
+  ReferenceSealPosition,
+  SupportedCurrency,
+} from '../types/survey';
 
 export const A4_WIDTH = 595.28;
 export const A4_HEIGHT = 841.89;
@@ -217,14 +222,47 @@ export function drawRectTop(
   });
 }
 
-export function drawVectorQrCodeTop(
+export function decodeImageDataUrl(
+  dataUrl: string | null | undefined
+): { mime: 'image/png' | 'image/jpeg'; bytes: Uint8Array } | null {
+  if (!dataUrl || typeof dataUrl !== 'string') return null;
+  const match = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg));base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) return null;
+  const rawMime = match[1].toLowerCase();
+  const mime: 'image/png' | 'image/jpeg' = rawMime === 'image/png' ? 'image/png' : 'image/jpeg';
+  try {
+    const bin = atob(match[2].replace(/\s+/g, ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes.byteLength > 0 ? { mime, bytes } : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function embedSealImageInPdf(
+  doc: PDFDocument,
+  sealDataUrl: string | null | undefined
+): Promise<PDFImage | null> {
+  const decoded = decodeImageDataUrl(sealDataUrl);
+  if (!decoded) return null;
+  try {
+    return decoded.mime === 'image/png'
+      ? await doc.embedPng(decoded.bytes)
+      : await doc.embedJpg(decoded.bytes);
+  } catch {
+    return null;
+  }
+}
+
+export function drawVectorQrCodePdfCoords(
   page: PDFPage,
   value: string,
   x: number,
-  topY: number,
-  sizePt: number,
-  caption?: string,
-  captionFont?: { font: PDFFont; chars?: Set<number> }
+  bottomY: number,
+  sizePt: number
 ): void {
   const cleanValue = (value || '').trim();
   if (!cleanValue) return;
@@ -235,7 +273,11 @@ export function drawVectorQrCodeTop(
   const totalUnits = moduleCount + quiet * 2;
   const cellSize = sizePt / totalUnits;
 
-  drawRectTop(page, x, topY, sizePt, sizePt, {
+  page.drawRectangle({
+    x,
+    y: bottomY,
+    width: sizePt,
+    height: sizePt,
     color: COLOR_WHITE,
     borderColor: COLOR_BORDER,
     borderWidth: 0.5,
@@ -253,14 +295,33 @@ export function drawVectorQrCodeTop(
         runEnd++;
       }
       const rx = x + (col + quiet) * cellSize;
-      const ry = topY + (row + quiet) * cellSize;
+      const ry = bottomY + sizePt - (row + quiet + 1) * cellSize;
       const rw = (runEnd - col) * cellSize;
-      drawRectTop(page, rx, ry, rw, cellSize, {
+      page.drawRectangle({
+        x: rx,
+        y: ry,
+        width: rw,
+        height: cellSize,
         color: COLOR_BLACK,
       });
       col = runEnd;
     }
   }
+}
+
+export function drawVectorQrCodeTop(
+  page: PDFPage,
+  value: string,
+  x: number,
+  topY: number,
+  sizePt: number,
+  caption?: string,
+  captionFont?: { font: PDFFont; chars?: Set<number> }
+): void {
+  const cleanValue = (value || '').trim();
+  if (!cleanValue) return;
+
+  drawVectorQrCodePdfCoords(page, cleanValue, x, A4_HEIGHT - topY - sizePt, sizePt);
 
   if (caption && captionFont) {
     const capSize = 6.8;
@@ -589,7 +650,7 @@ export async function buildReceiptPdfBytes(
     },
     {
       label: '決済方法',
-      value: 'クレジットカード / オンライン決済（Stripe）',
+      value: 'クレジットカード / オンライン決済',
     },
     {
       label: '受付番号',
@@ -652,20 +713,27 @@ export async function buildReceiptPdfBytes(
     }
   );
 
-  // Issuer block (bottom-right monochrome box)
-  const issuerBoxW = 264;
+  // Issuer block (bottom-right monochrome box) + optional Electronic Seal & Signature stamp
+  const [sealImg, sigImg] = await Promise.all([
+    embedSealImageInPdf(doc, issuer.sealImageDataUrl),
+    embedSealImageInPdf(doc, issuer.signatureImageDataUrl),
+  ]);
+  const hasStampVisual = Boolean(sealImg || sigImg);
+  const issuerBoxW = sealImg && sigImg ? 330 : hasStampVisual ? 286 : 264;
   const issuerBoxX = A4_WIDTH - MARGIN_X - issuerBoxW;
+  const textWrapMaxW =
+    sealImg && sigImg ? issuerBoxW - 126 : hasStampVisual ? issuerBoxW - 78 : issuerBoxW - 28;
   const issuerLines: string[] = [issuerDisplayName];
   if (issuer.address) {
     issuerLines.push(
-      ...wrapTextLines(issuer.address, issuerBoxW - 28, fonts.regular, 8.8, fonts.regularChars).slice(0, 2)
+      ...wrapTextLines(issuer.address, textWrapMaxW, fonts.regular, 8.8, fonts.regularChars).slice(0, 2)
     );
   }
   if (issuer.phone) issuerLines.push(`TEL: ${issuer.phone}`);
   if (issuer.registrationNumber) {
     issuerLines.push(`登録番号: ${issuer.registrationNumber}`);
   }
-  const issuerBoxH = 32 + issuerLines.length * 15;
+  const issuerBoxH = Math.max(hasStampVisual ? 78 : 0, 32 + issuerLines.length * 15);
   const issuerTopY = Math.min(A4_HEIGHT - FOOTER_H - 22 - issuerBoxH, curY + 34);
 
   drawRectTop(page, issuerBoxX, issuerTopY, issuerBoxW, issuerBoxH, {
@@ -684,7 +752,7 @@ export async function buildReceiptPdfBytes(
   issuerLines.forEach((line, idx) => {
     const lineSize =
       idx === 0
-        ? fitFontSizeToWidth(line, 10.5, issuerBoxW - 28, fonts.regular, fonts.regularChars, 8.5)
+        ? fitFontSizeToWidth(line, 10.5, textWrapMaxW, fonts.regular, fonts.regularChars, 8.5)
         : 8.8;
     drawTextTop(page, line, issuerBoxX + 14, iy, {
       font: fonts.regular,
@@ -696,5 +764,136 @@ export async function buildReceiptPdfBytes(
     iy += 15;
   });
 
+  if (sealImg) {
+    const maxSealDim = 50;
+    const ratio = Math.min(maxSealDim / sealImg.width, maxSealDim / sealImg.height);
+    const drawW = sealImg.width * ratio;
+    const drawH = sealImg.height * ratio;
+    const sealX = issuerBoxX + issuerBoxW - drawW - 12;
+    const sealTopY =
+      issuer.sealPosition === 'top-right'
+        ? issuerTopY + 10
+        : issuerTopY + Math.max(10, (issuerBoxH - drawH) / 2);
+    page.drawImage(sealImg, {
+      x: sealX,
+      y: A4_HEIGHT - sealTopY - drawH,
+      width: drawW,
+      height: drawH,
+      opacity: 0.9,
+    });
+  }
+
+  if (sigImg) {
+    const maxSigW = 68;
+    const maxSigH = 34;
+    const ratio = Math.min(maxSigW / sigImg.width, maxSigH / sigImg.height);
+    const drawW = sigImg.width * ratio;
+    const drawH = sigImg.height * ratio;
+    const rightReserve = sealImg ? 64 : 12;
+    const sigX = issuerBoxX + issuerBoxW - rightReserve - drawW;
+    const sigTopY = issuerTopY + Math.max(12, (issuerBoxH - drawH) / 2);
+    page.drawImage(sigImg, {
+      x: sigX,
+      y: A4_HEIGHT - sigTopY - drawH,
+      width: drawW,
+      height: drawH,
+      opacity: 0.92,
+    });
+  }
+
   return composer.finalizeBytes();
+}
+
+export async function stampContractPdfBytes(
+  pdfBytes: Uint8Array,
+  options: {
+    fileId: string;
+    sealImageDataUrl?: string | null;
+    signatureImageDataUrl?: string | null;
+    stampSeal?: boolean;
+    sealPosition?: ReferenceSealPosition;
+  }
+): Promise<Uint8Array> {
+  try {
+    const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+    const pages = doc.getPages();
+    if (pages.length === 0) return pdfBytes;
+
+    doc.setSubject(options.fileId);
+    doc.setKeywords([`kikuform-qr:${options.fileId}`, 'kikuform-type:contract']);
+
+    // Always draw compact verification QR code on bottom-left of page 1
+    const firstPage = pages[0];
+    const firstSize = firstPage.getSize();
+    const qrDim = Math.min(34, Math.max(24, firstSize.width * 0.06));
+    drawVectorQrCodePdfCoords(firstPage, options.fileId, 16, 16, qrDim);
+
+    if (options.stampSeal && (options.sealImageDataUrl || options.signatureImageDataUrl)) {
+      const [sealImg, sigImg] = await Promise.all([
+        embedSealImageInPdf(doc, options.sealImageDataUrl),
+        embedSealImageInPdf(doc, options.signatureImageDataUrl),
+      ]);
+      if (sealImg || sigImg) {
+        const position: ReferenceSealPosition = options.sealPosition ?? 'last-page-bottom-right';
+        const targetIndices: number[] =
+          position === 'all-pages-bottom-right'
+            ? pages.map((_, idx) => idx)
+            : position === 'first-page-top-right'
+              ? [0]
+              : [pages.length - 1];
+
+        for (const pageIdx of targetIndices) {
+          const p = pages[pageIdx];
+          if (!p) continue;
+          const { width, height } = p.getSize();
+          const margin = 24;
+          let sealLeftX = width - margin;
+
+          if (sealImg) {
+            const maxSealDim = Math.min(62, Math.max(38, width * 0.1));
+            const ratio = Math.min(maxSealDim / sealImg.width, maxSealDim / sealImg.height);
+            const drawW = sealImg.width * ratio;
+            const drawH = sealImg.height * ratio;
+            const x = Math.max(margin, width - drawW - margin);
+            const y =
+              position === 'first-page-top-right'
+                ? Math.max(margin, height - drawH - margin)
+                : margin;
+            p.drawImage(sealImg, {
+              x,
+              y,
+              width: drawW,
+              height: drawH,
+              opacity: 0.9,
+            });
+            sealLeftX = x - 10;
+          }
+
+          if (sigImg) {
+            const maxSigW = Math.min(110, Math.max(68, width * 0.17));
+            const maxSigH = Math.min(44, Math.max(28, height * 0.06));
+            const ratio = Math.min(maxSigW / sigImg.width, maxSigH / sigImg.height);
+            const drawW = sigImg.width * ratio;
+            const drawH = sigImg.height * ratio;
+            const x = Math.max(margin, sealLeftX - drawW);
+            const y =
+              position === 'first-page-top-right'
+                ? Math.max(margin, height - drawH - margin - 4)
+                : margin + 4;
+            p.drawImage(sigImg, {
+              x,
+              y,
+              width: drawW,
+              height: drawH,
+              opacity: 0.92,
+            });
+          }
+        }
+      }
+    }
+
+    return await doc.save();
+  } catch {
+    return pdfBytes;
+  }
 }

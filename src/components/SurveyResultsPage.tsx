@@ -33,6 +33,7 @@ import type {
   CollectedFileRecord,
   DailyTrendPoint,
   Question,
+  ReceiptIssuerInfo,
   ResponsePaymentSummary,
   SignatureAnswerValue,
   SurveyAnalyticsPayload,
@@ -411,17 +412,22 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
 
   const [crossRowId, setCrossRowId] = useState('');
   const [crossColId, setCrossColId] = useState('');
+  const [sealIssuer, setSealIssuer] = useState<ReceiptIssuerInfo | null>(null);
 
   const loadAnalyticsAndFiles = useCallback(
     async (showSkeleton = false) => {
       if (showSkeleton) setLoading(true);
       try {
-        const [res, filesRes] = await Promise.all([
+        const [res, filesRes, sealRes] = await Promise.all([
           api.getSurveyResponses(token, surveyId),
           api.listCollectedFiles(token, surveyId).catch(() => ({ files: [], totalBytes: 0 })),
+          api.getSealSettings(token).catch(() => null),
         ]);
         setData(res);
         setSurveyFiles(filesRes.files);
+        if (sealRes?.settings?.issuer) {
+          setSealIssuer(sealRes.settings.issuer);
+        }
         setError(null);
         void import('../lib/pdfExport').then((m) => m.preloadPdfFonts());
         const cats = res.survey.questions.filter(isCategoricalQuestion);
@@ -498,6 +504,8 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
         survey: data.survey,
         response: res,
         payment: res.payment,
+        issuer: sealIssuer ?? res.payment?.issuer,
+        referenceFiles: data.survey.referenceFiles,
       });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : '回答控えPDFの出力に失敗しました。');
@@ -521,6 +529,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
         responseId: res.id,
         submittedAt: res.submittedAt,
         payment,
+        issuer: sealIssuer ?? payment.issuer,
       });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : '領収書PDFの出力に失敗しました。');
@@ -913,7 +922,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
       {hasPayments && (
         <section className="mx-4 sm:mx-0 mt-4 bg-[#f0f7ff] border border-[#cce3f8] rounded-md sm:rounded-lg p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0">
-            <div className="text-xs font-bold text-[#005aa0]">Stripe 決済集計</div>
+            <div className="text-xs font-bold text-[#005aa0]">オンライン決済集計</div>
             <div className="text-base sm:text-lg font-bold text-black tabular-nums mt-0.5">
               決済完了 {paymentStats?.paidCount ?? 0} 件
               {paymentStats &&

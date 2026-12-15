@@ -132,11 +132,48 @@ export interface SurveySecurityConfig {
   turnstileMode: SurveyTurnstileMode;
 }
 
+export type SealPosition = 'bottom-right' | 'top-right';
+export type ReferenceSealPosition =
+  | 'last-page-bottom-right'
+  | 'first-page-top-right'
+  | 'all-pages-bottom-right';
+
+export interface SurveyReferenceFile {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  stampSeal: boolean;
+  sealPosition?: ReferenceSealPosition;
+  attachToEmail?: boolean;
+  uploadedAt: string;
+}
+
 export interface ReceiptIssuerInfo {
   name: string;
   address: string;
   phone?: string;
   registrationNumber?: string;
+  sealImageDataUrl?: string | null;
+  signatureImageDataUrl?: string | null;
+  sealPosition?: SealPosition;
+}
+
+export interface DocumentSealSettingsView {
+  sealImageDataUrl: string | null;
+  signatureImageDataUrl: string | null;
+  sealPosition: SealPosition;
+  issuer: ReceiptIssuerInfo;
+  updatedAt: string | null;
+}
+
+export interface DocumentSealUpdatePayload {
+  sealImageDataUrl?: string | null;
+  clearSealImage?: boolean;
+  signatureImageDataUrl?: string | null;
+  clearSignatureImage?: boolean;
+  sealPosition?: SealPosition;
+  issuer?: ReceiptIssuerInfo;
 }
 
 export type SurveyPaymentStatus = 'pending' | 'paid' | 'failed' | 'cancelled' | 'refunded';
@@ -201,6 +238,7 @@ export interface PublishedSurveySnapshot {
   formMode?: SurveyFormMode;
   sections: SurveySection[];
   questions: Question[];
+  referenceFiles?: SurveyReferenceFile[];
   notification?: SurveyNotificationConfig;
   payment?: SurveyPaymentConfig;
   security?: SurveySecurityConfig;
@@ -217,6 +255,7 @@ export interface Survey {
   formMode?: SurveyFormMode;
   sections?: SurveySection[];
   questions: Question[];
+  referenceFiles?: SurveyReferenceFile[];
   notification?: SurveyNotificationConfig;
   payment?: SurveyPaymentConfig;
   security?: SurveySecurityConfig;
@@ -407,6 +446,9 @@ export interface PublicSurveyAvailability {
     closesAt: string | null;
     sections: SurveySection[];
     questions: Question[];
+    referenceFiles?: SurveyReferenceFile[];
+    hasElectronicSeal?: boolean;
+    issuer?: ReceiptIssuerInfo | null;
     allowRespondentCopy?: boolean;
     turnstileSiteKey?: string | null;
     payment?: (SurveyPaymentConfig & {
@@ -525,12 +567,26 @@ export type QrVerificationMatchedBy =
   | 'response_id'
   | 'payment_intent_id'
   | 'survey_id'
-  | 'survey_slug';
+  | 'survey_slug'
+  | 'reference_file_id'
+  | 'uploaded_file_id';
+
+export interface QrVerifiedDocumentInfo {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  uploadedAt: string;
+  kind: 'reference' | 'response_attachment';
+  stampedWithSeal?: boolean;
+  responseId?: string | null;
+  fileUrl: string;
+}
 
 export type QrVerificationResult =
   | {
       targetType: 'response';
-      matchedBy: 'receipt_number' | 'response_id' | 'payment_intent_id';
+      matchedBy: 'receipt_number' | 'response_id' | 'payment_intent_id' | 'uploaded_file_id';
       matchedCode: string;
       survey: Survey;
       response: SurveyResponseRecord;
@@ -540,5 +596,13 @@ export type QrVerificationResult =
       matchedBy: 'survey_id' | 'survey_slug';
       matchedCode: string;
       analytics: SurveyAnalyticsPayload;
+    }
+  | {
+      targetType: 'document';
+      matchedBy: 'reference_file_id' | 'uploaded_file_id';
+      matchedCode: string;
+      survey: Survey;
+      document: QrVerifiedDocumentInfo;
+      response?: SurveyResponseRecord | null;
     };
 

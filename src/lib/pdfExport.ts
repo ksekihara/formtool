@@ -4,10 +4,12 @@ import type {
   ResponsePaymentSummary,
   SignatureAnswerValue,
   SurveyAnalyticsPayload,
+  SurveyReferenceFile,
   SurveyResponseRecord,
 } from '../types/survey';
 import { formatAnswerDisplay, formatCurrencyAmount, toCanonicalType } from './surveyUtils';
 import {
+  A4_HEIGHT,
   A4_WIDTH,
   buildReceiptPdfBytes,
   COLOR_BAR_FILL,
@@ -25,7 +27,9 @@ import {
   drawRectTop,
   drawTextTop,
   drawVectorQrCodeTop,
+  embedSealImageInPdf,
   fitFontSizeToWidth,
+  FOOTER_H,
   formatDateTimeJa,
   MARGIN_X,
   MAX_TOP_Y,
@@ -541,14 +545,23 @@ export async function downloadAnalyticsSummaryPdf(
 
 export async function generateResponseCopyPdfBytes(
   params: {
-    survey: { title: string; slug: string; questions: Question[] };
+    survey: {
+      title: string;
+      slug: string;
+      questions: Question[];
+      referenceFiles?: SurveyReferenceFile[];
+    };
     response: SurveyResponseRecord;
     payment?: ResponsePaymentSummary | null;
+    issuer?: ReceiptIssuerInfo | null;
+    referenceFiles?: SurveyReferenceFile[];
   },
   fontBuffers: PdfFontBuffers
 ): Promise<Uint8Array> {
   const { survey, response } = params;
   const payment = params.payment ?? response.payment ?? null;
+  const issuer = params.issuer ?? payment?.issuer ?? null;
+  const refFiles = params.referenceFiles ?? survey.referenceFiles ?? [];
   const { doc, fonts } = await createMonochromePdfDoc(fontBuffers);
   doc.setTitle(`ご回答内容の控え — ${survey.title}`);
   doc.setSubject(response.id);
@@ -613,6 +626,12 @@ export async function generateResponseCopyPdfBytes(
     metaRowsRaw.push({
       label: '決済・領収書',
       value: `${formatCurrencyAmount(payment.amount, payment.currency)}（${payStatusLabel} / ${payment.receiptNumber}）`,
+    });
+  }
+  if (refFiles.length > 0) {
+    metaRowsRaw.push({
+      label: '参照・添付書類',
+      value: refFiles.map((rf) => rf.fileName).join('、'),
     });
   }
 
@@ -762,6 +781,88 @@ export async function generateResponseCopyPdfBytes(
     composer.cursorY = cy + 10;
   });
 
+  if (issuer && (issuer.sealImageDataUrl || issuer.signatureImageDataUrl || issuer.name)) {
+    const [sealImg, sigImg] = await Promise.all([
+      embedSealImageInPdf(doc, issuer.sealImageDataUrl),
+      embedSealImageInPdf(doc, issuer.signatureImageDataUrl),
+    ]);
+    if (sealImg || sigImg || issuer.name) {
+      const hasStamp = Boolean(sealImg || sigImg);
+      const boxW = sealImg && sigImg ? 305 : hasStamp ? 250 : 210;
+      const boxH = hasStamp ? 74 : 52;
+      composer.ensureSpace(boxH + 14);
+      const boxX = A4_WIDTH - MARGIN_X - boxW;
+      const boxTopY = Math.min(A4_HEIGHT - FOOTER_H - 18 - boxH, composer.cursorY + 6);
+      const curPage = composer.page;
+      drawRectTop(curPage, boxX, boxTopY, boxW, boxH, {
+        color: COLOR_WHITE,
+        borderColor: COLOR_BORDER,
+        borderWidth: 0.7,
+      });
+      drawTextTop(curPage, '発行・受付印', boxX + 12, boxTopY + 16, {
+        font: fonts.regular,
+        size: 7.8,
+        color: COLOR_MUTED,
+        chars: fonts.regularChars,
+        bold: true,
+      });
+      const textMax =
+        sealImg && sigImg ? boxW - 128 : hasStamp ? boxW - 74 : boxW - 24;
+      const issuerNameLines = wrapTextLines(
+        (issuer.name || '関原賢樹　統計システム').trim(),
+        textMax,
+        fonts.regular,
+        9,
+        fonts.regularChars
+      ).slice(0, 2);
+      issuerNameLines.forEach((line, i) => {
+        drawTextTop(curPage, line, boxX + 12, boxTopY + 32 + i * 13, {
+          font: fonts.regular,
+          size: 9,
+          color: COLOR_BLACK,
+          chars: fonts.regularChars,
+          bold: i === 0,
+        });
+      });
+      if (sealImg) {
+        const maxSealDim = 48;
+        const ratio = Math.min(maxSealDim / sealImg.width, maxSealDim / sealImg.height);
+        const drawW = sealImg.width * ratio;
+        const drawH = sealImg.height * ratio;
+        const sealX = boxX + boxW - drawW - 12;
+        const sealTopY =
+          issuer.sealPosition === 'top-right'
+            ? boxTopY + 10
+            : boxTopY + Math.max(10, (boxH - drawH) / 2);
+        curPage.drawImage(sealImg, {
+          x: sealX,
+          y: A4_HEIGHT - sealTopY - drawH,
+          width: drawW,
+          height: drawH,
+          opacity: 0.9,
+        });
+      }
+      if (sigImg) {
+        const maxSigW = 62;
+        const maxSigH = 34;
+        const ratio = Math.min(maxSigW / sigImg.width, maxSigH / sigImg.height);
+        const drawW = sigImg.width * ratio;
+        const drawH = sigImg.height * ratio;
+        const rightReserve = sealImg ? 64 : 12;
+        const sigX = boxX + boxW - rightReserve - drawW;
+        const sigTopY = boxTopY + Math.max(12, (boxH - drawH) / 2);
+        curPage.drawImage(sigImg, {
+          x: sigX,
+          y: A4_HEIGHT - sigTopY - drawH,
+          width: drawW,
+          height: drawH,
+          opacity: 0.92,
+        });
+      }
+      composer.cursorY = boxTopY + boxH + 10;
+    }
+  }
+
   return composer.finalizeBytes();
 }
 
@@ -774,9 +875,16 @@ export async function buildAnalyticsSummaryPdfBlobUrl(
 }
 
 export async function buildResponseCopyPdfBlobUrl(params: {
-  survey: { title: string; slug: string; questions: Question[] };
+  survey: {
+    title: string;
+    slug: string;
+    questions: Question[];
+    referenceFiles?: SurveyReferenceFile[];
+  };
   response: SurveyResponseRecord;
   payment?: ResponsePaymentSummary | null;
+  issuer?: ReceiptIssuerInfo | null;
+  referenceFiles?: SurveyReferenceFile[];
 }): Promise<string> {
   const fontBuffers = await loadBrowserFontBuffers();
   const outBytes = await generateResponseCopyPdfBytes(params, fontBuffers);
@@ -819,9 +927,16 @@ export async function buildReceiptPdfBlobUrl(params: {
 }
 
 export async function downloadResponseCopyPdf(params: {
-  survey: { title: string; slug: string; questions: Question[] };
+  survey: {
+    title: string;
+    slug: string;
+    questions: Question[];
+    referenceFiles?: SurveyReferenceFile[];
+  };
   response: SurveyResponseRecord;
   payment?: ResponsePaymentSummary | null;
+  issuer?: ReceiptIssuerInfo | null;
+  referenceFiles?: SurveyReferenceFile[];
   mode?: 'new_tab' | 'download';
 }): Promise<void> {
   const fontBuffers = await loadBrowserFontBuffers();

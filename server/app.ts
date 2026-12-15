@@ -2,7 +2,12 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import express from 'express';
 import nodemailer from 'nodemailer';
-import { generateReceiptPdfBytes } from '../src/lib/receiptPdfServer.js';
+import QRCode from 'qrcode';
+import { stampContractPdfBytes } from '../src/lib/pdfCore.js';
+import {
+  generateReceiptPdfBytes,
+  generateServerResponseCopyPdfBytes,
+} from '../src/lib/receiptPdfServer.js';
 import {
   buildDailyTrend,
   buildPaymentReceiptEmail,
@@ -16,6 +21,7 @@ import {
   deserializeSurveyPayload,
   extractRespondentCustomerInfo,
   formatCollaboratorRoleLabel,
+  formatEmailFileSizeLabel,
   generateRandomSlug,
   isSurveyExpired,
   listPermissionLabels,
@@ -33,8 +39,10 @@ import {
   validateSurveyNotification,
   validateSurveyPayment,
   validateSurveyQuestions,
+  validateSurveyReferenceFiles,
   validateSurveySections,
   validateSurveySecurity,
+  type EmailInlineQrItem,
 } from '../src/lib/surveyUtils.js';
 import { buildSurveyXlsx } from '../src/lib/xlsxExport.js';
 import type {
@@ -45,6 +53,7 @@ import type {
   CollectedFileRecord,
   EmailFormat,
   PublishedSurveySnapshot,
+  QrVerifiedDocumentInfo,
   Question,
   ReceiptIssuerInfo,
   SmtpSecurityMode,
@@ -53,6 +62,7 @@ import type {
   SurveyCollaboratorPermissions,
   SurveyCollaboratorView,
   SurveyFormMode,
+  SurveyReferenceFile,
   SurveyResponseRecord,
   SurveyStatus,
   UploadedFileItem,
@@ -79,8 +89,10 @@ import {
   signReceiptToken,
   testStripeAccountConnection,
   toCloudflareSettingsView,
+  toDocumentSealSettingsView,
   toStripeSettingsView,
   validateCloudflarePayload,
+  validateDocumentSealPayload,
   validateStripePayload,
   verifyReceiptToken,
   verifyStripeWebhookSignature,
@@ -763,6 +775,138 @@ function buildNodemailerTransport(sessionSecret: string, cfg: StoredSmtpConfig) 
   });
 }
 
+const MAX_EMAIL_ATTACHMENT_TOTAL_BYTES = 10 * 1024 * 1024; // 10MB safe cap per email
+
+async function buildEmailQrCidAttachments(
+  items: Array<{ filename: string; size: number; qrValue: string; qrLabel: string }>
+): Promise<{
+  inlineQrItems: EmailInlineQrItem[];
+  cidAttachments: Array<{
+    filename: string;
+    content: Buffer;
+    contentType: string;
+    cid: string;
+    contentDisposition: 'inline';
+  }>;
+}> {
+  const inlineQrItems: EmailInlineQrItem[] = [];
+  const cidAttachments: Array<{
+    filename: string;
+    content: Buffer;
+    contentType: string;
+    cid: string;
+    contentDisposition: 'inline';
+  }> = [];
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const cleanQr = (item.qrValue || '').trim();
+    if (!cleanQr) continue;
+    const cid = `qr-doc-${i}@kikuform`;
+    const pngBuffer = await QRCode.toBuffer(cleanQr, {
+      type: 'png',
+      width: 220,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: {
+        dark: '#0f172a',
+        light: '#ffffff',
+      },
+    });
+    inlineQrItems.push({
+      cid,
+      filename: item.filename,
+      sizeLabel: formatEmailFileSizeLabel(item.size),
+      qrValue: cleanQr,
+      qrLabel: item.qrLabel,
+    });
+    cidAttachments.push({
+      filename: `qr-${i + 1}.png`,
+      content: pngBuffer,
+      contentType: 'image/png',
+      cid,
+      contentDisposition: 'inline',
+    });
+  }
+
+  return { inlineQrItems, cidAttachments };
+}
+
+function isPdfMimeOrName(mimeType: string, fileName: string): boolean {
+  const m = (mimeType || '').toLowerCase();
+  const n = (fileName || '').toLowerCase();
+  return m.includes('pdf') || n.endsWith('.pdf');
+}
+
+async function prepareReferenceFileBytes(
+  rawBuffer: Buffer,
+  refMeta: SurveyReferenceFile,
+  issuer?: ReceiptIssuerInfo | null
+): Promise<Buffer> {
+  if (!isPdfMimeOrName(refMeta.mimeType, refMeta.fileName)) {
+    return rawBuffer;
+  }
+  const hasPdfHeader =
+    rawBuffer.byteLength >= 4 && rawBuffer.subarray(0, 4).toString('latin1') === '%PDF';
+  if (!hasPdfHeader) return rawBuffer;
+  const stamped = await stampContractPdfBytes(new Uint8Array(rawBuffer), {
+    fileId: refMeta.id,
+    sealImageDataUrl: issuer?.sealImageDataUrl ?? null,
+    signatureImageDataUrl: issuer?.signatureImageDataUrl ?? null,
+    stampSeal: refMeta.stampSeal,
+    sealPosition: refMeta.sealPosition,
+  });
+  return Buffer.from(stamped);
+}
+
+async function resolveStampedReferenceFileAttachments(
+  db: DbAdapter,
+  survey: Survey,
+  issuer: ReceiptIssuerInfo | null | undefined,
+  initialUsedBytes = 0
+): Promise<
+  Array<{
+    filename: string;
+    contentType: string;
+    content: Buffer;
+    size: number;
+    qrValue: string;
+    qrLabel: string;
+  }>
+> {
+  const refs = (survey.referenceFiles ?? []).filter((rf) => rf.attachToEmail !== false);
+  if (refs.length === 0) return [];
+
+  const out: Array<{
+    filename: string;
+    contentType: string;
+    content: Buffer;
+    size: number;
+    qrValue: string;
+    qrLabel: string;
+  }> = [];
+  let usedBytes = initialUsedBytes;
+
+  for (const rf of refs) {
+    const loaded = await loadUploadedFileBuffer(db, rf.id, survey.id);
+    if (!loaded) continue;
+    const processed = await prepareReferenceFileBytes(loaded.buffer, rf, issuer);
+    if (usedBytes + processed.byteLength > MAX_EMAIL_ATTACHMENT_TOTAL_BYTES) {
+      continue;
+    }
+    usedBytes += processed.byteLength;
+    out.push({
+      filename: rf.fileName || loaded.fileName,
+      contentType: rf.mimeType || loaded.mimeType || 'application/octet-stream',
+      content: processed,
+      size: processed.byteLength,
+      qrValue: rf.id,
+      qrLabel: '参照・契約書類ID',
+    });
+  }
+  return out;
+}
+
 async function dispatchSurveyNotificationEmail(
   db: DbAdapter,
   survey: Survey,
@@ -803,8 +947,11 @@ async function dispatchSurveyNotificationEmail(
     resolvedAnswers[q.id] = hydrated;
   }
 
-  const sessionSecret = await resolveSessionSecret(db);
-  const { subject, text, html, attachments } = buildPlainTextNotificationEmail(
+  const [sessionSecret, stripeCfg] = await Promise.all([
+    resolveSessionSecret(db),
+    loadStripeConfig(db),
+  ]);
+  const baseBuilt = buildPlainTextNotificationEmail(
     survey,
     responseId,
     submittedAt,
@@ -812,10 +959,48 @@ async function dispatchSurveyNotificationEmail(
     publicOrigin
   );
 
+  const baseUsedBytes = baseBuilt.attachments.reduce((acc, a) => acc + a.size, 0);
+  const refAttachments = await resolveStampedReferenceFileAttachments(
+    db,
+    survey,
+    stripeCfg.issuer,
+    baseUsedBytes
+  );
+
   const effectiveFormat: EmailFormat =
     survey.notification?.emailFormat === 'html' || survey.notification?.emailFormat === 'plain'
       ? survey.notification.emailFormat
       : cfg.emailFormat;
+
+  const allDocQrSpecs = [
+    ...baseBuilt.attachments.map((att) => ({
+      filename: att.filename,
+      size: att.size,
+      qrValue: att.qrValue || responseId,
+      qrLabel: att.qrLabel || '提出ファイルID',
+    })),
+    ...refAttachments.map((rf) => ({
+      filename: rf.filename,
+      size: rf.size,
+      qrValue: rf.qrValue,
+      qrLabel: rf.qrLabel,
+    })),
+  ];
+
+  const qrBundle =
+    effectiveFormat === 'html' && allDocQrSpecs.length > 0
+      ? await buildEmailQrCidAttachments(allDocQrSpecs)
+      : { inlineQrItems: [], cidAttachments: [] };
+
+  const mail = buildPlainTextNotificationEmail(
+    survey,
+    responseId,
+    submittedAt,
+    resolvedAnswers,
+    publicOrigin,
+    qrBundle.inlineQrItems,
+    refAttachments.map((rf) => ({ filename: rf.filename, size: rf.size }))
+  );
 
   const transporter = buildNodemailerTransport(sessionSecret, cfg);
   const fromHeader = cfg.fromName
@@ -825,14 +1010,22 @@ async function dispatchSurveyNotificationEmail(
   await transporter.sendMail({
     from: fromHeader,
     to: recipients.join(', '),
-    subject,
-    text,
-    ...(effectiveFormat === 'html' ? { html } : {}),
-    attachments: attachments.map((att) => ({
-      filename: att.filename,
-      content: Buffer.from(att.base64Content, 'base64'),
-      contentType: att.contentType,
-    })),
+    subject: mail.subject,
+    text: mail.text,
+    ...(effectiveFormat === 'html' ? { html: mail.html } : {}),
+    attachments: [
+      ...mail.attachments.map((att) => ({
+        filename: att.filename,
+        content: Buffer.from(att.base64Content, 'base64'),
+        contentType: att.contentType,
+      })),
+      ...refAttachments.map((rf) => ({
+        filename: rf.filename,
+        content: rf.content,
+        contentType: rf.contentType,
+      })),
+      ...qrBundle.cidAttachments,
+    ],
   });
   await clearSmtpLastError(db);
 }
@@ -849,18 +1042,87 @@ async function dispatchRespondentCopyEmail(
   const cfg = await loadStoredSmtpConfig(db);
   if (!cfg.enabled || !cfg.host || !cfg.fromEmail) return;
 
-  const sessionSecret = await resolveSessionSecret(db);
+  const [sessionSecret, stripeCfg, paymentRow] = await Promise.all([
+    resolveSessionSecret(db),
+    loadStripeConfig(db),
+    db.queryOne<SurveyPaymentRow>(
+      'SELECT * FROM survey_payments WHERE response_id = ? ORDER BY created_at DESC LIMIT 1',
+      [responseId]
+    ),
+  ]);
+
+  const effectiveFormat: EmailFormat =
+    survey.notification?.emailFormat === 'html' || survey.notification?.emailFormat === 'plain'
+      ? survey.notification.emailFormat
+      : cfg.emailFormat;
+
+  const docAttachments: Array<{
+    filename: string;
+    contentType: string;
+    content: Buffer;
+    size: number;
+    qrValue: string;
+    qrLabel: string;
+  }> = [];
+
+  try {
+    const copyPdfBytes = await generateServerResponseCopyPdfBytes({
+      survey,
+      response: {
+        id: responseId,
+        surveyId: survey.id,
+        answers,
+        submittedAt,
+        userAgentOrMeta: null,
+      },
+      payment: paymentRow ? mapPaymentRow(paymentRow, stripeCfg.issuer) : null,
+      issuer: stripeCfg.issuer,
+      referenceFiles: survey.referenceFiles,
+      publicOrigin,
+    });
+    docAttachments.push({
+      filename: `response-${responseId.slice(0, 8)}.pdf`,
+      contentType: 'application/pdf',
+      content: Buffer.from(copyPdfBytes),
+      size: copyPdfBytes.byteLength,
+      qrValue: responseId,
+      qrLabel: '受付番号（回答控えPDF）',
+    });
+  } catch (err) {
+    console.warn('Response copy PDF attachment skipped:', err);
+  }
+
+  const copyBytesSoFar = docAttachments.reduce((acc, a) => acc + a.size, 0);
+  const refAttachments = await resolveStampedReferenceFileAttachments(
+    db,
+    survey,
+    stripeCfg.issuer,
+    copyBytesSoFar
+  );
+  docAttachments.push(...refAttachments);
+
+  const qrBundle =
+    effectiveFormat === 'html' && docAttachments.length > 0
+      ? await buildEmailQrCidAttachments(
+          docAttachments.map((d) => ({
+            filename: d.filename,
+            size: d.size,
+            qrValue: d.qrValue,
+            qrLabel: d.qrLabel,
+          }))
+        )
+      : { inlineQrItems: [], cidAttachments: [] };
+
   const { subject, text, html } = buildRespondentCopyEmail(
     survey,
     responseId,
     submittedAt,
     answers,
-    publicOrigin
+    publicOrigin,
+    qrBundle.inlineQrItems,
+    docAttachments.map((d) => ({ filename: d.filename, size: d.size }))
   );
-  const effectiveFormat: EmailFormat =
-    survey.notification?.emailFormat === 'html' || survey.notification?.emailFormat === 'plain'
-      ? survey.notification.emailFormat
-      : cfg.emailFormat;
+
   const transporter = buildNodemailerTransport(sessionSecret, cfg);
   const fromHeader = cfg.fromName
     ? `"${sanitizeHeaderLine(cfg.fromName).replace(/"/g, '')}" <${cfg.fromEmail}>`
@@ -872,6 +1134,14 @@ async function dispatchRespondentCopyEmail(
     subject,
     text,
     ...(effectiveFormat === 'html' ? { html } : {}),
+    attachments: [
+      ...docAttachments.map((d) => ({
+        filename: d.filename,
+        content: d.content,
+        contentType: d.contentType,
+      })),
+      ...qrBundle.cidAttachments,
+    ],
   });
 }
 
@@ -1006,6 +1276,36 @@ async function dispatchPaymentReceiptEmail(
       paymentIntentId: mappedPay.stripePaymentIntentId,
       issuer,
     });
+    const effectiveFormat: EmailFormat =
+      survey.notification?.emailFormat === 'html' || survey.notification?.emailFormat === 'plain'
+        ? survey.notification.emailFormat
+        : cfg.emailFormat;
+
+    const refAttachments = await resolveStampedReferenceFileAttachments(
+      db,
+      survey,
+      issuer,
+      pdfBytes.byteLength
+    );
+
+    const qrBundle =
+      effectiveFormat === 'html'
+        ? await buildEmailQrCidAttachments([
+            {
+              filename: `receipt-${mappedPay.receiptNumber}.pdf`,
+              size: pdfBytes.byteLength,
+              qrValue: mappedPay.receiptNumber,
+              qrLabel: '領収書番号（電子領収書）',
+            },
+            ...refAttachments.map((rf) => ({
+              filename: rf.filename,
+              size: rf.size,
+              qrValue: rf.qrValue,
+              qrLabel: rf.qrLabel,
+            })),
+          ])
+        : { inlineQrItems: [], cidAttachments: [] };
+
     const mail = buildPaymentReceiptEmail({
       surveyTitle: survey.title,
       surveySlug: survey.slug,
@@ -1013,11 +1313,13 @@ async function dispatchPaymentReceiptEmail(
       payment: mappedPay,
       issuer,
       publicOrigin,
+      inlineQrItems: qrBundle.inlineQrItems,
+      attachmentSummaries: refAttachments.map((rf) => ({
+        filename: rf.filename,
+        size: rf.size,
+      })),
     });
-    const effectiveFormat: EmailFormat =
-      survey.notification?.emailFormat === 'html' || survey.notification?.emailFormat === 'plain'
-        ? survey.notification.emailFormat
-        : cfg.emailFormat;
+
     const transporter = buildNodemailerTransport(sessionSecret, cfg);
     const fromHeader = cfg.fromName
       ? `"${sanitizeHeaderLine(cfg.fromName).replace(/"/g, '')}" <${cfg.fromEmail}>`
@@ -1035,6 +1337,12 @@ async function dispatchPaymentReceiptEmail(
           content: Buffer.from(pdfBytes),
           contentType: 'application/pdf',
         },
+        ...refAttachments.map((rf) => ({
+          filename: rf.filename,
+          content: rf.content,
+          contentType: rf.contentType,
+        })),
+        ...qrBundle.cidAttachments,
       ],
     });
 
@@ -1059,9 +1367,8 @@ async function dispatchPaymentReceiptEmail(
 }
 
 function captureLegacySnapshot(row: SurveyRow): PublishedSurveySnapshot {
-  const { formMode, sections, questions, notification, payment, security } = deserializeSurveyPayload(
-    row.questions_json
-  );
+  const { formMode, sections, questions, referenceFiles, notification, payment, security } =
+    deserializeSurveyPayload(row.questions_json);
   return {
     slug: row.slug,
     title: row.title,
@@ -1069,6 +1376,7 @@ function captureLegacySnapshot(row: SurveyRow): PublishedSurveySnapshot {
     formMode,
     sections,
     questions,
+    ...(referenceFiles && referenceFiles.length > 0 ? { referenceFiles } : {}),
     notification,
     payment,
     security,
@@ -1089,6 +1397,7 @@ function resolveLiveSurvey(row: SurveyRow): Survey {
       formMode: payload.formMode,
       sections: [],
       questions: [],
+      referenceFiles: [],
       notification: payload.notification,
       payment: payload.payment,
       security: payload.security,
@@ -1108,6 +1417,7 @@ function resolveLiveSurvey(row: SurveyRow): Survey {
       formMode: ps.formMode ?? payload.formMode,
       sections: ps.sections,
       questions: ps.questions,
+      referenceFiles: ps.referenceFiles ?? [],
       notification: ps.notification ?? payload.notification,
       payment: ps.payment ?? payload.payment,
       security: ps.security ?? payload.security,
@@ -1126,6 +1436,7 @@ function resolveLiveSurvey(row: SurveyRow): Survey {
     formMode: payload.formMode,
     sections: payload.sections,
     questions: payload.questions,
+    referenceFiles: payload.referenceFiles ?? [],
     notification: payload.notification,
     payment: payload.payment,
     security: payload.security,
@@ -1138,8 +1449,17 @@ function resolveLiveSurvey(row: SurveyRow): Survey {
 }
 
 function mapSurveyRow(row: SurveyRow): Survey {
-  const { formMode, sections, questions, notification, payment, security, publishedSnapshot, draftSlug } =
-    deserializeSurveyPayload(row.questions_json);
+  const {
+    formMode,
+    sections,
+    questions,
+    referenceFiles,
+    notification,
+    payment,
+    security,
+    publishedSnapshot,
+    draftSlug,
+  } = deserializeSurveyPayload(row.questions_json);
   const workingSlug = draftSlug || row.slug;
   const publishedStatus: SurveyStatus =
     publishedSnapshot === undefined
@@ -1165,6 +1485,7 @@ function mapSurveyRow(row: SurveyRow): Survey {
       formMode,
       sections,
       questions,
+      referenceFiles,
       notification,
       payment,
       security,
@@ -1182,6 +1503,7 @@ function mapSurveyRow(row: SurveyRow): Survey {
     formMode,
     sections,
     questions,
+    referenceFiles: referenceFiles ?? [],
     notification,
     payment,
     security,
@@ -1640,6 +1962,8 @@ export function createApiApp(): express.Express {
     else if (expired) reason = 'expired';
 
     let turnstileSiteKey: string | null = null;
+    let publicIssuer: ReceiptIssuerInfo | null = null;
+    let hasElectronicSeal = false;
     let paymentOut:
       | (NonNullable<Survey['payment']> & {
           stripeConfigured: boolean;
@@ -1652,7 +1976,7 @@ export function createApiApp(): express.Express {
       const [sessionSecret, cfCfg, stripeCfg] = await Promise.all([
         resolveSessionSecret(db),
         loadCloudflareConfig(db),
-        needStripe ? loadStripeConfig(db) : Promise.resolve(null),
+        loadStripeConfig(db),
       ]);
       const tsEff = resolveEffectiveTurnstileKeys(sessionSecret, cfCfg);
       const surveyTsMode = mapped.security?.turnstileMode ?? 'default';
@@ -1662,7 +1986,12 @@ export function createApiApp(): express.Express {
         turnstileSiteKey = tsEff.siteKey;
       }
 
-      if (needStripe && mapped.payment && stripeCfg) {
+      publicIssuer = stripeCfg.issuer;
+      hasElectronicSeal = Boolean(
+        stripeCfg.issuer.sealImageDataUrl || stripeCfg.issuer.signatureImageDataUrl
+      );
+
+      if (needStripe && mapped.payment) {
         const stripeEff = resolveEffectiveStripeKeys(sessionSecret, stripeCfg);
         paymentOut = {
           ...mapped.payment,
@@ -1693,11 +2022,68 @@ export function createApiApp(): express.Express {
         closesAt: mapped.closesAt,
         sections: reason === 'ok' ? mapped.sections ?? [] : [],
         questions: reason === 'ok' ? mapped.questions : [],
+        referenceFiles: reason === 'ok' ? mapped.referenceFiles ?? [] : [],
+        hasElectronicSeal,
+        issuer: publicIssuer,
         allowRespondentCopy: Boolean(mapped.notification?.sendRespondentCopy),
         turnstileSiteKey,
         payment: paymentOut,
       },
     });
+  });
+
+  app.get('/api/s/:slug/reference-files/:fileId', async (req, res) => {
+    const db = await getDb();
+    const slug = String(req.params.slug ?? '').trim().toLowerCase();
+    const fileId = String(req.params.fileId ?? '').trim();
+    const row = await db.queryOne<SurveyRow>(
+      `SELECT id, slug, title, description, questions_json, status, closes_at, created_at, updated_at
+       FROM surveys WHERE slug = ?`,
+      [slug]
+    );
+    if (!row) {
+      res.status(404).json({ error: 'アンケートが見つかりませんでした。' });
+      return;
+    }
+
+    const survey = resolveLiveSurvey(row);
+    if (survey.status !== 'published' || isSurveyExpired(survey.closesAt)) {
+      res.status(403).json({ error: 'このフォームの参照書類には現在アクセスできません。' });
+      return;
+    }
+
+    const refMeta = (survey.referenceFiles ?? []).find((rf) => rf.id === fileId);
+    if (!refMeta) {
+      res.status(404).json({ error: '指定された参照書類が見つかりませんでした。' });
+      return;
+    }
+
+    const [loaded, stripeCfg] = await Promise.all([
+      loadUploadedFileBuffer(db, fileId, survey.id),
+      loadStripeConfig(db),
+    ]);
+    if (!loaded) {
+      res.status(404).json({ error: '参照書類データが見つかりませんでした。' });
+      return;
+    }
+
+    const outBuffer = await prepareReferenceFileBytes(loaded.buffer, refMeta, stripeCfg.issuer);
+    const mime = refMeta.mimeType || loaded.mimeType || 'application/octet-stream';
+    const isPdf = isPdfMimeOrName(mime, refMeta.fileName);
+    const isSafeInlineRaster = /^image\/(png|jpeg|jpg|gif|webp)$/i.test(mime);
+    const encodedName = encodeURIComponent(refMeta.fileName || loaded.fileName);
+    const asciiFallback =
+      (refMeta.fileName || loaded.fileName).replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_') ||
+      'document';
+
+    res.setHeader('Content-Type', isPdf ? 'application/pdf' : mime);
+    res.setHeader(
+      'Content-Disposition',
+      `${isPdf || isSafeInlineRaster ? 'inline' : 'attachment'}; filename="${asciiFallback}"; filename*=UTF-8''${encodedName}`
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(outBuffer);
   });
 
   const UPLOAD_CHUNK_SIZE = 1572864; // 1.5 MiB (divisible by 3 -> ~2.0 MB Base64 JSON per request)
@@ -1972,6 +2358,11 @@ export function createApiApp(): express.Express {
       validation.answers[q.id] = finalizedFiles;
     }
 
+    const extractedCustomer = extractRespondentCustomerInfo(
+      survey.questions,
+      validation.answers
+    );
+
     const copyEmailRaw =
       typeof req.body?.copyEmail === 'string' ? req.body.copyEmail.trim().toLowerCase() : '';
     let validCopyEmail: string | null = null;
@@ -1988,6 +2379,8 @@ export function createApiApp(): express.Express {
         return;
       }
       validCopyEmail = copyEmailRaw;
+    } else if (survey.notification?.sendRespondentCopy && extractedCustomer.customerEmail) {
+      validCopyEmail = extractedCustomer.customerEmail;
     }
 
     const payerNameRaw =
@@ -2019,7 +2412,7 @@ export function createApiApp(): express.Express {
       ) {
         res.status(400).json({
           error:
-            'Stripe の公開可能キーおよびシークレットキーが設定されていません。管理画面の「設定」→「Stripe決済」をご確認ください。',
+            'オンライン決済の設定が完了していません。管理画面の設定をご確認ください。',
         });
         return;
       }
@@ -2123,7 +2516,7 @@ export function createApiApp(): express.Express {
           error:
             err instanceof Error
               ? err.message
-              : 'Stripe PaymentIntent の作成に失敗しました。設定をご確認ください。',
+              : 'オンライン決済の準備に失敗しました。時間をおいて再度お試しください。',
         });
         return;
       }
@@ -2246,7 +2639,7 @@ export function createApiApp(): express.Express {
     const survey = resolveLiveSurvey(row);
     const stripeEff = resolveEffectiveStripeKeys(sessionSecret, stripeCfg);
     if (!stripeEff.secretKey) {
-      res.status(400).json({ error: 'Stripe シークレットキーが設定されていません。' });
+      res.status(400).json({ error: 'オンライン決済の設定が完了していません。' });
       return;
     }
 
@@ -2335,14 +2728,35 @@ export function createApiApp(): express.Express {
             })
           : Promise.resolve();
 
+      const copyCustomer = extractRespondentCustomerInfo(
+        survey.questions,
+        mappedResp.answers,
+        latestPaymentRow.customer_email
+      );
+      const copyTask =
+        survey.notification?.sendRespondentCopy && copyCustomer.customerEmail
+          ? dispatchRespondentCopyEmail(
+              db,
+              survey,
+              mappedResp.id,
+              mappedResp.submittedAt,
+              mappedResp.answers,
+              copyCustomer.customerEmail,
+              publicOrigin
+            ).catch((err) => {
+              console.warn(`Paid survey respondent copy deferred/failed for ${survey.id}: ${formatSmtpErrorMessage(err)}`);
+            })
+          : Promise.resolve();
+
       if (process.env.VERCEL === '1') {
         await Promise.race([
-          Promise.allSettled([notifTask, receiptTask]),
+          Promise.allSettled([notifTask, receiptTask, copyTask]),
           new Promise((resolve) => setTimeout(resolve, 8000)),
         ]);
       } else {
         void notifTask;
         void receiptTask;
+        void copyTask;
       }
     }
 
@@ -2454,6 +2868,22 @@ export function createApiApp(): express.Express {
                 publicOrigin,
               }).catch(() => undefined);
             }
+            const copyCustomer = extractRespondentCustomerInfo(
+              survey.questions,
+              mappedResp.answers,
+              paymentRow.customer_email
+            );
+            if (survey.notification?.sendRespondentCopy && copyCustomer.customerEmail) {
+              void dispatchRespondentCopyEmail(
+                db,
+                survey,
+                mappedResp.id,
+                mappedResp.submittedAt,
+                mappedResp.answers,
+                copyCustomer.customerEmail,
+                publicOrigin
+              ).catch(() => undefined);
+            }
           }
         }
       } catch (err) {
@@ -2541,6 +2971,22 @@ export function createApiApp(): express.Express {
               mappedResp.answers,
               publicOrigin
             ).catch(() => undefined);
+            const copyCustomer = extractRespondentCustomerInfo(
+              liveSurvey.questions,
+              mappedResp.answers,
+              refreshedPayment.customer_email
+            );
+            if (liveSurvey.notification?.sendRespondentCopy && copyCustomer.customerEmail) {
+              void dispatchRespondentCopyEmail(
+                db,
+                liveSurvey,
+                mappedResp.id,
+                mappedResp.submittedAt,
+                mappedResp.answers,
+                copyCustomer.customerEmail,
+                publicOrigin
+              ).catch(() => undefined);
+            }
           }
           if (liveSurvey.payment?.issueReceipt !== false && liveSurvey.payment?.sendReceiptEmail !== false) {
             await dispatchPaymentReceiptEmail(db, {
@@ -2608,6 +3054,22 @@ export function createApiApp(): express.Express {
               mappedResp.answers,
               publicOrigin
             ).catch(() => undefined);
+            const copyCustomer = extractRespondentCustomerInfo(
+              liveSurvey.questions,
+              mappedResp.answers,
+              refreshedPayment.customer_email
+            );
+            if (liveSurvey.notification?.sendRespondentCopy && copyCustomer.customerEmail) {
+              void dispatchRespondentCopyEmail(
+                db,
+                liveSurvey,
+                mappedResp.id,
+                mappedResp.submittedAt,
+                mappedResp.answers,
+                copyCustomer.customerEmail,
+                publicOrigin
+              ).catch(() => undefined);
+            }
           }
           if (liveSurvey.payment?.issueReceipt !== false && liveSurvey.payment?.sendReceiptEmail !== false) {
             await dispatchPaymentReceiptEmail(db, {
@@ -2949,7 +3411,34 @@ export function createApiApp(): express.Express {
     res.json({ settings: toCloudflareSettingsView(sessionSecret, check.config) });
   });
 
-  // Admin Stripe & Receipt Issuer configuration routes
+  // Admin Stripe & Receipt Issuer / Electronic Seal configuration routes
+  app.get('/api/admin/seal', requireAdmin, async (_req, res) => {
+    const db = await getDb();
+    const cfg = await loadStripeConfig(db);
+    res.json({ settings: toDocumentSealSettingsView(cfg) });
+  });
+
+  app.put('/api/admin/seal', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const existing = await loadStripeConfig(db);
+    const body =
+      req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const check = validateDocumentSealPayload(body, existing);
+    if (!check.valid || !check.config) {
+      res.status(400).json({ error: check.error || '電子印鑑・発行元設定が不正です。' });
+      return;
+    }
+
+    const now = check.config.updatedAt || new Date().toISOString();
+    await db.execute(
+      `INSERT INTO admin_config (key, value, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      ['stripe_config', JSON.stringify(check.config), now]
+    );
+    res.json({ settings: toDocumentSealSettingsView(check.config) });
+  });
+
   app.get('/api/admin/stripe', requireAdmin, async (_req, res) => {
     const db = await getDb();
     const sessionSecret = await resolveSessionSecret(db);
@@ -3766,6 +4255,161 @@ export function createApiApp(): express.Express {
     res.json({ deleted: true });
   });
 
+  app.post('/api/admin/surveys/:id/reference-files/init', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed || !access.permissions.canEdit) {
+      res.status(403).json({ error: 'このフォームに書類をアップロードする権限がありません。' });
+      return;
+    }
+
+    const fileNameRaw = typeof req.body?.fileName === 'string' ? req.body.fileName.trim() : '';
+    if (!fileNameRaw) {
+      res.status(400).json({ error: 'ファイル名が指定されていません。' });
+      return;
+    }
+    const fileName = sanitizeHeaderLine(fileNameRaw).slice(0, 160) || 'document';
+    const mimeType =
+      typeof req.body?.mimeType === 'string' && req.body.mimeType.trim()
+        ? sanitizeHeaderLine(req.body.mimeType.trim()).slice(0, 120)
+        : 'application/octet-stream';
+    const fileSize = Number(req.body?.fileSize);
+    const maxBytes = 25 * 1024 * 1024;
+    if (!Number.isInteger(fileSize) || fileSize < 0) {
+      res.status(400).json({ error: 'ファイルサイズが不正です。' });
+      return;
+    }
+    if (fileSize > maxBytes) {
+      res.status(400).json({ error: `ファイル「${fileName}」が上限サイズ（25MB）を超えています。` });
+      return;
+    }
+
+    const fileId = crypto.randomUUID();
+    const totalChunks = fileSize === 0 ? 1 : Math.ceil(fileSize / UPLOAD_CHUNK_SIZE);
+    const now = new Date().toISOString();
+    await db.execute(
+      `INSERT INTO uploaded_files (id, survey_id, question_id, file_name, mime_type, file_size, total_chunks, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [fileId, surveyId, '__reference__', fileName, mimeType, fileSize, totalChunks, now]
+    );
+
+    res.status(201).json({
+      fileId,
+      chunkSize: UPLOAD_CHUNK_SIZE,
+      totalChunks,
+      uploadedAt: now,
+    });
+  });
+
+  app.post('/api/admin/surveys/:id/reference-files/:fileId/chunk', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const fileId = String(req.params.fileId ?? '').trim();
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed || !access.permissions.canEdit) {
+      res.status(403).json({ error: 'このフォームに書類をアップロードする権限がありません。' });
+      return;
+    }
+
+    const fileRow = await db.queryOne<{ id: string; total_chunks: number | string; file_size: number | string }>(
+      `SELECT id, total_chunks, file_size FROM uploaded_files
+       WHERE id = ? AND survey_id = ? AND question_id = '__reference__'`,
+      [fileId, surveyId]
+    );
+    if (!fileRow) {
+      res.status(404).json({ error: '参照書類アップロードセッションが見つかりません。' });
+      return;
+    }
+
+    const chunkIndex = Number(req.body?.chunkIndex);
+    const totalChunks = Number(fileRow.total_chunks);
+    if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= totalChunks) {
+      res.status(400).json({ error: 'チャンク番号が不正です。' });
+      return;
+    }
+
+    const dataBase64Raw = typeof req.body?.dataBase64 === 'string' ? req.body.dataBase64.trim() : '';
+    const cleanBase64 = dataBase64Raw.replace(/\s+/g, '');
+    if (Number(fileRow.file_size) > 0 && cleanBase64.length === 0) {
+      res.status(400).json({ error: 'チャンクデータが空です。' });
+      return;
+    }
+    if (cleanBase64.length > 2_300_000 || (cleanBase64.length > 0 && !/^[A-Za-z0-9+/=]+$/.test(cleanBase64))) {
+      res.status(400).json({ error: 'チャンクデータの形式が不正です。' });
+      return;
+    }
+
+    await db.execute(
+      `INSERT INTO uploaded_file_chunks (file_id, chunk_index, data_base64)
+       VALUES (?, ?, ?)
+       ON CONFLICT (file_id, chunk_index) DO UPDATE SET data_base64 = excluded.data_base64`,
+      [fileId, chunkIndex, cleanBase64]
+    );
+    res.json({ ok: true, chunkIndex });
+  });
+
+  app.get('/api/admin/surveys/:id/reference-files/:fileId', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const surveyId = String(req.params.id ?? '');
+    const fileId = String(req.params.fileId ?? '').trim();
+    const access = await canUserAccessSurvey(db, caller, surveyId);
+    if (!access.allowed || (!access.permissions.canEdit && !access.permissions.canViewResults)) {
+      res.status(403).json({ error: 'この参照書類にアクセスする権限がありません。' });
+      return;
+    }
+
+    const [surveyRow, loaded, stripeCfg] = await Promise.all([
+      db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [surveyId]),
+      loadUploadedFileBuffer(db, fileId, surveyId),
+      loadStripeConfig(db),
+    ]);
+    if (!surveyRow || !loaded) {
+      res.status(404).json({ error: '参照書類が見つかりませんでした。' });
+      return;
+    }
+
+    const mappedSurvey = mapSurveyRow(surveyRow);
+    const liveSurvey = resolveLiveSurvey(surveyRow);
+    const refMeta: SurveyReferenceFile = (mappedSurvey.referenceFiles ?? []).find(
+      (rf) => rf.id === fileId
+    ) ??
+      (liveSurvey.referenceFiles ?? []).find((rf) => rf.id === fileId) ?? {
+        id: fileId,
+        fileName: loaded.fileName,
+        mimeType: loaded.mimeType,
+        fileSize: loaded.fileSize,
+        stampSeal: false,
+        sealPosition: 'last-page-bottom-right',
+        attachToEmail: true,
+        uploadedAt: '',
+      };
+
+    const rawOnly = req.query.raw === '1';
+    const outBuffer = rawOnly
+      ? loaded.buffer
+      : await prepareReferenceFileBytes(loaded.buffer, refMeta, stripeCfg.issuer);
+    const mime = refMeta.mimeType || loaded.mimeType || 'application/octet-stream';
+    const isPdf = isPdfMimeOrName(mime, refMeta.fileName);
+    const isSafeInlineRaster = /^image\/(png|jpeg|jpg|gif|webp)$/i.test(mime);
+    const encodedName = encodeURIComponent(refMeta.fileName || loaded.fileName);
+    const asciiFallback =
+      (refMeta.fileName || loaded.fileName).replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_') ||
+      'document';
+
+    res.setHeader('Content-Type', isPdf ? 'application/pdf' : mime);
+    res.setHeader(
+      'Content-Disposition',
+      `${isPdf || isSafeInlineRaster ? 'inline' : 'attachment'}; filename="${asciiFallback}"; filename*=UTF-8''${encodedName}`
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(outBuffer);
+  });
+
   app.post('/api/admin/surveys', requireAdmin, async (req, res) => {
     const db = await getDb();
     const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
@@ -3796,6 +4440,11 @@ export function createApiApp(): express.Express {
     const qCheck = validateSurveyQuestions(req.body?.questions, sections);
     if (!qCheck.valid) {
       res.status(400).json({ error: qCheck.error });
+      return;
+    }
+    const refCheck = validateSurveyReferenceFiles(req.body?.referenceFiles);
+    if (!refCheck.valid) {
+      res.status(400).json({ error: refCheck.error });
       return;
     }
     const notifCheck = validateSurveyNotification(req.body?.notification);
@@ -3845,6 +4494,7 @@ export function createApiApp(): express.Express {
           formMode,
           sections,
           questions: qCheck.sanitized,
+          ...(refCheck.referenceFiles.length > 0 ? { referenceFiles: refCheck.referenceFiles } : {}),
           notification: notifCheck.notification,
           payment: paymentCheck.payment,
           security: securityCheck.security,
@@ -3871,7 +4521,8 @@ export function createApiApp(): express.Express {
             undefined,
             paymentCheck.payment,
             securityCheck.security,
-            formMode
+            formMode,
+            refCheck.referenceFiles
           ),
           explicitPublish ? liveStatus : status,
           closesAt,
@@ -3956,6 +4607,13 @@ export function createApiApp(): express.Express {
       res.status(400).json({ error: qCheck.error });
       return;
     }
+    const refCheck = validateSurveyReferenceFiles(
+      req.body?.referenceFiles !== undefined ? req.body.referenceFiles : existingPayload.referenceFiles
+    );
+    if (!refCheck.valid) {
+      res.status(400).json({ error: refCheck.error });
+      return;
+    }
     const notifCheck = validateSurveyNotification(req.body?.notification);
     if (!notifCheck.valid) {
       res.status(400).json({ error: notifCheck.error });
@@ -4005,6 +4663,7 @@ export function createApiApp(): express.Express {
         formMode,
         sections,
         questions: qCheck.sanitized,
+        ...(refCheck.referenceFiles.length > 0 ? { referenceFiles: refCheck.referenceFiles } : {}),
         notification: notifCheck.notification,
         payment: paymentCheck.payment,
         security: securityCheck.security,
@@ -4042,7 +4701,8 @@ export function createApiApp(): express.Express {
             nextDraftSlug,
             paymentCheck.payment,
             securityCheck.security,
-            formMode
+            formMode,
+            refCheck.referenceFiles
           ),
           status,
           closesAt,
@@ -4050,6 +4710,25 @@ export function createApiApp(): express.Express {
           surveyId,
         ]
       );
+
+      // Clean up orphaned __reference__ files no longer in draft OR publishedSnapshot
+      const retainedIds = new Set<string>([
+        ...refCheck.referenceFiles.map((rf) => rf.id),
+        ...(nextPublishedSnapshot?.referenceFiles ?? []).map((rf) => rf.id),
+      ]);
+      const existingRefRows = await db.queryAll<{ id: string }>(
+        `SELECT id FROM uploaded_files WHERE survey_id = ? AND question_id = '__reference__'`,
+        [surveyId]
+      );
+      for (const r of existingRefRows) {
+        if (!retainedIds.has(r.id)) {
+          await db.execute('DELETE FROM uploaded_file_chunks WHERE file_id = ?', [r.id]);
+          await db.execute('DELETE FROM uploaded_files WHERE id = ? AND survey_id = ?', [
+            r.id,
+            surveyId,
+          ]);
+        }
+      }
 
       const updated = await db.queryOne<SurveyRow>(
         `SELECT s.*, (SELECT COUNT(*) FROM responses r WHERE r.survey_id = s.id) AS response_count
@@ -4117,6 +4796,9 @@ export function createApiApp(): express.Express {
       formMode: existingPayload.formMode,
       sections: existingPayload.sections,
       questions: existingPayload.questions,
+      ...(existingPayload.referenceFiles && existingPayload.referenceFiles.length > 0
+        ? { referenceFiles: existingPayload.referenceFiles }
+        : {}),
       notification: existingPayload.notification,
       payment: existingPayload.payment,
       security: existingPayload.security,
@@ -4140,7 +4822,8 @@ export function createApiApp(): express.Express {
             undefined,
             existingPayload.payment,
             existingPayload.security,
-            existingPayload.formMode
+            existingPayload.formMode,
+            existingPayload.referenceFiles
           ),
           nextStatus,
           now,
@@ -4211,7 +4894,8 @@ export function createApiApp(): express.Express {
           undefined,
           snap.payment,
           snap.security,
-          snap.formMode ?? 'survey'
+          snap.formMode ?? 'survey',
+          snap.referenceFiles
         ),
         snap.status,
         snap.closesAt ?? null,
@@ -4219,6 +4903,21 @@ export function createApiApp(): express.Express {
         surveyId,
       ]
     );
+
+    const retainedIds = new Set((snap.referenceFiles ?? []).map((rf) => rf.id));
+    const existingRefRows = await db.queryAll<{ id: string }>(
+      `SELECT id FROM uploaded_files WHERE survey_id = ? AND question_id = '__reference__'`,
+      [surveyId]
+    );
+    for (const r of existingRefRows) {
+      if (!retainedIds.has(r.id)) {
+        await db.execute('DELETE FROM uploaded_file_chunks WHERE file_id = ?', [r.id]);
+        await db.execute('DELETE FROM uploaded_files WHERE id = ? AND survey_id = ?', [
+          r.id,
+          surveyId,
+        ]);
+      }
+    }
 
     const updated = await db.queryOne<SurveyRow>(
       `SELECT s.*, (SELECT COUNT(*) FROM responses r WHERE r.survey_id = s.id) AS response_count
@@ -4273,6 +4972,9 @@ export function createApiApp(): express.Express {
         formMode: existingPayload.formMode,
         sections: existingPayload.sections,
         questions: existingPayload.questions,
+        ...(existingPayload.referenceFiles && existingPayload.referenceFiles.length > 0
+          ? { referenceFiles: existingPayload.referenceFiles }
+          : {}),
         notification: existingPayload.notification,
         payment: existingPayload.payment,
         security: existingPayload.security,
@@ -4292,7 +4994,8 @@ export function createApiApp(): express.Express {
             existingPayload.draftSlug,
             existingPayload.payment,
             existingPayload.security,
-            existingPayload.formMode
+            existingPayload.formMode,
+            existingPayload.referenceFiles
           )
         : existing.questions_json;
 
@@ -4489,12 +5192,21 @@ export function createApiApp(): express.Express {
         const qpSurveyId = parsedUrl.searchParams.get('survey_id');
         const publicSlugMatch = parsedUrl.pathname.match(/^\/s\/([^/]+)$/i);
         const resultsMatch = parsedUrl.pathname.match(/^\/admin\/surveys\/([^/]+)\/results$/i);
+        const refPublicMatch = parsedUrl.pathname.match(/^\/api\/s\/[^/]+\/reference-files\/([^/]+)$/i);
+        const refAdminMatch = parsedUrl.pathname.match(/^\/api\/admin\/surveys\/[^/]+\/reference-files\/([^/]+)$/i);
+        const fileAdminMatch = parsedUrl.pathname.match(/^\/api\/admin\/surveys\/[^/]+\/files\/([^/]+)$/i);
         if (qpReceipt && qpReceipt.trim()) {
           normalizedCode = qpReceipt.trim();
         } else if (qpResponseId && qpResponseId.trim()) {
           normalizedCode = qpResponseId.trim();
         } else if (qpSurveyId && qpSurveyId.trim()) {
           normalizedCode = qpSurveyId.trim();
+        } else if (refPublicMatch && refPublicMatch[1]) {
+          normalizedCode = decodeURIComponent(refPublicMatch[1]).trim();
+        } else if (refAdminMatch && refAdminMatch[1]) {
+          normalizedCode = decodeURIComponent(refAdminMatch[1]).trim();
+        } else if (fileAdminMatch && fileAdminMatch[1]) {
+          normalizedCode = decodeURIComponent(fileAdminMatch[1]).trim();
         } else if (resultsMatch && resultsMatch[1]) {
           normalizedCode = decodeURIComponent(resultsMatch[1]).trim();
         } else if (publicSlugMatch && publicSlugMatch[1]) {
@@ -4612,6 +5324,115 @@ export function createApiApp(): express.Express {
       return;
     }
 
+    // Check uploaded reference contract files or respondent file attachments
+    let uploadedFileRow = await db.queryOne<{
+      id: string;
+      survey_id: string;
+      question_id: string;
+      file_name: string;
+      mime_type: string;
+      file_size: number | string;
+      created_at: string;
+    }>(
+      'SELECT id, survey_id, question_id, file_name, mime_type, file_size, created_at FROM uploaded_files WHERE id = ?',
+      [normalizedCode]
+    );
+    if (!uploadedFileRow && /^[a-f0-9-]{8,35}$/i.test(normalizedCode)) {
+      const prefixFiles = await db.queryAll<{
+        id: string;
+        survey_id: string;
+        question_id: string;
+        file_name: string;
+        mime_type: string;
+        file_size: number | string;
+        created_at: string;
+      }>(
+        'SELECT id, survey_id, question_id, file_name, mime_type, file_size, created_at FROM uploaded_files WHERE LOWER(id) LIKE ? LIMIT 2',
+        [`${normalizedCode.toLowerCase()}%`]
+      );
+      if (prefixFiles.length === 1) {
+        uploadedFileRow = prefixFiles[0];
+      }
+    }
+
+    if (uploadedFileRow) {
+      const docSurveyRow = await db.queryOne<SurveyRow>('SELECT * FROM surveys WHERE id = ?', [
+        uploadedFileRow.survey_id,
+      ]);
+      if (!docSurveyRow) {
+        res.status(404).json({ error: '対象のフォームデータが見つかりませんでした。' });
+        return;
+      }
+      const docAccess = await canUserAccessSurvey(db, caller, docSurveyRow.id);
+      if (!docAccess.allowed || (!docAccess.permissions.canViewResults && !docAccess.permissions.canEdit)) {
+        res.status(403).json({ error: 'この書類データを照合する権限がありません。' });
+        return;
+      }
+
+      const mappedDocSurvey = {
+        ...mapSurveyRow(docSurveyRow),
+        myCollaboratorRole: docAccess.collaboratorRole,
+        myPermissions: docAccess.permissions,
+      };
+      const isReference = uploadedFileRow.question_id === '__reference__';
+      const refMeta = isReference
+        ? (mappedDocSurvey.referenceFiles ?? []).find((rf) => rf.id === uploadedFileRow!.id) ??
+          (resolveLiveSurvey(docSurveyRow).referenceFiles ?? []).find(
+            (rf) => rf.id === uploadedFileRow!.id
+          )
+        : undefined;
+
+      let matchedResp: SurveyResponseRecord | null = null;
+      if (!isReference) {
+        const respRows = await db.queryAll<ResponseRow>(
+          'SELECT * FROM responses WHERE survey_id = ? ORDER BY submitted_at DESC',
+          [docSurveyRow.id]
+        );
+        for (const rr of respRows) {
+          const parsed = mapResponseRow(rr);
+          const hasFile = Object.values(parsed.answers).some(
+            (val) =>
+              Array.isArray(val) &&
+              val.some(
+                (item) =>
+                  item &&
+                  typeof item === 'object' &&
+                  'id' in item &&
+                  (item as UploadedFileItem).id === uploadedFileRow!.id
+              )
+          );
+          if (hasFile) {
+            matchedResp = parsed;
+            break;
+          }
+        }
+      }
+
+      const docInfo: QrVerifiedDocumentInfo = {
+        id: uploadedFileRow.id,
+        fileName: refMeta?.fileName || uploadedFileRow.file_name,
+        mimeType: refMeta?.mimeType || uploadedFileRow.mime_type || 'application/octet-stream',
+        fileSize: Number(uploadedFileRow.file_size) || 0,
+        uploadedAt: refMeta?.uploadedAt || uploadedFileRow.created_at,
+        kind: isReference ? 'reference' : 'response_attachment',
+        stampedWithSeal: Boolean(refMeta?.stampSeal),
+        responseId: matchedResp?.id ?? null,
+        fileUrl: isReference
+          ? `/api/admin/surveys/${encodeURIComponent(docSurveyRow.id)}/reference-files/${encodeURIComponent(uploadedFileRow.id)}`
+          : `/api/admin/surveys/${encodeURIComponent(docSurveyRow.id)}/files/${encodeURIComponent(uploadedFileRow.id)}`,
+      };
+
+      res.json({
+        targetType: 'document',
+        matchedBy: isReference ? 'reference_file_id' : 'uploaded_file_id',
+        matchedCode: uploadedFileRow.id,
+        survey: mappedDocSurvey,
+        document: docInfo,
+        response: matchedResp,
+      });
+      return;
+    }
+
     // Fallback: check survey ID / prefix / slug (for Analytics Report PDFs)
     let reportMatchedBy: 'survey_id' | 'survey_slug' | null = null;
     let reportSurveyRow = await db.queryOne<SurveyRow>(
@@ -4653,7 +5474,7 @@ export function createApiApp(): express.Express {
 
     if (!reportSurveyRow || !reportMatchedBy) {
       res.status(404).json({
-        error: '一致する領収書・控え・集計レポートが見つかりませんでした。番号やQRコードをご確認ください。',
+        error: '一致する領収書・控え・契約書・集計レポートが見つかりませんでした。番号やQRコードをご確認ください。',
       });
       return;
     }
@@ -4701,10 +5522,11 @@ export function createApiApp(): express.Express {
       filterSurveyId
         ? `SELECT id, survey_id, question_id, file_name, mime_type, file_size, created_at
            FROM uploaded_files
-           WHERE survey_id = ?
+           WHERE survey_id = ? AND question_id != '__reference__'
            ORDER BY created_at DESC`
         : `SELECT id, survey_id, question_id, file_name, mime_type, file_size, created_at
            FROM uploaded_files
+           WHERE question_id != '__reference__'
            ORDER BY created_at DESC`,
       filterSurveyId ? [filterSurveyId] : []
     );

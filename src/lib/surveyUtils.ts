@@ -10,6 +10,7 @@ import type {
   QuestionAnalytics,
   QuestionType,
   ReceiptIssuerInfo,
+  ReferenceSealPosition,
   ResponsePaymentSummary,
   SignatureAnswerItem,
   SignatureAnswerValue,
@@ -19,6 +20,7 @@ import type {
   SurveyFormMode,
   SurveyNotificationConfig,
   SurveyPaymentConfig,
+  SurveyReferenceFile,
   SurveyResponseRecord,
   SurveySection,
   SurveySecurityConfig,
@@ -131,7 +133,7 @@ export function isSurveyExpired(closesAt: string | null | undefined, now = new D
   return parsed.getTime() <= now.getTime();
 }
 
-// Pack sections, questions, formMode, notification, payment, security, publishedSnapshot & draftSlug inside questions_json cleanly without breaking SQL/D1 schemas
+// Pack sections, questions, formMode, notification, payment, security, referenceFiles, publishedSnapshot & draftSlug inside questions_json cleanly without breaking SQL/D1 schemas
 export function serializeSurveyPayload(
   questions: Question[],
   sections?: SurveySection[],
@@ -140,14 +142,17 @@ export function serializeSurveyPayload(
   draftSlug?: string | null,
   payment?: SurveyPaymentConfig,
   security?: SurveySecurityConfig,
-  formMode?: SurveyFormMode
+  formMode?: SurveyFormMode,
+  referenceFiles?: SurveyReferenceFile[]
 ): string {
   const normalizedFormMode: SurveyFormMode = formMode === 'payment_only' ? 'payment_only' : 'survey';
+  const hasRefFiles = Array.isArray(referenceFiles) && referenceFiles.length > 0;
   if (
     (sections && sections.length > 0) ||
     notification ||
     payment ||
     security ||
+    hasRefFiles ||
     normalizedFormMode !== 'survey' ||
     publishedSnapshot !== undefined ||
     (typeof draftSlug === 'string' && draftSlug.trim().length > 0)
@@ -156,6 +161,7 @@ export function serializeSurveyPayload(
       ...(normalizedFormMode !== 'survey' ? { formMode: normalizedFormMode } : {}),
       sections: sections && sections.length > 0 ? sections : [{ id: 'sec_1', title: 'セクション 1' }],
       questions,
+      ...(hasRefFiles ? { referenceFiles } : {}),
       ...(notification ? { notification } : {}),
       ...(payment ? { payment } : {}),
       ...(security ? { security } : {}),
@@ -197,6 +203,34 @@ function normalizeSecurityForCompare(s?: SurveySecurityConfig): SurveySecurityCo
   };
 }
 
+function normalizeReferenceFilesForCompare(
+  list?: SurveyReferenceFile[]
+): Array<{
+  id: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  stampSeal: boolean;
+  sealPosition: ReferenceSealPosition;
+  attachToEmail: boolean;
+}> {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((f): f is SurveyReferenceFile => Boolean(f && typeof f.id === 'string' && f.id.trim()))
+    .map((f) => ({
+      id: f.id.trim(),
+      fileName: typeof f.fileName === 'string' ? f.fileName.trim() : '',
+      mimeType: typeof f.mimeType === 'string' ? f.mimeType.trim() : 'application/octet-stream',
+      fileSize: typeof f.fileSize === 'number' && Number.isFinite(f.fileSize) ? Math.max(0, Math.round(f.fileSize)) : 0,
+      stampSeal: Boolean(f.stampSeal),
+      sealPosition:
+        f.sealPosition === 'first-page-top-right' || f.sealPosition === 'all-pages-bottom-right'
+          ? f.sealPosition
+          : 'last-page-bottom-right',
+      attachToEmail: f.attachToEmail !== false,
+    }));
+}
+
 export function computeHasUnpublishedChanges(
   working: {
     slug: string;
@@ -205,6 +239,7 @@ export function computeHasUnpublishedChanges(
     formMode?: SurveyFormMode;
     sections?: SurveySection[];
     questions: Question[];
+    referenceFiles?: SurveyReferenceFile[];
     notification?: SurveyNotificationConfig;
     payment?: SurveyPaymentConfig;
     security?: SurveySecurityConfig;
@@ -226,6 +261,7 @@ export function computeHasUnpublishedChanges(
         ? working.sections
         : [{ id: 'sec_1', title: 'セクション 1' }],
     questions: working.questions ?? [],
+    referenceFiles: normalizeReferenceFilesForCompare(working.referenceFiles),
     notification: normalizeNotificationForCompare(working.notification),
     payment: normalizePaymentForCompare(working.payment),
     security: normalizeSecurityForCompare(working.security),
@@ -242,6 +278,7 @@ export function computeHasUnpublishedChanges(
         ? publishedSnapshot.sections
         : [{ id: 'sec_1', title: 'セクション 1' }],
     questions: publishedSnapshot.questions ?? [],
+    referenceFiles: normalizeReferenceFilesForCompare(publishedSnapshot.referenceFiles),
     notification: normalizeNotificationForCompare(publishedSnapshot.notification),
     payment: normalizePaymentForCompare(publishedSnapshot.payment),
     security: normalizeSecurityForCompare(publishedSnapshot.security),
@@ -255,6 +292,7 @@ export function deserializeSurveyPayload(questionsJson: string): {
   formMode: SurveyFormMode;
   sections: SurveySection[];
   questions: Question[];
+  referenceFiles?: SurveyReferenceFile[];
   notification?: SurveyNotificationConfig;
   payment?: SurveyPaymentConfig;
   security?: SurveySecurityConfig;
@@ -268,6 +306,7 @@ export function deserializeSurveyPayload(questionsJson: string): {
           formMode?: SurveyFormMode;
           sections?: SurveySection[];
           questions?: Question[];
+          referenceFiles?: SurveyReferenceFile[];
           notification?: SurveyNotificationConfig;
           payment?: SurveyPaymentConfig;
           security?: SurveySecurityConfig;
@@ -288,6 +327,24 @@ export function deserializeSurveyPayload(questionsJson: string): {
           ? parsed.sections
           : [{ id: 'sec_1', title: 'セクション 1' }];
       const fallbackSecId = secs[0].id;
+      const referenceFiles = Array.isArray(parsed.referenceFiles)
+        ? parsed.referenceFiles
+            .filter((f): f is SurveyReferenceFile => Boolean(f && typeof f.id === 'string' && f.id.trim()))
+            .map((f) => ({
+              id: f.id.trim(),
+              fileName: typeof f.fileName === 'string' ? f.fileName : 'document',
+              mimeType: typeof f.mimeType === 'string' ? f.mimeType : 'application/octet-stream',
+              fileSize: typeof f.fileSize === 'number' && Number.isFinite(f.fileSize) ? Math.max(0, Math.round(f.fileSize)) : 0,
+              stampSeal: Boolean(f.stampSeal),
+              sealPosition: (
+                f.sealPosition === 'first-page-top-right' || f.sealPosition === 'all-pages-bottom-right'
+                  ? f.sealPosition
+                  : 'last-page-bottom-right'
+              ) as ReferenceSealPosition,
+              attachToEmail: f.attachToEmail !== false,
+              uploadedAt: typeof f.uploadedAt === 'string' ? f.uploadedAt : new Date().toISOString(),
+            }))
+        : undefined;
       let notification: SurveyNotificationConfig | undefined;
       if (parsed.notification && typeof parsed.notification === 'object') {
         const rawFmt = parsed.notification.emailFormat;
@@ -324,6 +381,24 @@ export function deserializeSurveyPayload(questionsJson: string): {
               ? ps.sections
               : [{ id: 'sec_1', title: 'セクション 1' }];
           const psFallback = psSecs[0].id;
+          const psRefFiles = Array.isArray(ps.referenceFiles)
+            ? ps.referenceFiles
+                .filter((f): f is SurveyReferenceFile => Boolean(f && typeof f.id === 'string' && f.id.trim()))
+                .map((f) => ({
+                  id: f.id.trim(),
+                  fileName: typeof f.fileName === 'string' ? f.fileName : 'document',
+                  mimeType: typeof f.mimeType === 'string' ? f.mimeType : 'application/octet-stream',
+                  fileSize: typeof f.fileSize === 'number' && Number.isFinite(f.fileSize) ? Math.max(0, Math.round(f.fileSize)) : 0,
+                  stampSeal: Boolean(f.stampSeal),
+                  sealPosition: (
+                    f.sealPosition === 'first-page-top-right' || f.sealPosition === 'all-pages-bottom-right'
+                      ? f.sealPosition
+                      : 'last-page-bottom-right'
+                  ) as ReferenceSealPosition,
+                  attachToEmail: f.attachToEmail !== false,
+                  uploadedAt: typeof f.uploadedAt === 'string' ? f.uploadedAt : new Date().toISOString(),
+                }))
+            : undefined;
           publishedSnapshot = {
             slug: typeof ps.slug === 'string' ? ps.slug : '',
             title: typeof ps.title === 'string' ? ps.title : '',
@@ -334,6 +409,7 @@ export function deserializeSurveyPayload(questionsJson: string): {
               ...q,
               sectionId: q.sectionId || psFallback,
             })),
+            ...(psRefFiles && psRefFiles.length > 0 ? { referenceFiles: psRefFiles } : {}),
             notification: ps.notification ? normalizeNotificationForCompare(ps.notification) : undefined,
             payment: ps.payment ? normalizePaymentForCompare(ps.payment) : undefined,
             security: ps.security ? normalizeSecurityForCompare(ps.security) : undefined,
@@ -355,6 +431,7 @@ export function deserializeSurveyPayload(questionsJson: string): {
           ...q,
           sectionId: q.sectionId || fallbackSecId,
         })),
+        ...(referenceFiles && referenceFiles.length > 0 ? { referenceFiles } : {}),
         notification,
         payment,
         security,
@@ -1828,6 +1905,69 @@ export function validateSurveySecurity(raw: unknown): {
   };
 }
 
+export function validateSurveyReferenceFiles(raw: unknown): {
+  valid: boolean;
+  referenceFiles: SurveyReferenceFile[];
+  error?: string;
+} {
+  if (raw === undefined || raw === null) {
+    return { valid: true, referenceFiles: [] };
+  }
+  if (!Array.isArray(raw)) {
+    return { valid: false, referenceFiles: [], error: '参照用書類一覧の形式が不正です。' };
+  }
+  if (raw.length > 20) {
+    return { valid: false, referenceFiles: [], error: '参照用書類は最大20件まで登録できます。' };
+  }
+  const seen = new Set<string>();
+  const out: SurveyReferenceFile[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return { valid: false, referenceFiles: [], error: '参照用書類データの形式が不正です。' };
+    }
+    const obj = item as Record<string, unknown>;
+    const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+    if (!id || !/^[a-zA-Z0-9_-]{8,120}$/.test(id)) {
+      return { valid: false, referenceFiles: [], error: '参照用書類のIDが不正です。' };
+    }
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const fileName = sanitizeAttachmentFilename(
+      typeof obj.fileName === 'string' ? obj.fileName : 'document'
+    );
+    const mimeType =
+      sanitizeHeaderLine(typeof obj.mimeType === 'string' ? obj.mimeType : '') ||
+      'application/octet-stream';
+    const fileSize =
+      typeof obj.fileSize === 'number' && Number.isFinite(obj.fileSize)
+        ? Math.max(0, Math.round(obj.fileSize))
+        : 0;
+    const stampSeal = Boolean(obj.stampSeal);
+    const sealPosition: ReferenceSealPosition =
+      obj.sealPosition === 'first-page-top-right' || obj.sealPosition === 'all-pages-bottom-right'
+        ? obj.sealPosition
+        : 'last-page-bottom-right';
+    const attachToEmail = obj.attachToEmail !== false;
+    const uploadedAt =
+      typeof obj.uploadedAt === 'string' && obj.uploadedAt.trim()
+        ? obj.uploadedAt.trim().slice(0, 64)
+        : new Date().toISOString();
+
+    out.push({
+      id,
+      fileName,
+      mimeType,
+      fileSize,
+      stampSeal,
+      sealPosition,
+      attachToEmail,
+      uploadedAt,
+    });
+  }
+  return { valid: true, referenceFiles: out };
+}
+
 export function extractRespondentCustomerInfo(
   questions: Question[],
   answers: Record<string, AnswerValue>,
@@ -1871,6 +2011,16 @@ export interface EmailAttachmentPayload {
   contentType: string;
   base64Content: string;
   size: number;
+  qrValue?: string;
+  qrLabel?: string;
+}
+
+export interface EmailInlineQrItem {
+  cid: string;
+  filename: string;
+  sizeLabel: string;
+  qrValue: string;
+  qrLabel: string;
 }
 
 export function escapeHtml(raw: unknown): string {
@@ -2029,12 +2179,54 @@ export function normalizePublicOrigin(raw: string | null | undefined): string | 
   }
 }
 
+export function formatEmailFileSizeLabel(bytes: number): string {
+  const safe = Number.isFinite(bytes) ? Math.max(0, bytes) : 0;
+  if (safe >= 1024 * 1024) {
+    return `${(safe / (1024 * 1024)).toFixed(1)}MB`;
+  }
+  return `${Math.max(1, Math.ceil(safe / 1024))}KB`;
+}
+
+export function renderEmailAttachmentQrSectionHtml(items?: EmailInlineQrItem[]): string {
+  if (!items || items.length === 0) return '';
+  const cardsHtml = items
+    .map((item) => {
+      const safeCid = sanitizeHeaderLine(item.cid).replace(/[^a-zA-Z0-9._@-]/g, '');
+      return `
+        <tr>
+          <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;vertical-align:middle;">
+            <div style="font-size:13px;font-weight:700;color:#0f172a;word-break:break-word;">${escapeHtml(item.filename)}</div>
+            <div style="font-size:11px;color:#475569;margin-top:3px;">${escapeHtml(item.qrLabel)}・容量 ${escapeHtml(item.sizeLabel)}</div>
+            <div style="font-size:11px;color:#334155;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin-top:4px;word-break:break-all;">照合ID: ${escapeHtml(item.qrValue)}</div>
+          </td>
+          <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;width:118px;text-align:center;vertical-align:middle;background-color:#ffffff;">
+            <img src="cid:${escapeHtml(safeCid)}" alt="${escapeHtml(item.filename)} 照合用QRコード" width="96" height="96" style="display:block;margin:0 auto;border:1px solid #cbd5e1;background-color:#ffffff;" />
+          </td>
+        </tr>`;
+    })
+    .join('');
+
+  return `
+    <div style="margin-top:18px;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;background-color:#f8fafc;">
+      <div style="padding:10px 14px;background-color:#0f172a;color:#ffffff;font-size:12px;font-weight:700;">
+        添付書類・照合用QRコード（${items.length}件）
+      </div>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;background-color:#ffffff;">
+        ${cardsHtml}
+      </table>
+      <div style="padding:8px 12px;font-size:11px;color:#475569;background-color:#f8fafc;">
+        管理画面の「QR照合」から上記QRコードを読み取ると、対応する書類・受付情報を照合できます。
+      </div>
+    </div>`;
+}
+
 function renderHtmlEmailShell(options: {
   badge: string;
   heading: string;
   leadHtml: string;
   metaRows: { label: string; value: string; mono?: boolean }[];
   bodyHtml: string;
+  inlineQrItems?: EmailInlineQrItem[];
   cta?: { label: string; url: string };
 }): string {
   const safeCtaUrl = options.cta ? sanitizeHttpUrl(options.cta.url) : null;
@@ -2047,6 +2239,8 @@ function renderHtmlEmailShell(options: {
         </tr>`
     )
     .join('');
+
+  const qrSectionHtml = renderEmailAttachmentQrSectionHtml(options.inlineQrItems);
 
   const ctaHtml =
     options.cta && safeCtaUrl
@@ -2080,6 +2274,7 @@ function renderHtmlEmailShell(options: {
                 ${metaRowsHtml}
               </table>
               ${options.bodyHtml}
+              ${qrSectionHtml}
               ${ctaHtml}
             </td>
           </tr>
@@ -2102,7 +2297,9 @@ export function buildPlainTextNotificationEmail(
   responseId: string,
   submittedAtIso: string,
   answers: Record<string, AnswerValue>,
-  publicOrigin?: string | null
+  publicOrigin?: string | null,
+  extraInlineQrItems?: EmailInlineQrItem[],
+  extraAttachmentSummaries?: { filename: string; size: number }[]
 ): {
   subject: string;
   text: string;
@@ -2183,21 +2380,25 @@ export function buildPlainTextNotificationEmail(
           contentType: sanitizeHeaderLine(mime) || 'application/octet-stream',
           base64Content,
           size: item.size,
+          qrValue: item.id || responseId,
+          qrLabel: item.id ? '提出ファイルID' : '受付番号',
         });
       }
     }
   });
 
+  const combinedList: { filename: string; size: number }[] = [
+    ...attachments.map((a) => ({ filename: a.filename, size: a.size })),
+    ...(extraAttachmentSummaries ?? []),
+  ];
+
   let attachmentsHtml = '';
-  if (attachments.length > 0) {
+  if (combinedList.length > 0) {
     lines.push('----------------------------------------');
-    lines.push(`添付ファイル (${attachments.length}件)`);
+    lines.push(`添付ファイル (${combinedList.length}件)`);
     const attItemsHtml: string[] = [];
-    attachments.forEach((att, idx) => {
-      const sizeLabel =
-        att.size >= 1024 * 1024
-          ? `${(att.size / (1024 * 1024)).toFixed(1)}MB`
-          : `${Math.max(1, Math.ceil(att.size / 1024))}KB`;
+    combinedList.forEach((att, idx) => {
+      const sizeLabel = formatEmailFileSizeLabel(att.size);
       lines.push(`- [${idx + 1}] ${att.filename} (${sizeLabel})`);
       attItemsHtml.push(
         `<li style="margin:4px 0;font-size:13px;color:#1e293b;">${escapeHtml(att.filename)} <span style="color:#64748b;">(${escapeHtml(sizeLabel)})</span></li>`
@@ -2206,7 +2407,7 @@ export function buildPlainTextNotificationEmail(
     lines.push('');
     attachmentsHtml = `
       <div style="margin-top:16px;padding:12px 14px;border:1px solid #cbd5e1;border-radius:10px;background-color:#f8fafc;">
-        <div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:6px;">添付ファイル（${attachments.length}件）</div>
+        <div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:6px;">添付ファイル（${combinedList.length}件）</div>
         <ul style="margin:0;padding-left:18px;">${attItemsHtml.join('')}</ul>
       </div>
     `;
@@ -2230,6 +2431,7 @@ export function buildPlainTextNotificationEmail(
       ${qaHtmlBlocks.join('')}
       ${attachmentsHtml}
     `,
+    inlineQrItems: extraInlineQrItems,
     cta: origin ? { label: '集計結果を確認する', url: resultsUrl } : undefined,
   });
 
@@ -2246,7 +2448,9 @@ export function buildRespondentCopyEmail(
   responseId: string,
   submittedAtIso: string,
   answers: Record<string, AnswerValue>,
-  publicOrigin?: string | null
+  publicOrigin?: string | null,
+  inlineQrItems?: EmailInlineQrItem[],
+  attachmentSummaries?: { filename: string; size: number }[]
 ): {
   subject: string;
   text: string;
@@ -2293,6 +2497,26 @@ export function buildRespondentCopyEmail(
     `);
   });
 
+  let attachmentsHtml = '';
+  if (attachmentSummaries && attachmentSummaries.length > 0) {
+    lines.push('----------------------------------------');
+    lines.push(`添付書類 (${attachmentSummaries.length}件)`);
+    const listHtml = attachmentSummaries
+      .map((att, idx) => {
+        const sizeLabel = formatEmailFileSizeLabel(att.size);
+        lines.push(`- [${idx + 1}] ${att.filename} (${sizeLabel})`);
+        return `<li style="margin:4px 0;font-size:13px;color:#1e293b;">${escapeHtml(att.filename)} <span style="color:#64748b;">(${escapeHtml(sizeLabel)})</span></li>`;
+      })
+      .join('');
+    lines.push('');
+    attachmentsHtml = `
+      <div style="margin-top:16px;padding:12px 14px;border:1px solid #cbd5e1;border-radius:10px;background-color:#f8fafc;">
+        <div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:6px;">添付書類（${attachmentSummaries.length}件）</div>
+        <ul style="margin:0;padding-left:18px;">${listHtml}</ul>
+      </div>
+    `;
+  }
+
   lines.push('----------------------------------------');
   lines.push('関原賢樹　統計システム');
 
@@ -2308,7 +2532,9 @@ export function buildRespondentCopyEmail(
     bodyHtml: `
       <div style="font-size:13px;font-weight:700;color:#334155;margin-bottom:10px;">ご回答内容</div>
       ${qaHtmlBlocks.join('')}
+      ${attachmentsHtml}
     `,
+    inlineQrItems,
     cta: origin ? { label: 'アンケートページを見る', url: surveyUrl } : undefined,
   });
 
@@ -2441,6 +2667,8 @@ export function buildPaymentReceiptEmail(params: {
   payment: ResponsePaymentSummary;
   issuer?: ReceiptIssuerInfo | null;
   publicOrigin?: string | null;
+  inlineQrItems?: EmailInlineQrItem[];
+  attachmentSummaries?: { filename: string; size: number }[];
 }): {
   subject: string;
   text: string;
@@ -2460,7 +2688,7 @@ export function buildPaymentReceiptEmail(params: {
   const surveyUrl = origin ? `${origin}/s/${params.surveySlug}` : `/s/${params.surveySlug}`;
   const issuerName = params.issuer?.name || params.payment.issuer?.name || '関原賢樹　統計システム';
 
-  const text = [
+  const textLines = [
     `${addressee} 様`,
     '',
     `「${params.surveyTitle}」のお支払い手続きが完了いたしました。`,
@@ -2472,10 +2700,29 @@ export function buildPaymentReceiptEmail(params: {
     `決済日時: ${paidJa}`,
     `受付番号: ${params.responseId}`,
     `発行元: ${issuerName}`,
-    '',
-    '----------------------------------------',
-    '関原賢樹　統計システム',
-  ].join('\r\n');
+  ];
+
+  let extraAttachmentsHtml = '';
+  if (params.attachmentSummaries && params.attachmentSummaries.length > 0) {
+    textLines.push('');
+    textLines.push('----------------------------------------');
+    textLines.push(`添付書類 (${params.attachmentSummaries.length}件)`);
+    const listHtml = params.attachmentSummaries
+      .map((att, idx) => {
+        const sizeLabel = formatEmailFileSizeLabel(att.size);
+        textLines.push(`- [${idx + 1}] ${att.filename} (${sizeLabel})`);
+        return `<li style="margin:4px 0;font-size:13px;color:#1e293b;">${escapeHtml(att.filename)} <span style="color:#64748b;">(${escapeHtml(sizeLabel)})</span></li>`;
+      })
+      .join('');
+    extraAttachmentsHtml = `
+      <div style="margin-top:14px;padding:12px 14px;border:1px solid #cbd5e1;border-radius:8px;background-color:#f8fafc;">
+        <div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:6px;">添付書類一覧（${params.attachmentSummaries.length}件）</div>
+        <ul style="margin:0;padding-left:18px;">${listHtml}</ul>
+      </div>
+    `;
+  }
+
+  textLines.push('', '----------------------------------------', '関原賢樹　統計システム');
 
   const html = renderHtmlEmailShell({
     badge: '電子領収書送付',
@@ -2493,10 +2740,12 @@ export function buildPaymentReceiptEmail(params: {
       <div style="padding:12px 14px;border:1px solid #bfdbfe;border-radius:8px;background-color:#eff6ff;font-size:13px;color:#1e3a8a;">
         本メールに添付されている PDF ファイル（<strong>receipt-${escapeHtml(params.payment.receiptNumber)}.pdf</strong>）が正式な電子領収書です。
       </div>
+      ${extraAttachmentsHtml}
     `,
+    inlineQrItems: params.inlineQrItems,
     cta: origin ? { label: 'フォームページを見る', url: surveyUrl } : undefined,
   });
 
-  return { subject, text, html };
+  return { subject, text: textLines.join('\r\n'), html };
 }
 

@@ -36,6 +36,7 @@ const QrVerifyPage = lazy(() =>
 
 const VALID_SETTINGS_TABS: AdminSettingsTab[] = [
   'stripe',
+  'seal',
   'smtp',
   'cloudflare',
   'api',
