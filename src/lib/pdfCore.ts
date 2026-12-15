@@ -15,7 +15,7 @@ import type {
   ReceiptIssuerInfo,
   ReferenceSealPosition,
   SupportedCurrency,
-} from '../types/survey';
+} from '../types/survey.js';
 
 export const A4_WIDTH = 595.28;
 export const A4_HEIGHT = 841.89;

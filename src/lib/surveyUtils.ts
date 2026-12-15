@@ -26,7 +26,7 @@ import type {
   SurveySecurityConfig,
   SupportedCurrency,
   UploadedFileItem,
-} from '../types/survey';
+} from '../types/survey.js';
 
 export const RESERVED_SLUGS = new Set([
   'admin',

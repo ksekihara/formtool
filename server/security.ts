@@ -96,6 +96,7 @@ export function hashPasswordScrypt(password: string, existingSalt?: string): str
 }
 
 export function verifyPasswordScrypt(password: string, stored: string): boolean {
+  if (typeof stored !== 'string' || !stored) return false;
   const parts = stored.split('$');
   if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
   const candidate = hashPasswordScrypt(password, parts[1]);

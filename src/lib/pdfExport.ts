@@ -6,8 +6,8 @@ import type {
   SurveyAnalyticsPayload,
   SurveyReferenceFile,
   SurveyResponseRecord,
-} from '../types/survey';
-import { formatAnswerDisplay, formatCurrencyAmount, toCanonicalType } from './surveyUtils';
+} from '../types/survey.js';
+import { formatAnswerDisplay, formatCurrencyAmount, toCanonicalType } from './surveyUtils.js';
 import {
   A4_HEIGHT,
   A4_WIDTH,
@@ -37,7 +37,7 @@ import {
   MonochromeVectorComposer,
   type PdfFontBuffers,
   wrapTextLines,
-} from './pdfCore';
+} from './pdfCore.js';
 
 let cachedBrowserFonts: Promise<PdfFontBuffers> | null = null;
 

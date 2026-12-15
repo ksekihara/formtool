@@ -1567,6 +1567,39 @@ export function createApiApp(): express.Express {
 
   const app = express();
   app.set('trust proxy', 1);
+
+  for (const method of ['get', 'post', 'put', 'patch', 'delete'] as const) {
+    const origMethod = app[method].bind(app);
+    (app as unknown as Record<string, (...a: unknown[]) => unknown>)[method] = (
+      pathArg: unknown,
+      ...handlers: unknown[]
+    ) => {
+      if (method === 'get' && handlers.length === 0) {
+        return (origMethod as (k: unknown) => unknown)(pathArg);
+      }
+      const wrapped = handlers.map((h) => {
+        if (typeof h !== 'function' || h.length >= 4) return h;
+        return function asyncSafeHandler(
+          req: express.Request,
+          res: express.Response,
+          next: express.NextFunction
+        ) {
+          try {
+            const ret = (h as (...args: unknown[]) => unknown)(req, res, next);
+            if (ret && typeof (ret as Promise<unknown>).catch === 'function') {
+              void (ret as Promise<unknown>).catch(next);
+            }
+            return ret;
+          } catch (syncErr) {
+            next(syncErr);
+            return undefined;
+          }
+        };
+      });
+      return (origMethod as (...args: unknown[]) => unknown)(pathArg, ...wrapped);
+    };
+  }
+
   app.use((req, res, next) => {
     const ae = req.header('accept-encoding') || '';
     if (!ae.includes('gzip') || req.path.includes('/files/')) {
@@ -1576,7 +1609,7 @@ export function createApiApp(): express.Express {
     const origJson = res.json.bind(res);
     res.json = ((body: unknown) => {
       const payloadStr = JSON.stringify(body);
-      if (payloadStr.length < 2048 || res.headersSent) {
+      if (typeof payloadStr !== 'string' || payloadStr.length < 2048 || res.headersSent) {
         return origJson(body);
       }
       const compressed = zlib.gzipSync(Buffer.from(payloadStr, 'utf8'), { level: 5 });
