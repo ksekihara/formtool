@@ -11,6 +11,7 @@ import {
   Image as ImageIcon,
   Loader2,
   Mail,
+  PenTool,
   PieChart,
   QrCode,
   Receipt,
@@ -533,6 +534,32 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
       });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : '領収書PDFの出力に失敗しました。');
+    } finally {
+      setGeneratingPdfKey(null);
+    }
+  };
+
+  const handleOpenSignedPdf = async (responseId: string, fileId: string) => {
+    const key = `signed:${responseId}:${fileId}`;
+    setActionError(null);
+    setGeneratingPdfKey(key);
+    try {
+      const url = await api.fetchUploadedFileBlobUrl(
+        token,
+        api.getAdminSignedPdfUrl(surveyId, responseId, fileId)
+      );
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : '署名済みPDFの表示に失敗しました。'
+      );
     } finally {
       setGeneratingPdfKey(null);
     }
@@ -1703,6 +1730,29 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                           )}
                           <span>回答控えPDF</span>
                         </button>
+                        {(res.signedDocuments ?? []).map((doc) => {
+                          const signedBusy = generatingPdfKey === `signed:${res.id}:${doc.fileId}`;
+                          return (
+                            <button
+                              key={doc.fileId}
+                              type="button"
+                              onClick={() => void handleOpenSignedPdf(res.id, doc.fileId)}
+                              disabled={signedBusy}
+                              title={`${doc.fileName}（署名済みPDF）を表示`}
+                              className="min-h-[44px] flex-1 px-3 inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] rounded-md hover:bg-[#e1effd] cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                            >
+                              {signedBusy ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                              ) : (
+                                <PenTool className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              )}
+                              <span className="truncate max-w-[160px]">
+                                署名済みPDF
+                                {(res.signedDocuments?.length ?? 0) > 1 ? `: ${doc.fileName}` : ''}
+                              </span>
+                            </button>
+                          );
+                        })}
                         {res.payment?.status === 'paid' && survey.payment?.issueReceipt !== false && (
                           <>
                             <button
@@ -1877,6 +1927,32 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                 )}
                                 <span>控えPDF</span>
                               </button>
+                              {(res.signedDocuments ?? []).map((doc) => {
+                                const signedBusy =
+                                  generatingPdfKey === `signed:${res.id}:${doc.fileId}`;
+                                return (
+                                  <button
+                                    key={doc.fileId}
+                                    type="button"
+                                    onClick={() => void handleOpenSignedPdf(res.id, doc.fileId)}
+                                    disabled={signedBusy}
+                                    title={`${doc.fileName}（署名済みPDF）を表示`}
+                                    className="min-h-[36px] px-2.5 inline-flex items-center gap-1 rounded-md text-xs font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] hover:bg-[#e1effd] cursor-pointer disabled:opacity-60"
+                                  >
+                                    {signedBusy ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                                    ) : (
+                                      <PenTool className="w-3.5 h-3.5" aria-hidden="true" />
+                                    )}
+                                    <span>
+                                      署名済みPDF
+                                      {(res.signedDocuments?.length ?? 0) > 1
+                                        ? `: ${doc.fileName}`
+                                        : ''}
+                                    </span>
+                                  </button>
+                                );
+                              })}
                               {res.payment?.status === 'paid' &&
                                 survey.payment?.issueReceipt !== false && (
                                   <>

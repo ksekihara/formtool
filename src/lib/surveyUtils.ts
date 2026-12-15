@@ -5,6 +5,8 @@ import type {
   DailyTrendPoint,
   OtherChoiceAnswer,
   OtherMultiChoiceAnswer,
+  PdfSignatureSlot,
+  PdfSignatureSlotKind,
   PublishedSurveySnapshot,
   Question,
   QuestionAnalytics,
@@ -14,6 +16,8 @@ import type {
   ResponsePaymentSummary,
   SignatureAnswerItem,
   SignatureAnswerValue,
+  SignedPdfDocumentRecord,
+  SignedPdfSignaturePlacement,
   Survey,
   SurveyCollaboratorPermissions,
   SurveyCollaboratorRole,
@@ -203,6 +207,57 @@ function normalizeSecurityForCompare(s?: SurveySecurityConfig): SurveySecurityCo
   };
 }
 
+function clampRatio(val: unknown, min: number, max: number, fallback: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(val * 10000) / 10000));
+}
+
+export function sanitizePdfSignatureSlots(raw: unknown): PdfSignatureSlot[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: PdfSignatureSlot[] = [];
+  for (let i = 0; i < raw.length && out.length < 40; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const kindRaw = obj.kind;
+    if (
+      kindRaw !== 'respondent_signature' &&
+      kindRaw !== 'issuer_signature' &&
+      kindRaw !== 'issuer_seal'
+    ) {
+      continue;
+    }
+    const kind: PdfSignatureSlotKind = kindRaw;
+    const idRaw = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim().slice(0, 80) : `slot_${i + 1}`;
+    if (seen.has(idRaw)) continue;
+    seen.add(idRaw);
+    const pageIndex =
+      typeof obj.pageIndex === 'number' && Number.isFinite(obj.pageIndex)
+        ? Math.min(500, Math.max(0, Math.floor(obj.pageIndex)))
+        : 0;
+    const widthRatio = clampRatio(obj.widthRatio, 0.04, 0.85, kind === 'issuer_seal' ? 0.14 : 0.28);
+    const heightRatio = clampRatio(obj.heightRatio, 0.025, 0.5, kind === 'issuer_seal' ? 0.1 : 0.08);
+    const xRatio = clampRatio(obj.xRatio, 0, Math.max(0, 1 - widthRatio), 0.6);
+    const yRatio = clampRatio(obj.yRatio, 0, Math.max(0, 1 - heightRatio), 0.8);
+    const label =
+      typeof obj.label === 'string' && obj.label.trim() ? obj.label.trim().slice(0, 60) : undefined;
+    const required = kind === 'respondent_signature' ? obj.required !== false : false;
+    out.push({
+      id: idRaw,
+      kind,
+      ...(label ? { label } : {}),
+      pageIndex,
+      xRatio,
+      yRatio,
+      widthRatio,
+      heightRatio,
+      ...(kind === 'respondent_signature' ? { required } : {}),
+    });
+  }
+  return out;
+}
+
 function normalizeReferenceFilesForCompare(
   list?: SurveyReferenceFile[]
 ): Array<{
@@ -213,6 +268,9 @@ function normalizeReferenceFilesForCompare(
   stampSeal: boolean;
   sealPosition: ReferenceSealPosition;
   attachToEmail: boolean;
+  signatureSlots: PdfSignatureSlot[];
+  allowRespondentDirectSign: boolean;
+  allowRespondentFreeSign: boolean;
 }> {
   if (!Array.isArray(list)) return [];
   return list
@@ -228,6 +286,9 @@ function normalizeReferenceFilesForCompare(
           ? f.sealPosition
           : 'last-page-bottom-right',
       attachToEmail: f.attachToEmail !== false,
+      signatureSlots: sanitizePdfSignatureSlots(f.signatureSlots),
+      allowRespondentDirectSign: Boolean(f.allowRespondentDirectSign),
+      allowRespondentFreeSign: Boolean(f.allowRespondentFreeSign),
     }));
 }
 
@@ -330,20 +391,26 @@ export function deserializeSurveyPayload(questionsJson: string): {
       const referenceFiles = Array.isArray(parsed.referenceFiles)
         ? parsed.referenceFiles
             .filter((f): f is SurveyReferenceFile => Boolean(f && typeof f.id === 'string' && f.id.trim()))
-            .map((f) => ({
-              id: f.id.trim(),
-              fileName: typeof f.fileName === 'string' ? f.fileName : 'document',
-              mimeType: typeof f.mimeType === 'string' ? f.mimeType : 'application/octet-stream',
-              fileSize: typeof f.fileSize === 'number' && Number.isFinite(f.fileSize) ? Math.max(0, Math.round(f.fileSize)) : 0,
-              stampSeal: Boolean(f.stampSeal),
-              sealPosition: (
-                f.sealPosition === 'first-page-top-right' || f.sealPosition === 'all-pages-bottom-right'
-                  ? f.sealPosition
-                  : 'last-page-bottom-right'
-              ) as ReferenceSealPosition,
-              attachToEmail: f.attachToEmail !== false,
-              uploadedAt: typeof f.uploadedAt === 'string' ? f.uploadedAt : new Date().toISOString(),
-            }))
+            .map((f) => {
+              const signatureSlots = sanitizePdfSignatureSlots(f.signatureSlots);
+              return {
+                id: f.id.trim(),
+                fileName: typeof f.fileName === 'string' ? f.fileName : 'document',
+                mimeType: typeof f.mimeType === 'string' ? f.mimeType : 'application/octet-stream',
+                fileSize: typeof f.fileSize === 'number' && Number.isFinite(f.fileSize) ? Math.max(0, Math.round(f.fileSize)) : 0,
+                stampSeal: Boolean(f.stampSeal),
+                sealPosition: (
+                  f.sealPosition === 'first-page-top-right' || f.sealPosition === 'all-pages-bottom-right'
+                    ? f.sealPosition
+                    : 'last-page-bottom-right'
+                ) as ReferenceSealPosition,
+                attachToEmail: f.attachToEmail !== false,
+                uploadedAt: typeof f.uploadedAt === 'string' ? f.uploadedAt : new Date().toISOString(),
+                ...(signatureSlots.length > 0 ? { signatureSlots } : {}),
+                ...(f.allowRespondentDirectSign ? { allowRespondentDirectSign: true } : {}),
+                ...(f.allowRespondentFreeSign ? { allowRespondentFreeSign: true } : {}),
+              };
+            })
         : undefined;
       let notification: SurveyNotificationConfig | undefined;
       if (parsed.notification && typeof parsed.notification === 'object') {
@@ -384,20 +451,26 @@ export function deserializeSurveyPayload(questionsJson: string): {
           const psRefFiles = Array.isArray(ps.referenceFiles)
             ? ps.referenceFiles
                 .filter((f): f is SurveyReferenceFile => Boolean(f && typeof f.id === 'string' && f.id.trim()))
-                .map((f) => ({
-                  id: f.id.trim(),
-                  fileName: typeof f.fileName === 'string' ? f.fileName : 'document',
-                  mimeType: typeof f.mimeType === 'string' ? f.mimeType : 'application/octet-stream',
-                  fileSize: typeof f.fileSize === 'number' && Number.isFinite(f.fileSize) ? Math.max(0, Math.round(f.fileSize)) : 0,
-                  stampSeal: Boolean(f.stampSeal),
-                  sealPosition: (
-                    f.sealPosition === 'first-page-top-right' || f.sealPosition === 'all-pages-bottom-right'
-                      ? f.sealPosition
-                      : 'last-page-bottom-right'
-                  ) as ReferenceSealPosition,
-                  attachToEmail: f.attachToEmail !== false,
-                  uploadedAt: typeof f.uploadedAt === 'string' ? f.uploadedAt : new Date().toISOString(),
-                }))
+                .map((f) => {
+                  const signatureSlots = sanitizePdfSignatureSlots(f.signatureSlots);
+                  return {
+                    id: f.id.trim(),
+                    fileName: typeof f.fileName === 'string' ? f.fileName : 'document',
+                    mimeType: typeof f.mimeType === 'string' ? f.mimeType : 'application/octet-stream',
+                    fileSize: typeof f.fileSize === 'number' && Number.isFinite(f.fileSize) ? Math.max(0, Math.round(f.fileSize)) : 0,
+                    stampSeal: Boolean(f.stampSeal),
+                    sealPosition: (
+                      f.sealPosition === 'first-page-top-right' || f.sealPosition === 'all-pages-bottom-right'
+                        ? f.sealPosition
+                        : 'last-page-bottom-right'
+                    ) as ReferenceSealPosition,
+                    attachToEmail: f.attachToEmail !== false,
+                    uploadedAt: typeof f.uploadedAt === 'string' ? f.uploadedAt : new Date().toISOString(),
+                    ...(signatureSlots.length > 0 ? { signatureSlots } : {}),
+                    ...(f.allowRespondentDirectSign ? { allowRespondentDirectSign: true } : {}),
+                    ...(f.allowRespondentFreeSign ? { allowRespondentFreeSign: true } : {}),
+                  };
+                })
             : undefined;
           publishedSnapshot = {
             slug: typeof ps.slug === 'string' ? ps.slug : '',
@@ -1954,6 +2027,10 @@ export function validateSurveyReferenceFiles(raw: unknown): {
         ? obj.uploadedAt.trim().slice(0, 64)
         : new Date().toISOString();
 
+    const signatureSlots = sanitizePdfSignatureSlots(obj.signatureSlots);
+    const allowRespondentDirectSign = Boolean(obj.allowRespondentDirectSign);
+    const allowRespondentFreeSign = Boolean(obj.allowRespondentFreeSign);
+
     out.push({
       id,
       fileName,
@@ -1963,9 +2040,140 @@ export function validateSurveyReferenceFiles(raw: unknown): {
       sealPosition,
       attachToEmail,
       uploadedAt,
+      ...(signatureSlots.length > 0 ? { signatureSlots } : {}),
+      ...(allowRespondentDirectSign ? { allowRespondentDirectSign: true } : {}),
+      ...(allowRespondentFreeSign ? { allowRespondentFreeSign: true } : {}),
     });
   }
   return { valid: true, referenceFiles: out };
+}
+
+export function validateSignedPdfDocuments(
+  raw: unknown,
+  referenceFiles: SurveyReferenceFile[]
+): {
+  valid: boolean;
+  signedDocuments: SignedPdfDocumentRecord[];
+  error?: string;
+} {
+  const refMap = new Map<string, SurveyReferenceFile>();
+  for (const rf of referenceFiles) {
+    if (rf.mimeType === 'application/pdf' || rf.fileName.toLowerCase().endsWith('.pdf')) {
+      refMap.set(rf.id, rf);
+    }
+  }
+
+  const normalizedInput = Array.isArray(raw) ? raw : [];
+  if (raw !== undefined && raw !== null && !Array.isArray(raw)) {
+    return { valid: false, signedDocuments: [], error: 'PDF署名の形式が不正です。' };
+  }
+
+  const out: SignedPdfDocumentRecord[] = [];
+  const seenFiles = new Set<string>();
+  const signedDocByFile = new Map<string, SignedPdfDocumentRecord>();
+
+  for (const item of normalizedInput) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return { valid: false, signedDocuments: [], error: 'PDF署名データの形式が不正です。' };
+    }
+    const obj = item as Record<string, unknown>;
+    const fileId = typeof obj.fileId === 'string' ? obj.fileId.trim() : '';
+    const refFile = refMap.get(fileId);
+    if (!refFile) {
+      return { valid: false, signedDocuments: [], error: '指定されたPDF書類が見つかりません。' };
+    }
+    if (seenFiles.has(fileId)) continue;
+    seenFiles.add(fileId);
+
+    const rawSigs = Array.isArray(obj.signatures) ? obj.signatures : [];
+    const sigs: SignedPdfSignaturePlacement[] = [];
+    for (let i = 0; i < rawSigs.length && sigs.length < 30; i++) {
+      const s = rawSigs[i];
+      if (!s || typeof s !== 'object' || Array.isArray(s)) continue;
+      const so = s as Record<string, unknown>;
+      const imageDataUrl = typeof so.imageDataUrl === 'string' ? so.imageDataUrl.trim() : '';
+      if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl) || imageDataUrl.length > 400_000) {
+        return { valid: false, signedDocuments: [], error: `「${refFile.fileName}」の署名画像データが不正です。` };
+      }
+      const widthRatio = clampRatio(so.widthRatio, 0.04, 0.85, 0.28);
+      const heightRatio = clampRatio(so.heightRatio, 0.025, 0.5, 0.08);
+      const xRatio = clampRatio(so.xRatio, 0, Math.max(0, 1 - widthRatio), 0.5);
+      const yRatio = clampRatio(so.yRatio, 0, Math.max(0, 1 - heightRatio), 0.75);
+      const pageIndex =
+        typeof so.pageIndex === 'number' && Number.isFinite(so.pageIndex)
+          ? Math.min(500, Math.max(0, Math.floor(so.pageIndex)))
+          : 0;
+      const slotId =
+        typeof so.slotId === 'string' && so.slotId.trim()
+          ? so.slotId.trim().slice(0, 80)
+          : `sig_${i + 1}`;
+      const mode: 'draw' | 'type' = so.mode === 'type' ? 'type' : 'draw';
+      const typedText =
+        typeof so.typedText === 'string' && so.typedText.trim()
+          ? so.typedText.trim().slice(0, 80)
+          : undefined;
+      const fontStyle =
+        so.fontStyle === 'mincho' || so.fontStyle === 'gothic' || so.fontStyle === 'script'
+          ? so.fontStyle
+          : undefined;
+      const label =
+        typeof so.label === 'string' && so.label.trim() ? so.label.trim().slice(0, 60) : undefined;
+      const signedAt =
+        typeof so.signedAt === 'string' && so.signedAt.trim()
+          ? so.signedAt.trim().slice(0, 64)
+          : new Date().toISOString();
+
+      sigs.push({
+        slotId,
+        ...(label ? { label } : {}),
+        pageIndex,
+        xRatio,
+        yRatio,
+        widthRatio,
+        heightRatio,
+        mode,
+        imageDataUrl,
+        ...(typedText ? { typedText } : {}),
+        ...(fontStyle ? { fontStyle } : {}),
+        signedAt,
+      });
+    }
+
+    if (sigs.length > 0) {
+      const rec: SignedPdfDocumentRecord = {
+        fileId,
+        fileName: refFile.fileName,
+        signedAt:
+          typeof obj.signedAt === 'string' && obj.signedAt.trim()
+            ? obj.signedAt.trim().slice(0, 64)
+            : new Date().toISOString(),
+        signatures: sigs,
+      };
+      out.push(rec);
+      signedDocByFile.set(fileId, rec);
+    }
+  }
+
+  for (const rf of refMap.values()) {
+    const reqSlots = (rf.signatureSlots ?? []).filter(
+      (slot) => slot.kind === 'respondent_signature' && slot.required !== false
+    );
+    if (reqSlots.length > 0) {
+      const rec = signedDocByFile.get(rf.id);
+      const signedSlotIds = new Set((rec?.signatures ?? []).map((s) => s.slotId));
+      const missing = reqSlots.find((slot) => !signedSlotIds.has(slot.id));
+      if (missing) {
+        const slotLabel = missing.label ? `（${missing.label}）` : '';
+        return {
+          valid: false,
+          signedDocuments: [],
+          error: `「${rf.fileName}」の必須サイン欄${slotLabel}に署名してください。`,
+        };
+      }
+    }
+  }
+
+  return { valid: true, signedDocuments: out };
 }
 
 export function extractRespondentCustomerInfo(
@@ -2209,7 +2417,7 @@ export function renderEmailAttachmentQrSectionHtml(items?: EmailInlineQrItem[]):
   return `
     <div style="margin-top:18px;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;background-color:#f8fafc;">
       <div style="padding:10px 14px;background-color:#0f172a;color:#ffffff;font-size:12px;font-weight:700;">
-        添付書類・照合用QRコード（${items.length}件）
+        照合用QRコード（${items.length}件）
       </div>
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;background-color:#ffffff;">
         ${cardsHtml}
@@ -2555,6 +2763,7 @@ export function buildShareNotificationEmail(params: {
   roleLabel?: string;
   permissionDetails?: string[];
   ctaLabel?: string;
+  inlineQrItems?: EmailInlineQrItem[];
 }): {
   subject: string;
   text: string;
@@ -2607,6 +2816,7 @@ export function buildShareNotificationEmail(params: {
         <ul style="margin:0;padding-left:18px;">${permListHtml}</ul>
       </div>
     `,
+    inlineQrItems: params.inlineQrItems,
     cta: {
       label: params.ctaLabel || 'アンケートを開く',
       url: params.editorUrl,
@@ -2625,6 +2835,7 @@ export function buildSmtpTestEmail(params: {
   port: number;
   security: string;
   sentAtJa: string;
+  inlineQrItems?: EmailInlineQrItem[];
 }): {
   subject: string;
   text: string;
@@ -2655,6 +2866,7 @@ export function buildSmtpTestEmail(params: {
         アンケートの回答通知・回答者控え・共同編集の招待メールは、こちらの設定を使用してデザイン済みHTMLメールで送信されます。
       </div>
     `,
+    inlineQrItems: params.inlineQrItems,
   });
 
   return { subject, text, html };

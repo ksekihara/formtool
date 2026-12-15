@@ -13,6 +13,7 @@ import {
   History,
   Image as ImageIcon,
   Loader2,
+  PenTool,
   QrCode,
   Receipt,
   RefreshCw,
@@ -896,6 +897,36 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
     }
   };
 
+  const handleOpenResponseSignedPdf = async (
+    surveyId: string,
+    responseId: string,
+    fileId: string
+  ) => {
+    const key = `signed:${responseId}:${fileId}`;
+    setGeneratingPdfKey(key);
+    setPdfError(null);
+    try {
+      const url = await api.fetchUploadedFileBlobUrl(
+        token,
+        api.getAdminSignedPdfUrl(surveyId, responseId, fileId)
+      );
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
+    } catch (err) {
+      setPdfError(
+        err instanceof Error ? err.message : '署名済みPDFの表示に失敗しました。'
+      );
+    } finally {
+      setGeneratingPdfKey(null);
+    }
+  };
+
   const matchedPayment =
     result?.targetType === 'response' ? result.response.payment ?? null : null;
   const matchedPaymentMeta = matchedPayment ? formatPaymentStatusMeta(matchedPayment) : null;
@@ -1292,6 +1323,33 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                             <span>回答控えPDF</span>
                           </button>
                         )}
+
+                        {(result.response.signedDocuments ?? []).map((doc) => {
+                          const signedKey = `signed:${result.response.id}:${doc.fileId}`;
+                          const signedBusy = generatingPdfKey === signedKey;
+                          return (
+                            <button
+                              key={doc.fileId}
+                              type="button"
+                              onClick={() =>
+                                void handleOpenResponseSignedPdf(
+                                  result.survey.id,
+                                  result.response.id,
+                                  doc.fileId
+                                )
+                              }
+                              disabled={signedBusy}
+                              className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] rounded-md hover:bg-[#e1effd] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                            >
+                              {signedBusy ? (
+                                <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                              ) : (
+                                <PenTool className="w-4 h-4 shrink-0" aria-hidden="true" />
+                              )}
+                              <span>署名済みPDF: {doc.fileName}</span>
+                            </button>
+                          );
+                        })}
 
                         {matchedPayment?.status === 'paid' &&
                           result.survey.payment?.issueReceipt !== false &&

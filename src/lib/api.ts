@@ -13,6 +13,7 @@ import type {
   QrVerificationResult,
   Question,
   ResponsePaymentSummary,
+  SignedPdfDocumentRecord,
   SlugCheckResult,
   SmtpSettingsUpdatePayload,
   SmtpSettingsView,
@@ -326,7 +327,8 @@ export const api = {
     answers: Record<string, AnswerValue>,
     copyEmail?: string,
     turnstileToken?: string | null,
-    payer?: { name?: string; email?: string } | null
+    payer?: { name?: string; email?: string } | null,
+    signedDocuments?: SignedPdfDocumentRecord[]
   ) {
     return requestJson<{
       id: string;
@@ -356,6 +358,7 @@ export const api = {
               },
             }
           : {}),
+        ...(signedDocuments && signedDocuments.length > 0 ? { signedDocuments } : {}),
       }),
     });
   },
@@ -829,8 +832,23 @@ export const api = {
     return `/api/s/${encodeURIComponent(slug)}/reference-files/${encodeURIComponent(fileId)}`;
   },
 
-  getAdminReferenceFileUrl(surveyId: string, fileId: string): string {
-    return `/api/admin/surveys/${encodeURIComponent(surveyId)}/reference-files/${encodeURIComponent(fileId)}`;
+  getPublicSignedPdfUrl(
+    slug: string,
+    responseId: string,
+    fileId: string,
+    receiptToken: string
+  ): string {
+    const query = new URLSearchParams({ token: receiptToken, inline: '1' });
+    return `/api/s/${encodeURIComponent(slug)}/responses/${encodeURIComponent(responseId)}/signed-files/${encodeURIComponent(fileId)}?${query.toString()}`;
+  },
+
+  getAdminReferenceFileUrl(surveyId: string, fileId: string, raw = false): string {
+    const suffix = raw ? '?raw=1' : '';
+    return `/api/admin/surveys/${encodeURIComponent(surveyId)}/reference-files/${encodeURIComponent(fileId)}${suffix}`;
+  },
+
+  getAdminSignedPdfUrl(surveyId: string, responseId: string, fileId: string): string {
+    return `/api/admin/surveys/${encodeURIComponent(surveyId)}/responses/${encodeURIComponent(responseId)}/signed-files/${encodeURIComponent(fileId)}?inline=1`;
   },
 
   verifyQrCode(token: string | null, code: string) {
@@ -899,6 +917,21 @@ export const api = {
     }
     const blob = await res.blob();
     return URL.createObjectURL(blob);
+  },
+
+  async fetchPdfBytes(token: string | null, fileUrl: string): Promise<Uint8Array> {
+    const headers = new Headers();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    const res = await fetch(fileUrl, {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers,
+    });
+    if (!res.ok) {
+      throw new ApiError('PDFファイルの読み込みに失敗しました。', res.status);
+    }
+    const buf = await res.arrayBuffer();
+    return new Uint8Array(buf);
   },
 
   async downloadResponsesXlsx(token: string | null, id: string, slug: string) {

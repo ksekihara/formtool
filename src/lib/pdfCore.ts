@@ -1,4 +1,5 @@
 import {
+  degrees,
   PDFDocument,
   rgb,
   setLineWidth,
@@ -12,8 +13,10 @@ import {
 import fontkit from '@pdf-lib/fontkit';
 import QRCode from 'qrcode';
 import type {
+  PdfSignatureSlot,
   ReceiptIssuerInfo,
   ReferenceSealPosition,
+  SignedPdfSignaturePlacement,
   SupportedCurrency,
 } from '../types/survey.js';
 
@@ -829,14 +832,100 @@ export async function buildReceiptPdfBytes(
   return composer.finalizeBytes();
 }
 
+function drawImageInVisualSlot(
+  page: PDFPage,
+  img: PDFImage,
+  slot: {
+    xRatio: number;
+    yRatio: number;
+    widthRatio: number;
+    heightRatio: number;
+  },
+  options?: {
+    opacity?: number;
+    alignBottom?: boolean;
+  }
+): void {
+  const crop = typeof page.getCropBox === 'function' ? page.getCropBox() : page.getMediaBox();
+  const cx = crop.x ?? 0;
+  const cy = crop.y ?? 0;
+  const rawW = crop.width || page.getSize().width;
+  const rawH = crop.height || page.getSize().height;
+  const rot = ((page.getRotation().angle % 360) + 360) % 360;
+
+  const visW = rot === 90 || rot === 270 ? rawH : rawW;
+  const visH = rot === 90 || rot === 270 ? rawW : rawH;
+
+  const boxVisW = Math.max(12, slot.widthRatio * visW);
+  const boxVisH = Math.max(10, slot.heightRatio * visH);
+  const ratio = Math.min(boxVisW / Math.max(1, img.width), boxVisH / Math.max(1, img.height));
+  const drawVisW = img.width * ratio;
+  const drawVisH = img.height * ratio;
+
+  const vx = slot.xRatio * visW + (boxVisW - drawVisW) / 2;
+  const vyTop =
+    slot.yRatio * visH +
+    (options?.alignBottom ? Math.max(0, boxVisH - drawVisH) : (boxVisH - drawVisH) / 2);
+  const opacity = options?.opacity ?? 0.96;
+
+  if (rot === 0) {
+    page.drawImage(img, {
+      x: cx + vx,
+      y: cy + visH - vyTop - drawVisH,
+      width: drawVisW,
+      height: drawVisH,
+      opacity,
+    });
+    return;
+  }
+
+  if (rot === 90) {
+    // Viewer rotates +90 CW: visual +x -> raw +y, visual +y -> raw +x
+    page.drawImage(img, {
+      x: cx + vyTop + drawVisH,
+      y: cy + vx,
+      width: drawVisW,
+      height: drawVisH,
+      rotate: degrees(90),
+      opacity,
+    });
+    return;
+  }
+
+  if (rot === 180) {
+    page.drawImage(img, {
+      x: cx + visW - vx,
+      y: cy + vyTop + drawVisH,
+      width: drawVisW,
+      height: drawVisH,
+      rotate: degrees(180),
+      opacity,
+    });
+    return;
+  }
+
+  // rot === 270
+  page.drawImage(img, {
+    x: cx + visH - vyTop - drawVisH,
+    y: cy + visW - vx,
+    width: drawVisW,
+    height: drawVisH,
+    rotate: degrees(270),
+    opacity,
+  });
+}
+
 export async function stampContractPdfBytes(
   pdfBytes: Uint8Array,
   options: {
     fileId: string;
+    qrValue?: string;
     sealImageDataUrl?: string | null;
     signatureImageDataUrl?: string | null;
     stampSeal?: boolean;
     sealPosition?: ReferenceSealPosition;
+    signatureSlots?: PdfSignatureSlot[];
+    respondentSignatures?: SignedPdfSignaturePlacement[];
   }
 ): Promise<Uint8Array> {
   try {
@@ -844,21 +933,50 @@ export async function stampContractPdfBytes(
     const pages = doc.getPages();
     if (pages.length === 0) return pdfBytes;
 
-    doc.setSubject(options.fileId);
-    doc.setKeywords([`kikuform-qr:${options.fileId}`, 'kikuform-type:contract']);
+    const qrCodeValue = (options.qrValue || options.fileId || '').trim();
+    doc.setSubject(qrCodeValue);
+    doc.setKeywords([`kikuform-qr:${qrCodeValue}`, 'kikuform-type:contract']);
 
     // Always draw compact verification QR code on bottom-left of page 1
     const firstPage = pages[0];
     const firstSize = firstPage.getSize();
     const qrDim = Math.min(34, Math.max(24, firstSize.width * 0.06));
-    drawVectorQrCodePdfCoords(firstPage, options.fileId, 16, 16, qrDim);
+    drawVectorQrCodePdfCoords(firstPage, qrCodeValue, 16, 16, qrDim);
+
+    const customSlots = Array.isArray(options.signatureSlots) ? options.signatureSlots : [];
+    const customIssuerSealSlots = customSlots.filter((s) => s.kind === 'issuer_seal');
+    const customIssuerSigSlots = customSlots.filter((s) => s.kind === 'issuer_signature');
 
     if (options.stampSeal && (options.sealImageDataUrl || options.signatureImageDataUrl)) {
       const [sealImg, sigImg] = await Promise.all([
         embedSealImageInPdf(doc, options.sealImageDataUrl),
         embedSealImageInPdf(doc, options.signatureImageDataUrl),
       ]);
-      if (sealImg || sigImg) {
+
+      // 1) Draw issuer seal: use custom placed slots if configured, otherwise fallback corner preset
+      if (sealImg) {
+        if (customIssuerSealSlots.length > 0) {
+          for (const slot of customIssuerSealSlots) {
+            const p = pages[slot.pageIndex];
+            if (!p) continue;
+            drawImageInVisualSlot(p, sealImg, slot, { opacity: 0.9 });
+          }
+        }
+      }
+
+      // 2) Draw issuer signature: use custom placed slots if configured
+      if (sigImg && customIssuerSigSlots.length > 0) {
+        for (const slot of customIssuerSigSlots) {
+          const p = pages[slot.pageIndex];
+          if (!p) continue;
+          drawImageInVisualSlot(p, sigImg, slot, { opacity: 0.95, alignBottom: true });
+        }
+      }
+
+      // 3) Fallback corner preset for whichever issuer visual does not have custom slots
+      const needFallbackSeal = Boolean(sealImg && customIssuerSealSlots.length === 0);
+      const needFallbackSig = Boolean(sigImg && customIssuerSigSlots.length === 0);
+      if (needFallbackSeal || needFallbackSig) {
         const position: ReferenceSealPosition = options.sealPosition ?? 'last-page-bottom-right';
         const targetIndices: number[] =
           position === 'all-pages-bottom-right'
@@ -872,12 +990,14 @@ export async function stampContractPdfBytes(
           if (!p) continue;
           const { width, height } = p.getSize();
           const margin = 28;
-          const minLeftX = pageIdx === 0 && position !== 'first-page-top-right' ? margin + qrDim + 12 : margin;
+          const minLeftX =
+            pageIdx === 0 && position !== 'first-page-top-right' ? margin + qrDim + 12 : margin;
           let sealLeftX = width - margin;
-          let sealBottomY = position === 'first-page-top-right' ? Math.max(margin, height - margin - 72) : margin;
+          let sealBottomY =
+            position === 'first-page-top-right' ? Math.max(margin, height - margin - 72) : margin;
           let sealH = 0;
 
-          if (sealImg) {
+          if (needFallbackSeal && sealImg) {
             const maxSealDim = Math.min(68, Math.max(44, width * 0.115));
             const ratio = Math.min(maxSealDim / sealImg.width, maxSealDim / sealImg.height);
             const drawW = sealImg.width * ratio;
@@ -899,7 +1019,7 @@ export async function stampContractPdfBytes(
             sealLeftX = x - 14;
           }
 
-          if (sigImg) {
+          if (needFallbackSig && sigImg) {
             const maxSigW = Math.min(220, Math.max(130, width * 0.3));
             const maxSigH = Math.min(78, Math.max(48, height * 0.095));
             const ratio = Math.min(maxSigW / sigImg.width, maxSigH / sigImg.height);
@@ -921,9 +1041,7 @@ export async function stampContractPdfBytes(
             });
 
             const sigX = lineX1 + Math.max(0, (lineX2 - lineX1 - drawW) / 2);
-            const sigY = sealImg && sealH > drawH
-              ? baseLineY + 3
-              : baseLineY + 3;
+            const sigY = needFallbackSeal && sealH > drawH ? baseLineY + 3 : baseLineY + 3;
             p.drawImage(sigImg, {
               x: sigX,
               y: sigY,
@@ -933,6 +1051,25 @@ export async function stampContractPdfBytes(
             });
           }
         }
+      }
+    }
+
+    // 4) Stamp respondent direct PDF signatures cleanly onto exact target pages/slots
+    if (Array.isArray(options.respondentSignatures) && options.respondentSignatures.length > 0) {
+      const embeddedCache = new Map<string, PDFImage | null>();
+      for (const sigPlacement of options.respondentSignatures) {
+        const p = pages[sigPlacement.pageIndex];
+        if (!p) continue;
+        let embedded = embeddedCache.get(sigPlacement.imageDataUrl);
+        if (embedded === undefined) {
+          embedded = await embedSealImageInPdf(doc, sigPlacement.imageDataUrl);
+          embeddedCache.set(sigPlacement.imageDataUrl, embedded);
+        }
+        if (!embedded) continue;
+        drawImageInVisualSlot(p, embedded, sigPlacement, {
+          opacity: 0.98,
+          alignBottom: false,
+        });
       }
     }
 

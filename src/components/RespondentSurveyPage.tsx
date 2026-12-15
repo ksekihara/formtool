@@ -59,10 +59,12 @@ import type {
   Question,
   ResponsePaymentSummary,
   SignatureAnswerValue,
+  SignedPdfDocumentRecord,
   SurveyPaymentStatus,
   SurveyResponseRecord,
   UploadedFileItem,
 } from '../types/survey';
+import { PdfDirectSignModal } from './PdfDirectSignModal';
 import { SignaturePadField } from './SignaturePadField';
 import { RespondentSurveySkeleton } from './Skeletons';
 import { formatJaDateTime } from './StatusLabel';
@@ -123,8 +125,15 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     submittedAt: string;
     copyRequested?: boolean;
     copyEmail?: string;
+    receiptToken?: string;
+    signedDocumentsSnapshot?: SignedPdfDocumentRecord[];
     answersSnapshot: Record<string, AnswerValue>;
   } | null>(null);
+  const [signedDocsByFileId, setSignedDocsByFileId] = useState<
+    Record<string, SignedPdfDocumentRecord>
+  >({});
+  const [signingFileId, setSigningFileId] = useState<string | null>(null);
+  const [signedDocError, setSignedDocError] = useState<string | null>(null);
   const [wantCopy, setWantCopy] = useState(false);
   const [copyEmail, setCopyEmail] = useState('');
   const [dragOverQuestionId, setDragOverQuestionId] = useState<string | null>(null);
@@ -908,6 +917,11 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     }
   };
 
+  const fetchPublicPdfBytes = useCallback(async () => {
+    if (!signingFileId) throw new Error('PDFファイルが指定されていません。');
+    return await api.fetchPdfBytes(null, api.getPublicReferenceFileUrl(slug, signingFileId));
+  }, [slug, signingFileId]);
+
   const handleDownloadPaidReceipt = async (
     responseId: string,
     submittedAt: string,
@@ -1022,6 +1036,30 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
       }
     }
 
+    // Validate required PDF direct signature slots before final submission
+    setSignedDocError(null);
+    const refFiles = data.survey.referenceFiles ?? [];
+    for (const rf of refFiles) {
+      const reqSlots = (rf.signatureSlots ?? []).filter(
+        (s) => s.kind === 'respondent_signature' && s.required !== false
+      );
+      if (reqSlots.length > 0) {
+        const rec = signedDocsByFileId[rf.id];
+        const signedIds = new Set((rec?.signatures ?? []).map((s) => s.slotId));
+        const missing = reqSlots.find((s) => !signedIds.has(s.id));
+        if (missing) {
+          const msg = `「${rf.fileName}」の必須サイン欄${missing.label ? `（${missing.label}）` : ''}に直接署名してください。`;
+          setSignedDocError(msg);
+          setSubmitError(msg);
+          document.getElementById('reference-docs-section')?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'center',
+          });
+          return;
+        }
+      }
+    }
+
     if (turnstileSiteKey && !turnstileToken) {
       setTurnstileError('セキュリティ確認（私はロボットではありません）を完了してください。');
       setSubmitError('セキュリティ確認を完了してから送信してください。');
@@ -1035,6 +1073,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     setSubmitting(true);
     try {
       const snapshot = { ...answers };
+      const signedDocsList = Object.values(signedDocsByFileId);
       const res = await api.submitSurveyResponse(
         slug,
         snapshot,
@@ -1042,7 +1081,8 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
         turnstileToken,
         cleanPayerName || cleanPayerEmail
           ? { name: cleanPayerName, email: cleanPayerEmail }
-          : undefined
+          : undefined,
+        signedDocsList
       );
       if (res.paymentRequired && res.clientSecret && res.publishableKey) {
         setPaymentSession({
@@ -1077,6 +1117,8 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
         submittedAt: res.submittedAt,
         copyRequested: res.copyRequested,
         copyEmail: trimmedCopyEmail,
+        receiptToken: res.receiptToken,
+        signedDocumentsSnapshot: signedDocsList,
         answersSnapshot: snapshot,
       });
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1480,21 +1522,38 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               <div className="pt-4 border-t border-slate-200 space-y-2.5 text-left">
                 <div className="text-xs font-bold text-black">関連書類・契約書（別タブで表示）</div>
                 <div className="space-y-2">
-                  {data.survey.referenceFiles.map((rf) => (
-                    <a
-                      key={rf.id}
-                      href={api.getPublicReferenceFileUrl(data.survey.slug, rf.id)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-[42px] px-3.5 py-2 rounded-md border border-slate-300 bg-white hover:bg-[#f0f7ff] flex items-center justify-between gap-3 text-sm font-semibold text-black"
-                    >
-                      <span className="min-w-0 truncate">{rf.fileName}</span>
-                      <span className="inline-flex items-center gap-1 text-xs font-bold text-[#005aa0] shrink-0">
-                        <span>開く</span>
-                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                      </span>
-                    </a>
-                  ))}
+                  {data.survey.referenceFiles.map((rf) => {
+                    const signedRec = paidCompletion.response.signedDocuments?.find(
+                      (d) => d.fileId === rf.id
+                    );
+                    const href =
+                      signedRec && paidCompletion.receiptToken
+                        ? api.getPublicSignedPdfUrl(
+                            data.survey.slug,
+                            paidCompletion.response.id,
+                            rf.id,
+                            paidCompletion.receiptToken
+                          )
+                        : api.getPublicReferenceFileUrl(data.survey.slug, rf.id);
+                    return (
+                      <a
+                        key={rf.id}
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[42px] px-3.5 py-2 rounded-md border border-slate-300 bg-white hover:bg-[#f0f7ff] flex items-center justify-between gap-3 text-sm font-semibold text-black"
+                      >
+                        <span className="min-w-0 truncate">
+                          {rf.fileName}
+                          {signedRec ? `（署名済み・${signedRec.signatures.length}箇所）` : ''}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-[#005aa0] shrink-0">
+                          <span>{signedRec ? '署名済みPDFを開く' : '開く'}</span>
+                          <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                        </span>
+                      </a>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1706,21 +1765,38 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               <div className="mt-5 pt-4 border-t border-slate-200 space-y-2.5 text-left">
                 <div className="text-xs font-bold text-black">関連書類・契約書（別タブで表示）</div>
                 <div className="space-y-2">
-                  {data.survey.referenceFiles.map((rf) => (
-                    <a
-                      key={rf.id}
-                      href={api.getPublicReferenceFileUrl(data.survey.slug, rf.id)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-[42px] px-3.5 py-2 rounded-md border border-slate-300 bg-white hover:bg-[#f0f7ff] flex items-center justify-between gap-3 text-sm font-semibold text-black"
-                    >
-                      <span className="min-w-0 truncate">{rf.fileName}</span>
-                      <span className="inline-flex items-center gap-1 text-xs font-bold text-[#005aa0] shrink-0">
-                        <span>開く</span>
-                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                      </span>
-                    </a>
-                  ))}
+                  {data.survey.referenceFiles.map((rf) => {
+                    const signedRec = submittedInfo.signedDocumentsSnapshot?.find(
+                      (d) => d.fileId === rf.id
+                    );
+                    const href =
+                      signedRec && submittedInfo.receiptToken
+                        ? api.getPublicSignedPdfUrl(
+                            data.survey.slug,
+                            submittedInfo.id,
+                            rf.id,
+                            submittedInfo.receiptToken
+                          )
+                        : api.getPublicReferenceFileUrl(data.survey.slug, rf.id);
+                    return (
+                      <a
+                        key={rf.id}
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[42px] px-3.5 py-2 rounded-md border border-slate-300 bg-white hover:bg-[#f0f7ff] flex items-center justify-between gap-3 text-sm font-semibold text-black"
+                      >
+                        <span className="min-w-0 truncate">
+                          {rf.fileName}
+                          {signedRec ? `（署名済み・${signedRec.signatures.length}箇所）` : ''}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-[#005aa0] shrink-0">
+                          <span>{signedRec ? '署名済みPDFを開く' : '開く'}</span>
+                          <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                        </span>
+                      </a>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1820,6 +1896,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
           {survey.referenceFiles && survey.referenceFiles.length > 0 && (
             <section
+              id="reference-docs-section"
               aria-label="参照用書類・契約書"
               className="mt-5 rounded-md border border-[#cce3f8] bg-[#f8fbff] p-4 space-y-2.5"
             >
@@ -1835,33 +1912,101 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                   </span>
                 )}
               </div>
-              <div className="space-y-2">
+
+              {signedDocError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-md border border-red-300 bg-red-50 text-xs font-bold text-red-800 flex items-start gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{signedDocError}</span>
+                </div>
+              )}
+
+              <div className="space-y-2.5">
                 {survey.referenceFiles.map((rf) => {
                   const isPdf =
                     rf.mimeType.toLowerCase().includes('pdf') ||
                     rf.fileName.toLowerCase().endsWith('.pdf');
+                  const respondentSlots = (rf.signatureSlots ?? []).filter(
+                    (s) => s.kind === 'respondent_signature'
+                  );
+                  const canDirectSign =
+                    isPdf && (Boolean(rf.allowRespondentDirectSign) || respondentSlots.length > 0);
+                  const requiredCount = respondentSlots.filter((s) => s.required !== false).length;
+                  const signedRecord = signedDocsByFileId[rf.id];
+                  const signedSlotIds = new Set(
+                    (signedRecord?.signatures ?? []).map((s) => s.slotId)
+                  );
+                  const remainingRequired = respondentSlots.filter(
+                    (s) => s.required !== false && !signedSlotIds.has(s.id)
+                  ).length;
+
                   return (
-                    <a
+                    <div
                       key={rf.id}
-                      href={api.getPublicReferenceFileUrl(survey.slug, rf.id)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-[44px] px-3.5 py-2.5 rounded-md border border-slate-300 bg-white hover:border-[#005aa0] hover:bg-[#f0f7ff] flex items-center justify-between gap-3 transition-colors"
+                      className="px-3.5 py-3 rounded-md border border-slate-300 bg-white space-y-2.5"
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-bold text-black truncate">{rf.fileName}</div>
-                        <div className="text-xs font-medium text-black tabular-nums">
-                          {formatFileSize(rf.fileSize)}
-                          {isPdf && rf.stampSeal && survey.hasElectronicSeal
-                            ? ' · 電子印鑑・サイン押印済み'
-                            : ''}
+                      <div className="flex flex-wrap items-center justify-between gap-2.5">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-bold text-black truncate">{rf.fileName}</div>
+                          <div className="text-xs font-medium text-slate-700 tabular-nums mt-0.5">
+                            {formatFileSize(rf.fileSize)}
+                            {isPdf && rf.stampSeal && survey.hasElectronicSeal
+                              ? ' · 電子印鑑・サイン押印済み'
+                              : ''}
+                            {signedRecord
+                              ? ` · 直接署名済み (${signedRecord.signatures.length}箇所)`
+                              : requiredCount > 0
+                                ? ` · 必須サイン ${requiredCount}箇所`
+                                : ''}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {canDirectSign && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSignedDocError(null);
+                                setSigningFileId(rf.id);
+                              }}
+                              className={`min-h-[40px] px-3.5 inline-flex items-center gap-1.5 rounded-md text-xs font-bold whitespace-nowrap cursor-pointer ${
+                                signedRecord && remainingRequired === 0
+                                  ? 'bg-emerald-50 border border-emerald-300 text-emerald-900 hover:bg-emerald-100'
+                                  : 'bg-[#005aa0] hover:bg-[#004a80] text-white'
+                              }`}
+                            >
+                              {signedRecord && remainingRequired === 0 ? (
+                                <>
+                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                  <span>署名を確認・修正 ({signedRecord.signatures.length}箇所)</span>
+                                </>
+                              ) : (
+                                <>
+                                  <PenTool className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                  <span>
+                                    {remainingRequired > 0
+                                      ? `PDFを開いて直接サイン (必須残り${remainingRequired})`
+                                      : 'PDFを開いて直接サイン'}
+                                  </span>
+                                </>
+                              )}
+                            </button>
+                          )}
+
+                          <a
+                            href={api.getPublicReferenceFileUrl(survey.slug, rf.id)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[40px] px-3 inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white hover:bg-[#f0f7ff] text-xs font-bold text-[#005aa0] shrink-0 whitespace-nowrap"
+                          >
+                            <span>別タブで開く</span>
+                            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                          </a>
                         </div>
                       </div>
-                      <span className="inline-flex items-center gap-1 text-xs font-bold text-[#005aa0] shrink-0 whitespace-nowrap">
-                        <span>別タブで開く</span>
-                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                      </span>
-                    </a>
+                    </div>
                   );
                 })}
               </div>
@@ -3114,6 +3259,38 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
         )}
         </div>
       </div>
+
+      {(() => {
+        const targetRf = signingFileId
+          ? (survey.referenceFiles ?? []).find((f) => f.id === signingFileId)
+          : undefined;
+        if (!targetRf) return null;
+        return (
+          <PdfDirectSignModal
+            open={Boolean(targetRf)}
+            fileId={targetRf.id}
+            fileName={targetRf.fileName}
+            signatureSlots={targetRf.signatureSlots ?? []}
+            allowFreeSign={Boolean(targetRf.allowRespondentFreeSign)}
+            initialRecord={signedDocsByFileId[targetRf.id]}
+            fetchPdfBytes={fetchPublicPdfBytes}
+            onClose={() => setSigningFileId(null)}
+            onConfirm={(record) => {
+              setSignedDocsByFileId((prev) => {
+                const next = { ...prev };
+                if (record) {
+                  next[targetRf.id] = record;
+                } else {
+                  delete next[targetRf.id];
+                }
+                return next;
+              });
+              setSignedDocError(null);
+              setSigningFileId(null);
+            }}
+          />
+        );
+      })()}
     </main>
   );
 }

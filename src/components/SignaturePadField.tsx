@@ -9,7 +9,7 @@ interface SignaturePadFieldProps {
   onChange: (next: SignatureAnswerValue | undefined) => void;
 }
 
-const FONT_STYLE_LABELS: { id: SignatureFontStyle; label: string; cssFont: string }[] = [
+export const FONT_STYLE_LABELS: { id: SignatureFontStyle; label: string; cssFont: string }[] = [
   {
     id: 'mincho',
     label: '明朝体',
@@ -28,12 +28,12 @@ const FONT_STYLE_LABELS: { id: SignatureFontStyle; label: string; cssFont: strin
 ];
 
 // Normalized coordinates in [0..1] relative to canvas box so strokes scale cleanly across inline & expanded modal
-interface Point {
+export interface Point {
   x: number;
   y: number;
 }
 
-type Stroke = Point[];
+export type Stroke = Point[];
 
 function cropCanvasTransparentBounds(
   srcCanvas: HTMLCanvasElement,
@@ -83,7 +83,7 @@ function cropCanvasTransparentBounds(
   return outCanvas.toDataURL('image/png');
 }
 
-function renderStrokesToDataUrl(strokes: Stroke[], width: number, height: number): string {
+export function renderStrokesToDataUrl(strokes: Stroke[], width: number, height: number): string {
   const safeW = Math.max(480, Math.round(width));
   const safeH = Math.max(180, Math.round(height));
   const canvas = document.createElement('canvas');
@@ -127,7 +127,7 @@ function renderStrokesToDataUrl(strokes: Stroke[], width: number, height: number
   return cropCanvasTransparentBounds(canvas, 28, 22, 760, 280) || canvas.toDataURL('image/png');
 }
 
-function renderTypedTextToDataUrl(text: string, fontStyle: SignatureFontStyle): string {
+export function renderTypedTextToDataUrl(text: string, fontStyle: SignatureFontStyle): string {
   const trimmed = text.trim();
   if (!trimmed) return '';
   const width = 760;

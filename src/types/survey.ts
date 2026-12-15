@@ -138,6 +138,42 @@ export type ReferenceSealPosition =
   | 'first-page-top-right'
   | 'all-pages-bottom-right';
 
+export type PdfSignatureSlotKind = 'respondent_signature' | 'issuer_signature' | 'issuer_seal';
+
+export interface PdfSignatureSlot {
+  id: string;
+  kind: PdfSignatureSlotKind;
+  label?: string;
+  pageIndex: number; // 0-based page index
+  xRatio: number; // [0..1] from visual left edge
+  yRatio: number; // [0..1] from visual top edge
+  widthRatio: number; // [0.04..0.85] relative to page visual width
+  heightRatio: number; // [0.025..0.5] relative to page visual height
+  required?: boolean;
+}
+
+export interface SignedPdfSignaturePlacement {
+  slotId: string;
+  label?: string;
+  pageIndex: number;
+  xRatio: number;
+  yRatio: number;
+  widthRatio: number;
+  heightRatio: number;
+  mode: 'draw' | 'type';
+  imageDataUrl: string;
+  typedText?: string;
+  fontStyle?: SignatureFontStyle;
+  signedAt: string;
+}
+
+export interface SignedPdfDocumentRecord {
+  fileId: string;
+  fileName: string;
+  signedAt: string;
+  signatures: SignedPdfSignaturePlacement[];
+}
+
 export interface SurveyReferenceFile {
   id: string;
   fileName: string;
@@ -147,6 +183,9 @@ export interface SurveyReferenceFile {
   sealPosition?: ReferenceSealPosition;
   attachToEmail?: boolean;
   uploadedAt: string;
+  signatureSlots?: PdfSignatureSlot[];
+  allowRespondentDirectSign?: boolean;
+  allowRespondentFreeSign?: boolean;
 }
 
 export interface ReceiptIssuerInfo {
@@ -319,6 +358,7 @@ export interface SurveyResponseRecord {
   submittedAt: string;
   userAgentOrMeta: string | null;
   payment?: ResponsePaymentSummary | null;
+  signedDocuments?: SignedPdfDocumentRecord[];
 }
 
 export interface ChoiceCount {

@@ -68,6 +68,8 @@ import type {
   AllowedFileCategory,
   CanonicalQuestionType,
   CollaboratorPresence,
+  DocumentSealSettingsView,
+  PdfSignatureSlot,
   Question,
   RatingIconType,
   ReferenceSealPosition,
@@ -87,6 +89,7 @@ import type {
   TextFormatRule,
   TimeMode,
 } from '../types/survey';
+import { PdfSignaturePositionModal } from './PdfSignaturePositionModal';
 import { SurveyEditorSkeleton } from './Skeletons';
 import { SurveyShareModal } from './SurveyShareModal';
 import { UserAvatar } from './UserAvatar';
@@ -590,6 +593,8 @@ export function SurveyEditorPage({
   const [refUploadProgress, setRefUploadProgress] = useState(0);
   const [refUploadError, setRefUploadError] = useState<string | null>(null);
   const [openingRefId, setOpeningRefId] = useState<string | null>(null);
+  const [editingSigFileId, setEditingSigFileId] = useState<string | null>(null);
+  const [sealSettingsCache, setSealSettingsCache] = useState<DocumentSealSettingsView | null>(null);
   const refFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const isEditing = Boolean(internalId);
@@ -2407,6 +2412,29 @@ export function SurveyEditorPage({
     }
   };
 
+  const handleOpenSignatureSlotModal = async (fileId: string) => {
+    if (!internalIdRef.current) return;
+    setEditingSigFileId(fileId);
+    if (!sealSettingsCache) {
+      try {
+        const res = await api.getSealSettings(token);
+        setSealSettingsCache(res.settings);
+      } catch {
+        // Non-blocking: modal works even if seal preview settings fail to load
+      }
+    }
+  };
+
+  const fetchAdminRawPdfBytes = useCallback(async () => {
+    const targetId = internalIdRef.current;
+    const fileId = editingSigFileId;
+    if (!targetId || !fileId) {
+      throw new Error('PDFファイルの識別情報が見つかりません。');
+    }
+    const url = api.getAdminReferenceFileUrl(targetId, fileId, true);
+    return await api.fetchPdfBytes(token, url);
+  }, [editingSigFileId, token]);
+
   const updateReferenceFile = (fileId: string, patch: Partial<SurveyReferenceFile>) => {
     setReferenceFiles((prev) => prev.map((f) => (f.id === fileId ? { ...f, ...patch } : f)));
   };
@@ -3024,54 +3052,109 @@ export function SurveyEditorPage({
                         </div>
                       </div>
 
-                      <div className="pt-2.5 border-t border-slate-200 flex flex-wrap items-center gap-x-5 gap-y-2.5">
-                        {isPdf && (
-                          <div className="flex flex-wrap items-center gap-2.5">
-                            <label className="inline-flex items-center gap-2 text-xs font-bold text-black cursor-pointer select-none">
-                              <input
-                                type="checkbox"
-                                disabled={!canEditSurvey}
-                                checked={Boolean(rf.stampSeal)}
-                                onChange={(e) =>
-                                  updateReferenceFile(rf.id, { stampSeal: e.target.checked })
-                                }
-                                className="w-4 h-4 accent-[#005aa0] rounded cursor-pointer shrink-0"
-                              />
-                              <span>電子印鑑・サインを押印する</span>
-                            </label>
+                      <div className="pt-2.5 border-t border-slate-200 space-y-2.5">
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
+                          {isPdf && (
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <label className="inline-flex items-center gap-2 text-xs font-bold text-black cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  disabled={!canEditSurvey}
+                                  checked={Boolean(rf.stampSeal)}
+                                  onChange={(e) =>
+                                    updateReferenceFile(rf.id, { stampSeal: e.target.checked })
+                                  }
+                                  className="w-4 h-4 accent-[#005aa0] rounded cursor-pointer shrink-0"
+                                />
+                                <span>電子印鑑・サインを押印する</span>
+                              </label>
 
-                            {rf.stampSeal && (
-                              <select
-                                aria-label={`${rf.fileName} の押印位置`}
-                                disabled={!canEditSurvey}
-                                value={rf.sealPosition ?? 'last-page-bottom-right'}
-                                onChange={(e) =>
-                                  updateReferenceFile(rf.id, {
-                                    sealPosition: e.target.value as ReferenceSealPosition,
-                                  })
-                                }
-                                className="glass-input h-9 px-2.5 rounded-md text-xs font-semibold text-black cursor-pointer"
+                              {rf.stampSeal && (
+                                <select
+                                  aria-label={`${rf.fileName} の押印位置`}
+                                  disabled={!canEditSurvey}
+                                  value={rf.sealPosition ?? 'last-page-bottom-right'}
+                                  onChange={(e) =>
+                                    updateReferenceFile(rf.id, {
+                                      sealPosition: e.target.value as ReferenceSealPosition,
+                                    })
+                                  }
+                                  className="glass-input h-9 px-2.5 rounded-md text-xs font-semibold text-black cursor-pointer"
+                                >
+                                  <option value="last-page-bottom-right">最終ページ右下</option>
+                                  <option value="first-page-top-right">1ページ目右上</option>
+                                  <option value="all-pages-bottom-right">全ページ右下</option>
+                                </select>
+                              )}
+                            </div>
+                          )}
+
+                          <label className="inline-flex items-center gap-2 text-xs font-bold text-black cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              disabled={!canEditSurvey}
+                              checked={rf.attachToEmail !== false}
+                              onChange={(e) =>
+                                updateReferenceFile(rf.id, { attachToEmail: e.target.checked })
+                              }
+                              className="w-4 h-4 accent-[#005aa0] rounded cursor-pointer shrink-0"
+                            />
+                            <span>控え・領収書メールに添付する</span>
+                          </label>
+                        </div>
+
+                        {isPdf && (
+                          <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2.5">
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                              <label className="inline-flex items-center gap-2 text-xs font-bold text-black cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  disabled={!canEditSurvey}
+                                  checked={Boolean(rf.allowRespondentDirectSign)}
+                                  onChange={(e) =>
+                                    updateReferenceFile(rf.id, {
+                                      allowRespondentDirectSign: e.target.checked,
+                                    })
+                                  }
+                                  className="w-4 h-4 accent-[#005aa0] rounded cursor-pointer shrink-0"
+                                />
+                                <span>回答者がPDFに直接サインする</span>
+                              </label>
+
+                              {rf.allowRespondentDirectSign && (
+                                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer select-none">
+                                  <input
+                                    type="checkbox"
+                                    disabled={!canEditSurvey}
+                                    checked={Boolean(rf.allowRespondentFreeSign)}
+                                    onChange={(e) =>
+                                      updateReferenceFile(rf.id, {
+                                        allowRespondentFreeSign: e.target.checked,
+                                      })
+                                    }
+                                    className="w-4 h-4 accent-[#005aa0] rounded cursor-pointer shrink-0"
+                                  />
+                                  <span>自由位置への追加署名も許可</span>
+                                </label>
+                              )}
+                            </div>
+
+                            {internalId && canEditSurvey && (
+                              <button
+                                type="button"
+                                onClick={() => void handleOpenSignatureSlotModal(rf.id)}
+                                className="min-h-[38px] px-3 inline-flex items-center gap-1.5 text-xs font-bold text-[#005aa0] bg-[#f0f7ff] hover:bg-[#e1effd] border border-[#cce3f8] rounded-md cursor-pointer whitespace-nowrap"
                               >
-                                <option value="last-page-bottom-right">最終ページ右下</option>
-                                <option value="first-page-top-right">1ページ目右上</option>
-                                <option value="all-pages-bottom-right">全ページ右下</option>
-                              </select>
+                                <PenTool className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                <span>
+                                  {rf.signatureSlots && rf.signatureSlots.length > 0
+                                    ? `サイン・印鑑位置を設定 (${rf.signatureSlots.length}箇所)`
+                                    : 'PDFにサイン・印鑑位置を直接設定'}
+                                </span>
+                              </button>
                             )}
                           </div>
                         )}
-
-                        <label className="inline-flex items-center gap-2 text-xs font-bold text-black cursor-pointer select-none">
-                          <input
-                            type="checkbox"
-                            disabled={!canEditSurvey}
-                            checked={rf.attachToEmail !== false}
-                            onChange={(e) =>
-                              updateReferenceFile(rf.id, { attachToEmail: e.target.checked })
-                            }
-                            className="w-4 h-4 accent-[#005aa0] rounded cursor-pointer shrink-0"
-                          />
-                          <span>控え・領収書メールに添付する</span>
-                        </label>
                       </div>
                     </div>
                   );
@@ -4665,6 +4748,38 @@ export function SurveyEditorPage({
           onClose={() => setShareOpen(false)}
         />
       )}
+
+      {(() => {
+        const targetRefFile = editingSigFileId
+          ? referenceFiles.find((f) => f.id === editingSigFileId)
+          : undefined;
+        if (!targetRefFile || !internalId) return null;
+        return (
+          <PdfSignaturePositionModal
+            open={Boolean(targetRefFile)}
+            fileName={targetRefFile.fileName}
+            initialSlots={targetRefFile.signatureSlots ?? []}
+            initialAllowRespondentDirectSign={Boolean(targetRefFile.allowRespondentDirectSign)}
+            initialAllowRespondentFreeSign={Boolean(targetRefFile.allowRespondentFreeSign)}
+            issuerSignatureDataUrl={sealSettingsCache?.signatureImageDataUrl ?? null}
+            issuerSealDataUrl={sealSettingsCache?.sealImageDataUrl ?? null}
+            fetchPdfBytes={fetchAdminRawPdfBytes}
+            onClose={() => setEditingSigFileId(null)}
+            onSave={(res: {
+              signatureSlots: PdfSignatureSlot[];
+              allowRespondentDirectSign: boolean;
+              allowRespondentFreeSign: boolean;
+            }) => {
+              updateReferenceFile(targetRefFile.id, {
+                signatureSlots: res.signatureSlots,
+                allowRespondentDirectSign: res.allowRespondentDirectSign,
+                allowRespondentFreeSign: res.allowRespondentFreeSign,
+              });
+              setEditingSigFileId(null);
+            }}
+          />
+        );
+      })()}
     </main>
   );
 }
