@@ -148,8 +148,8 @@ export function AdminSettingsPage({
       label: 'カード決済（Stripe）',
       meta: stripeSummary
         ? stripeSummary.enabled
-          ? `${stripeSummary.mode === 'live' ? '本番' : 'テスト'} · 有効`
-          : '無効 · 領収書設定'
+          ? `${stripeSummary.mode === 'live' ? '本番' : 'テスト'} / 有効`
+          : '無効 / 領収書設定'
         : '決済・インボイス番号',
     },
     {
@@ -157,11 +157,11 @@ export function AdminSettingsPage({
       label: '発行元・電子印鑑',
       meta: sealSummary
         ? [
-            sealSummary.sealImageDataUrl ? '印鑑設定済み' : null,
-            sealSummary.signatureImageDataUrl ? 'サイン設定済み' : null,
+            sealSummary.sealImageDataUrl ? '印鑑設定済' : null,
+            sealSummary.signatureImageDataUrl ? 'サイン設定済' : null,
           ]
             .filter(Boolean)
-            .join(' · ') || '印鑑・サイン未設定'
+            .join(' / ') || '印鑑・サイン未設定'
         : '電子印鑑・署名登録',
     },
     {
@@ -171,7 +171,7 @@ export function AdminSettingsPage({
         ? 'エラー要確認'
         : smtpSummary
           ? smtpSummary.enabled
-            ? `有効 · ${smtpSummary.emailFormat === 'plain' ? 'テキスト' : 'HTML'}`
+            ? `有効 / ${smtpSummary.emailFormat === 'plain' ? 'テキスト' : 'HTML'}`
             : '停止中'
           : '配信サーバー設定',
       alert: smtpNeedsAttention,
@@ -185,8 +185,8 @@ export function AdminSettingsPage({
             cfSummary.tunnelEnabled ? 'Tunnel' : null,
           ]
             .filter(Boolean)
-            .join(' · ') || '未設定'
-        : 'Turnstile · Tunnel',
+            .join(' / ') || '未設定'
+        : 'Turnstile / Tunnel',
     },
     {
       id: 'api',
@@ -210,25 +210,24 @@ export function AdminSettingsPage({
   const healthEndpoint = `${activeOrigin}/api/health`;
 
   return (
-    <main className="max-w-6xl mx-auto px-0 sm:px-6 py-0 sm:py-8 bg-white sm:bg-transparent">
-      {/* Page Header */}
-      <div className="px-4 pt-4 sm:px-0 sm:pt-0 pb-4 sm:pb-5 border-b border-gray-200 space-y-3">
+    <main className="max-w-6xl mx-auto px-0 sm:px-6 py-0 sm:py-6 bg-white sm:bg-transparent">
+      <div className="px-4 pt-4 sm:px-0 sm:pt-0 pb-4 border-b border-slate-300 space-y-2">
         <button
           type="button"
           onClick={() => onNavigate('/admin')}
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-black hover:text-[#005aa0] cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#003f73] hover:underline cursor-pointer whitespace-nowrap"
         >
-          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-          <span>アンケート管理一覧に戻る</span>
+          <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>フォーム一覧に戻る</span>
         </button>
 
-        <h1 className="text-xl sm:text-2xl font-bold text-black">システム設定</h1>
+        <h1 className="text-xl font-bold text-[#1a1f26]">システム設定</h1>
       </div>
 
       {/* Mobile horizontal tab navigation */}
       <nav
         aria-label="設定メニュー"
-        className="mt-4 px-4 sm:px-0 lg:hidden flex items-center gap-1.5 overflow-x-auto pb-2"
+        className="mt-3 px-4 sm:px-0 lg:hidden flex items-center gap-1.5 overflow-x-auto pb-2"
       >
         {navItems.map((item) => {
           const isSelected = activeTab === item.id;
@@ -237,16 +236,16 @@ export function AdminSettingsPage({
               key={item.id}
               type="button"
               onClick={() => handleSelectTab(item.id)}
-              className={`min-h-[44px] px-3.5 py-2 rounded-md text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
+              className={`min-h-[38px] px-3 py-1.5 rounded text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border ${
                 isSelected
-                  ? 'bg-[#005aa0] text-white border-[#005aa0] shadow-xs'
-                  : 'bg-white text-black border-gray-200 hover:bg-slate-50'
+                  ? 'bg-[#003f73] text-white border-[#003f73]'
+                  : 'bg-white text-[#1a1f26] border-slate-300 hover:bg-slate-50'
               }`}
             >
               <span>{item.label}</span>
               {item.alert && (
                 <AlertTriangle
-                  className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-amber-300' : 'text-amber-600'}`}
+                  className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-amber-300' : 'text-amber-700'}`}
                   aria-label="要確認"
                 />
               )}
@@ -256,10 +255,9 @@ export function AdminSettingsPage({
       </nav>
 
       {/* Main 2-column workspace */}
-      <div className="mt-3 sm:mt-5 lg:mt-6 flex flex-col lg:flex-row lg:items-start gap-6">
-        {/* Desktop Sidebar */}
-        <aside className="hidden lg:block w-64 shrink-0 sticky top-24">
-          <nav aria-label="設定カテゴリ" className="bg-white border border-gray-200 rounded-lg shadow-sm p-2 space-y-1">
+      <div className="mt-3 sm:mt-5 flex flex-col lg:flex-row lg:items-start gap-5">
+        <aside className="hidden lg:block w-60 shrink-0 sticky top-20">
+          <nav aria-label="設定カテゴリ" className="bg-white border border-slate-300 rounded divide-y divide-slate-200 overflow-hidden">
             {navItems.map((item) => {
               const isSelected = activeTab === item.id;
               return (
@@ -267,28 +265,28 @@ export function AdminSettingsPage({
                   key={item.id}
                   type="button"
                   onClick={() => handleSelectTab(item.id)}
-                  className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-md text-left flex items-center gap-3 transition-colors cursor-pointer ${
+                  className={`w-full px-3.5 py-2.5 text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
                     isSelected
-                      ? 'bg-[#f0f7ff] text-[#005aa0] ring-1 ring-[#cce3f8]'
-                      : 'text-black hover:bg-slate-100'
+                      ? 'bg-[#eef3f8] text-[#003f73]'
+                      : 'bg-white text-[#1a1f26] hover:bg-[#f4f6f8]'
                   }`}
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-bold truncate">{item.label}</div>
+                    <div className="text-[13px] font-bold truncate">{item.label}</div>
                     <div
-                      className={`text-xs truncate ${
+                      className={`text-[11px] truncate mt-0.5 ${
                         item.alert
-                          ? 'text-amber-700 font-semibold'
+                          ? 'text-amber-800 font-semibold'
                           : isSelected
-                            ? 'text-[#005aa0]'
-                            : 'text-black'
+                            ? 'text-[#003f73]'
+                            : 'text-[#4b5563]'
                       }`}
                     >
                       {item.meta}
                     </div>
                   </div>
                   {item.alert && (
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" aria-label="要確認" />
+                    <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" aria-label="要確認" />
                   )}
                 </button>
               );
@@ -296,8 +294,7 @@ export function AdminSettingsPage({
           </nav>
         </aside>
 
-        {/* Active Setting Panel */}
-        <section className="flex-1 min-w-0 bg-white border-y sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-4 sm:p-7">
+        <section className="flex-1 min-w-0 bg-white border-y sm:border border-slate-300 rounded-none sm:rounded p-4 sm:p-6">
           {activeTab === 'stripe' && (
             <StripeSettingsPanel
               active={activeTab === 'stripe'}
@@ -339,76 +336,85 @@ export function AdminSettingsPage({
           )}
 
           {activeTab === 'api' && (
-            <div className="space-y-6">
-              <div className="pb-4 border-b border-slate-200">
-                <h2 className="text-lg font-bold text-black">API・Webhook エンドポイント情報</h2>
+            <div className="space-y-5">
+              <div className="pb-3 border-b border-slate-200">
+                <h2 className="text-base font-bold text-[#1a1f26]">API・Webhook エンドポイント情報</h2>
               </div>
 
-              {/* Integration Summary Table */}
-              <div className="divide-y divide-slate-200 border border-slate-200 rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-bold text-black">Stripe 決済 API</div>
-                    <div className="text-xs text-black mt-0.5">
-                      {stripeSummary?.enabled
-                        ? `${stripeSummary.mode === 'live' ? '本番環境 (Live)' : 'テスト環境 (Test)'} · シークレットキー ${stripeSummary.hasSecretKey ? '設定済み' : '未設定'}`
-                        : '無効'}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectTab('stripe')}
-                    className="min-h-[38px] px-3.5 text-xs font-bold text-[#005aa0] bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 cursor-pointer shrink-0 self-start sm:self-center"
-                  >
-                    カード決済設定へ
-                  </button>
-                </div>
-
-                <div className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-bold text-black">SMTP メール配信</div>
-                    <div className="text-xs text-black mt-0.5">
-                      {smtpSummary?.enabled
-                        ? `${smtpSummary.host || '設定済み'} · ${smtpSummary.emailFormat === 'plain' ? 'プレーンテキスト' : 'HTMLメール'}`
-                        : '停止中'}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectTab('smtp')}
-                    className="min-h-[38px] px-3.5 text-xs font-bold text-[#005aa0] bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 cursor-pointer shrink-0 self-start sm:self-center"
-                  >
-                    メール設定へ
-                  </button>
-                </div>
-
-                <div className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-bold text-black">
-                      Cloudflare Turnstile / Tunnel
-                    </div>
-                    <div className="text-xs text-black mt-0.5">
-                      Turnstile: {cfSummary?.turnstileEnabled ? '有効' : '無効'} · Tunnel:{' '}
-                      {cfSummary?.tunnelEnabled && cfSummary.tunnelPublicUrl
-                        ? cfSummary.tunnelPublicUrl
-                        : '無効（現在のアクセス元URLを使用）'}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectTab('cloudflare')}
-                    className="min-h-[38px] px-3.5 text-xs font-bold text-[#005aa0] bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 cursor-pointer shrink-0 self-start sm:self-center"
-                  >
-                    Cloudflare設定へ
-                  </button>
-                </div>
+              <div className="border border-slate-300 rounded overflow-hidden overflow-x-auto">
+                <table className="w-full border-collapse text-sm text-left">
+                  <thead>
+                    <tr className="bg-[#f1f5f9] border-b border-slate-300 text-xs font-bold text-[#334155]">
+                      <th className="py-2 px-3 border-r border-slate-200">連携項目</th>
+                      <th className="py-2 px-3 border-r border-slate-200">状態</th>
+                      <th className="py-2 px-3 text-right">設定</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 text-xs">
+                    <tr>
+                      <td className="py-2.5 px-3 border-r border-slate-200 font-semibold text-[#1a1f26]">
+                        決済API（Stripe）
+                      </td>
+                      <td className="py-2.5 px-3 border-r border-slate-200 text-[#334155]">
+                        {stripeSummary?.enabled
+                          ? `${stripeSummary.mode === 'live' ? '本番環境' : 'テスト環境'} / キー${stripeSummary.hasSecretKey ? '設定済' : '未設定'}`
+                          : '無効'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectTab('stripe')}
+                          className="text-[#003f73] font-semibold hover:underline cursor-pointer"
+                        >
+                          変更
+                        </button>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="py-2.5 px-3 border-r border-slate-200 font-semibold text-[#1a1f26]">
+                        SMTP メール配信
+                      </td>
+                      <td className="py-2.5 px-3 border-r border-slate-200 text-[#334155]">
+                        {smtpSummary?.enabled
+                          ? `${smtpSummary.host || '設定済'} / ${smtpSummary.emailFormat === 'plain' ? 'テキスト' : 'HTML'}`
+                          : '停止中'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectTab('smtp')}
+                          className="text-[#003f73] font-semibold hover:underline cursor-pointer"
+                        >
+                          変更
+                        </button>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="py-2.5 px-3 border-r border-slate-200 font-semibold text-[#1a1f26]">
+                        Cloudflare 連携
+                      </td>
+                      <td className="py-2.5 px-3 border-r border-slate-200 text-[#334155]">
+                        Turnstile: {cfSummary?.turnstileEnabled ? '有効' : '無効'} / Tunnel:{' '}
+                        {cfSummary?.tunnelEnabled && cfSummary.tunnelPublicUrl
+                          ? cfSummary.tunnelPublicUrl
+                          : '無効'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectTab('cloudflare')}
+                          className="text-[#003f73] font-semibold hover:underline cursor-pointer"
+                        >
+                          変更
+                        </button>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
 
-              {/* Copyable API & Webhook Endpoints */}
-              <div className="space-y-3">
-                <h3 className="text-sm font-bold text-black">
-                  外部サービス登録用 URL 一覧
-                </h3>
+              <div className="space-y-2.5">
+                <h3 className="text-sm font-bold text-[#1a1f26]">外部サービス登録用URL</h3>
 
                 {[
                   {
@@ -429,11 +435,11 @@ export function AdminSettingsPage({
                 ].map((ep) => (
                   <div
                     key={ep.id}
-                    className="p-3.5 rounded-md border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                    className="p-3 rounded border border-slate-300 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                   >
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-black">{ep.label}</div>
-                      <code className="block mt-1 text-xs font-notosans text-black break-all">
+                      <div className="text-xs font-bold text-[#1a1f26]">{ep.label}</div>
+                      <code className="block mt-1 text-xs font-notosans text-[#334155] break-all">
                         {ep.url}
                       </code>
                     </div>
@@ -441,12 +447,12 @@ export function AdminSettingsPage({
                       <button
                         type="button"
                         onClick={() => handleCopy(ep.id, ep.url)}
-                        className="min-h-[38px] px-3 text-xs font-semibold text-black glass-subcard rounded-md hover:bg-slate-100 inline-flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-[34px] px-2.5 text-xs font-semibold text-[#1a1f26] bg-white border border-slate-300 rounded hover:bg-slate-50 inline-flex items-center gap-1 cursor-pointer"
                       >
                         {copiedId === ep.id ? (
                           <>
                             <Check className="w-3.5 h-3.5 text-emerald-700" />
-                            <span className="text-emerald-700">コピー済み</span>
+                            <span className="text-emerald-800">コピー済</span>
                           </>
                         ) : (
                           <>
@@ -460,8 +466,8 @@ export function AdminSettingsPage({
                           href="/api/health"
                           target="_blank"
                           rel="noopener noreferrer"
-                          aria-label="ヘルスチェックを新しいタブで開く"
-                          className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center text-black glass-subcard rounded-md hover:bg-slate-100"
+                          aria-label="ヘルスチェックを開く"
+                          className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center text-[#1a1f26] bg-white border border-slate-300 rounded hover:bg-slate-50"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                         </a>
@@ -484,10 +490,10 @@ export function AdminSettingsPage({
           )}
 
           {activeTab === 'profile' && authStatus?.userEmail && (
-            <div className="space-y-5">
-              <div className="pb-4 border-b border-slate-200">
-                <h2 className="text-lg font-bold text-black">マイアカウント設定</h2>
-                <p className="text-xs text-black mt-0.5 font-notosans break-words [overflow-wrap:anywhere]">
+            <div className="space-y-4">
+              <div className="pb-3 border-b border-slate-200">
+                <h2 className="text-base font-bold text-[#1a1f26]">マイアカウント設定</h2>
+                <p className="text-xs text-[#4b5563] mt-0.5 font-notosans break-words [overflow-wrap:anywhere]">
                   {authStatus.userEmail}
                 </p>
               </div>

@@ -223,7 +223,7 @@ export function UserManagementPanel({
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="w-10 h-10 rounded-md bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700 shrink-0">
+          <span className="w-10 h-10 rounded bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700 shrink-0">
             <Users className="w-5 h-5" aria-hidden="true" />
           </span>
           <div className="min-w-0">
@@ -237,7 +237,7 @@ export function UserManagementPanel({
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-md text-black hover:bg-slate-100 cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded text-black hover:bg-slate-100 cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -247,7 +247,7 @@ export function UserManagementPanel({
             {error && (
               <div
                 role="alert"
-                className="p-3.5 rounded-md border border-red-300 bg-red-50 text-sm font-semibold text-red-800 flex items-center gap-2"
+                className="p-3.5 rounded border border-red-300 bg-red-50 text-sm font-semibold text-red-800 flex items-center gap-2"
               >
                 <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{error}</span>
@@ -257,7 +257,7 @@ export function UserManagementPanel({
             {notice && (
               <div
                 role="status"
-                className="p-3.5 rounded-md border border-emerald-300 bg-emerald-50 text-sm font-semibold text-emerald-900 flex items-center gap-2"
+                className="p-3.5 rounded border border-emerald-300 bg-emerald-50 text-sm font-semibold text-emerald-900 flex items-center gap-2"
               >
                 <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{notice}</span>
@@ -289,7 +289,7 @@ export function UserManagementPanel({
                     return (
                       <div
                         key={user.id}
-                        className="glass-subcard rounded-md p-4 space-y-3 border border-slate-200/80"
+                        className="glass-subcard rounded p-4 space-y-3 border border-slate-200/80"
                       >
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div className="min-w-0 flex items-start gap-3">
@@ -350,7 +350,7 @@ export function UserManagementPanel({
                                 onChange={(e) =>
                                   handleChangeRole(user, e.target.value as AdminUserRole)
                                 }
-                                className="glass-input h-10 sm:h-9 px-2.5 rounded-md text-xs font-semibold text-black disabled:opacity-50 cursor-pointer"
+                                className="glass-input h-10 sm:h-9 px-2.5 rounded text-xs font-semibold text-black disabled:opacity-50 cursor-pointer"
                               >
                                 <option value="owner">オーナー</option>
                                 <option value="admin">管理者</option>
@@ -370,9 +370,9 @@ export function UserManagementPanel({
                                   setShowResetPassword(false);
                                 }
                               }}
-                              className="min-h-[40px] sm:min-h-[36px] px-2.5 sm:px-3 inline-flex items-center justify-center gap-1 rounded-md text-xs font-semibold text-black bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                              className="min-h-[40px] sm:min-h-[36px] px-2.5 sm:px-3 inline-flex items-center justify-center gap-1 rounded text-xs font-semibold text-black bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                             >
-                              <KeyRound className="w-3.5 h-3.5 text-[#005aa0] shrink-0" aria-hidden="true" />
+                              <KeyRound className="w-3.5 h-3.5 text-[#003f73] shrink-0" aria-hidden="true" />
                               <span>パスワード変更</span>
                             </button>
 
@@ -380,7 +380,7 @@ export function UserManagementPanel({
                               type="button"
                               disabled={rowBusy || self || isLastActiveOwner || lockedOwnerForNonOwner}
                               onClick={() => handleToggleActive(user)}
-                              className="min-h-[40px] sm:min-h-[36px] px-3 rounded-md text-xs font-semibold text-black bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                              className="min-h-[40px] sm:min-h-[36px] px-3 rounded text-xs font-semibold text-black bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                             >
                               {user.isActive ? '停止する' : '有効化する'}
                             </button>
@@ -390,7 +390,7 @@ export function UserManagementPanel({
                               disabled={rowBusy || self || isLastActiveOwner || lockedOwnerForNonOwner}
                               onClick={() => setConfirmDeleteUser(user)}
                               aria-label={`${user.email} を削除`}
-                              className="min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] ml-auto sm:ml-0 flex items-center justify-center rounded-md text-black hover:text-red-700 hover:bg-red-50 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                              className="min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] ml-auto sm:ml-0 flex items-center justify-center rounded text-black hover:text-red-700 hover:bg-red-50 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -406,13 +406,13 @@ export function UserManagementPanel({
                                 value={resetPassword}
                                 onChange={(e) => setResetPassword(e.target.value)}
                                 placeholder="新しいパスワード（8文字以上）"
-                                className="glass-input w-full h-10 pl-3.5 pr-10 rounded-md text-sm text-black placeholder:text-gray-500"
+                                className="glass-input w-full h-10 pl-3.5 pr-10 rounded text-sm text-black placeholder:text-gray-500"
                               />
                               <button
                                 type="button"
                                 onClick={() => setShowResetPassword((p) => !p)}
                                 aria-label={showResetPassword ? 'パスワードを隠す' : 'パスワードを表示'}
-                                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-md text-black cursor-pointer"
+                                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded text-black cursor-pointer"
                               >
                                 {showResetPassword ? (
                                   <EyeOff className="w-4 h-4" />
@@ -428,7 +428,7 @@ export function UserManagementPanel({
                                   setResetTargetId(null);
                                   setResetPassword('');
                                 }}
-                                className="min-h-[40px] px-3.5 text-xs font-semibold text-black bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer"
+                                className="min-h-[40px] px-3.5 text-xs font-semibold text-black bg-white border border-slate-200 rounded hover:bg-slate-50 cursor-pointer"
                               >
                                 キャンセル
                               </button>
@@ -436,7 +436,7 @@ export function UserManagementPanel({
                                 type="button"
                                 disabled={rowBusy}
                                 onClick={() => handleSaveResetPassword(user)}
-                                className="min-h-[40px] px-4 text-xs font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] disabled:opacity-60 cursor-pointer"
+                                className="min-h-[40px] px-4 text-xs font-bold text-white bg-[#003f73] rounded hover:bg-[#002d54] disabled:opacity-60 cursor-pointer"
                               >
                                 {rowBusy ? '更新中...' : 'パスワードを更新'}
                               </button>
@@ -451,7 +451,7 @@ export function UserManagementPanel({
             </section>
 
             {confirmDeleteUser && (
-              <div className="p-4 rounded-md border border-red-300 bg-red-50 space-y-3">
+              <div className="p-4 rounded border border-red-300 bg-red-50 space-y-3">
                 <p className="text-sm font-bold text-red-900">
                   「{confirmDeleteUser.email}」を削除しますか？この操作は取り消せません。
                 </p>
@@ -459,7 +459,7 @@ export function UserManagementPanel({
                   <button
                     type="button"
                     onClick={() => setConfirmDeleteUser(null)}
-                    className="min-h-[38px] px-3.5 text-xs font-semibold text-black bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer"
+                    className="min-h-[38px] px-3.5 text-xs font-semibold text-black bg-white border border-slate-200 rounded hover:bg-slate-50 cursor-pointer"
                   >
                     キャンセル
                   </button>
@@ -467,7 +467,7 @@ export function UserManagementPanel({
                     type="button"
                     disabled={busyId === confirmDeleteUser.id}
                     onClick={handleDeleteUser}
-                    className="min-h-[38px] px-4 text-xs font-bold text-white bg-red-600 rounded-md hover:bg-red-700 disabled:opacity-60 cursor-pointer"
+                    className="min-h-[38px] px-4 text-xs font-bold text-white bg-red-600 rounded hover:bg-red-700 disabled:opacity-60 cursor-pointer"
                   >
                     {busyId === confirmDeleteUser.id ? '削除中...' : '削除を実行'}
                   </button>
@@ -476,7 +476,7 @@ export function UserManagementPanel({
             )}
 
             {/* Add new admin user form */}
-            <form onSubmit={handleCreateUser} className="glass-subcard rounded-lg p-4 sm:p-5 space-y-3.5">
+            <form onSubmit={handleCreateUser} className="glass-subcard rounded p-4 sm:p-5 space-y-3.5">
               <div className="flex items-center gap-2 text-sm font-bold text-black">
                 <UserPlus className="w-4 h-4 text-blue-700" aria-hidden="true" />
                 <span>新規ユーザーを追加</span>
@@ -501,7 +501,7 @@ export function UserManagementPanel({
                       value={newEmail}
                       onChange={(e) => setNewEmail(e.target.value)}
                       placeholder="name@example.com"
-                      className="glass-input w-full h-11 pl-9 pr-3.5 rounded-md text-sm text-black placeholder:text-gray-500"
+                      className="glass-input w-full h-11 pl-9 pr-3.5 rounded text-sm text-black placeholder:text-gray-500"
                     />
                   </div>
                 </div>
@@ -519,7 +519,7 @@ export function UserManagementPanel({
                     value={newDisplayName}
                     onChange={(e) => setNewDisplayName(e.target.value)}
                     placeholder="例: 担当者名"
-                    className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500"
+                    className="glass-input w-full h-11 px-3.5 rounded text-sm text-black placeholder:text-gray-500"
                   />
                 </div>
               </div>
@@ -537,7 +537,7 @@ export function UserManagementPanel({
                     value={callerIsOwner ? newRole : 'admin'}
                     disabled={!callerIsOwner}
                     onChange={(e) => setNewRole(e.target.value as AdminUserRole)}
-                    className="glass-input w-full h-11 px-3 rounded-md text-sm font-semibold text-black"
+                    className="glass-input w-full h-11 px-3 rounded text-sm font-semibold text-black"
                   >
                     <option value="admin">管理者</option>
                     {callerIsOwner && <option value="owner">オーナー</option>}
@@ -559,13 +559,13 @@ export function UserManagementPanel({
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="8文字以上で入力"
-                      className="glass-input w-full h-11 pl-3.5 pr-11 rounded-md text-sm text-black placeholder:text-gray-500"
+                      className="glass-input w-full h-11 pl-3.5 pr-11 rounded text-sm text-black placeholder:text-gray-500"
                     />
                     <button
                       type="button"
                       onClick={() => setShowNewPassword((p) => !p)}
                       aria-label={showNewPassword ? 'パスワードを隠す' : 'パスワードを表示'}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-md text-black cursor-pointer"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded text-black cursor-pointer"
                     >
                       {showNewPassword ? (
                         <EyeOff className="w-4 h-4" />
@@ -582,16 +582,15 @@ export function UserManagementPanel({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="min-h-[44px] px-4 text-sm font-semibold text-black bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer"
+                    className="min-h-[44px] px-4 text-sm font-semibold text-black bg-white border border-slate-200 rounded hover:bg-slate-50 cursor-pointer"
                   >
                     閉じる
                   </button>
                 )}
                 <motion.button
                   type="submit"
-                  whileTap={{ scale: 0.97 }}
                   disabled={creating}
-                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] disabled:opacity-60 cursor-pointer"
+                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-[#003f73] rounded hover:bg-[#002d54] disabled:opacity-60 cursor-pointer"
                 >
                   {creating ? '追加中...' : 'ユーザーを追加する'}
                 </motion.button>
@@ -634,11 +633,11 @@ export function UserManagementModal({
           aria-labelledby="user-mgmt-modal-title"
         >
           <motion.div
-            initial={{ opacity: 0, y: 36, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 28, scale: 0.98 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
             transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-            className="bg-white border border-gray-200 shadow-xl rounded-t-lg sm:rounded-lg max-w-3xl w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-7 pb-safe"
+            className="bg-white border border-gray-200 shadow-sm rounded-t sm:rounded max-w-3xl w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-7 pb-safe"
           >
             <div className="w-10 h-1 bg-slate-300 rounded mx-auto mb-3 sm:hidden" />
             <UserManagementPanel

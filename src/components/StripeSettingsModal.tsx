@@ -173,7 +173,7 @@ export function StripeSettingsPanel({
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="w-10 h-10 rounded-md bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-700 shrink-0">
+          <span className="w-10 h-10 rounded bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-700 shrink-0">
             <CreditCard className="w-5 h-5" aria-hidden="true" />
           </span>
           <div className="min-w-0">
@@ -187,7 +187,7 @@ export function StripeSettingsPanel({
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-md text-black hover:bg-slate-100 cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded text-black hover:bg-slate-100 cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -204,14 +204,14 @@ export function StripeSettingsPanel({
                 {(secretKeyUnreadable || webhookSecretUnreadable) && (
                   <div
                     role="alert"
-                    className="p-3.5 rounded-md border border-amber-300 bg-amber-50 text-sm font-semibold text-amber-950 flex items-start gap-2.5"
+                    className="p-3.5 rounded border border-amber-300 bg-amber-50 text-sm font-semibold text-amber-950 flex items-start gap-2.5"
                   >
                     <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                     <span>保存済みシークレットキーの一部を復号できませんでした。再入力して保存してください。</span>
                   </div>
                 )}
 
-                <label className="glass-subcard rounded-md p-4 flex items-center justify-between gap-3 cursor-pointer">
+                <label className="glass-subcard rounded p-4 flex items-center justify-between gap-3 cursor-pointer">
                   <div className="text-[15px] font-bold text-black">
                     Stripe 決済連携を有効にする
                   </div>
@@ -219,21 +219,21 @@ export function StripeSettingsPanel({
                     type="checkbox"
                     checked={enabled}
                     onChange={(e) => setEnabled(e.target.checked)}
-                    className="w-5 h-5 accent-[#005aa0] rounded cursor-pointer shrink-0"
+                    className="w-5 h-5 accent-[#003f73] rounded cursor-pointer shrink-0"
                   />
                 </label>
 
                 {envConfigured && (
-                  <div className="p-3 rounded-md bg-blue-50 border border-blue-200 text-xs font-medium text-black">
+                  <div className="p-3 rounded bg-blue-50 border border-blue-200 text-xs font-medium text-black">
                     環境変数（STRIPE_SECRET_KEY など）が検出されています。画面側で上書きしない場合はそのまま接続テスト・利用が可能です。
                   </div>
                 )}
 
                 {/* Mode & API Keys */}
-                <div className="glass-subcard rounded-lg p-4 sm:p-5 space-y-4">
+                <div className="glass-subcard rounded p-4 sm:p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-sm font-bold text-black">API キー設定</span>
-                    <div className="glass-segmented inline-flex p-1 rounded-md gap-1">
+                    <div className="glass-segmented inline-flex p-1 rounded gap-1">
                       {(['test', 'live'] as const).map((m) => (
                         <button
                           key={m}
@@ -261,7 +261,7 @@ export function StripeSettingsPanel({
                       value={publishableKey}
                       onChange={(e) => setPublishableKey(e.target.value)}
                       placeholder={mode === 'live' ? 'pk_live_...' : 'pk_test_...'}
-                      className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500 font-notosans"
+                      className="glass-input w-full h-11 px-3.5 rounded text-sm text-black placeholder:text-gray-500 font-notosans"
                     />
                   </div>
 
@@ -305,7 +305,7 @@ export function StripeSettingsPanel({
                                 ? 'sk_live_...'
                                 : 'sk_test_...'
                         }
-                        className="glass-input w-full h-11 pl-10 pr-12 rounded-md text-sm text-black placeholder:text-gray-500 font-notosans"
+                        className="glass-input w-full h-11 pl-10 pr-12 rounded text-sm text-black placeholder:text-gray-500 font-notosans"
                       />
                       <button
                         type="button"
@@ -356,7 +356,7 @@ export function StripeSettingsPanel({
                               ? '••••••••（変更する場合のみ入力）'
                               : 'whsec_...'
                         }
-                        className="glass-input w-full h-11 pl-10 pr-12 rounded-md text-sm text-black placeholder:text-gray-500 font-notosans"
+                        className="glass-input w-full h-11 pl-10 pr-12 rounded text-sm text-black placeholder:text-gray-500 font-notosans"
                       />
                       <button
                         type="button"
@@ -374,7 +374,7 @@ export function StripeSettingsPanel({
                 </div>
 
                 {/* Receipt Issuer Info */}
-                <div className="glass-subcard rounded-lg p-4 sm:p-5 space-y-3.5">
+                <div className="glass-subcard rounded p-4 sm:p-5 space-y-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Building2 className="w-4 h-4 text-indigo-700" aria-hidden="true" />
@@ -396,7 +396,7 @@ export function StripeSettingsPanel({
                         value={issuer.name}
                         onChange={(e) => setIssuer((p) => ({ ...p, name: e.target.value }))}
                         placeholder="例: 関原賢樹　集計システム"
-                        className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500"
+                        className="glass-input w-full h-11 px-3.5 rounded text-sm text-black placeholder:text-gray-500"
                       />
                     </div>
                     <div className="sm:col-span-2">
@@ -409,7 +409,7 @@ export function StripeSettingsPanel({
                         value={issuer.address}
                         onChange={(e) => setIssuer((p) => ({ ...p, address: e.target.value }))}
                         placeholder="例: 東京都千代田区..."
-                        className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500"
+                        className="glass-input w-full h-11 px-3.5 rounded text-sm text-black placeholder:text-gray-500"
                       />
                     </div>
                     <div>
@@ -422,7 +422,7 @@ export function StripeSettingsPanel({
                         value={issuer.phone || ''}
                         onChange={(e) => setIssuer((p) => ({ ...p, phone: e.target.value }))}
                         placeholder="03-0000-0000"
-                        className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500 font-notosans"
+                        className="glass-input w-full h-11 px-3.5 rounded text-sm text-black placeholder:text-gray-500 font-notosans"
                       />
                     </div>
                     <div>
@@ -437,7 +437,7 @@ export function StripeSettingsPanel({
                           setIssuer((p) => ({ ...p, registrationNumber: e.target.value }))
                         }
                         placeholder="T1234567890123"
-                        className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500 font-notosans"
+                        className="glass-input w-full h-11 px-3.5 rounded text-sm text-black placeholder:text-gray-500 font-notosans"
                       />
                     </div>
                   </div>
@@ -446,7 +446,7 @@ export function StripeSettingsPanel({
                 {error && (
                   <div
                     role="alert"
-                    className="p-3.5 rounded-md border border-red-300 bg-red-50 text-sm font-semibold text-red-800 flex items-start gap-2"
+                    className="p-3.5 rounded border border-red-300 bg-red-50 text-sm font-semibold text-red-800 flex items-start gap-2"
                   >
                     <AlertCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
                     <span>{error}</span>
@@ -456,7 +456,7 @@ export function StripeSettingsPanel({
                 {notice && (
                   <div
                     role="status"
-                    className="p-3.5 rounded-md border border-emerald-300 bg-emerald-50 text-sm font-semibold text-emerald-900 flex items-start gap-2"
+                    className="p-3.5 rounded border border-emerald-300 bg-emerald-50 text-sm font-semibold text-emerald-900 flex items-start gap-2"
                   >
                     <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
                     <span>{notice}</span>
@@ -466,10 +466,9 @@ export function StripeSettingsPanel({
                 <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 pt-2">
                   <motion.button
                     type="button"
-                    whileTap={{ scale: 0.97 }}
                     onClick={handleTest}
                     disabled={testing || saving}
-                    className="min-h-[44px] px-4 text-sm font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer"
+                    className="min-h-[44px] px-4 text-sm font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded hover:bg-indigo-100 disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     {testing ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -484,16 +483,15 @@ export function StripeSettingsPanel({
                       <button
                         type="button"
                         onClick={onClose}
-                        className="min-h-[44px] px-4 text-sm font-semibold text-black glass-subcard rounded-md hover:bg-white cursor-pointer"
+                        className="min-h-[44px] px-4 text-sm font-semibold text-black glass-subcard rounded hover:bg-white cursor-pointer"
                       >
                         閉じる
                       </button>
                     )}
                     <motion.button
                       type="submit"
-                      whileTap={{ scale: 0.97 }}
                       disabled={saving || testing}
-                      className="min-h-[44px] px-6 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                      className="min-h-[44px] px-6 text-sm font-bold text-white bg-[#003f73] rounded hover:bg-[#002d54] disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
                     >
                       {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                       <span>{saving ? '保存中...' : '設定を暗号化して保存'}</span>
@@ -535,11 +533,11 @@ export function StripeSettingsModal({
           aria-labelledby="stripe-modal-title"
         >
           <motion.div
-            initial={{ opacity: 0, y: 36, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 28, scale: 0.98 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
             transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-            className="bg-white border border-gray-200 shadow-xl rounded-t-lg sm:rounded-lg max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
+            className="bg-white border border-gray-200 shadow-sm rounded-t sm:rounded max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
           >
             <StripeSettingsPanel
               active={open}

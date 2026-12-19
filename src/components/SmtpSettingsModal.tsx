@@ -173,7 +173,7 @@ export function SmtpSettingsPanel({
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="w-10 h-10 rounded-md bg-blue-50 border border-blue-200 flex items-center justify-center text-[#005aa0] shrink-0">
+          <span className="w-10 h-10 rounded bg-blue-50 border border-blue-200 flex items-center justify-center text-[#003f73] shrink-0">
             <Mail className="w-5 h-5" aria-hidden="true" />
           </span>
           <h2 id="smtp-modal-title" className="text-lg font-bold text-black">
@@ -185,7 +185,7 @@ export function SmtpSettingsPanel({
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-md text-black hover:bg-slate-100 cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded text-black hover:bg-slate-100 cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -194,7 +194,7 @@ export function SmtpSettingsPanel({
 
             {loading ? (
               <div className="py-12 flex items-center justify-center gap-2 text-sm font-semibold text-black">
-                <Loader2 className="w-5 h-5 animate-spin text-[#005aa0]" aria-hidden="true" />
+                <Loader2 className="w-5 h-5 animate-spin text-[#003f73]" aria-hidden="true" />
                 <span>読み込み中...</span>
               </div>
             ) : (
@@ -202,7 +202,7 @@ export function SmtpSettingsPanel({
                 {(passwordUnreadable || lastDeliveryError) && (
                   <div
                     role="alert"
-                    className="p-3.5 rounded-md border border-amber-300 bg-amber-50 text-sm font-semibold text-amber-950 flex items-start gap-2.5"
+                    className="p-3.5 rounded border border-amber-300 bg-amber-50 text-sm font-semibold text-amber-950 flex items-start gap-2.5"
                   >
                     <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
                     <div className="space-y-1">
@@ -220,7 +220,7 @@ export function SmtpSettingsPanel({
                   </div>
                 )}
 
-                <label className="glass-subcard rounded-md p-4 flex items-center justify-between gap-3 cursor-pointer">
+                <label className="glass-subcard rounded p-4 flex items-center justify-between gap-3 cursor-pointer">
                   <div className="text-[15px] font-bold text-black">
                     SMTP自動メール送信を有効にする
                   </div>
@@ -246,7 +246,7 @@ export function SmtpSettingsPanel({
                       value={host}
                       onChange={(e) => setHost(e.target.value)}
                       placeholder="例: smtp.gmail.com"
-                      className="glass-input w-full h-11 px-3.5 rounded-md text-sm font-notosans text-black placeholder:text-gray-500"
+                      className="glass-input w-full h-11 px-3.5 rounded text-sm font-notosans text-black placeholder:text-gray-500"
                     />
                   </div>
                   <div className="sm:col-span-3">
@@ -270,7 +270,7 @@ export function SmtpSettingsPanel({
                           setPort('25');
                         }
                       }}
-                      className="glass-input w-full h-11 px-3 rounded-md text-sm font-semibold text-black"
+                      className="glass-input w-full h-11 px-3 rounded text-sm font-semibold text-black"
                     >
                       <option value="starttls">STARTTLS (TLS 1.2+)</option>
                       <option value="tls">SSL / TLS (TLS 1.2+)</option>
@@ -303,7 +303,7 @@ export function SmtpSettingsPanel({
                           setSecurity('starttls');
                         }
                       }}
-                      className="glass-input w-full h-11 px-3 rounded-md text-sm font-notosans tabular-nums text-black"
+                      className="glass-input w-full h-11 px-3 rounded text-sm font-notosans tabular-nums text-black"
                     />
                   </div>
                 </div>
@@ -323,7 +323,7 @@ export function SmtpSettingsPanel({
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="name@example.com"
-                      className="glass-input w-full h-11 px-3.5 rounded-md text-sm font-notosans text-black placeholder:text-gray-500"
+                      className="glass-input w-full h-11 px-3.5 rounded text-sm font-notosans text-black placeholder:text-gray-500"
                     />
                   </div>
                   <div>
@@ -367,13 +367,13 @@ export function SmtpSettingsPanel({
                                 ? '暗号化保存済み（変更時のみ入力）'
                                 : 'SMTPパスワードを入力'
                         }
-                        className="glass-input w-full h-11 pl-3.5 pr-11 rounded-md text-sm text-black placeholder:text-gray-500"
+                        className="glass-input w-full h-11 pl-3.5 pr-11 rounded text-sm text-black placeholder:text-gray-500"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((prev) => !prev)}
                         aria-label={showPassword ? 'パスワードを隠す' : 'パスワードを表示'}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-md text-black hover:bg-slate-100 cursor-pointer"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded text-black hover:bg-slate-100 cursor-pointer"
                       >
                         {showPassword ? (
                           <EyeOff className="w-4 h-4" aria-hidden="true" />
@@ -399,7 +399,7 @@ export function SmtpSettingsPanel({
                       value={fromEmail}
                       onChange={(e) => setFromEmail(e.target.value)}
                       placeholder="name@example.com"
-                      className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500"
+                      className="glass-input w-full h-11 px-3.5 rounded text-sm text-black placeholder:text-gray-500"
                     />
                   </div>
                   <div>
@@ -415,7 +415,7 @@ export function SmtpSettingsPanel({
                       value={fromName}
                       onChange={(e) => setFromName(e.target.value)}
                       placeholder="関原賢樹　集計システム"
-                      className="glass-input w-full h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500"
+                      className="glass-input w-full h-11 px-3.5 rounded text-sm text-black placeholder:text-gray-500"
                     />
                   </div>
                 </div>
@@ -433,7 +433,7 @@ export function SmtpSettingsPanel({
                     value={recipientsText}
                     onChange={(e) => setRecipientsText(e.target.value)}
                     placeholder="name@example.com"
-                    className="glass-input w-full h-11 px-3.5 rounded-md text-sm font-notosans text-black placeholder:text-gray-500"
+                    className="glass-input w-full h-11 px-3.5 rounded text-sm font-notosans text-black placeholder:text-gray-500"
                   />
                 </div>
 
@@ -460,23 +460,23 @@ export function SmtpSettingsPanel({
                           key={opt.value}
                           type="button"
                           onClick={() => setEmailFormat(opt.value)}
-                          className={`p-3 rounded-md border text-left transition-all cursor-pointer ${
+                          className={`p-3 rounded border text-left transition-all cursor-pointer ${
                             active
-                              ? 'border-[#005aa0] bg-[#f0f7ff] ring-1 ring-[#005aa0]/30'
+                              ? 'border-[#003f73] bg-[#eef3f8] ring-1 ring-[#003f73]/30'
                               : 'border-gray-200 bg-white hover:border-gray-300'
                           }`}
                         >
                           <div className="flex items-center gap-2">
                             <span
                               className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
-                                active ? 'border-[#005aa0] bg-[#005aa0]' : 'border-gray-300 bg-white'
+                                active ? 'border-[#003f73] bg-[#003f73]' : 'border-gray-300 bg-white'
                               }`}
                             >
                               {active && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
                             </span>
                             <span
                               className={`text-sm font-bold ${
-                                active ? 'text-[#005aa0]' : 'text-black'
+                                active ? 'text-[#003f73]' : 'text-black'
                               }`}
                             >
                               {opt.title}
@@ -488,7 +488,7 @@ export function SmtpSettingsPanel({
                   </div>
                 </div>
 
-                <div className="glass-subcard rounded-md p-4 space-y-2.5">
+                <div className="glass-subcard rounded p-4 space-y-2.5">
                   <div className="flex items-center gap-1.5 text-sm font-bold text-black">
                     <ShieldCheck className="w-4 h-4 text-emerald-700" aria-hidden="true" />
                     <span>暗号化保護 ＆ テスト送信</span>
@@ -500,18 +500,18 @@ export function SmtpSettingsPanel({
                       onChange={(e) => setTestRecipient(e.target.value)}
                       placeholder="name@example.com"
                       aria-label="テスト送信先メールアドレス"
-                      className="glass-input flex-1 h-11 px-3.5 rounded-md text-sm text-black placeholder:text-gray-500"
+                      className="glass-input flex-1 h-11 px-3.5 rounded text-sm text-black placeholder:text-gray-500"
                     />
                     <button
                       type="button"
                       onClick={handleTestSend}
                       disabled={testing || saving}
-                      className="min-h-[44px] px-4 rounded-md text-sm font-bold text-black glass-subcard bg-white hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                      className="min-h-[44px] px-4 rounded text-sm font-bold text-black glass-subcard bg-white hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                     >
                       {testing ? (
                         <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                       ) : (
-                        <Send className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
+                        <Send className="w-4 h-4 text-[#003f73]" aria-hidden="true" />
                       )}
                       <span>{testing ? '送信中...' : 'テストメール送信'}</span>
                     </button>
@@ -521,7 +521,7 @@ export function SmtpSettingsPanel({
                 {error && (
                   <div
                     role="alert"
-                    className="p-3.5 rounded-md border border-red-300 bg-red-50 text-sm font-semibold text-red-800 flex items-center gap-2"
+                    className="p-3.5 rounded border border-red-300 bg-red-50 text-sm font-semibold text-red-800 flex items-center gap-2"
                   >
                     <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{error}</span>
@@ -531,7 +531,7 @@ export function SmtpSettingsPanel({
                 {notice && (
                   <div
                     role="status"
-                    className="p-3.5 rounded-md border border-emerald-300 bg-emerald-50 text-sm font-semibold text-emerald-900 flex items-center gap-2"
+                    className="p-3.5 rounded border border-emerald-300 bg-emerald-50 text-sm font-semibold text-emerald-900 flex items-center gap-2"
                   >
                     <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{notice}</span>
@@ -543,16 +543,15 @@ export function SmtpSettingsPanel({
                     <button
                       type="button"
                       onClick={onClose}
-                      className="min-h-[44px] px-4 text-sm font-semibold text-black glass-subcard rounded-md hover:bg-white cursor-pointer"
+                      className="min-h-[44px] px-4 text-sm font-semibold text-black glass-subcard rounded hover:bg-white cursor-pointer"
                     >
                       閉じる
                     </button>
                   )}
                   <motion.button
                     type="submit"
-                    whileTap={{ scale: 0.97 }}
                     disabled={saving}
-                    className="min-h-[44px] px-5 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] disabled:opacity-60 cursor-pointer"
+                    className="min-h-[44px] px-5 text-sm font-bold text-white bg-[#003f73] rounded hover:bg-[#002d54] disabled:opacity-60 cursor-pointer"
                   >
                     {saving ? '暗号化して保存中...' : 'SMTP設定を保存する'}
                   </motion.button>
@@ -592,11 +591,11 @@ export function SmtpSettingsModal({
           aria-labelledby="smtp-modal-title"
         >
           <motion.div
-            initial={{ opacity: 0, y: 36, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 28, scale: 0.98 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
             transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-            className="bg-white border border-gray-200 shadow-xl rounded-t-lg sm:rounded-lg max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
+            className="bg-white border border-gray-200 shadow-sm rounded-t sm:rounded max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
           >
             <SmtpSettingsPanel
               active={open}

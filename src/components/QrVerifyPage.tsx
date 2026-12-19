@@ -267,7 +267,7 @@ function VerifiedUploadedFileChip({
 
   return (
     <>
-      <div className="inline-flex items-center gap-3 p-2.5 rounded-md border border-gray-200 bg-white max-w-full">
+      <div className="inline-flex items-center gap-3 p-2.5 rounded border border-gray-200 bg-white max-w-full">
         {isImage && thumbUrl && !previewError ? (
           <button
             type="button"
@@ -285,7 +285,7 @@ function VerifiedUploadedFileChip({
         ) : (
           <div className="w-12 h-12 rounded border border-gray-200 bg-slate-50 flex items-center justify-center shrink-0">
             {isImage ? (
-              <ImageIcon className="w-5 h-5 text-[#005aa0]" aria-hidden="true" />
+              <ImageIcon className="w-5 h-5 text-[#003f73]" aria-hidden="true" />
             ) : (
               <FileIcon className="w-5 h-5 text-black" aria-hidden="true" />
             )}
@@ -299,7 +299,7 @@ function VerifiedUploadedFileChip({
           type="button"
           onClick={() => void handleDownload()}
           disabled={downloading}
-          className="min-h-[40px] px-3 inline-flex items-center gap-1.5 text-xs font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] rounded-md hover:bg-[#e1effd] cursor-pointer disabled:opacity-60 shrink-0 whitespace-nowrap"
+          className="min-h-[40px] px-3 inline-flex items-center gap-1.5 text-xs font-bold text-[#003f73] bg-[#eef3f8] border border-[#c5d4e2] rounded hover:bg-[#dfe8f2] cursor-pointer disabled:opacity-60 shrink-0 whitespace-nowrap"
         >
           {downloading ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -319,7 +319,7 @@ function VerifiedUploadedFileChip({
           aria-label={file.name}
         >
           <div
-            className="max-w-3xl max-h-[90dvh] bg-white rounded-lg p-3 space-y-2 overflow-hidden"
+            className="max-w-3xl max-h-[90dvh] bg-white rounded p-3 space-y-2 overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-4 px-1">
@@ -327,7 +327,7 @@ function VerifiedUploadedFileChip({
               <button
                 type="button"
                 onClick={() => setPreviewOpen(false)}
-                className="min-h-[36px] px-3 text-xs font-bold text-black bg-slate-100 rounded-md hover:bg-slate-200 cursor-pointer"
+                className="min-h-[36px] px-3 text-xs font-bold text-black bg-slate-100 rounded hover:bg-slate-200 cursor-pointer"
               >
                 閉じる
               </button>
@@ -949,13 +949,13 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                 <button
                   type="button"
                   onClick={() => onNavigate('/admin')}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 text-sm font-semibold text-black hover:text-[#005aa0] cursor-pointer"
+                  className="min-h-[40px] inline-flex items-center gap-1.5 text-sm font-semibold text-black hover:text-[#003f73] cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                   <span>管理一覧へ戻る</span>
                 </button>
                 <h1 className="mt-1 text-xl sm:text-2xl font-bold text-black flex items-center gap-2.5 [text-wrap:balance]">
-                  <QrCode className="w-6 h-6 text-[#005aa0] shrink-0" aria-hidden="true" />
+                  <QrCode className="w-6 h-6 text-[#003f73] shrink-0" aria-hidden="true" />
                   <span>PDF・QRコード照合</span>
                 </h1>
               </div>
@@ -967,7 +967,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                     stopCamera();
                     setScreenMode('result');
                   }}
-                  className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] rounded-md hover:bg-[#e1effd] cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#003f73] bg-[#eef3f8] border border-[#c5d4e2] rounded hover:bg-[#dfe8f2] cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                   <span>直前の照合結果を見る</span>
@@ -977,7 +977,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
 
             <div className="max-w-3xl mx-auto space-y-0 sm:space-y-6">
               {/* Camera & File Scanner Card */}
-              <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-4 sm:p-6 space-y-4">
+              <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded shadow-none p-4 sm:p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-base sm:text-lg font-bold text-black">
                     カメラ・画像・PDFで読み取り
@@ -987,7 +987,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                       <button
                         type="button"
                         onClick={handleSwitchCamera}
-                        className="min-h-[42px] px-3.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-black bg-white border border-gray-300 rounded-md hover:bg-gray-50 cursor-pointer whitespace-nowrap"
+                        className="min-h-[42px] px-3.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-black bg-white border border-gray-300 rounded hover:bg-gray-50 cursor-pointer whitespace-nowrap"
                       >
                         <SwitchCamera className="w-4 h-4" aria-hidden="true" />
                         <span>カメラ切替</span>
@@ -997,7 +997,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                       <button
                         type="button"
                         onClick={stopCamera}
-                        className="min-h-[42px] px-3.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 cursor-pointer whitespace-nowrap"
+                        className="min-h-[42px] px-3.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded hover:bg-red-100 cursor-pointer whitespace-nowrap"
                       >
                         <VideoOff className="w-4 h-4" aria-hidden="true" />
                         <span>停止</span>
@@ -1007,7 +1007,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                         type="button"
                         onClick={() => void startCamera(facingMode)}
                         disabled={cameraStarting}
-                        className="min-h-[44px] px-4 inline-flex items-center gap-1.5 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                        className="min-h-[44px] px-4 inline-flex items-center gap-1.5 text-sm font-bold text-white bg-[#003f73] rounded hover:bg-[#002d54] disabled:opacity-60 cursor-pointer whitespace-nowrap"
                       >
                         {cameraStarting ? (
                           <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -1020,7 +1020,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                   </div>
                 </div>
 
-                <div className="relative aspect-[4/3] sm:aspect-[16/10] w-full overflow-hidden rounded-md border border-slate-300 bg-slate-950 flex items-center justify-center">
+                <div className="relative aspect-[4/3] sm:aspect-[16/10] w-full overflow-hidden rounded border border-slate-300 bg-slate-950 flex items-center justify-center">
                   <video
                     ref={videoRef}
                     playsInline
@@ -1031,7 +1031,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
 
                   {cameraActive ? (
                     <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                      <div className="w-52 h-52 sm:w-64 sm:h-64 border-2 border-white/90 rounded-md shadow-[0_0_0_9999px_rgba(0,0,0,0.34)]" />
+                      <div className="w-52 h-52 sm:w-64 sm:h-64 border-2 border-white/90 rounded shadow-[0_0_0_9999px_rgba(0,0,0,0.34)]" />
                     </div>
                   ) : (
                     <div className="p-6 text-center space-y-4">
@@ -1043,9 +1043,9 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                         type="button"
                         onClick={() => void startCamera(facingMode)}
                         disabled={cameraStarting}
-                        className="min-h-[44px] px-5 inline-flex items-center justify-center gap-2 text-sm font-bold text-black bg-white rounded-md hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
+                        className="min-h-[44px] px-5 inline-flex items-center justify-center gap-2 text-sm font-bold text-black bg-white rounded hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
                       >
-                        <Camera className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
+                        <Camera className="w-4 h-4 text-[#003f73]" aria-hidden="true" />
                         <span>カメラを起動する</span>
                       </button>
                     </div>
@@ -1055,7 +1055,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                 {cameraError && (
                   <div
                     role="alert"
-                    className="p-3.5 rounded-md border border-red-300 bg-red-50 text-sm font-semibold text-red-800"
+                    className="p-3.5 rounded border border-red-300 bg-red-50 text-sm font-semibold text-red-800"
                   >
                     {cameraError}
                   </div>
@@ -1073,12 +1073,12 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={fileScanBusy}
-                    className="min-h-[44px] flex-1 px-4 inline-flex items-center justify-center gap-2 text-sm font-bold text-black bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-60 cursor-pointer"
+                    className="min-h-[44px] flex-1 px-4 inline-flex items-center justify-center gap-2 text-sm font-bold text-black bg-white border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-60 cursor-pointer"
                   >
                     {fileScanBusy ? (
                       <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                     ) : (
-                      <Upload className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
+                      <Upload className="w-4 h-4 text-[#003f73]" aria-hidden="true" />
                     )}
                     <span>{fileScanBusy ? 'ファイルを解析中...' : '画像・PDFファイルから読み取り'}</span>
                   </button>
@@ -1087,7 +1087,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                 {fileScanNotice && (
                   <div
                     role="alert"
-                    className="p-3.5 rounded-md border border-amber-300 bg-amber-50 text-sm font-semibold text-amber-950"
+                    className="p-3.5 rounded border border-amber-300 bg-amber-50 text-sm font-semibold text-amber-950"
                   >
                     {fileScanNotice}
                   </div>
@@ -1097,7 +1097,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
               {/* Manual / USB Scanner Input */}
               <form
                 onSubmit={handleManualSubmit}
-                className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-4 sm:p-6 space-y-3"
+                className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded shadow-none p-4 sm:p-6 space-y-3"
               >
                 <label htmlFor="qr-manual-input" className="block text-base font-bold text-black">
                   番号・管理コードを直接入力して照合
@@ -1114,13 +1114,13 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                       value={codeInput}
                       onChange={(e) => setCodeInput(e.target.value)}
                       placeholder="領収書番号（KF-...）・受付番号・管理番号・スラッグ"
-                      className="glass-input w-full h-11 sm:h-12 pl-10 pr-3.5 rounded-md text-sm font-notosans text-black placeholder:text-gray-500"
+                      className="glass-input w-full h-11 sm:h-12 pl-10 pr-3.5 rounded text-sm font-notosans text-black placeholder:text-gray-500"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={verifying}
-                    className="min-h-[44px] sm:min-h-[48px] px-6 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] disabled:opacity-60 cursor-pointer shrink-0 whitespace-nowrap"
+                    className="min-h-[44px] sm:min-h-[48px] px-6 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-white bg-[#003f73] rounded hover:bg-[#002d54] disabled:opacity-60 cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     <Search className="w-4 h-4" aria-hidden="true" />
                     <span>照合する</span>
@@ -1130,12 +1130,12 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
 
               {/* Session Verification History */}
               {history.length > 0 && (
-                <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-4 sm:p-6 space-y-3">
+                <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded shadow-none p-4 sm:p-6 space-y-3">
                   <h2 className="text-base font-bold text-black flex items-center gap-2">
-                    <History className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
+                    <History className="w-4 h-4 text-[#003f73]" aria-hidden="true" />
                     <span>今回の照合履歴（{history.length}件）</span>
                   </h2>
-                  <div className="divide-y divide-gray-200 border border-gray-200 rounded-md overflow-hidden">
+                  <div className="divide-y divide-gray-200 border border-gray-200 rounded overflow-hidden">
                     {history.map((item) => (
                       <button
                         key={getHistoryItemKey(item)}
@@ -1147,7 +1147,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                           <span className="text-sm font-bold text-black truncate">
                             {getHistoryItemTitle(item)}
                           </span>
-                          <span className="text-xs font-bold text-[#005aa0] shrink-0">
+                          <span className="text-xs font-bold text-[#003f73] shrink-0">
                             {formatMatchedByLabel(item.matchedBy)}
                           </span>
                         </div>
@@ -1178,7 +1178,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
               <button
                 type="button"
                 onClick={() => handleReturnToScanner(false)}
-                className="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-bold text-black hover:text-[#005aa0] cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-bold text-black hover:text-[#003f73] cursor-pointer whitespace-nowrap"
               >
                 <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                 <span>読み取り画面へ戻る</span>
@@ -1188,14 +1188,14 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                 <button
                   type="button"
                   onClick={() => onNavigate('/admin')}
-                  className="min-h-[44px] px-3.5 inline-flex items-center justify-center text-sm font-semibold text-black bg-white border border-gray-300 rounded-md hover:bg-gray-50 cursor-pointer whitespace-nowrap"
+                  className="min-h-[44px] px-3.5 inline-flex items-center justify-center text-sm font-semibold text-black bg-white border border-gray-300 rounded hover:bg-gray-50 cursor-pointer whitespace-nowrap"
                 >
                   管理一覧へ
                 </button>
                 <button
                   type="button"
                   onClick={() => handleReturnToScanner(true)}
-                  className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] cursor-pointer whitespace-nowrap"
+                  className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-white bg-[#003f73] rounded hover:bg-[#002d54] cursor-pointer whitespace-nowrap"
                 >
                   <Camera className="w-4 h-4" aria-hidden="true" />
                   <span>次のQRを読み取る</span>
@@ -1204,8 +1204,8 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
             </div>
 
             {verifying && (
-              <div className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-10 sm:p-14 text-center space-y-4">
-                <Loader2 className="w-9 h-9 text-[#005aa0] animate-spin mx-auto" aria-hidden="true" />
+              <div className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded shadow-none p-10 sm:p-14 text-center space-y-4">
+                <Loader2 className="w-9 h-9 text-[#003f73] animate-spin mx-auto" aria-hidden="true" />
                 <div className="space-y-1">
                   <p className="text-lg font-bold text-black">データを照合しています</p>
                   <p className="text-sm font-notosans text-black break-all">{codeInput}</p>
@@ -1216,7 +1216,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
             {!verifying && verifyError && (
               <div
                 role="alert"
-                className="bg-white border-b sm:border border-red-300 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-6 sm:p-8 space-y-4"
+                className="bg-white border-b sm:border border-red-300 rounded-none sm:rounded shadow-none p-6 sm:p-8 space-y-4"
               >
                 <div className="flex items-start gap-3">
                   <XCircle className="w-6 h-6 text-red-700 shrink-0 mt-0.5" aria-hidden="true" />
@@ -1236,7 +1236,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                   <button
                     type="button"
                     onClick={() => handleReturnToScanner(true)}
-                    className="min-h-[44px] px-5 inline-flex items-center gap-1.5 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] cursor-pointer"
+                    className="min-h-[44px] px-5 inline-flex items-center gap-1.5 text-sm font-bold text-white bg-[#003f73] rounded hover:bg-[#002d54] cursor-pointer"
                   >
                     <RefreshCw className="w-4 h-4" aria-hidden="true" />
                     <span>カメラで再読み取り</span>
@@ -1244,7 +1244,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                   <button
                     type="button"
                     onClick={() => handleReturnToScanner(false)}
-                    className="min-h-[44px] px-4 inline-flex items-center gap-1.5 text-sm font-bold text-black bg-white border border-gray-300 rounded-md hover:bg-gray-50 cursor-pointer"
+                    className="min-h-[44px] px-4 inline-flex items-center gap-1.5 text-sm font-bold text-black bg-white border border-gray-300 rounded hover:bg-gray-50 cursor-pointer"
                   >
                     <span>番号を修正して入力</span>
                   </button>
@@ -1255,7 +1255,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
             {!verifying && !verifyError && result && result.targetType === 'response' && (
               <div className="space-y-0 sm:space-y-6">
                 {/* Main Response Verification Summary Card */}
-                <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm overflow-hidden">
+                <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded shadow-none overflow-hidden">
                   <div className="px-4 sm:px-7 py-3.5 bg-emerald-50 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <CheckCircle2
@@ -1278,7 +1278,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                   <div className="p-4 sm:p-7 space-y-5">
                     <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
                       <div className="min-w-0 space-y-2">
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-bold text-[#005aa0]">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-bold text-[#003f73]">
                           <span>
                             {result.survey.formMode === 'payment_only'
                               ? '決済専用フォーム'
@@ -1303,9 +1303,9 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                             href={copyBlobUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-black bg-white border border-gray-300 rounded-md hover:bg-gray-50 whitespace-nowrap"
+                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-black bg-white border border-gray-300 rounded hover:bg-gray-50 whitespace-nowrap"
                           >
-                            <FileDown className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
+                            <FileDown className="w-4 h-4 text-[#003f73]" aria-hidden="true" />
                             <span>回答控えPDF</span>
                           </a>
                         ) : (
@@ -1313,12 +1313,12 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                             type="button"
                             onClick={() => void handleDownloadResponseCopy()}
                             disabled={generatingPdfKey === `copy:${result.response.id}`}
-                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-black bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-black bg-white border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                           >
                             {generatingPdfKey === `copy:${result.response.id}` ? (
                               <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                             ) : (
-                              <FileDown className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
+                              <FileDown className="w-4 h-4 text-[#003f73]" aria-hidden="true" />
                             )}
                             <span>回答控えPDF</span>
                           </button>
@@ -1339,7 +1339,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                                 )
                               }
                               disabled={signedBusy}
-                              className="min-h-[44px] max-w-full min-w-0 px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] rounded-md hover:bg-[#e1effd] disabled:opacity-60 cursor-pointer"
+                              className="min-h-[44px] max-w-full min-w-0 px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#003f73] bg-[#eef3f8] border border-[#c5d4e2] rounded hover:bg-[#dfe8f2] disabled:opacity-60 cursor-pointer"
                             >
                               {signedBusy ? (
                                 <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
@@ -1358,7 +1358,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                               href={receiptBlobUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-emerald-900 bg-emerald-50 border border-emerald-300 rounded-md hover:bg-emerald-100 whitespace-nowrap"
+                              className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-emerald-900 bg-emerald-50 border border-emerald-300 rounded hover:bg-emerald-100 whitespace-nowrap"
                             >
                               <Receipt className="w-4 h-4" aria-hidden="true" />
                               <span>領収書PDF</span>
@@ -1368,7 +1368,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                               type="button"
                               onClick={() => void handleDownloadReceipt()}
                               disabled={generatingPdfKey === `receipt:${result.response.id}`}
-                              className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-emerald-900 bg-emerald-50 border border-emerald-300 rounded-md hover:bg-emerald-100 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                              className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-emerald-900 bg-emerald-50 border border-emerald-300 rounded hover:bg-emerald-100 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                             >
                               {generatingPdfKey === `receipt:${result.response.id}` ? (
                                 <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -1382,7 +1382,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                         <button
                           type="button"
                           onClick={() => onNavigate(`/admin/surveys/${result.survey.id}/results`)}
-                          className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] rounded-md hover:bg-[#e1effd] cursor-pointer whitespace-nowrap"
+                          className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#003f73] bg-[#eef3f8] border border-[#c5d4e2] rounded hover:bg-[#dfe8f2] cursor-pointer whitespace-nowrap"
                         >
                           <ExternalLink className="w-4 h-4" aria-hidden="true" />
                           <span>集計・回答一覧</span>
@@ -1393,7 +1393,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                     {pdfError && (
                       <div
                         role="alert"
-                        className="p-3.5 rounded-md border border-red-300 bg-red-50 text-sm font-semibold text-red-800"
+                        className="p-3.5 rounded border border-red-300 bg-red-50 text-sm font-semibold text-red-800"
                       >
                         {pdfError}
                       </div>
@@ -1403,10 +1403,10 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
 
                 {/* Payment & Receipt Section */}
                 {matchedPayment && matchedPaymentMeta && (
-                  <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-4 sm:p-7 space-y-5">
+                  <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded shadow-none p-4 sm:p-7 space-y-5">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-gray-200">
                       <div className="flex items-center gap-2.5">
-                        <Receipt className="w-5 h-5 text-[#005aa0] shrink-0" aria-hidden="true" />
+                        <Receipt className="w-5 h-5 text-[#003f73] shrink-0" aria-hidden="true" />
                         <h2 className="text-lg font-bold text-black">決済・領収書情報</h2>
                       </div>
                       <div className="flex flex-wrap items-baseline gap-3">
@@ -1464,7 +1464,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                 )}
 
                 {/* Submitted Answers Section */}
-                <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-4 sm:p-7 space-y-4">
+                <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded shadow-none p-4 sm:p-7 space-y-4">
                   <div className="pb-4 border-b border-gray-200 flex items-center justify-between gap-2">
                     <h2 className="text-lg font-bold text-black">ご回答内容</h2>
                     <span className="text-sm font-bold text-black tabular-nums">
@@ -1514,7 +1514,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                                         imageDataUrl: val.imageDataUrl,
                                       })
                                     }
-                                    className="inline-block bg-white border border-gray-300 rounded-md p-2.5 hover:border-[#005aa0] cursor-pointer"
+                                    className="inline-block bg-white border border-gray-300 rounded p-2.5 hover:border-[#003f73] cursor-pointer"
                                     title="署名を拡大表示"
                                   >
                                     <img
@@ -1548,7 +1548,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
             {!verifying && !verifyError && result && result.targetType === 'report' && (
               <div className="space-y-0 sm:space-y-6">
                 {/* Report Verification Summary Header */}
-                <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm overflow-hidden">
+                <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded shadow-none overflow-hidden">
                   <div className="px-4 sm:px-7 py-3.5 bg-emerald-50 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <CheckCircle2
@@ -1571,7 +1571,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                   <div className="p-4 sm:p-7 space-y-5">
                     <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
                       <div className="min-w-0 space-y-2">
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-bold text-[#005aa0]">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-bold text-[#003f73]">
                           <span>
                             {result.analytics.survey.formMode === 'payment_only'
                               ? '決済専用フォーム'
@@ -1596,7 +1596,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                             href={reportBlobUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] whitespace-nowrap"
+                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-white bg-[#003f73] rounded hover:bg-[#002d54] whitespace-nowrap"
                           >
                             <FileDown className="w-4 h-4" aria-hidden="true" />
                             <span>最新の集計PDF</span>
@@ -1606,7 +1606,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                             type="button"
                             onClick={() => void handleDownloadReportPdf()}
                             disabled={generatingPdfKey === `report:${result.analytics.survey.id}`}
-                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-white bg-[#003f73] rounded hover:bg-[#002d54] disabled:opacity-60 cursor-pointer whitespace-nowrap"
                           >
                             {generatingPdfKey === `report:${result.analytics.survey.id}` ? (
                               <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -1622,7 +1622,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                           onClick={() =>
                             onNavigate(`/admin/surveys/${result.analytics.survey.id}/results`)
                           }
-                          className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] rounded-md hover:bg-[#e1effd] cursor-pointer whitespace-nowrap"
+                          className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#003f73] bg-[#eef3f8] border border-[#c5d4e2] rounded hover:bg-[#dfe8f2] cursor-pointer whitespace-nowrap"
                         >
                           <ExternalLink className="w-4 h-4" aria-hidden="true" />
                           <span>集計・分析ページを開く</span>
@@ -1633,7 +1633,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                     {pdfError && (
                       <div
                         role="alert"
-                        className="p-3.5 rounded-md border border-red-300 bg-red-50 text-sm font-semibold text-red-800"
+                        className="p-3.5 rounded border border-red-300 bg-red-50 text-sm font-semibold text-red-800"
                       >
                         {pdfError}
                       </div>
@@ -1681,9 +1681,9 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                 </section>
 
                 {/* Question Summary */}
-                <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-4 sm:p-7 space-y-5">
+                <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded shadow-none p-4 sm:p-7 space-y-5">
                   <div className="pb-4 border-b border-gray-200 flex items-center gap-2.5">
-                    <BarChart2 className="w-5 h-5 text-[#005aa0] shrink-0" aria-hidden="true" />
+                    <BarChart2 className="w-5 h-5 text-[#003f73] shrink-0" aria-hidden="true" />
                     <h2 className="text-lg font-bold text-black">設問別集計サマリー（最新データ）</h2>
                   </div>
 
@@ -1715,7 +1715,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                                   </div>
                                   <div className="h-2.5 w-full bg-slate-100 rounded-sm overflow-hidden">
                                     <div
-                                      className="h-full bg-[#005aa0] rounded-sm"
+                                      className="h-full bg-[#003f73] rounded-sm"
                                       style={{ width: `${Math.min(100, Math.max(0, c.percentage))}%` }}
                                     />
                                   </div>
@@ -1755,7 +1755,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
 
                 {/* Individual Responses Quick Lookup */}
                 {result.analytics.responses.length > 0 && (
-                  <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-4 sm:p-7 space-y-4">
+                  <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded shadow-none p-4 sm:p-7 space-y-4">
                     <div className="pb-3 border-b border-gray-200 flex items-center justify-between gap-2">
                       <h2 className="text-lg font-bold text-black">登録済み回答一覧</h2>
                       <span className="text-xs font-bold text-black tabular-nums">
@@ -1781,7 +1781,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                                 : ''}
                             </div>
                           </div>
-                          <span className="text-xs font-bold text-[#005aa0] shrink-0">
+                          <span className="text-xs font-bold text-[#003f73] shrink-0">
                             詳細を照合表示 →
                           </span>
                         </button>
@@ -1794,7 +1794,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
 
             {!verifying && !verifyError && result && result.targetType === 'document' && (
               <div className="space-y-0 sm:space-y-6">
-                <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm overflow-hidden">
+                <section className="bg-white border-b sm:border border-gray-200 rounded-none sm:rounded shadow-none overflow-hidden">
                   <div className="px-4 sm:px-7 py-3.5 bg-emerald-50 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <CheckCircle2
@@ -1817,7 +1817,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                   <div className="p-4 sm:p-7 space-y-5">
                     <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
                       <div className="min-w-0 space-y-2">
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-bold text-[#005aa0]">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-bold text-[#003f73]">
                           <span>
                             {result.document.kind === 'reference'
                               ? '参照用書類・契約書'
@@ -1846,7 +1846,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                             href={documentBlobUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] whitespace-nowrap"
+                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-white bg-[#003f73] rounded hover:bg-[#002d54] whitespace-nowrap"
                           >
                             <ExternalLink className="w-4 h-4" aria-hidden="true" />
                             <span>書類を開く（別タブ）</span>
@@ -1856,7 +1856,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                             type="button"
                             onClick={() => void handleOpenVerifiedDocument()}
                             disabled={documentOpening}
-                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-white bg-[#003f73] rounded hover:bg-[#002d54] disabled:opacity-60 cursor-pointer whitespace-nowrap"
                           >
                             {documentOpening ? (
                               <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -1874,9 +1874,9 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                               result.document.responseId &&
                               void handleVerifyCode(result.document.responseId)
                             }
-                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-black bg-white border border-gray-300 rounded-md hover:bg-gray-50 cursor-pointer whitespace-nowrap"
+                            className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-black bg-white border border-gray-300 rounded hover:bg-gray-50 cursor-pointer whitespace-nowrap"
                           >
-                            <FileIcon className="w-4 h-4 text-[#005aa0]" aria-hidden="true" />
+                            <FileIcon className="w-4 h-4 text-[#003f73]" aria-hidden="true" />
                             <span>紐づく回答を表示</span>
                           </button>
                         )}
@@ -1884,7 +1884,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                         <button
                           type="button"
                           onClick={() => onNavigate(`/admin/surveys/${result.survey.id}/results`)}
-                          className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] rounded-md hover:bg-[#e1effd] cursor-pointer whitespace-nowrap"
+                          className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#003f73] bg-[#eef3f8] border border-[#c5d4e2] rounded hover:bg-[#dfe8f2] cursor-pointer whitespace-nowrap"
                         >
                           <ExternalLink className="w-4 h-4" aria-hidden="true" />
                           <span>集計・回答一覧</span>
@@ -1895,7 +1895,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                     {documentOpenError && (
                       <div
                         role="alert"
-                        className="p-3.5 rounded-md border border-red-300 bg-red-50 text-sm font-semibold text-red-800"
+                        className="p-3.5 rounded border border-red-300 bg-red-50 text-sm font-semibold text-red-800"
                       >
                         {documentOpenError}
                       </div>
@@ -1954,7 +1954,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
           aria-label={`${enlargedSignature.label} の拡大署名`}
         >
           <div
-            className="w-full max-w-2xl bg-white rounded-lg p-4 space-y-3"
+            className="w-full max-w-2xl bg-white rounded p-4 space-y-3"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-3">
@@ -1964,12 +1964,12 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
               <button
                 type="button"
                 onClick={() => setEnlargedSignature(null)}
-                className="min-h-[36px] px-3 text-xs font-bold text-black bg-slate-100 rounded-md hover:bg-slate-200 cursor-pointer"
+                className="min-h-[36px] px-3 text-xs font-bold text-black bg-slate-100 rounded hover:bg-slate-200 cursor-pointer"
               >
                 閉じる
               </button>
             </div>
-            <div className="border border-slate-200 rounded-md p-4 bg-white">
+            <div className="border border-slate-200 rounded p-4 bg-white">
               <img
                 src={enlargedSignature.imageDataUrl}
                 alt={`${enlargedSignature.label} の署名`}

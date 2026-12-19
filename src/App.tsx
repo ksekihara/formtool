@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, MotionConfig } from 'motion/react';
-import { Link2, LogOut, QrCode, Settings, UserCog } from 'lucide-react';
+import { MotionConfig } from 'motion/react';
+import { LogOut, QrCode, Settings, UserCog } from 'lucide-react';
 import { AccountProfileModal } from './components/AccountProfileModal';
 import { AdminAuthGate } from './components/AdminAuthGate';
 import type { AdminSettingsTab } from './components/AdminSettingsPage';
@@ -62,7 +62,6 @@ type RouteMatch =
   | { view: 'admin_edit'; id: string }
   | { view: 'admin_results'; id: string };
 
-const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
 const SYSTEM_TITLE = '関原賢樹　集計システム';
 
 function matchRoute(locationPath: string): RouteMatch {
@@ -248,21 +247,52 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-dvh flex flex-col text-black">
+      <div className="min-h-dvh flex flex-col text-[#1a1f26]">
         {isAdminRoute ? (
           <header className="glass-header sticky top-0 z-30">
-            <div className="h-1 bg-gradient-to-r from-[#005aa0] to-[#00a0e9]" aria-hidden="true" />
-            <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-8">
+            <div className="h-[3px] bg-[#003f73]" aria-hidden="true" />
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4 sm:gap-8">
               <a
                 href="/admin"
                 onClick={(e) => {
                   e.preventDefault();
                   navigate('/admin');
                 }}
-                className="min-w-0 flex-1 flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-[#005aa0] hover:text-[#004a80] transition-colors whitespace-nowrap truncate"
+                className="min-w-0 text-[15px] sm:text-[17px] font-bold tracking-normal text-[#003f73] hover:text-[#002d54] whitespace-nowrap truncate shrink-0"
               >
                 <span className="truncate">{SYSTEM_TITLE}</span>
               </a>
+
+              {isAdminAuthenticated && (
+                <nav
+                  aria-label="管理メニュー"
+                  className="hidden md:flex items-center gap-6 text-sm h-full"
+                >
+                  {(
+                    [
+                      ['一覧', '/admin', route.view === 'admin_list'],
+                      ['QR照合', '/admin/verify', route.view === 'admin_verify'],
+                      ['システム設定', '/admin/settings', route.view === 'admin_settings'],
+                    ] as const
+                  ).map(([label, path, active]) => (
+                    <a
+                      key={path}
+                      href={path}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate(path);
+                      }}
+                      className={`h-full inline-flex items-center border-b-2 text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                        active
+                          ? 'border-[#003f73] text-[#003f73]'
+                          : 'border-transparent text-[#334155] hover:text-[#003f73] hover:border-slate-300'
+                      }`}
+                    >
+                      {label}
+                    </a>
+                  ))}
+                </nav>
+              )}
 
               {isAdminAuthenticated && (
                 <div className="flex items-center shrink-0">
@@ -272,20 +302,23 @@ export default function App() {
                       onClick={() => setAccountMenuOpen((prev) => !prev)}
                       aria-label="ログイン中のアカウントメニュー"
                       aria-expanded={accountMenuOpen}
-                      className="flex items-center justify-center shrink-0 w-9 h-9 aspect-square leading-none rounded-full p-0 ring-1 ring-slate-300 hover:ring-2 hover:ring-[#005aa0] focus-visible:ring-2 focus-visible:ring-[#005aa0] transition-all cursor-pointer"
+                      className="flex items-center gap-2 shrink-0 h-9 px-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-[#1a1f26] cursor-pointer"
                       title={authStatus?.displayName || authStatus?.userEmail || 'アカウント'}
                     >
                       <UserAvatar
                         displayName={authStatus?.displayName}
                         email={authStatus?.userEmail}
                         avatarUrl={authStatus?.avatarUrl}
-                        size="md"
+                        size="sm"
                       />
+                      <span className="hidden lg:inline text-xs font-semibold max-w-[120px] truncate">
+                        {authStatus?.displayName || authStatus?.userEmail}
+                      </span>
                     </button>
 
                     {accountMenuOpen && (
-                      <div className="absolute right-0 top-full mt-1.5 w-64 max-w-[calc(100vw-2rem)] bg-white border border-slate-300 shadow-lg rounded-md z-50 overflow-hidden text-black">
-                        <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center gap-3 min-w-0">
+                      <div className="absolute right-0 top-full mt-1 w-64 max-w-[calc(100vw-2rem)] bg-white border border-slate-300 shadow-sm rounded z-50 overflow-hidden text-[#1a1f26]">
+                        <div className="px-4 py-3 border-b border-slate-200 bg-[#f4f6f8] flex items-center gap-3 min-w-0">
                           <UserAvatar
                             displayName={authStatus?.displayName}
                             email={authStatus?.userEmail}
@@ -293,10 +326,10 @@ export default function App() {
                             size="md"
                           />
                           <div className="min-w-0">
-                            <div className="text-sm font-bold text-black truncate">
+                            <div className="text-sm font-bold text-[#1a1f26] truncate">
                               {authStatus?.displayName || authStatus?.userEmail}
                             </div>
-                            <div className="text-xs text-black font-notosans truncate">
+                            <div className="text-xs text-[#4b5563] font-notosans truncate">
                               {authStatus?.userEmail}
                             </div>
                           </div>
@@ -309,9 +342,9 @@ export default function App() {
                               setAccountMenuOpen(false);
                               navigate('/admin/verify');
                             }}
-                            className="w-full px-4 py-2.5 text-left text-sm font-medium text-black hover:bg-slate-100 inline-flex items-center gap-2.5 cursor-pointer"
+                            className="w-full px-4 py-2 text-left text-sm font-medium text-[#1a1f26] hover:bg-[#f4f6f8] inline-flex items-center gap-2.5 cursor-pointer"
                           >
-                            <QrCode className="w-4 h-4 text-[#005aa0] shrink-0" aria-hidden="true" />
+                            <QrCode className="w-4 h-4 text-[#003f73] shrink-0" aria-hidden="true" />
                             <span>QRコード照合</span>
                           </button>
                           <button
@@ -320,9 +353,9 @@ export default function App() {
                               setAccountMenuOpen(false);
                               navigate('/admin/settings');
                             }}
-                            className="w-full px-4 py-2.5 text-left text-sm font-medium text-black hover:bg-slate-100 inline-flex items-center gap-2.5 cursor-pointer"
+                            className="w-full px-4 py-2 text-left text-sm font-medium text-[#1a1f26] hover:bg-[#f4f6f8] inline-flex items-center gap-2.5 cursor-pointer"
                           >
-                            <Settings className="w-4 h-4 text-[#005aa0] shrink-0" aria-hidden="true" />
+                            <Settings className="w-4 h-4 text-[#003f73] shrink-0" aria-hidden="true" />
                             <span>システム設定</span>
                           </button>
                           <button
@@ -331,9 +364,9 @@ export default function App() {
                               setAccountMenuOpen(false);
                               setProfileModalOpen(true);
                             }}
-                            className="w-full px-4 py-2.5 text-left text-sm font-medium text-black hover:bg-slate-100 inline-flex items-center gap-2.5 cursor-pointer"
+                            className="w-full px-4 py-2 text-left text-sm font-medium text-[#1a1f26] hover:bg-[#f4f6f8] inline-flex items-center gap-2.5 cursor-pointer"
                           >
-                            <UserCog className="w-4 h-4 text-[#005aa0] shrink-0" aria-hidden="true" />
+                            <UserCog className="w-4 h-4 text-[#003f73] shrink-0" aria-hidden="true" />
                             <span>アカウント・アイコン設定</span>
                           </button>
                           <button
@@ -342,7 +375,7 @@ export default function App() {
                               setAccountMenuOpen(false);
                               handleLogout();
                             }}
-                            className="w-full px-4 py-2.5 text-left text-sm font-medium text-rose-700 hover:bg-rose-50 inline-flex items-center gap-2.5 cursor-pointer border-t border-slate-200"
+                            className="w-full px-4 py-2 text-left text-sm font-medium text-red-700 hover:bg-red-50 inline-flex items-center gap-2.5 cursor-pointer border-t border-slate-200"
                           >
                             <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
                             <span>ログアウト</span>
@@ -357,9 +390,9 @@ export default function App() {
           </header>
         ) : (
           <header className="glass-header sticky top-0 z-30">
-            <div className="h-1 bg-gradient-to-r from-[#005aa0] to-[#00a0e9]" aria-hidden="true" />
+            <div className="h-[3px] bg-[#003f73]" aria-hidden="true" />
             <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-              <span className="min-w-0 flex-1 text-base sm:text-lg font-bold tracking-tight text-[#005aa0] whitespace-nowrap truncate">
+              <span className="min-w-0 flex-1 text-[15px] sm:text-[17px] font-bold tracking-normal text-[#003f73] whitespace-nowrap truncate">
                 {SYSTEM_TITLE}
               </span>
             </div>
@@ -367,158 +400,128 @@ export default function App() {
         )}
 
         <div className="flex-1 min-w-0 w-full">
-          <AnimatePresence mode="wait">
-            {(route.view === 'permalink_required' || route.view === 'not_found') && (
-              <motion.div
-                key={route.view}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.14 }}
-              >
-                <main className="max-w-lg mx-auto px-0 sm:px-6 py-0 sm:py-24">
-                  <div className="bg-white border-0 sm:border sm:border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-6 sm:p-9 text-center space-y-4">
-                    <div className="w-12 h-12 rounded-md bg-[#f0f7ff] border border-[#cce3f8] flex items-center justify-center mx-auto text-[#005aa0]">
-                      <Link2 className="w-5 h-5" aria-hidden="true" />
-                    </div>
-                    <h1 className="text-xl font-bold text-black [text-wrap:balance]">
-                      専用の回答・お手続きURLからアクセスしてください
-                    </h1>
-                    <p className="text-[15px] text-black leading-relaxed">
-                      ご回答またはお支払い手続きを行うには、案内された専用リンクを直接開いてください。
-                    </p>
-                  </div>
-                </main>
-              </motion.div>
-            )}
+          {(route.view === 'permalink_required' || route.view === 'not_found') && (
+            <main className="max-w-lg mx-auto px-0 sm:px-6 py-0 sm:py-20">
+              <div className="bg-white border-y sm:border border-slate-300 rounded-none sm:rounded overflow-hidden">
+                <div className="h-[3px] bg-[#003f73]" aria-hidden="true" />
+                <div className="p-6 sm:p-8 space-y-3">
+                  <h1 className="text-lg font-bold text-[#1a1f26]">
+                    専用の回答・お手続きURLからアクセスしてください
+                  </h1>
+                  <p className="text-sm text-[#334155] leading-relaxed">
+                    ご回答またはお支払い手続きを行うには、案内された専用リンクを直接開いてください。
+                  </p>
+                </div>
+              </div>
+            </main>
+          )}
 
-            {route.view === 'public_survey' && (
-              <motion.div
-                key={`survey-${route.slug}`}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.14 }}
-              >
-                <Suspense fallback={<RespondentSurveySkeleton />}>
-                  <RespondentSurveyPage slug={route.slug} />
-                </Suspense>
-              </motion.div>
-            )}
+          {route.view === 'public_survey' && (
+            <Suspense fallback={<RespondentSurveySkeleton />}>
+              <RespondentSurveyPage key={`survey-${route.slug}`} slug={route.slug} />
+            </Suspense>
+          )}
 
-            {isAdminRoute && !isAdminAuthenticated && (
-              <motion.div
-                key="admin-auth"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.14 }}
-              >
-                {!authStatus ? (
-                  <AdminAuthSkeleton />
-                ) : (
-                  <AdminAuthGate
+          {isAdminRoute && !isAdminAuthenticated && (
+            !authStatus ? (
+              <AdminAuthSkeleton />
+            ) : (
+              <AdminAuthGate
+                authStatus={authStatus}
+                initError={authLoadError}
+                onRetryInit={() => {
+                  setAuthStatus(null);
+                  refreshAuthStatus();
+                }}
+                onAuthenticated={handleAuthenticated}
+              />
+            )
+          )}
+
+          {isAdminRoute && isAdminAuthenticated && (
+            <div
+              key={
+                route.view === 'admin_new' ||
+                (route.view === 'admin_edit' && route.id === inPlaceCreatedId)
+                  ? `admin-editor-new-${newEditorNonce}`
+                  : `admin-${route.view}-${'id' in route ? route.id : ''}`
+              }
+            >
+              {route.view === 'admin_list' && (
+                <Suspense fallback={<AdminDashboardSkeleton />}>
+                  <AdminDashboardPage
+                    token={adminToken}
                     authStatus={authStatus}
-                    initError={authLoadError}
-                    onRetryInit={() => {
-                      setAuthStatus(null);
+                    onNavigate={navigate}
+                  />
+                </Suspense>
+              )}
+              {route.view === 'admin_settings' && (
+                <Suspense fallback={<AdminDashboardSkeleton />}>
+                  <AdminSettingsPage
+                    token={adminToken}
+                    authStatus={authStatus}
+                    initialTab={route.tab}
+                    onNavigate={navigate}
+                    onAuthRefresh={() => refreshAuthStatus()}
+                    onProfileSaved={(updated) => {
+                      setAuthStatus((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              displayName: updated.displayName,
+                              avatarUrl: updated.avatarUrl,
+                            }
+                          : prev
+                      );
                       refreshAuthStatus();
                     }}
-                    onAuthenticated={handleAuthenticated}
                   />
-                )}
-              </motion.div>
-            )}
-
-            {isAdminRoute && isAdminAuthenticated && (
-              <motion.div
-                key={
-                  route.view === 'admin_new' ||
-                  (route.view === 'admin_edit' && route.id === inPlaceCreatedId)
-                    ? `admin-editor-new-${newEditorNonce}`
-                    : `admin-${route.view}-${'id' in route ? route.id : ''}`
-                }
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
-              >
-                {route.view === 'admin_list' && (
-                  <Suspense fallback={<AdminDashboardSkeleton />}>
-                    <AdminDashboardPage
-                      token={adminToken}
-                      authStatus={authStatus}
-                      onNavigate={navigate}
-                    />
-                  </Suspense>
-                )}
-                {route.view === 'admin_settings' && (
-                  <Suspense fallback={<AdminDashboardSkeleton />}>
-                    <AdminSettingsPage
-                      token={adminToken}
-                      authStatus={authStatus}
-                      initialTab={route.tab}
-                      onNavigate={navigate}
-                      onAuthRefresh={() => refreshAuthStatus()}
-                      onProfileSaved={(updated) => {
-                        setAuthStatus((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                displayName: updated.displayName,
-                                avatarUrl: updated.avatarUrl,
-                              }
-                            : prev
-                        );
-                        refreshAuthStatus();
-                      }}
-                    />
-                  </Suspense>
-                )}
-                {(route.view === 'admin_new' || route.view === 'admin_edit') && (
-                  <Suspense fallback={<SurveyEditorSkeleton />}>
-                    <SurveyEditorPage
-                      token={adminToken}
-                      surveyId={route.view === 'admin_edit' ? route.id : undefined}
-                      initialFormMode={route.view === 'admin_new' ? route.formMode : undefined}
-                      realtimeCollab={authStatus?.realtimeCollab !== false}
-                      storageWarning={authStatus?.storageWarning}
-                      currentUser={
-                        authStatus?.userEmail
-                          ? {
-                              userId: authStatus.userId,
-                              email: authStatus.userEmail,
-                              displayName: authStatus.displayName || authStatus.userEmail,
-                              avatarUrl: authStatus.avatarUrl ?? null,
-                            }
-                          : undefined
-                      }
-                      onNavigate={navigate}
-                      onSurveyCreated={handleSurveyCreatedInPlace}
-                      onAuthExpired={handleLogout}
-                    />
-                  </Suspense>
-                )}
-                {route.view === 'admin_verify' && (
-                  <Suspense fallback={<AdminDashboardSkeleton />}>
-                    <QrVerifyPage
-                      token={adminToken}
-                      initialCode={route.code}
-                      onNavigate={navigate}
-                    />
-                  </Suspense>
-                )}
-                {route.view === 'admin_results' && (
-                  <Suspense fallback={<SurveyResultsSkeleton />}>
-                    <SurveyResultsPage token={adminToken} surveyId={route.id} onNavigate={navigate} />
-                  </Suspense>
-                )}
-              </motion.div>
-            )}
-          </AnimatePresence>
+                </Suspense>
+              )}
+              {(route.view === 'admin_new' || route.view === 'admin_edit') && (
+                <Suspense fallback={<SurveyEditorSkeleton />}>
+                  <SurveyEditorPage
+                    token={adminToken}
+                    surveyId={route.view === 'admin_edit' ? route.id : undefined}
+                    initialFormMode={route.view === 'admin_new' ? route.formMode : undefined}
+                    realtimeCollab={authStatus?.realtimeCollab !== false}
+                    storageWarning={authStatus?.storageWarning}
+                    currentUser={
+                      authStatus?.userEmail
+                        ? {
+                            userId: authStatus.userId,
+                            email: authStatus.userEmail,
+                            displayName: authStatus.displayName || authStatus.userEmail,
+                            avatarUrl: authStatus.avatarUrl ?? null,
+                          }
+                        : undefined
+                    }
+                    onNavigate={navigate}
+                    onSurveyCreated={handleSurveyCreatedInPlace}
+                    onAuthExpired={handleLogout}
+                  />
+                </Suspense>
+              )}
+              {route.view === 'admin_verify' && (
+                <Suspense fallback={<AdminDashboardSkeleton />}>
+                  <QrVerifyPage
+                    token={adminToken}
+                    initialCode={route.code}
+                    onNavigate={navigate}
+                  />
+                </Suspense>
+              )}
+              {route.view === 'admin_results' && (
+                <Suspense fallback={<SurveyResultsSkeleton />}>
+                  <SurveyResultsPage token={adminToken} surveyId={route.id} onNavigate={navigate} />
+                </Suspense>
+              )}
+            </div>
+          )}
         </div>
 
-        <footer className="bg-[#333333] text-gray-200 py-5 px-4 sm:px-6 text-center text-xs sm:text-sm">
+        <footer className="bg-[#1f2933] border-t border-slate-700 text-slate-200 py-4 px-4 sm:px-6 text-center text-xs">
           ©Kenki Sekihara All Rights Reserved
         </footer>
 

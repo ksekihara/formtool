@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
   Check,
@@ -8,7 +7,6 @@ import {
   ExternalLink,
   Link2,
   Plus,
-  QrCode,
   Search,
   Trash2,
 } from 'lucide-react';
@@ -24,8 +22,6 @@ interface AdminDashboardPageProps {
   authStatus: AuthStatus | null;
   onNavigate: (path: string) => void;
 }
-
-const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
 export function AdminDashboardPage({
   token,
@@ -186,16 +182,17 @@ export function AdminDashboardPage({
   const publishedCount = surveys.filter((s) => s.status === 'published').length;
 
   return (
-    <main className="max-w-6xl mx-auto px-0 sm:px-6 py-0 sm:py-8 bg-white sm:bg-transparent">
-      <div className="px-4 pt-4 sm:px-0 sm:pt-0 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4 pb-4 sm:pb-5 border-b border-gray-200">
+    <main className="max-w-6xl mx-auto px-0 sm:px-6 py-0 sm:py-6 bg-white sm:bg-transparent">
+      {/* Page Title & Action Bar */}
+      <div className="px-4 pt-4 sm:px-0 sm:pt-0 flex flex-col lg:flex-row lg:items-end justify-between gap-3 pb-4 border-b border-slate-300">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-black">フォーム・決済管理一覧</h1>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-black tabular-nums">
-            <span>登録数 {surveys.length} 件</span>
-            <span aria-hidden="true">·</span>
-            <span>公開中 {publishedCount} 件</span>
-            <span aria-hidden="true">·</span>
-            <span>累計回答・受付 {totalResponsesAll} 件</span>
+          <h1 className="text-xl font-bold text-[#1a1f26]">フォーム・決済管理一覧</h1>
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[#4b5563] tabular-nums">
+            <span>登録数: <strong className="text-[#1a1f26] font-semibold">{surveys.length}</strong>件</span>
+            <span aria-hidden="true">/</span>
+            <span>公開中: <strong className="text-[#1a1f26] font-semibold">{publishedCount}</strong>件</span>
+            <span aria-hidden="true">/</span>
+            <span>累計回答・受付: <strong className="text-[#1a1f26] font-semibold">{totalResponsesAll}</strong>件</span>
           </div>
         </div>
 
@@ -204,20 +201,17 @@ export function AdminDashboardPage({
             type="button"
             onClick={() => onNavigate('/admin/verify')}
             title="領収書・受付控えのQRコード照合"
-            aria-label="領収書・受付控えのQRコード照合"
-            className="min-h-[44px] px-2.5 sm:px-3.5 inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold text-black glass-subcard rounded-md hover:bg-slate-50 cursor-pointer shrink-0 whitespace-nowrap"
+            className="min-h-[38px] px-3 inline-flex items-center justify-center text-xs sm:text-[13px] font-semibold text-[#1a1f26] bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer whitespace-nowrap md:hidden"
           >
-            <QrCode className="w-4 h-4 text-[#005aa0] shrink-0" aria-hidden="true" />
-            <span>QR照合</span>
+            QR照合
           </button>
           <button
             type="button"
             onClick={() => setFilesOpen(true)}
             title="収集ファイル一覧"
-            aria-label="収集ファイル一覧"
-            className="min-h-[44px] px-2.5 sm:px-3.5 inline-flex items-center justify-center text-xs sm:text-sm font-semibold text-black glass-subcard rounded-md hover:bg-slate-50 cursor-pointer shrink-0 whitespace-nowrap"
+            className="min-h-[38px] px-3 inline-flex items-center justify-center text-xs sm:text-[13px] font-semibold text-[#1a1f26] bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer whitespace-nowrap"
           >
-            <span>収集ファイル</span>
+            収集ファイル
           </button>
           <button
             type="button"
@@ -228,26 +222,24 @@ export function AdminDashboardPage({
                   : '/admin/settings'
               )
             }
-            title="設定（カード決済・メール・Cloudflare・API・ユーザー）"
-            aria-label="システム設定ページを開く"
-            className="relative min-h-[44px] px-2.5 sm:px-3.5 inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold text-black glass-subcard rounded-md hover:bg-slate-50 cursor-pointer shrink-0 whitespace-nowrap"
+            className="min-h-[38px] px-3 inline-flex items-center justify-center gap-1.5 text-xs sm:text-[13px] font-semibold text-[#1a1f26] bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer whitespace-nowrap md:hidden"
           >
-            <span>設定</span>
+            <span>システム設定</span>
             {(smtpStatus?.lastDeliveryError || smtpStatus?.passwordUnreadable) && (
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-label="要確認" />
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-label="要確認" />
             )}
           </button>
           <button
             type="button"
             onClick={() => onNavigate('/admin/new?mode=payment')}
-            className="min-h-[44px] px-2.5 sm:px-4 inline-flex items-center justify-center text-xs sm:text-sm font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] rounded-md hover:bg-[#e1effd] transition-colors cursor-pointer whitespace-nowrap"
+            className="min-h-[38px] px-3.5 inline-flex items-center justify-center text-xs sm:text-[13px] font-semibold text-[#003f73] bg-white border border-[#003f73] rounded hover:bg-[#eef3f8] cursor-pointer whitespace-nowrap"
           >
-            <span>新規決済ページ作成</span>
+            新規決済ページ作成
           </button>
           <button
             type="button"
             onClick={() => onNavigate('/admin/new')}
-            className="min-h-[44px] px-2.5 sm:px-4 inline-flex items-center justify-center gap-1 text-xs sm:text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+            className="min-h-[38px] px-3.5 inline-flex items-center justify-center gap-1 text-xs sm:text-[13px] font-semibold text-white bg-[#003f73] border border-[#003f73] rounded hover:bg-[#002d54] cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>新規アンケート作成</span>
@@ -256,22 +248,22 @@ export function AdminDashboardPage({
       </div>
 
       {/* Filter & search bar */}
-      <div className="px-4 sm:px-0 mt-4 sm:mt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+      <div className="px-4 sm:px-0 mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative flex-1 sm:max-w-sm">
           <Search
-            className="w-4 h-4 text-black absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
             aria-hidden="true"
           />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="アンケート名やスラッグで検索..."
-            className="glass-input w-full h-11 sm:h-12 pl-10 pr-4 rounded-md text-sm text-black placeholder:text-gray-500"
+            placeholder="フォーム名・スラッグで検索"
+            className="glass-input w-full h-10 pl-9 pr-3 rounded text-sm text-[#1a1f26] placeholder:text-slate-400"
           />
         </div>
 
-        <div className="glass-segmented grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 rounded-md">
+        <div className="grid grid-cols-2 sm:inline-flex items-center border border-slate-300 rounded overflow-hidden bg-white">
           {(
             [
               ['all', 'すべて'],
@@ -279,25 +271,26 @@ export function AdminDashboardPage({
               ['draft', '下書き'],
               ['closed', '受付終了'],
             ] as const
-          ).map(([val, label]) => {
+          ).map(([val, label], idx) => {
             const active = statusFilter === val;
             return (
               <button
                 key={val}
                 type="button"
                 onClick={() => setStatusFilter(val)}
-                className={`relative min-h-[42px] sm:min-h-[40px] px-2.5 sm:px-3.5 text-xs sm:text-sm font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
-                  active ? 'text-[#005aa0] font-bold' : 'text-black hover:text-[#005aa0]'
+                className={`min-h-[38px] px-3.5 text-xs sm:text-[13px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                  idx > 0 ? 'sm:border-l border-slate-300' : ''
+                } ${
+                  idx === 1 || idx === 3 ? 'border-l border-slate-300' : ''
+                } ${
+                  idx >= 2 ? 'border-t sm:border-t-0 border-slate-300' : ''
+                } ${
+                  active
+                    ? 'bg-[#003f73] text-white'
+                    : 'bg-white text-[#334155] hover:bg-slate-100'
                 }`}
               >
-                {active && (
-                  <motion.span
-                    layoutId="admin-status-filter-indicator"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 bg-white rounded shadow-xs"
-                  />
-                )}
-                <span className="relative z-10">{label}</span>
+                {label}
               </button>
             );
           })}
@@ -305,7 +298,10 @@ export function AdminDashboardPage({
       </div>
 
       {error && (
-        <div className="mx-4 sm:mx-0 mt-4 p-4 rounded-md border border-red-300 bg-red-50 text-sm font-semibold text-red-800">
+        <div
+          role="alert"
+          className="mx-4 sm:mx-0 mt-4 px-3.5 py-2.5 rounded border border-red-300 bg-red-50 text-sm font-semibold text-red-900"
+        >
           {error}
         </div>
       )}
@@ -313,7 +309,7 @@ export function AdminDashboardPage({
       {authStatus?.storageWarning && (
         <div
           role="alert"
-          className="mx-4 sm:mx-0 mt-4 p-4 rounded-md border border-amber-300 bg-amber-50/90 text-sm font-semibold text-amber-950 flex items-start gap-2.5"
+          className="mx-4 sm:mx-0 mt-4 px-3.5 py-2.5 rounded border border-amber-300 bg-amber-50 text-sm font-semibold text-amber-950 flex items-start gap-2"
         >
           <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{authStatus.storageWarning}</span>
@@ -323,9 +319,9 @@ export function AdminDashboardPage({
       {(smtpStatus?.passwordUnreadable || smtpStatus?.lastDeliveryError) && (
         <div
           role="alert"
-          className="mx-4 sm:mx-0 mt-4 p-4 rounded-md border border-amber-300 bg-amber-50/90 text-sm text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="mx-4 sm:mx-0 mt-4 px-3.5 py-2.5 rounded border border-amber-300 bg-amber-50 text-sm text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
-          <div className="flex items-start gap-2.5 font-semibold">
+          <div className="flex items-start gap-2 font-semibold">
             <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
             <span>
               {smtpStatus.passwordUnreadable
@@ -336,7 +332,7 @@ export function AdminDashboardPage({
           <button
             type="button"
             onClick={() => onNavigate('/admin/settings?tab=smtp')}
-            className="min-h-[40px] px-3.5 text-sm font-bold text-amber-950 bg-white border border-amber-300 rounded-md hover:bg-amber-100 cursor-pointer shrink-0"
+            className="min-h-[36px] px-3 text-xs font-semibold text-amber-950 bg-white border border-amber-400 rounded hover:bg-amber-100 cursor-pointer shrink-0"
           >
             設定ページで確認
           </button>
@@ -344,20 +340,20 @@ export function AdminDashboardPage({
       )}
 
       {filteredSurveys.length === 0 ? (
-        <section className="mt-5 bg-white border-y sm:border border-gray-200 rounded-none sm:rounded-lg shadow-none sm:shadow-sm p-8 sm:p-10 text-center space-y-4">
-          <p className="text-base font-bold text-black">一致するフォーム・決済ページがありません</p>
-          <div className="flex flex-wrap items-center justify-center gap-2.5">
+        <section className="mt-4 bg-white border-y sm:border border-slate-300 rounded-none sm:rounded p-8 text-center space-y-3">
+          <p className="text-sm font-bold text-[#1a1f26]">一致するフォーム・決済ページがありません</p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
               onClick={() => onNavigate('/admin/new?mode=payment')}
-              className="min-h-[44px] px-4 sm:px-5 text-sm font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] rounded-md hover:bg-[#e1effd] cursor-pointer whitespace-nowrap"
+              className="min-h-[38px] px-4 text-xs sm:text-sm font-semibold text-[#003f73] bg-white border border-[#003f73] rounded hover:bg-[#eef3f8] cursor-pointer whitespace-nowrap"
             >
               新規決済ページを作成
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/admin/new')}
-              className="min-h-[44px] px-4 sm:px-5 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] cursor-pointer whitespace-nowrap"
+              className="min-h-[38px] px-4 text-xs sm:text-sm font-semibold text-white bg-[#003f73] rounded hover:bg-[#002d54] cursor-pointer whitespace-nowrap"
             >
               新規アンケートを作成
             </button>
@@ -365,8 +361,8 @@ export function AdminDashboardPage({
         </section>
       ) : (
         <>
-          {/* Mobile clean structured list (zero outer gray margins, full-width white canvas) */}
-          <section className="mt-4 md:hidden bg-white border-y border-gray-200 divide-y divide-gray-200 overflow-hidden">
+          {/* Mobile flat border-divided list */}
+          <section className="mt-4 md:hidden bg-white border-y border-slate-300 divide-y divide-slate-200 overflow-hidden">
             {filteredSurveys.map((s) => {
               const canEdit = s.myPermissions?.canEdit ?? true;
               const canViewResults = s.myPermissions?.canViewResults ?? true;
@@ -375,7 +371,7 @@ export function AdminDashboardPage({
               const slugDiffers = Boolean(s.publishedSlug && s.publishedSlug !== s.slug);
               const isPaymentOnly = s.formMode === 'payment_only';
               return (
-                <article key={s.id} className="p-4 space-y-3 bg-white">
+                <article key={s.id} className="p-4 space-y-2.5 bg-white">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <button
@@ -387,46 +383,34 @@ export function AdminDashboardPage({
                               : `/admin/surveys/${s.id}/results`
                           )
                         }
-                        className="group max-w-full inline-flex items-start text-left text-base font-bold text-black hover:text-[#005aa0] leading-snug cursor-pointer"
+                        className="group max-w-full inline-flex items-start text-left text-[15px] font-bold text-[#003f73] leading-snug cursor-pointer"
                       >
-                        <span className="min-w-0 break-words [overflow-wrap:anywhere] group-hover:underline underline-offset-4">
+                        <span className="min-w-0 break-words [overflow-wrap:anywhere] group-hover:underline underline-offset-2">
                           {s.title}
                         </span>
                       </button>
 
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium text-black tabular-nums">
-                        <span className="font-bold text-[#005aa0]">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#334155] tabular-nums">
+                        <span className="font-semibold text-[#1a1f26]">
                           {isPaymentOnly ? '決済専用' : 'アンケート'}
                         </span>
-                        <span aria-hidden="true">·</span>
                         <StatusLabel status={s.publishedStatus ?? s.status} closesAt={s.closesAt} />
                         {s.hasUnpublishedChanges && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-bold text-amber-700">未公開の変更あり</span>
-                          </>
+                          <span className="font-semibold text-amber-800">未公開の変更あり</span>
                         )}
                       </div>
 
-                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] font-medium text-black tabular-nums">
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#4b5563] tabular-nums">
                         {isPaymentOnly ? (
                           <span>
                             金額 {s.payment?.amount ?? 0} {(s.payment?.currency || 'jpy').toUpperCase()}
                           </span>
                         ) : (
-                          <span>質問 {s.questions.length} 問</span>
+                          <span>質問 {s.questions.length}問</span>
                         )}
-                        <span aria-hidden="true">·</span>
-                        <span>受付 {s.responseCount ?? 0} 件</span>
-                        {(s.collaboratorCount ?? 0) > 1 && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-[#005aa0] font-semibold">
-                              共有 {s.collaboratorCount}名
-                            </span>
-                          </>
-                        )}
-                        <span aria-hidden="true">·</span>
+                        <span aria-hidden="true">/</span>
+                        <span>受付 {s.responseCount ?? 0}件</span>
+                        <span aria-hidden="true">/</span>
                         <span>更新 {formatJaDateTime(s.updatedAt)}</span>
                       </div>
                     </div>
@@ -435,23 +419,22 @@ export function AdminDashboardPage({
                       <button
                         type="button"
                         onClick={() => setConfirmDelete(s)}
-                        title="削除する"
+                        title="削除"
                         aria-label={`${s.title} を削除`}
-                        className="min-w-[44px] min-h-[44px] -mr-2 -mt-1 flex items-center justify-center rounded-md text-black hover:text-red-700 hover:bg-red-50 cursor-pointer shrink-0"
+                        className="min-w-[40px] min-h-[40px] -mr-2 -mt-1 flex items-center justify-center rounded text-slate-600 hover:text-red-700 hover:bg-red-50 cursor-pointer shrink-0"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
                     )}
                   </div>
 
-                  {/* URL bar */}
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
                     <div className="min-w-0 flex-1">
-                      <code className="block font-notosans text-[13px] font-semibold text-black break-words [overflow-wrap:anywhere]">
+                      <code className="block font-notosans text-xs text-[#334155] break-words [overflow-wrap:anywhere]">
                         /s/{liveSlug}
                       </code>
                       {slugDiffers && (
-                        <div className="text-[11px] font-notosans text-amber-700 break-words [overflow-wrap:anywhere]">
+                        <div className="text-[11px] font-notosans text-amber-800 break-words [overflow-wrap:anywhere]">
                           下書きURL: /s/{s.slug}
                         </div>
                       )}
@@ -467,7 +450,7 @@ export function AdminDashboardPage({
                           }}
                           title="URL変更"
                           aria-label="回答用URLを変更"
-                          className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-md text-black hover:text-[#005aa0] hover:bg-blue-50 cursor-pointer"
+                          className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded text-slate-700 hover:text-[#003f73] hover:bg-slate-100 cursor-pointer"
                         >
                           <Link2 className="w-4 h-4" />
                         </button>
@@ -477,7 +460,7 @@ export function AdminDashboardPage({
                         onClick={() => handleCopyPermalink(s)}
                         title="URLをコピー"
                         aria-label="URLをコピー"
-                        className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-md text-black hover:bg-slate-100 cursor-pointer"
+                        className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded text-slate-700 hover:bg-slate-100 cursor-pointer"
                       >
                         {copiedId === s.id ? (
                           <Check className="w-4 h-4 text-emerald-700" />
@@ -490,14 +473,13 @@ export function AdminDashboardPage({
                         onClick={() => onNavigate(`/s/${liveSlug}`)}
                         title="回答画面を開く"
                         aria-label="回答画面を開く"
-                        className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-md text-black hover:text-[#005aa0] hover:bg-blue-50 cursor-pointer"
+                        className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded text-slate-700 hover:text-[#003f73] hover:bg-slate-100 cursor-pointer"
                       >
                         <ExternalLink className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
 
-                  {/* Mobile Actions */}
                   <div className="flex flex-wrap items-center gap-2">
                     {canEdit ? (
                       <div className="relative flex-1 min-w-[110px]">
@@ -505,19 +487,19 @@ export function AdminDashboardPage({
                           aria-label={`${s.title} のステータスを変更`}
                           value={s.publishedStatus ?? s.status}
                           onChange={(e) => handleStatusChange(s, e.target.value as SurveyStatus)}
-                          className="glass-input appearance-none w-full h-11 pl-3 pr-7 rounded-md text-xs font-semibold text-black cursor-pointer"
+                          className="glass-input appearance-none w-full h-10 pl-3 pr-7 rounded text-xs font-semibold text-[#1a1f26] cursor-pointer"
                         >
                           <option value="draft">下書き</option>
                           <option value="published">公開中</option>
                           <option value="closed">受付終了</option>
                         </select>
                         <ChevronDown
-                          className="w-3.5 h-3.5 text-black absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"
+                          className="w-3.5 h-3.5 text-slate-600 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"
                           aria-hidden="true"
                         />
                       </div>
                     ) : (
-                      <div className="flex-1 min-w-[96px] h-11 px-2.5 rounded-md border border-slate-200 bg-slate-50 flex items-center justify-center text-xs font-semibold text-black">
+                      <div className="flex-1 min-w-[96px] h-10 px-2.5 rounded border border-slate-300 bg-slate-50 flex items-center justify-center text-xs font-semibold text-[#334155]">
                         閲覧のみ
                       </div>
                     )}
@@ -525,18 +507,18 @@ export function AdminDashboardPage({
                       <button
                         type="button"
                         onClick={() => onNavigate(`/admin/surveys/${s.id}/results`)}
-                        className="flex-1 min-w-[84px] min-h-[44px] inline-flex items-center justify-center text-[13px] font-bold text-[#005aa0] bg-blue-50/80 border border-blue-200/80 rounded-md hover:bg-blue-100/80 cursor-pointer"
+                        className="flex-1 min-w-[84px] min-h-[40px] inline-flex items-center justify-center text-xs font-semibold text-[#003f73] bg-white border border-[#003f73] rounded hover:bg-[#eef3f8] cursor-pointer"
                       >
-                        <span>集計</span>
+                        集計
                       </button>
                     )}
                     {canEdit && (
                       <button
                         type="button"
                         onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
-                        className="flex-1 min-w-[84px] min-h-[44px] inline-flex items-center justify-center text-[13px] font-bold text-black bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+                        className="flex-1 min-w-[84px] min-h-[40px] inline-flex items-center justify-center text-xs font-semibold text-[#1a1f26] bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer"
                       >
-                        <span>編集</span>
+                        編集
                       </button>
                     )}
                   </div>
@@ -545,334 +527,305 @@ export function AdminDashboardPage({
             })}
           </section>
 
-          {/* Desktop clean structured list (zero horizontal clipping or table overflow) */}
-          <section className="mt-6 hidden md:block bg-white border border-gray-200 rounded-lg shadow-sm divide-y divide-gray-200 overflow-hidden">
-            {filteredSurveys.map((s) => {
-              const canEdit = s.myPermissions?.canEdit ?? true;
-              const canViewResults = s.myPermissions?.canViewResults ?? true;
-              const canDelete = s.myPermissions?.canDelete ?? true;
-              const liveSlug = s.publishedSlug || s.slug;
-              const slugDiffers = Boolean(s.publishedSlug && s.publishedSlug !== s.slug);
-              const isPaymentOnly = s.formMode === 'payment_only';
+          {/* Desktop Enterprise Data Table */}
+          <section className="mt-4 hidden md:block bg-white border border-slate-300 rounded overflow-x-auto">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead>
+                <tr className="bg-[#f1f5f9] border-b border-slate-300 text-xs font-bold text-[#334155]">
+                  <th className="py-2.5 px-3 border-r border-slate-200 whitespace-nowrap w-[86px]">
+                    種別
+                  </th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 min-w-[260px]">
+                    フォーム名・公開URL
+                  </th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 whitespace-nowrap w-[132px]">
+                    ステータス
+                  </th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 whitespace-nowrap text-right w-[104px]">
+                    内容
+                  </th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 whitespace-nowrap text-right w-[88px]">
+                    受付件数
+                  </th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 whitespace-nowrap w-[132px]">
+                    最終更新
+                  </th>
+                  <th className="py-2.5 px-3 whitespace-nowrap text-right w-[176px]">
+                    操作
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {filteredSurveys.map((s) => {
+                  const canEdit = s.myPermissions?.canEdit ?? true;
+                  const canViewResults = s.myPermissions?.canViewResults ?? true;
+                  const canDelete = s.myPermissions?.canDelete ?? true;
+                  const liveSlug = s.publishedSlug || s.slug;
+                  const slugDiffers = Boolean(s.publishedSlug && s.publishedSlug !== s.slug);
+                  const isPaymentOnly = s.formMode === 'payment_only';
 
-              return (
-                <article
-                  key={s.id}
-                  className="px-6 py-4.5 flex items-center justify-between gap-6 hover:bg-slate-50/70 transition-colors"
-                >
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onNavigate(
-                            canEdit
-                              ? `/admin/surveys/${s.id}/edit`
-                              : `/admin/surveys/${s.id}/results`
-                          )
-                        }
-                        className="group inline-flex items-center max-w-full text-left font-bold text-base text-black hover:text-[#005aa0] cursor-pointer transition-colors min-w-0"
-                      >
-                        <span className="break-words [overflow-wrap:anywhere] group-hover:underline underline-offset-4">
-                          {s.title}
-                        </span>
-                      </button>
+                  return (
+                    <tr
+                      key={s.id}
+                      className="hover:bg-[#f4f6f8] transition-colors align-middle"
+                    >
+                      <td className="py-3 px-3 border-r border-slate-200 whitespace-nowrap text-xs font-semibold text-[#334155]">
+                        {isPaymentOnly ? '決済専用' : 'アンケート'}
+                      </td>
 
-                      <div className="flex items-center gap-2 shrink-0 text-xs">
-                        <span className="font-bold text-[#005aa0]">
-                          {isPaymentOnly ? '決済専用' : 'アンケート'}
-                        </span>
-                        <span aria-hidden="true" className="text-black">·</span>
-                        <StatusLabel status={s.publishedStatus ?? s.status} closesAt={s.closesAt} />
-                        {s.hasUnpublishedChanges && (
-                          <span className="font-bold text-amber-700">
-                            · 未公開の変更あり
-                          </span>
+                      <td className="py-3 px-3 border-r border-slate-200 min-w-0">
+                        <div className="flex flex-col gap-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onNavigate(
+                                  canEdit
+                                    ? `/admin/surveys/${s.id}/edit`
+                                    : `/admin/surveys/${s.id}/results`
+                                )
+                              }
+                              className="text-left font-bold text-sm text-[#003f73] hover:underline underline-offset-2 cursor-pointer break-words [overflow-wrap:anywhere]"
+                            >
+                              {s.title}
+                            </button>
+                            {s.hasUnpublishedChanges && (
+                              <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-300 px-1.5 py-0.5 rounded-sm whitespace-nowrap">
+                                未公開の変更
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#4b5563]">
+                            <code className="font-notosans text-[#334155] break-all">
+                              /s/{liveSlug}
+                            </code>
+                            {slugDiffers && (
+                              <span className="text-[11px] text-amber-800">
+                                (下書き: /s/{s.slug})
+                              </span>
+                            )}
+                            <span className="inline-flex items-center gap-1 ml-1">
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingSlugSurvey(s);
+                                    setSlugDraft(s.slug);
+                                    setSlugError(null);
+                                  }}
+                                  className="px-1.5 py-0.5 text-[11px] font-medium text-[#003f73] hover:underline cursor-pointer"
+                                >
+                                  URL変更
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleCopyPermalink(s)}
+                                className="px-1.5 py-0.5 text-[11px] font-medium text-[#334155] hover:underline cursor-pointer"
+                              >
+                                {copiedId === s.id ? 'コピー済' : 'コピー'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onNavigate(`/s/${liveSlug}`)}
+                                className="px-1.5 py-0.5 text-[11px] font-medium text-[#334155] hover:text-[#003f73] hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                              >
+                                <span>表示</span>
+                                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                              </button>
+                            </span>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3 border-r border-slate-200 whitespace-nowrap">
+                        {canEdit ? (
+                          <div className="relative">
+                            <select
+                              aria-label={`${s.title} のステータスを変更`}
+                              value={s.publishedStatus ?? s.status}
+                              onChange={(e) => handleStatusChange(s, e.target.value as SurveyStatus)}
+                              className="glass-input appearance-none w-full h-8 pl-2.5 pr-6 rounded text-xs font-semibold text-[#1a1f26] cursor-pointer"
+                            >
+                              <option value="draft">下書き</option>
+                              <option value="published">公開中</option>
+                              <option value="closed">受付終了</option>
+                            </select>
+                            <ChevronDown
+                              className="w-3.5 h-3.5 text-slate-600 absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                              aria-hidden="true"
+                            />
+                          </div>
+                        ) : (
+                          <StatusLabel status={s.publishedStatus ?? s.status} closesAt={s.closesAt} />
                         )}
-                      </div>
-                    </div>
+                      </td>
 
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-black tabular-nums">
-                      {isPaymentOnly ? (
-                        <span>
-                          請求額 {s.payment?.amount ?? 0} {(s.payment?.currency || 'jpy').toUpperCase()}
-                        </span>
-                      ) : (
-                        <span>質問 {s.questions.length} 問</span>
-                      )}
-                      {!isPaymentOnly && s.sections && s.sections.length > 1 && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>{s.sections.length} セクション</span>
-                        </>
-                      )}
-                      <span aria-hidden="true">·</span>
-                      <span className="font-semibold text-black">
-                        受付 {s.responseCount ?? 0} 件
-                      </span>
-                      {(s.collaboratorCount ?? 0) > 1 && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-[#005aa0] font-semibold">
+                      <td className="py-3 px-3 border-r border-slate-200 whitespace-nowrap text-right text-xs text-[#334155] tabular-nums">
+                        {isPaymentOnly
+                          ? `${(s.payment?.amount ?? 0).toLocaleString()} ${(s.payment?.currency || 'jpy').toUpperCase()}`
+                          : `${s.questions.length}問`}
+                      </td>
+
+                      <td className="py-3 px-3 border-r border-slate-200 whitespace-nowrap text-right text-sm font-semibold text-[#1a1f26] tabular-nums">
+                        {s.responseCount ?? 0}件
+                      </td>
+
+                      <td className="py-3 px-3 border-r border-slate-200 whitespace-nowrap text-xs text-[#4b5563] tabular-nums">
+                        <div>{formatJaDateTime(s.updatedAt)}</div>
+                        {(s.collaboratorCount ?? 0) > 1 && (
+                          <div className="text-[11px] text-[#003f73] mt-0.5">
                             共有 {s.collaboratorCount}名
-                          </span>
-                        </>
-                      )}
-                      {s.closesAt && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>期限 {formatJaDateTime(s.closesAt)}</span>
-                        </>
-                      )}
-                      <span aria-hidden="true">·</span>
-                      <span>更新 {formatJaDateTime(s.updatedAt)}</span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5 text-[13px]">
-                      <code className="font-notosans font-semibold text-black break-words [overflow-wrap:anywhere]">
-                        /s/{liveSlug}
-                      </code>
-                      {slugDiffers && (
-                        <span className="font-notosans text-xs text-amber-700">
-                          (下書きURL: /s/{s.slug})
-                        </span>
-                      )}
-                      <div className="inline-flex items-center gap-1">
-                        {canEdit && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingSlugSurvey(s);
-                              setSlugDraft(s.slug);
-                              setSlugError(null);
-                            }}
-                            title="パーマリンクを変更"
-                            className="min-h-[32px] px-2 inline-flex items-center gap-1 rounded text-xs font-semibold text-black hover:text-[#005aa0] hover:bg-blue-50 cursor-pointer"
-                          >
-                            <Link2 className="w-3.5 h-3.5" />
-                            <span>URL変更</span>
-                          </button>
+                          </div>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => handleCopyPermalink(s)}
-                          title="URLをコピー"
-                          className="min-h-[32px] px-2 inline-flex items-center gap-1 rounded text-xs font-semibold text-black hover:bg-slate-100 cursor-pointer"
-                        >
-                          {copiedId === s.id ? (
-                            <>
-                              <Check className="w-3.5 h-3.5 text-emerald-700" />
-                              <span className="text-emerald-700 font-bold">コピー済</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3.5 h-3.5" />
-                              <span>コピー</span>
-                            </>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate(`/s/${liveSlug}`)}
-                          title="回答画面を開く"
-                          aria-label={`${s.title} の回答画面を開く`}
-                          className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded text-black hover:text-[#005aa0] hover:bg-blue-50 cursor-pointer"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+                      </td>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    {canEdit && (
-                      <div className="relative">
-                        <select
-                          aria-label={`${s.title} のステータスを変更`}
-                          value={s.publishedStatus ?? s.status}
-                          onChange={(e) => handleStatusChange(s, e.target.value as SurveyStatus)}
-                          className="glass-input appearance-none h-10 pl-3 pr-8 rounded-md text-[13px] font-semibold text-black cursor-pointer"
-                        >
-                          <option value="draft">下書き</option>
-                          <option value="published">公開中</option>
-                          <option value="closed">受付終了</option>
-                        </select>
-                        <ChevronDown
-                          className="w-3.5 h-3.5 text-black absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                          aria-hidden="true"
-                        />
-                      </div>
-                    )}
-                    {canViewResults && (
-                      <motion.button
-                        type="button"
-                        whileTap={{ scale: 0.96 }}
-                        onClick={() => onNavigate(`/admin/surveys/${s.id}/results`)}
-                        className="min-h-[40px] inline-flex items-center px-3.5 text-[13px] font-bold text-[#005aa0] bg-blue-50/90 border border-blue-200 rounded-md hover:bg-blue-100/90 cursor-pointer whitespace-nowrap"
-                      >
-                        <span>集計を見る</span>
-                      </motion.button>
-                    )}
-                    {canEdit && (
-                      <motion.button
-                        type="button"
-                        whileTap={{ scale: 0.96 }}
-                        onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
-                        className="min-h-[40px] inline-flex items-center px-3.5 text-[13px] font-bold text-black bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap"
-                      >
-                        <span>編集</span>
-                      </motion.button>
-                    )}
-                    {canDelete && (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDelete(s)}
-                        title="削除する"
-                        aria-label={`${s.title} を削除`}
-                        className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-md text-black hover:text-red-700 hover:bg-red-50 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                </article>
-              );
-            })}
+                      <td className="py-3 px-3 whitespace-nowrap text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          {canViewResults && (
+                            <button
+                              type="button"
+                              onClick={() => onNavigate(`/admin/surveys/${s.id}/results`)}
+                              className="h-8 px-2.5 text-xs font-semibold text-[#003f73] bg-white border border-[#003f73] rounded hover:bg-[#eef3f8] cursor-pointer whitespace-nowrap"
+                            >
+                              集計
+                            </button>
+                          )}
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
+                              className="h-8 px-2.5 text-xs font-semibold text-[#1a1f26] bg-white border border-slate-300 rounded hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                            >
+                              編集
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDelete(s)}
+                              title="削除する"
+                              aria-label={`${s.title} を削除`}
+                              className="w-8 h-8 inline-flex items-center justify-center rounded border border-transparent text-slate-600 hover:text-red-700 hover:border-red-300 hover:bg-red-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </section>
         </>
       )}
 
-      {/* Quick Permalink Change Bottom Sheet / Modal */}
-      <AnimatePresence>
-        {editingSlugSurvey && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center sm:p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="permalink-modal-title"
-          >
-            <motion.div
-              initial={{ opacity: 0, y: 40, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 32, scale: 0.98 }}
-              transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
-              className="bg-white border border-gray-200 shadow-lg rounded-t-lg sm:rounded-lg max-w-md w-full p-6 pb-safe space-y-4"
-            >
-              <div className="w-10 h-1 bg-slate-300 rounded mx-auto sm:hidden" />
-              <div className="flex items-center gap-2 text-black">
-                <Link2 className="w-5 h-5 text-[#005aa0]" aria-hidden="true" />
-                <h2 id="permalink-modal-title" className="text-lg font-bold">
-                  回答・手続き用URLを変更
-                </h2>
+      {/* Quick Permalink Change Modal */}
+      {editingSlugSurvey && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="permalink-modal-title"
+        >
+          <div className="bg-white border border-slate-300 shadow-sm rounded-t sm:rounded max-w-md w-full p-5 sm:p-6 pb-safe space-y-4">
+            <h2 id="permalink-modal-title" className="text-base font-bold text-[#1a1f26] pb-2 border-b border-slate-200">
+              回答・手続き用URLを変更
+            </h2>
+            <p className="text-sm text-[#334155] leading-relaxed">
+              「{editingSlugSurvey.title}」のパーマリンクを変更します。URLを変更しても過去の受付データは維持されます。
+            </p>
+            <div>
+              <label
+                htmlFor="quick-slug-input"
+                className="block text-xs font-bold text-[#1a1f26] mb-1.5"
+              >
+                新しいスラッグ（半角英小文字・数字・ハイフン）
+              </label>
+              <div className="glass-input flex items-center rounded overflow-hidden">
+                <span className="px-3 text-sm font-notosans text-[#334155] bg-[#f4f6f8] border-r border-slate-300 select-none h-10 inline-flex items-center">
+                  /s/
+                </span>
+                <input
+                  id="quick-slug-input"
+                  type="text"
+                  value={slugDraft}
+                  onChange={(e) => {
+                    setSlugDraft(e.target.value.toLowerCase());
+                    setSlugError(null);
+                  }}
+                  onBlur={() => setSlugDraft((prev) => normalizeSlug(prev) || prev)}
+                  className="flex-1 h-10 px-3 bg-transparent font-notosans text-sm text-[#1a1f26] focus:outline-none"
+                />
               </div>
-              <p className="text-sm text-black leading-relaxed">
-                「{editingSlugSurvey.title}」のパーマリンクを変更します。URLを変更しても過去の受付データはすべて維持されます。
-              </p>
-              <div>
-                <label
-                  htmlFor="quick-slug-input"
-                  className="block text-sm font-semibold text-black mb-1.5"
-                >
-                  新しいスラッグ（半角英小文字・数字・ハイフン）
-                </label>
-                <div className="glass-input flex items-center rounded-md overflow-hidden">
-                  <span className="px-3 text-sm font-notosans text-black border-r border-slate-300 select-none">
-                    /s/
-                  </span>
-                  <input
-                    id="quick-slug-input"
-                    type="text"
-                    value={slugDraft}
-                    onChange={(e) => {
-                      setSlugDraft(e.target.value.toLowerCase());
-                      setSlugError(null);
-                    }}
-                    onBlur={() => setSlugDraft((prev) => normalizeSlug(prev) || prev)}
-                    className="flex-1 h-12 px-3 bg-transparent font-notosans text-sm text-black focus:outline-none"
-                  />
-                </div>
-                {editingSlugSurvey.hasUnpublishedChanges && (
-                  <p className="mt-2 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-                    このページには未公開の変更があるため、下書きURLのみ更新されます。本番URLへ反映するには編集画面で「変更を公開」を押してください。
-                  </p>
-                )}
-                {slugError && <p className="mt-2 text-sm font-semibold text-red-700">{slugError}</p>}
-              </div>
+              {editingSlugSurvey.hasUnpublishedChanges && (
+                <p className="mt-2 text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-300 rounded px-3 py-2">
+                  未公開の変更があるため、下書きURLのみ更新されます。本番URLへ反映するには編集画面で「変更を公開」を押してください。
+                </p>
+              )}
+              {slugError && <p className="mt-2 text-xs font-semibold text-red-800">{slugError}</p>}
+            </div>
 
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingSlugSurvey(null)}
-                  className="min-h-[44px] px-4 text-sm font-semibold text-black glass-subcard rounded-md hover:bg-slate-50 cursor-pointer"
-                >
-                  キャンセル
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveQuickSlug}
-                  disabled={savingSlug}
-                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-[#005aa0] rounded-md hover:bg-[#004a80] disabled:opacity-60 cursor-pointer"
-                >
-                  {savingSlug ? '更新中...' : 'URLを更新する'}
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setEditingSlugSurvey(null)}
+                className="min-h-[38px] px-4 text-sm font-semibold text-[#1a1f26] bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer"
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveQuickSlug}
+                disabled={savingSlug}
+                className="min-h-[38px] px-4 text-sm font-semibold text-white bg-[#003f73] rounded hover:bg-[#002d54] disabled:opacity-60 cursor-pointer"
+              >
+                {savingSlug ? '更新中...' : 'URLを更新する'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
-      {/* Delete Confirmation Bottom Sheet / Modal */}
-      <AnimatePresence>
-        {confirmDelete && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center sm:p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-modal-title"
-          >
-            <motion.div
-              initial={{ opacity: 0, y: 40, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 32, scale: 0.98 }}
-              transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
-              className="bg-white border border-gray-200 shadow-lg rounded-t-lg sm:rounded-lg max-w-md w-full p-6 pb-safe space-y-4"
-            >
-              <div className="w-10 h-1 bg-slate-300 rounded mx-auto sm:hidden" />
-              <h2 id="delete-modal-title" className="text-lg font-bold text-black">
-                アンケート・決済ページを削除しますか？
-              </h2>
-              <p className="text-sm text-black leading-relaxed">
-                「{confirmDelete.title}」およびこれまでに集まった受付データ（{confirmDelete.responseCount ?? 0}件）が完全に削除されます。この操作は取り消せません。
-              </p>
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(null)}
-                  className="min-h-[44px] px-4 text-sm font-semibold text-black glass-subcard rounded-md hover:bg-slate-50 cursor-pointer"
-                >
-                  キャンセル
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDelete}
-                  disabled={deleting}
-                  className="min-h-[44px] px-5 text-sm font-bold text-white bg-red-600 rounded-md hover:bg-red-700 disabled:opacity-60 cursor-pointer"
-                >
-                  {deleting ? '削除中...' : '完全に削除する'}
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Delete Confirmation Modal */}
+      {confirmDelete && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-modal-title"
+        >
+          <div className="bg-white border border-slate-300 shadow-sm rounded-t sm:rounded max-w-md w-full p-5 sm:p-6 pb-safe space-y-4">
+            <h2 id="delete-modal-title" className="text-base font-bold text-[#1a1f26] pb-2 border-b border-slate-200">
+              アンケート・決済ページを削除しますか？
+            </h2>
+            <p className="text-sm text-[#334155] leading-relaxed">
+              「{confirmDelete.title}」および受付データ（{confirmDelete.responseCount ?? 0}件）が完全に削除されます。この操作は取り消せません。
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(null)}
+                className="min-h-[38px] px-4 text-sm font-semibold text-[#1a1f26] bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer"
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                onClick={handleDelete}
+                disabled={deleting}
+                className="min-h-[38px] px-4 text-sm font-semibold text-white bg-red-700 rounded hover:bg-red-800 disabled:opacity-60 cursor-pointer"
+              >
+                {deleting ? '削除中...' : '完全に削除する'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <CollectedFilesModal
         open={filesOpen}
         token={token}
