@@ -1302,14 +1302,14 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
     return (
       <main className="max-w-xl mx-auto px-0 sm:px-6 py-0 sm:py-10">
-        <div className="bg-white border-0 sm:border sm:border-gray-200 rounded-none  shadow-none sm:shadow-none overflow-hidden">
+        <div className="bg-white border-0 sm:border sm:border-[#999999] rounded-none shadow-none overflow-hidden">
           
-          <div className="bg-[#f8fafc] border-b border-gray-200 px-3 sm:px-8 py-2.5 flex items-center justify-between gap-1 text-[11px] sm:text-xs font-bold">
-            <span className="text-black whitespace-nowrap">1. 内容入力</span>
-            <span className="text-black">→</span>
-            <span className="text-black whitespace-nowrap">2. お支払い</span>
-            <span className="text-black">→</span>
-            <span className="text-[#003366] whitespace-nowrap">3. 手続き完了</span>
+          <div className="bg-[#f7f7f7] border-b border-[#CCCCCC] px-4 sm:px-8 py-2.5 flex items-center justify-between gap-2 text-[12px] text-[#555555]">
+            <span className="whitespace-nowrap">1. 内容入力</span>
+            <span className="text-[#888888]">→</span>
+            <span className="whitespace-nowrap">2. お支払い</span>
+            <span className="text-[#888888]">→</span>
+            <span className="text-[#003366] font-semibold whitespace-nowrap">3. 手続き完了</span>
           </div>
 
           <div className="p-4 sm:p-8 space-y-6">
@@ -1334,7 +1334,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             </div>
 
             {pay && (
-              <div className="rounded-none border border-gray-200 bg-[#f8fafc] divide-y divide-gray-200 text-sm">
+              <div className="rounded-none border border-[#AAAAAA] bg-white divide-y divide-[#CCCCCC] text-[14px]">
                 <div className="px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-3">
                   <span className="text-black font-semibold shrink-0">お支払い金額</span>
                   <span className="text-base font-bold text-black tabular-nums text-right">
@@ -1520,27 +1520,27 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     const payConf = data.survey.payment;
     return (
       <main className="max-w-xl mx-auto px-0 sm:px-6 py-0 sm:py-10">
-        <div className="bg-white border-0 sm:border sm:border-gray-200 rounded-none  shadow-none sm:shadow-none overflow-hidden">
+        <div className="bg-white border-0 sm:border sm:border-[#999999] rounded-none shadow-none overflow-hidden">
           
-          <div className="bg-[#f8fafc] border-b border-gray-200 px-3 sm:px-8 py-2.5 flex items-center justify-between gap-1 text-[11px] sm:text-xs font-bold">
-            <span className="text-black whitespace-nowrap">1. 内容入力</span>
-            <span className="text-black">→</span>
-            <span className="text-[#003366] whitespace-nowrap">2. お支払い</span>
-            <span className="text-black">→</span>
-            <span className="text-black whitespace-nowrap">3. 手続き完了</span>
+          <div className="bg-[#f7f7f7] border-b border-[#CCCCCC] px-4 sm:px-8 py-2.5 flex items-center justify-between gap-2 text-[12px] text-[#555555]">
+            <span className="whitespace-nowrap">1. 内容入力</span>
+            <span className="text-[#888888]">→</span>
+            <span className="text-[#003366] font-semibold whitespace-nowrap">2. お支払い</span>
+            <span className="text-[#888888]">→</span>
+            <span className="whitespace-nowrap">3. 手続き完了</span>
           </div>
 
           <form onSubmit={handleConfirmInDomainPayment} className="p-4 sm:p-8 space-y-5">
-            <div className="pb-3 border-b-2 border-[#003366]">
-              <h1 className="text-[18px] font-bold text-[#111111]">
+            <div className="pb-3 border-b border-[#777777]">
+              <h1 className="text-[18px] font-bold text-[#222222]">
                 お支払い情報の入力
               </h1>
             </div>
 
             {payConf && (
-              <div className="rounded-none border border-[#bcc7d4] bg-[#f0f3f7] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-sm min-w-0">
-                  <div className="font-bold text-black break-words [overflow-wrap:anywhere]">
+              <div className="rounded-none border border-[#AAAAAA] bg-[#fafafa] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-[14px] min-w-0">
+                  <div className="font-bold text-[#222222] break-words [overflow-wrap:anywhere]">
                     {payConf.itemName || data.survey.title}
                   </div>
                   <div className="text-xs text-black break-words [overflow-wrap:anywhere]">
@@ -1740,59 +1740,59 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
   return (
     <main className="max-w-3xl mx-auto px-0 sm:px-6 py-0 sm:py-8">
-      <div className="bg-white border-0 sm:border sm:border-gray-200 rounded-none  shadow-none sm:shadow-none overflow-hidden">
+      <div className="bg-white border-0 sm:border sm:border-[#999999] rounded-none shadow-none overflow-hidden">
         
         {isPaidSurvey && (
-          <div className="bg-[#f8fafc] border-b border-gray-200 px-3 sm:px-8 py-2.5 flex items-center justify-between gap-1 text-[11px] sm:text-xs font-bold">
-            <span className="text-[#003366] whitespace-nowrap">1. 内容入力</span>
-            <span className="text-black">→</span>
-            <span className="text-black whitespace-nowrap">2. お支払い</span>
-            <span className="text-black">→</span>
-            <span className="text-black whitespace-nowrap">3. 手続き完了</span>
+          <div className="bg-[#f7f7f7] border-b border-[#CCCCCC] px-4 sm:px-8 py-2.5 flex items-center justify-between gap-2 text-[12px] text-[#555555]">
+            <span className="text-[#003366] font-semibold whitespace-nowrap">1. 内容入力</span>
+            <span className="text-[#888888]">→</span>
+            <span className="whitespace-nowrap">2. お支払い</span>
+            <span className="text-[#888888]">→</span>
+            <span className="whitespace-nowrap">3. 手続き完了</span>
           </div>
         )}
 
-        <div className="p-4 sm:p-8">
+        <div className="px-4 py-6 sm:px-10 sm:py-9">
           {paymentCancelledBanner && (
             <div
               role="status"
-              className="mb-5 p-3.5 rounded-none border border-[#d6b66f] bg-[#fffaf0] text-[13px] font-bold text-[#7c5100]"
+              className="mb-5 px-3.5 py-2.5 rounded-none border border-[#d6b66f] bg-[#fffaf0] text-[13px] font-medium text-[#7c5100]"
             >
               決済が中断されました。内容をご確認のうえ、再度お支払いへお進みいただけます。
             </div>
           )}
 
-          <header className="pb-5 sm:pb-6 border-b-2 border-[#003366]">
+          <header className="pb-5 border-b border-[#777777]">
             {(sections.length > 1 || survey.closesAt) && (
-              <div className="mb-2.5 flex flex-wrap items-center gap-2 text-xs sm:text-sm font-medium text-black tabular-nums">
+              <div className="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-[#555555] tabular-nums">
                 {sections.length > 1 && (
                   <span>
-                    ステップ {currentSectionIdx + 1} / {sections.length}
+                    ページ {currentSectionIdx + 1} / {sections.length}
                   </span>
                 )}
-                {sections.length > 1 && survey.closesAt && <span aria-hidden="true">·</span>}
+                {sections.length > 1 && survey.closesAt && <span aria-hidden="true">|</span>}
                 {survey.closesAt && (
                   <span>受付期限: {formatJaDateTime(survey.closesAt)}</span>
                 )}
               </div>
             )}
 
-            <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-black [text-wrap:balance] break-words [overflow-wrap:anywhere]">
+            <h1 className="text-[22px] sm:text-[26px] font-bold tracking-normal text-[#222222] leading-[1.35] [text-wrap:balance] break-words [overflow-wrap:anywhere]">
               {survey.title}
             </h1>
             {survey.description && (
-              <p className="mt-3 p-3.5 sm:p-4 bg-[#f0f3f7] border border-[#bcc7d4] rounded-none text-sm sm:text-[15px] text-black leading-relaxed whitespace-pre-line break-words [overflow-wrap:anywhere]">
+              <p className="mt-3 pl-3.5 border-l-2 border-[#CCCCCC] text-[14px] sm:text-[15px] text-[#333333] leading-[1.75] whitespace-pre-line break-words [overflow-wrap:anywhere]">
                 {survey.description}
               </p>
             )}
 
             {sections.length > 1 && currentSection && (
-              <div className="mt-4 pt-4 border-t border-slate-200">
-                <div className="text-base font-bold text-[#003366] break-words [overflow-wrap:anywhere]">
+              <div className="mt-5 pt-4 border-t border-[#CCCCCC]">
+                <div className="text-[16px] sm:text-[17px] font-bold text-[#003366] break-words [overflow-wrap:anywhere]">
                   {currentSection.title}
                 </div>
                 {currentSection.description && (
-                  <p className="mt-1 text-sm text-black break-words [overflow-wrap:anywhere]">
+                  <p className="mt-1 text-[14px] text-[#555555] leading-[1.6] break-words [overflow-wrap:anywhere]">
                     {currentSection.description}
                   </p>
                 )}
@@ -1804,14 +1804,14 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             <section
               id="reference-docs-section"
               aria-label="参照用書類・契約書"
-              className="mt-5 rounded-none border border-[#bcc7d4] bg-[#f8fbff] p-4 space-y-2.5"
+              className="mt-6 rounded-none border border-[#AAAAAA] bg-white p-4 space-y-3"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-[13px] font-bold text-[#111111] border-l-4 border-[#003366] pl-2">
-                  ご参照書類・契約書（別タブで表示）
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#CCCCCC]">
+                <div className="text-[14px] font-bold text-[#222222]">
+                  ご参照書類・契約書
                 </div>
                 {survey.hasElectronicSeal && (
-                  <span className="text-[12px] font-bold text-[#900000]">
+                  <span className="text-[12px] font-medium text-[#900000]">
                     電子印鑑・サイン対応
                   </span>
                 )}
@@ -1820,13 +1820,13 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               {signedDocError && (
                 <div
                   role="alert"
-                  className="p-3 rounded-none border border-[#c00000] bg-[#fff5f5] text-[12px] font-bold text-[#900000]"
+                  className="p-2.5 rounded-none border border-[#c00000] bg-[#fff5f5] text-[13px] font-medium text-[#900000]"
                 >
                   {signedDocError}
                 </div>
               )}
 
-              <div className="space-y-2.5">
+              <div className="divide-y divide-[#CCCCCC]">
                 {survey.referenceFiles.map((rf) => {
                   const isPdf =
                     rf.mimeType.toLowerCase().includes('pdf') ||
@@ -1848,14 +1848,14 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                   return (
                     <div
                       key={rf.id}
-                      className="px-3.5 py-3 rounded-none border border-slate-300 bg-white space-y-2.5"
+                      className="py-3 first:pt-1 last:pb-0 space-y-2"
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="min-w-0 flex-1">
-                          <div className="text-sm font-bold text-black break-words [overflow-wrap:anywhere] sm:truncate">
+                          <div className="text-[14px] font-semibold text-[#222222] break-words [overflow-wrap:anywhere] sm:truncate">
                             {rf.fileName}
                           </div>
-                          <div className="text-xs font-medium text-slate-700 tabular-nums mt-0.5 break-words">
+                          <div className="text-[13px] text-[#555555] tabular-nums mt-0.5 break-words">
                             {formatFileSize(rf.fileSize)}
                             {isPdf && rf.stampSeal && survey.hasElectronicSeal
                               ? ' · 電子印鑑・サイン押印済み'
@@ -1908,25 +1908,25 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           )}
 
           {survey.questions.length === 0 && !isPaymentOnly && !isPaidSurvey ? (
-            <div className="mt-6 rounded-none border border-slate-200 bg-slate-50 p-6 text-center space-y-2">
-              <p className="text-base font-bold text-black">このアンケートにはまだ設問がありません</p>
-              <p className="text-sm text-black">設問が登録されるまでしばらくお待ちください。</p>
+            <div className="mt-6 rounded-none border border-[#CCCCCC] bg-white p-6 text-center space-y-1.5">
+              <p className="text-[15px] font-bold text-[#222222]">このアンケートにはまだ設問がありません</p>
+              <p className="text-[14px] text-[#555555]">設問が登録されるまでしばらくお待ちください。</p>
             </div>
           ) : (
           <form
             id="respondent-survey-form"
             onSubmit={handleNextOrSubmit}
             noValidate
-            className="mt-6 space-y-6"
+            className="mt-2"
           >
           <AnimatePresence mode="wait">
             <motion.div
               key={currentSectionId}
-              initial={{ opacity: 0, x: 12 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -12 }}
-              transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
-              className="space-y-6"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.12 }}
+              className="divide-y divide-[#AAAAAA]"
             >
               {visibleQuestions.map((q, index) => {
                 const cType = toCanonicalType(q.type);
@@ -1941,40 +1941,29 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                   <motion.fieldset
                     key={q.id}
                     id={`question-card-${q.id}`}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{
-                      duration: 0.24,
-                      delay: Math.min(index * 0.03, 0.18),
-                      ease: EASE_OUT_EXPO,
-                    }}
-                    className={`min-w-0 rounded-none border p-4 sm:p-6 space-y-3.5 transition-colors ${
-                      error
-                        ? 'border-red-500 ring-2 ring-red-200 bg-red-50/40'
-                        : isDone
-                          ? 'bg-[#f8fafc] border-emerald-300'
-                          : 'bg-[#f8fafc] border-gray-200'
+                    className={`min-w-0 bg-white py-5 sm:py-6 space-y-3 ${
+                      error ? 'pl-3 border-l-2 border-[#C00000]' : ''
                     }`}
                   >
-                    <legend className="w-full max-w-full block p-0 mb-1">
-                      <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3 pt-0.5 min-w-0">
-                        <span className="flex-1 min-w-0 flex items-baseline gap-2 text-base sm:text-lg font-bold text-black leading-snug">
+                    <legend className="w-full max-w-full block p-0 mb-0.5">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2 min-w-0">
+                        <span className="flex-1 min-w-0 flex items-baseline gap-1.5 text-[16px] sm:text-[17px] font-bold text-[#222222] leading-[1.5]">
                           <span className="tabular-nums shrink-0 text-[#003366]">{index + 1}.</span>
                           <span className="min-w-0 break-words [overflow-wrap:anywhere]">
                             {q.label}
                             {q.required ? (
-                              <span className="inline-block align-middle ml-2 bg-red-600 text-white text-[11px] px-1.5 py-0.5 rounded-none font-bold leading-none">
+                              <span className="inline-block ml-2 text-[12px] font-semibold text-[#C00000] align-baseline whitespace-nowrap">
                                 必須
                               </span>
                             ) : (
-                              <span className="inline-block align-middle ml-2 bg-gray-200 text-black text-[11px] px-1.5 py-0.5 rounded-none font-medium leading-none">
+                              <span className="inline-block ml-2 text-[12px] font-normal text-[#666666] align-baseline whitespace-nowrap">
                                 任意
                               </span>
                             )}
                           </span>
                         </span>
                         {isDone && (
-                          <span className="text-[12px] font-bold text-[#1f5132] shrink-0 pt-0.5">
+                          <span className="text-[12px] font-normal text-[#1f5132] shrink-0 whitespace-nowrap">
                             入力済み
                           </span>
                         )}
@@ -1982,42 +1971,46 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                     </legend>
 
                     {q.description && (
-                      <p className="text-sm text-black leading-relaxed break-words [overflow-wrap:anywhere]">
+                      <p className="text-[14px] text-[#555555] leading-[1.6] break-words [overflow-wrap:anywhere]">
                         {q.description}
                       </p>
                     )}
 
                     {/* 0a. Full Name */}
                     {cType === 'full_name' && (
-                      <div className="pt-1">
+                      <div className="pt-0.5">
                         <input
                           type="text"
                           autoComplete="name"
                           value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                           onChange={(e) => setAnswer(q.id, e.target.value)}
                           placeholder={q.placeholder || '例: 山田 太郎'}
-                          className="glass-input w-full h-11 px-3.5 rounded-none text-[15px] text-[#222222] placeholder:text-[#666666]"
+                          className={`glass-input w-full sm:max-w-md h-10 sm:h-11 px-3 rounded-none text-[15px] text-[#222222] placeholder:text-[#888888] ${
+                            error ? 'border-[#C00000]' : ''
+                          }`}
                         />
                       </div>
                     )}
 
                     {/* 0b. Email */}
                     {cType === 'email' && (
-                      <div className="pt-1 space-y-1.5">
+                      <div className="pt-0.5 space-y-1">
                         <input
                           type="email"
                           autoComplete="email"
                           value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                           onChange={(e) => setAnswer(q.id, e.target.value)}
                           placeholder={q.placeholder || 'name@example.com'}
-                          className="glass-input w-full h-11 px-3.5 rounded-none text-[15px] text-[#222222] placeholder:text-[#666666]"
+                          className={`glass-input w-full sm:max-w-md h-10 sm:h-11 px-3 rounded-none text-[15px] text-[#222222] placeholder:text-[#888888] ${
+                            error ? 'border-[#C00000]' : ''
+                          }`}
                         />
                       </div>
                     )}
 
                     {/* 1. Short Text */}
                     {cType === 'short_text' && (
-                      <div className="pt-1 space-y-2">
+                      <div className="pt-0.5 space-y-1.5">
                         <input
                           type={
                             q.textFormat === 'email'
@@ -2036,10 +2029,12 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                               ? 'name@example.com'
                               : 'ここに入力してください')
                           }
-                          className="glass-input w-full h-12 px-4 rounded-none text-[15px] text-black placeholder:text-gray-500"
+                          className={`glass-input w-full h-10 sm:h-11 px-3 rounded-none text-[15px] text-[#222222] placeholder:text-[#888888] ${
+                            error ? 'border-[#C00000]' : ''
+                          }`}
                         />
                         {(q.minLength || q.maxLength || (q.textFormat && q.textFormat !== 'any')) && (
-                          <div className="text-[13px] text-black tabular-nums">
+                          <div className="text-[13px] text-[#555555] tabular-nums">
                             {q.textFormat === 'email' && '入力形式: メールアドレス '}
                             {q.textFormat === 'number' && '入力形式: 半角数値 '}
                             {q.textFormat === 'url' && '入力形式: URL（http/https） '}
@@ -2052,21 +2047,23 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
                     {/* 2. Paragraph */}
                     {cType === 'paragraph' && (
-                      <div className="pt-1 space-y-2">
+                      <div className="pt-0.5 space-y-1.5">
                         <textarea
                           rows={4}
                           value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                           onChange={(e) => setAnswer(q.id, e.target.value)}
                           placeholder={q.placeholder || '自由にご記入ください'}
-                          className="glass-input w-full rounded-none px-4 py-3 text-[15px] text-black placeholder:text-gray-500 leading-relaxed"
+                          className={`glass-input w-full rounded-none px-3 py-2.5 text-[15px] text-[#222222] placeholder:text-[#888888] leading-[1.6] ${
+                            error ? 'border-[#C00000]' : ''
+                          }`}
                         />
-                        <div className="flex justify-between text-[13px] text-black tabular-nums">
+                        <div className="flex justify-between text-[13px] text-[#555555] tabular-nums">
                           <span>
                             {q.minLength ? `${q.minLength}文字以上` : ''}
                             {q.minLength && q.maxLength ? ' · ' : ''}
                             {q.maxLength ? `${q.maxLength}文字以内` : ''}
                           </span>
-                          <span className="font-medium">
+                          <span>
                             現在 {typeof answers[q.id] === 'string' ? (answers[q.id] as string).length : 0} 文字
                           </span>
                         </div>
@@ -2075,7 +2072,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
                     {/* 3. Radio */}
                     {cType === 'radio' && (
-                      <div className="space-y-2.5 pt-1">
+                      <div className="divide-y divide-[#E5E5E5] pt-0.5">
                         {(q.options ?? []).map((opt) => {
                           const currentVal = answers[q.id];
                           const checked =
@@ -2085,41 +2082,28 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                               'selected' in currentVal &&
                               (currentVal as OtherChoiceAnswer).selected === opt);
                           return (
-                            <motion.label
+                            <label
                               key={opt}
-                              className={`flex items-center justify-between gap-3.5 min-h-[50px] px-3.5 sm:px-4 py-3 rounded-none border text-[15px] cursor-pointer transition-all ${
-                                checked
-                                  ? 'border-[#003366] ring-1 ring-[#003366]/25 bg-[#f0f3f7] text-black font-bold'
-                                  : 'border-gray-200 bg-white text-black hover:border-[#003366]/60 hover:bg-slate-50/80'
-                              }`}
+                              className="flex items-start gap-2.5 py-2.5 text-[15px] cursor-pointer group"
                             >
-                              <div className="flex items-center gap-3 min-w-0 flex-1">
-                                <input
-                                  type="radio"
-                                  name={q.id}
-                                  value={opt}
-                                  checked={checked}
-                                  onChange={() => handleRadioOther(q.id, opt)}
-                                  className="sr-only"
-                                />
-                                <span
-                                  className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
-                                    checked
-                                      ? 'border-[#003366] bg-[#003366]'
-                                      : 'border-slate-400 bg-white'
-                                  }`}
-                                  aria-hidden="true"
-                                >
-                                  {checked && <span className="w-2 h-2 rounded-full bg-white" />}
-                                </span>
-                                <span className="leading-snug min-w-0 break-words [overflow-wrap:anywhere]">
-                                  {opt}
-                                </span>
-                              </div>
-                              {checked && (
-                                <span className="text-[12px] font-bold text-[#003366] shrink-0">選択中</span>
-                              )}
-                            </motion.label>
+                              <input
+                                type="radio"
+                                name={q.id}
+                                value={opt}
+                                checked={checked}
+                                onChange={() => handleRadioOther(q.id, opt)}
+                                className="w-4 h-4 mt-[4px] accent-[#003366] shrink-0 cursor-pointer"
+                              />
+                              <span
+                                className={`leading-[1.55] min-w-0 break-words [overflow-wrap:anywhere] ${
+                                  checked
+                                    ? 'text-[#003366] font-semibold'
+                                    : 'text-[#222222] group-hover:text-[#003366]'
+                                }`}
+                              >
+                                {opt}
+                              </span>
+                            </label>
                           );
                         })}
 
@@ -2135,14 +2119,8 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             : '';
 
                           return (
-                            <div
-                              className={`rounded-none border p-3.5 transition-colors ${
-                                isOther
-                                  ? 'border-[#003366] ring-1 ring-[#003366]/25 bg-[#f0f3f7]'
-                                  : 'border-gray-200 bg-white'
-                              }`}
-                            >
-                              <label className="flex items-center gap-3 min-h-[40px] text-[15px] cursor-pointer">
+                            <div className="py-2.5">
+                              <label className="flex items-start gap-2.5 text-[15px] cursor-pointer group">
                                 <input
                                   type="radio"
                                   name={q.id}
@@ -2151,18 +2129,17 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                   onChange={() =>
                                     handleRadioOther(q.id, OTHER_OPTION_TOKEN, otherText)
                                   }
-                                  className="sr-only"
+                                  className="w-4 h-4 mt-[4px] accent-[#003366] shrink-0 cursor-pointer"
                                 />
                                 <span
-                                  className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                                  className={`leading-[1.55] ${
                                     isOther
-                                      ? 'border-[#003366] bg-[#003366]'
-                                      : 'border-slate-400 bg-white'
+                                      ? 'text-[#003366] font-semibold'
+                                      : 'text-[#222222] group-hover:text-[#003366]'
                                   }`}
                                 >
-                                  {isOther && <span className="w-2 h-2 rounded-full bg-white" />}
+                                  その他
                                 </span>
-                                <span className="font-semibold text-black">その他</span>
                               </label>
                               {isOther && (
                                 <input
@@ -2172,7 +2149,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                     handleRadioOther(q.id, OTHER_OPTION_TOKEN, e.target.value)
                                   }
                                   placeholder="具体的な内容をご入力ください"
-                                  className="glass-input mt-2.5 w-full h-11 px-3.5 rounded-none text-[15px] text-black placeholder:text-gray-500"
+                                  className="glass-input mt-2 ml-6 w-[calc(100%-1.5rem)] sm:max-w-md h-10 px-3 rounded-none text-[15px] text-[#222222] placeholder:text-[#888888]"
                                 />
                               )}
                             </div>
@@ -2195,89 +2172,74 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           : '';
 
                       return (
-                        <div className="space-y-2.5 pt-1">
-                          <div className="text-[13px] font-medium text-black tabular-nums">
+                        <div className="pt-0.5 space-y-1">
+                          <div className="text-[13px] text-[#555555] pb-1 tabular-nums">
                             複数選択できます
                             {q.minSelect ? ` · ${q.minSelect}個以上` : ''}
                             {q.maxSelect ? ` · 最大${q.maxSelect}個まで` : ''}
                           </div>
-                          {(q.options ?? []).map((opt) => {
-                            const checked = selectedList.includes(opt);
-                            return (
-                              <motion.label
-                                key={opt}
-                                className={`flex items-center justify-between gap-3.5 min-h-[50px] px-3.5 sm:px-4 py-3 rounded-none border text-[15px] cursor-pointer transition-all ${
-                                  checked
-                                    ? 'border-[#003366] ring-1 ring-[#003366]/25 bg-[#f0f3f7] text-black font-bold'
-                                    : 'border-gray-200 bg-white text-black hover:border-[#003366]/60 hover:bg-slate-50'
-                                }`}
-                              >
-                                <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <div className="divide-y divide-[#E5E5E5]">
+                            {(q.options ?? []).map((opt) => {
+                              const checked = selectedList.includes(opt);
+                              return (
+                                <label
+                                  key={opt}
+                                  className="flex items-start gap-2.5 py-2.5 text-[15px] cursor-pointer group"
+                                >
                                   <input
                                     type="checkbox"
                                     value={opt}
                                     checked={checked}
                                     onChange={() => toggleCheckboxOption(q, opt)}
-                                    className="sr-only"
+                                    className="w-4 h-4 mt-[4px] accent-[#003366] shrink-0 rounded-none cursor-pointer"
                                   />
                                   <span
-                                    className={`w-5 h-5 rounded-none border-2 flex items-center justify-center shrink-0 transition-colors ${
+                                    className={`leading-[1.55] min-w-0 break-words [overflow-wrap:anywhere] ${
                                       checked
-                                        ? 'border-[#003366] bg-[#003366] text-white'
-                                        : 'border-slate-400 bg-white'
+                                        ? 'text-[#003366] font-semibold'
+                                        : 'text-[#222222] group-hover:text-[#003366]'
                                     }`}
-                                    aria-hidden="true"
                                   >
-                                    {checked ? '✓' : ''}
-                                  </span>
-                                  <span className="leading-snug min-w-0 break-words [overflow-wrap:anywhere]">
                                     {opt}
                                   </span>
-                                </div>
-                              </motion.label>
-                            );
-                          })}
-
-                          {q.allowOther && (() => {
-                            const hasOther = selectedList.includes(OTHER_OPTION_TOKEN);
-                            return (
-                              <div
-                                className={`rounded-none border p-3.5 transition-colors ${
-                                  hasOther
-                                    ? 'border-[#003366] ring-1 ring-[#003366]/25 bg-[#f0f3f7]'
-                                    : 'border-gray-200 bg-white'
-                                }`}
-                              >
-                                <label className="flex items-center gap-3 min-h-[40px] text-[15px] cursor-pointer">
-                                  <input
-                                    type="checkbox"
-                                    checked={hasOther}
-                                    onChange={() => toggleCheckboxOption(q, OTHER_OPTION_TOKEN)}
-                                    className="sr-only"
-                                  />
-                                  <span
-                                    className={`w-5 h-5 rounded-none border-2 flex items-center justify-center shrink-0 ${
-                                      hasOther
-                                        ? 'border-[#003366] bg-[#003366] text-white'
-                                        : 'border-slate-400 bg-white'
-                                    }`}
-                                  >
-                                    {hasOther && <span className="text-[11px] font-bold leading-none" aria-hidden="true">✓</span>}
-                                  </span>
-                                  <span className="font-semibold text-black">その他</span>
                                 </label>
-                                {hasOther && (
-                                  <input
-                                    type="text"
-                                    value={otherText}
-                                    onChange={(e) => setCheckboxOtherText(q.id, e.target.value)}
-                                    placeholder="具体的な内容をご入力ください"
-                                    className="glass-input mt-2.5 w-full h-11 px-3.5 rounded-none text-[15px] text-black placeholder:text-gray-500"
-                                  />
-                                )}
-                              </div>
-                            );
-                          })()}
+                              );
+                            })}
+
+                            {q.allowOther && (() => {
+                              const hasOther = selectedList.includes(OTHER_OPTION_TOKEN);
+                              return (
+                                <div className="py-2.5">
+                                  <label className="flex items-start gap-2.5 text-[15px] cursor-pointer group">
+                                    <input
+                                      type="checkbox"
+                                      checked={hasOther}
+                                      onChange={() => toggleCheckboxOption(q, OTHER_OPTION_TOKEN)}
+                                      className="w-4 h-4 mt-[4px] accent-[#003366] shrink-0 rounded-none cursor-pointer"
+                                    />
+                                    <span
+                                      className={`leading-[1.55] ${
+                                        hasOther
+                                          ? 'text-[#003366] font-semibold'
+                                          : 'text-[#222222] group-hover:text-[#003366]'
+                                      }`}
+                                    >
+                                      その他
+                                    </span>
+                                  </label>
+                                  {hasOther && (
+                                    <input
+                                      type="text"
+                                      value={otherText}
+                                      onChange={(e) => setCheckboxOtherText(q.id, e.target.value)}
+                                      placeholder="具体的な内容をご入力ください"
+                                      className="glass-input mt-2 ml-6 w-[calc(100%-1.5rem)] sm:max-w-md h-10 px-3 rounded-none text-[15px] text-[#222222] placeholder:text-[#888888]"
+                                    />
+                                  )}
+                                </div>
+                              );
+                            })()}
+                          </div>
                         </div>
                       );
                     })()}
@@ -2286,14 +2248,12 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                     {cType === 'dropdown' && (() => {
                       const currentVal = typeof answers[q.id] === 'string' ? (answers[q.id] as string) : '';
                       return (
-                        <div className="pt-1 min-w-0">
+                        <div className="pt-0.5 min-w-0">
                           <select
                             value={currentVal}
                             onChange={(e) => setAnswer(q.id, e.target.value)}
-                            className={`glass-input w-full min-w-0 max-w-full h-11 px-3 rounded-none text-[14px] font-medium cursor-pointer ${
-                              currentVal
-                                ? 'border-[#003366] bg-[#f0f3f7] text-[#222222] font-bold'
-                                : 'text-[#222222]'
+                            className={`glass-input w-full sm:max-w-md min-w-0 h-10 sm:h-11 px-3 rounded-none text-[15px] text-[#222222] bg-white cursor-pointer ${
+                              error ? 'border-[#C00000]' : ''
                             }`}
                           >
                             <option value="">一覧から1つ選択してください</option>
@@ -2309,37 +2269,29 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
                     {/* 6. Linear Scale */}
                     {cType === 'linear_scale' && (
-                      <div className="pt-1 space-y-2.5">
-                        <div
-                          className={
-                            ratingValues.length > 5
-                              ? 'grid grid-cols-5 sm:flex sm:flex-wrap gap-2'
-                              : 'flex flex-wrap gap-2'
-                          }
-                        >
+                      <div className="pt-1 space-y-2">
+                        <div className="flex flex-wrap gap-1.5">
                           {ratingValues.map((val) => {
                             const selected = answers[q.id] === val;
                             return (
-                              <motion.button
+                              <button
                                 key={val}
                                 type="button"
                                 onClick={() => setAnswer(q.id, val)}
                                 aria-pressed={selected}
-                                className={`sm:min-w-[52px] min-h-[48px] px-2 sm:px-3 rounded-none border text-base font-bold tabular-nums transition-colors cursor-pointer ${
-                                  ratingValues.length <= 5 ? 'flex-1 sm:flex-none' : ''
-                                } ${
+                                className={`min-w-[40px] h-9 px-2.5 rounded-none border text-[14px] tabular-nums cursor-pointer ${
                                   selected
-                                    ? 'border-[#003366] bg-[#003366] text-white shadow-none'
-                                    : 'border-gray-300 bg-white text-black hover:border-gray-400 hover:bg-slate-50'
+                                    ? 'border-[#003366] bg-[#003366] text-white font-semibold'
+                                    : 'border-[#999999] bg-white text-[#222222] hover:border-[#003366]'
                                 }`}
                               >
                                 {val}
-                              </motion.button>
+                              </button>
                             );
                           })}
                         </div>
                         {(q.minLabel || q.maxLabel) && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] font-medium text-black">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[#555555]">
                             <span className="break-words [overflow-wrap:anywhere]">
                               {min}: {q.minLabel || ''}
                             </span>
@@ -2357,25 +2309,24 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                         typeof answers[q.id] === 'number' ? (answers[q.id] as number) : 0;
                       const iconType = q.ratingIcon ?? 'star';
                       return (
-                        <div className="pt-1 space-y-2.5">
-                          <div className="flex flex-wrap items-center gap-2">
+                        <div className="pt-1 space-y-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             {ratingValues.map((val) => {
                               const filled = val <= currentScore;
-                              const activeColor = 'text-[#003366] border-[#003366] bg-[#f0f3f7]';
                               return (
-                                <motion.button
+                                <button
                                   key={val}
                                   type="button"
                                   onClick={() => setAnswer(q.id, val)}
                                   aria-label={`${val}点`}
                                   aria-pressed={currentScore === val}
-                                  className={`min-w-[48px] min-h-[52px] px-3 rounded-none border flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                                  className={`min-w-[40px] h-11 px-2.5 rounded-none border flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
                                     filled
-                                      ? activeColor
-                                      : 'border-[#888888] bg-white text-[#222222] hover:bg-[#f4f4f4]'
+                                      ? 'text-[#003366] border-[#003366] bg-[#f0f3f7]'
+                                      : 'border-[#999999] bg-white text-[#222222] hover:border-[#003366]'
                                   }`}
                                 >
-                                  <span className="text-base leading-none" aria-hidden="true">
+                                  <span className="text-[14px] leading-none" aria-hidden="true">
                                     {iconType === 'heart'
                                       ? filled
                                         ? '♥'
@@ -2388,8 +2339,8 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                           ? '★'
                                           : '☆'}
                                   </span>
-                                  <span className="text-[13px] font-bold tabular-nums">{val}</span>
-                                </motion.button>
+                                  <span className="text-[12px] font-medium tabular-nums">{val}</span>
+                                </button>
                               );
                             })}
                           </div>
@@ -2427,44 +2378,36 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             </div>
                           )}
 
-                          {/* Mobile stacked row cards */}
-                          <div className="space-y-3 sm:hidden">
+                          {/* Mobile clean list */}
+                          <div className="divide-y divide-[#CCCCCC] sm:hidden">
                             {rows.map((rowLabel) => (
-                              <div
-                                key={rowLabel}
-                                className="rounded-none border border-[#888888] bg-white p-3.5 space-y-2.5"
-                              >
-                                <div className="text-sm font-bold text-[#222222] break-words [overflow-wrap:anywhere]">
+                              <div key={rowLabel} className="py-3 first:pt-1 space-y-1.5">
+                                <div className="text-[14px] font-bold text-[#222222] break-words [overflow-wrap:anywhere]">
                                   {rowLabel}
                                 </div>
-                                <div className="grid grid-cols-1 gap-2">
+                                <div className="space-y-1 pl-1">
                                   {cols.map((colLabel) => {
                                     const selected = gridVal[rowLabel] === colLabel;
                                     return (
-                                      <button
+                                      <label
                                         key={colLabel}
-                                        type="button"
-                                        onClick={() => setChoiceGridCell(q, rowLabel, colLabel)}
-                                        className={`min-h-[42px] w-full px-3 py-2 rounded-none border text-sm font-semibold inline-flex items-center gap-2.5 text-left cursor-pointer ${
-                                          selected
-                                            ? 'border-[#003366] bg-[#f0f3f7] text-[#003366]'
-                                            : 'border-[#999999] bg-white text-[#222222] hover:bg-[#f4f4f4]'
-                                        }`}
+                                        className="flex items-start gap-2.5 py-1.5 text-[15px] cursor-pointer"
                                       >
+                                        <input
+                                          type="radio"
+                                          name={`${q.id}-${rowLabel}`}
+                                          checked={selected}
+                                          onChange={() => setChoiceGridCell(q, rowLabel, colLabel)}
+                                          className="w-4 h-4 mt-[4px] accent-[#003366] shrink-0 cursor-pointer"
+                                        />
                                         <span
-                                          className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                                            selected
-                                              ? 'border-[#003366] bg-[#003366]'
-                                              : 'border-[#666666] bg-white'
+                                          className={`min-w-0 flex-1 break-words [overflow-wrap:anywhere] leading-[1.5] ${
+                                            selected ? 'text-[#003366] font-semibold' : 'text-[#222222]'
                                           }`}
-                                          aria-hidden="true"
                                         >
-                                          {selected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
-                                        </span>
-                                        <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
                                           {colLabel}
                                         </span>
-                                      </button>
+                                      </label>
                                     );
                                   })}
                                 </div>
@@ -2473,34 +2416,27 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           </div>
 
                           {/* Desktop matrix table */}
-                          <div className="hidden sm:block overflow-x-auto rounded-none border border-[#888888] bg-white">
-                            <table className="w-full text-sm border-collapse">
+                          <div className="hidden sm:block overflow-x-auto rounded-none border border-[#999999] bg-white">
+                            <table className="w-full text-[14px] border-collapse">
                               <thead>
-                                <tr className="border-b border-[#999999] bg-[#e9ecef]">
-                                  <th className="py-2.5 px-4 text-left font-bold text-[#222222]">
+                                <tr className="border-b border-[#999999] bg-[#f2f2f2]">
+                                  <th className="py-2.5 px-3.5 text-left font-bold text-[#222222]">
                                     項目
                                   </th>
                                   {cols.map((colLabel) => (
                                     <th
                                       key={colLabel}
-                                      className="py-2.5 px-3 text-center font-bold text-[#222222] border-l border-[#cccccc]"
+                                      className="py-2.5 px-3 text-center font-bold text-[#222222] border-l border-[#CCCCCC]"
                                     >
                                       {colLabel}
                                     </th>
                                   ))}
                                 </tr>
                               </thead>
-                              <tbody className="divide-y divide-[#cccccc]">
-                                {rows.map((rowLabel, rIdx) => (
-                                  <tr
-                                    key={rowLabel}
-                                    className={
-                                      rIdx % 2 === 1
-                                        ? 'bg-[#fafafa] hover:bg-[#f0f3f7]'
-                                        : 'bg-white hover:bg-[#f0f3f7]'
-                                    }
-                                  >
-                                    <td className="py-2.5 px-4 font-semibold text-[#222222]">
+                              <tbody className="divide-y divide-[#CCCCCC]">
+                                {rows.map((rowLabel) => (
+                                  <tr key={rowLabel} className="bg-white">
+                                    <td className="py-2.5 px-3.5 text-[#222222]">
                                       {rowLabel}
                                     </td>
                                     {cols.map((colLabel) => {
@@ -2508,29 +2444,18 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                       return (
                                         <td
                                           key={colLabel}
-                                          className={`py-2 px-2 text-center border-l border-[#cccccc] ${
-                                            selected ? 'bg-[#f0f3f7]' : ''
-                                          }`}
+                                          className="py-2 px-2 text-center border-l border-[#CCCCCC]"
                                         >
-                                          <button
-                                            type="button"
-                                            onClick={() => setChoiceGridCell(q, rowLabel, colLabel)}
-                                            aria-label={`${rowLabel}: ${colLabel}`}
-                                            aria-pressed={selected}
-                                            className="w-10 h-10 inline-flex items-center justify-center rounded-none hover:bg-[#e9ecef] cursor-pointer"
-                                          >
-                                            <span
-                                              className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
-                                                selected
-                                                  ? 'border-[#003366] bg-[#003366]'
-                                                  : 'border-[#666666] bg-white'
-                                              }`}
-                                            >
-                                              {selected && (
-                                                <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                                              )}
-                                            </span>
-                                          </button>
+                                          <label className="inline-flex items-center justify-center w-8 h-8 cursor-pointer">
+                                            <input
+                                              type="radio"
+                                              name={`${q.id}-tbl-${rowLabel}`}
+                                              checked={selected}
+                                              onChange={() => setChoiceGridCell(q, rowLabel, colLabel)}
+                                              aria-label={`${rowLabel}: ${colLabel}`}
+                                              className="w-4 h-4 accent-[#003366] cursor-pointer"
+                                            />
+                                          </label>
                                         </td>
                                       );
                                     })}
@@ -2553,45 +2478,36 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           : {};
                       return (
                         <div className="pt-1">
-                          <div className="space-y-3 sm:hidden">
+                          <div className="divide-y divide-[#CCCCCC] sm:hidden">
                             {rows.map((rowLabel) => {
                               const rowCols = Array.isArray(gridVal[rowLabel]) ? gridVal[rowLabel] : [];
                               return (
-                                <div
-                                  key={rowLabel}
-                                  className="rounded-none border border-[#888888] bg-white p-3.5 space-y-2.5"
-                                >
-                                  <div className="text-sm font-bold text-[#222222] break-words [overflow-wrap:anywhere]">
+                                <div key={rowLabel} className="py-3 first:pt-1 space-y-1.5">
+                                  <div className="text-[14px] font-bold text-[#222222] break-words [overflow-wrap:anywhere]">
                                     {rowLabel}
                                   </div>
-                                  <div className="grid grid-cols-1 gap-2">
+                                  <div className="space-y-1 pl-1">
                                     {cols.map((colLabel) => {
                                       const selected = rowCols.includes(colLabel);
                                       return (
-                                        <button
+                                        <label
                                           key={colLabel}
-                                          type="button"
-                                          onClick={() => toggleCheckboxGridCell(q.id, rowLabel, colLabel)}
-                                          className={`min-h-[42px] w-full px-3 py-2 rounded-none border text-sm font-semibold inline-flex items-center gap-2.5 text-left cursor-pointer ${
-                                            selected
-                                              ? 'border-[#003366] bg-[#f0f3f7] text-[#003366]'
-                                              : 'border-[#999999] bg-white text-[#222222] hover:bg-[#f4f4f4]'
-                                          }`}
+                                          className="flex items-start gap-2.5 py-1.5 text-[15px] cursor-pointer"
                                         >
+                                          <input
+                                            type="checkbox"
+                                            checked={selected}
+                                            onChange={() => toggleCheckboxGridCell(q.id, rowLabel, colLabel)}
+                                            className="w-4 h-4 mt-[4px] accent-[#003366] shrink-0 rounded-none cursor-pointer"
+                                          />
                                           <span
-                                            className={`w-4 h-4 rounded-none border flex items-center justify-center shrink-0 ${
-                                              selected
-                                                ? 'border-[#003366] bg-[#003366] text-white'
-                                                : 'border-[#666666] bg-white'
+                                            className={`min-w-0 flex-1 break-words [overflow-wrap:anywhere] leading-[1.5] ${
+                                              selected ? 'text-[#003366] font-semibold' : 'text-[#222222]'
                                             }`}
-                                            aria-hidden="true"
                                           >
-                                            {selected && <span className="text-[11px] font-bold leading-none">✓</span>}
-                                          </span>
-                                          <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
                                             {colLabel}
                                           </span>
-                                        </button>
+                                        </label>
                                       );
                                     })}
                                   </div>
@@ -2600,38 +2516,31 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             })}
                           </div>
 
-                          <div className="hidden sm:block overflow-x-auto rounded-none border border-[#888888] bg-white">
-                            <table className="w-full text-sm border-collapse">
+                          <div className="hidden sm:block overflow-x-auto rounded-none border border-[#999999] bg-white">
+                            <table className="w-full text-[14px] border-collapse">
                               <thead>
-                                <tr className="border-b border-[#999999] bg-[#e9ecef]">
-                                  <th className="py-2.5 px-4 text-left font-bold text-[#222222]">
+                                <tr className="border-b border-[#999999] bg-[#f2f2f2]">
+                                  <th className="py-2.5 px-3.5 text-left font-bold text-[#222222]">
                                     項目
                                   </th>
                                   {cols.map((colLabel) => (
                                     <th
                                       key={colLabel}
-                                      className="py-2.5 px-3 text-center font-bold text-[#222222] border-l border-[#cccccc]"
+                                      className="py-2.5 px-3 text-center font-bold text-[#222222] border-l border-[#CCCCCC]"
                                     >
                                       {colLabel}
                                     </th>
                                   ))}
                                 </tr>
                               </thead>
-                              <tbody className="divide-y divide-[#cccccc]">
-                                {rows.map((rowLabel, rIdx) => {
+                              <tbody className="divide-y divide-[#CCCCCC]">
+                                {rows.map((rowLabel) => {
                                   const rowCols = Array.isArray(gridVal[rowLabel])
                                     ? gridVal[rowLabel]
                                     : [];
                                   return (
-                                    <tr
-                                      key={rowLabel}
-                                      className={
-                                        rIdx % 2 === 1
-                                          ? 'bg-[#fafafa] hover:bg-[#f0f3f7]'
-                                          : 'bg-white hover:bg-[#f0f3f7]'
-                                      }
-                                    >
-                                      <td className="py-2.5 px-4 font-semibold text-[#222222]">
+                                    <tr key={rowLabel} className="bg-white">
+                                      <td className="py-2.5 px-3.5 text-[#222222]">
                                         {rowLabel}
                                       </td>
                                       {cols.map((colLabel) => {
@@ -2639,31 +2548,19 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                         return (
                                           <td
                                             key={colLabel}
-                                            className={`py-2 px-2 text-center border-l border-[#cccccc] ${
-                                              selected ? 'bg-[#f0f3f7]' : ''
-                                            }`}
+                                            className="py-2 px-2 text-center border-l border-[#CCCCCC]"
                                           >
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                toggleCheckboxGridCell(q.id, rowLabel, colLabel)
-                                              }
-                                              aria-label={`${rowLabel}: ${colLabel}`}
-                                              aria-pressed={selected}
-                                              className="w-10 h-10 inline-flex items-center justify-center rounded-none hover:bg-[#e9ecef] cursor-pointer"
-                                            >
-                                              <span
-                                                className={`w-4 h-4 rounded-none border flex items-center justify-center ${
-                                                  selected
-                                                    ? 'border-[#003366] bg-[#003366] text-white'
-                                                    : 'border-[#666666] bg-white'
-                                                }`}
-                                              >
-                                                {selected && (
-                                                  <span className="text-[11px] font-bold leading-none" aria-hidden="true">✓</span>
-                                                )}
-                                              </span>
-                                            </button>
+                                            <label className="inline-flex items-center justify-center w-8 h-8 cursor-pointer">
+                                              <input
+                                                type="checkbox"
+                                                checked={selected}
+                                                onChange={() =>
+                                                  toggleCheckboxGridCell(q.id, rowLabel, colLabel)
+                                                }
+                                                aria-label={`${rowLabel}: ${colLabel}`}
+                                                className="w-4 h-4 accent-[#003366] rounded-none cursor-pointer"
+                                              />
+                                            </label>
                                           </td>
                                         );
                                       })}
@@ -2679,21 +2576,25 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
                     {/* 10. Date */}
                     {cType === 'date' && (
-                      <div className="pt-1">
+                      <div className="pt-0.5">
                         {q.includeYear === false ? (
                           <input
                             type="text"
                             value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                             onChange={(e) => setAnswer(q.id, e.target.value)}
                             placeholder={q.includeTime ? '04-15 14:30' : '04-15（月-日）'}
-                            className="glass-input w-full sm:w-64 h-12 px-4 rounded-none text-[15px] text-black placeholder:text-gray-500"
+                            className={`glass-input w-full sm:w-64 h-10 sm:h-11 px-3 rounded-none text-[15px] text-[#222222] placeholder:text-[#888888] ${
+                              error ? 'border-[#C00000]' : ''
+                            }`}
                           />
                         ) : (
                           <input
                             type={q.includeTime ? 'datetime-local' : 'date'}
                             value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                             onChange={(e) => setAnswer(q.id, e.target.value)}
-                            className="glass-input w-full sm:w-72 h-12 px-4 rounded-none text-[15px] text-black"
+                            className={`glass-input w-full sm:w-64 h-10 sm:h-11 px-3 rounded-none text-[15px] text-[#222222] ${
+                              error ? 'border-[#C00000]' : ''
+                            }`}
                           />
                         )}
                       </div>
@@ -2701,21 +2602,25 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
                     {/* 11. Time */}
                     {cType === 'time' && (
-                      <div className="pt-1">
+                      <div className="pt-0.5">
                         {q.timeMode === 'duration' ? (
                           <input
                             type="text"
                             value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                             onChange={(e) => setAnswer(q.id, e.target.value)}
                             placeholder="00:15:30（時間:分:秒）"
-                            className="glass-input w-full sm:w-64 h-12 px-4 rounded-none text-[15px] text-black placeholder:text-gray-500"
+                            className={`glass-input w-full sm:w-64 h-10 sm:h-11 px-3 rounded-none text-[15px] text-[#222222] placeholder:text-[#888888] ${
+                              error ? 'border-[#C00000]' : ''
+                            }`}
                           />
                         ) : (
                           <input
                             type="time"
                             value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                             onChange={(e) => setAnswer(q.id, e.target.value)}
-                            className="glass-input w-full sm:w-56 h-12 px-4 rounded-none text-[15px] text-black"
+                            className={`glass-input w-full sm:w-48 h-10 sm:h-11 px-3 rounded-none text-[15px] text-[#222222] ${
+                              error ? 'border-[#C00000]' : ''
+                            }`}
                           />
                         )}
                       </div>
@@ -2853,11 +2758,11 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                     <AnimatePresence initial={false}>
                       {error && (
                         <motion.p
-                          initial={{ opacity: 0, y: -4 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: -4 }}
-                          transition={{ duration: 0.16 }}
-                          className="text-sm font-bold text-[#900000] bg-[#fff5f5] border border-[#c00000] rounded-none px-3.5 py-2"
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.1 }}
+                          className="text-[13px] font-medium text-[#C00000]"
                         >
                           {error}
                         </motion.p>
@@ -2872,9 +2777,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           {showPayerInfoInputs && (
             <div
               id="payer-info-card"
-              className="bg-[#f8fafc] rounded-none p-4 sm:p-5 space-y-4 border border-gray-200"
+              className="border-t border-[#AAAAAA] py-6 space-y-4 bg-white"
             >
-              <div className="text-base font-bold text-black">
+              <div className="text-[16px] font-bold text-[#222222]">
                 {showPayerNameField
                   ? 'お支払い者情報（領収書宛名・送付先）'
                   : 'お支払い者情報（領収書送付先）'}
@@ -2889,9 +2794,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               >
                 {showPayerNameField && (
                   <div>
-                    <label htmlFor="payer-name-input" className="block text-sm font-bold text-black mb-1.5">
+                    <label htmlFor="payer-name-input" className="block text-[14px] font-bold text-[#222222] mb-1.5">
                       お名前・法人名
-                      <span className="inline-block align-middle ml-2 bg-gray-200 text-black text-[11px] px-1.5 py-0.5 rounded-none font-medium leading-none">
+                      <span className="inline-block ml-2 text-[12px] font-normal text-[#666666]">
                         任意
                       </span>
                     </label>
@@ -2905,26 +2810,26 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                         clearError('payerName');
                       }}
                       placeholder="例: 山田 太郎 / 株式会社〇〇"
-                      className={`glass-input w-full h-11 px-3.5 rounded-none text-sm text-black placeholder:text-gray-500 ${
-                        fieldErrors.payerName ? 'border-red-500 ring-2 ring-red-200' : ''
+                      className={`glass-input w-full h-10 sm:h-11 px-3 rounded-none text-[15px] text-[#222222] placeholder:text-[#888888] ${
+                        fieldErrors.payerName ? 'border-[#C00000]' : ''
                       }`}
                     />
                     {fieldErrors.payerName && (
-                      <p className="mt-1 text-xs font-bold text-red-700">{fieldErrors.payerName}</p>
+                      <p className="mt-1 text-[13px] font-medium text-[#C00000]">{fieldErrors.payerName}</p>
                     )}
                   </div>
                 )}
 
                 {showPayerEmailField && (
                   <div>
-                    <label htmlFor="payer-email-input" className="block text-sm font-bold text-black mb-1.5">
+                    <label htmlFor="payer-email-input" className="block text-[14px] font-bold text-[#222222] mb-1.5">
                       メールアドレス（領収書送付先）
                       {isPaymentOnly && survey.payment?.sendReceiptEmail !== false ? (
-                        <span className="inline-block align-middle ml-2 bg-red-600 text-white text-[11px] px-1.5 py-0.5 rounded-none font-bold leading-none">
+                        <span className="inline-block ml-2 text-[12px] font-semibold text-[#C00000]">
                           必須
                         </span>
                       ) : (
-                        <span className="inline-block align-middle ml-2 bg-gray-200 text-black text-[11px] px-1.5 py-0.5 rounded-none font-medium leading-none">
+                        <span className="inline-block ml-2 text-[12px] font-normal text-[#666666]">
                           任意
                         </span>
                       )}
@@ -2939,12 +2844,12 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                         clearError('payerEmail');
                       }}
                       placeholder="name@example.com"
-                      className={`glass-input w-full h-11 px-3.5 rounded-none text-sm text-black placeholder:text-gray-500 ${
-                        fieldErrors.payerEmail ? 'border-red-500 ring-2 ring-red-200' : ''
+                      className={`glass-input w-full h-10 sm:h-11 px-3 rounded-none text-[15px] text-[#222222] placeholder:text-[#888888] ${
+                        fieldErrors.payerEmail ? 'border-[#C00000]' : ''
                       }`}
                     />
                     {fieldErrors.payerEmail && (
-                      <p className="mt-1 text-xs font-bold text-red-700">{fieldErrors.payerEmail}</p>
+                      <p className="mt-1 text-[13px] font-medium text-[#C00000]">{fieldErrors.payerEmail}</p>
                     )}
                   </div>
                 )}
@@ -2954,12 +2859,12 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
           {isLastStep && survey.allowRespondentCopy && !isPaymentOnly && (
             hasEmailQuestion ? (
-              <div className="bg-[#f0f3f7] border border-[#99aabe] rounded-none px-4 py-3 text-xs sm:text-sm font-semibold text-[#222222]">
+              <div className="border-t border-[#CCCCCC] py-4 text-[14px] text-[#333333]">
                 回答内容の控え・関連書類は、設問でご入力いただいたメールアドレス宛に自動送信されます。
               </div>
             ) : (
-              <div className="bg-[#f8fafc] border border-gray-200 rounded-none p-4 sm:p-5 space-y-3">
-                <label className="flex items-start sm:items-center gap-2.5 text-[15px] font-bold text-black cursor-pointer select-none">
+              <div className="border-t border-[#AAAAAA] py-5 space-y-3 bg-white">
+                <label className="flex items-start gap-2.5 text-[15px] text-[#222222] cursor-pointer select-none">
                   <input
                     id="respondent-want-copy"
                     type="checkbox"
@@ -2975,16 +2880,16 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                         }
                       }
                     }}
-                    className="w-5 h-5 mt-0.5 sm:mt-0 rounded-none accent-[#003366] cursor-pointer shrink-0"
+                    className="w-4 h-4 mt-[4px] rounded-none accent-[#003366] cursor-pointer shrink-0"
                   />
-                  <span className="leading-snug">回答内容のコピーを自分のメールアドレスに送信する（任意）</span>
+                  <span className="leading-[1.55]">回答内容のコピーを自分のメールアドレスに送信する（任意）</span>
                 </label>
 
                 {wantCopy && (
-                  <div className="space-y-1.5 pl-0 sm:pl-7">
+                  <div className="space-y-1.5 pl-0 sm:pl-6">
                     <label
                       htmlFor="respondent-copy-email"
-                      className="block text-sm font-semibold text-black"
+                      className="block text-[14px] font-medium text-[#222222]"
                     >
                       送信先メールアドレス
                     </label>
@@ -2999,13 +2904,13 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           clearError('copyEmail');
                         }}
                         placeholder="name@example.com"
-                        className={`glass-input w-full h-11 px-3 rounded-none text-[14px] text-[#222222] placeholder:text-[#777777] ${
-                          fieldErrors.copyEmail ? 'border-[#c00000] bg-[#fff5f5]' : ''
+                        className={`glass-input w-full sm:max-w-md h-10 sm:h-11 px-3 rounded-none text-[15px] text-[#222222] placeholder:text-[#888888] ${
+                          fieldErrors.copyEmail ? 'border-[#C00000]' : ''
                         }`}
                       />
                     </div>
                     {fieldErrors.copyEmail && (
-                      <p className="text-sm font-bold text-[#900000]">
+                      <p className="text-[13px] font-medium text-[#C00000]">
                         {fieldErrors.copyEmail}
                       </p>
                     )}
@@ -3016,18 +2921,18 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           )}
 
           {isLastStep && isPaidSurvey && survey.payment && (
-            <div className="rounded-none p-4 sm:p-5 space-y-3 border border-[#bcc7d4] bg-[#f0f3f7]">
-              <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-                <div className="text-[15px] font-bold text-black">
+            <div className="my-4 p-4 space-y-2 border border-[#AAAAAA] bg-[#fafafa]">
+              <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-[#CCCCCC] pb-2">
+                <div className="text-[15px] font-bold text-[#222222]">
                   オンライン決済のご案内
                 </div>
-                <span className="text-xl font-bold text-[#003366] tabular-nums shrink-0">
+                <span className="text-[20px] font-bold text-[#003366] tabular-nums shrink-0">
                   {formatCurrencyAmount(survey.payment.amount, survey.payment.currency)}
                 </span>
               </div>
-              <div className="text-sm text-black space-y-1 break-words [overflow-wrap:anywhere]">
+              <div className="text-[14px] text-[#333333] space-y-1 break-words [overflow-wrap:anywhere]">
                 <div>
-                  品目: <span className="font-semibold text-black">{survey.payment.itemName}</span>
+                  品目: <span className="font-semibold text-[#222222]">{survey.payment.itemName}</span>
                   （消費税 {survey.payment.taxRatePercent}% 込）
                 </div>
                 <div>
@@ -3036,7 +2941,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                 </div>
               </div>
               {!survey.payment.stripeConfigured && (
-                <p className="text-xs font-bold text-amber-900 bg-amber-50 border border-amber-300 rounded-none px-3 py-2">
+                <p className="text-[13px] font-medium text-[#7c5100] bg-[#fffaf0] border border-[#d6b66f] px-3 py-2">
                   ※ 現在、管理者によるオンライン決済の設定が完了していないため、お支払い手続きに進めない場合があります。
                 </p>
               )}
@@ -3046,14 +2951,14 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           {isLastStep && turnstileSiteKey && (
             <div
               id="turnstile-widget-box"
-              className="bg-[#f8fafc] border border-gray-200 rounded-none p-4 sm:p-5 space-y-2.5 overflow-hidden"
+              className="border-t border-[#AAAAAA] py-5 space-y-2.5 overflow-hidden bg-white"
             >
-              <div className="text-sm font-bold text-black">
+              <div className="text-[14px] font-bold text-[#222222]">
                 セキュリティ認証（Cloudflare Turnstile）
               </div>
               <div ref={turnstileContainerRef} className="min-h-[65px] flex items-center overflow-x-auto max-w-full" />
               {turnstileError && (
-                <p className="text-sm font-bold text-[#900000]">
+                <p className="text-[13px] font-medium text-[#C00000]">
                   {turnstileError}
                 </p>
               )}
@@ -3063,11 +2968,11 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           <AnimatePresence>
             {submitError && (
               <motion.div
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.16 }}
-                className="p-3.5 rounded-none border border-[#c00000] bg-[#fff5f5] text-sm font-bold text-[#900000]"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.12 }}
+                className="my-4 p-3 rounded-none border border-[#C00000] bg-[#fff5f5] text-[14px] font-medium text-[#900000]"
               >
                 <span className="break-words [overflow-wrap:anywhere]">{submitError}</span>
               </motion.div>
@@ -3075,13 +2980,13 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           </AnimatePresence>
 
           {/* Unified responsive navigation / submit row */}
-          <div className="flex flex-col-reverse sm:flex-row pt-5 border-t border-[#cccccc] items-stretch sm:items-center justify-between gap-3">
+          <div className="flex flex-col-reverse sm:flex-row mt-2 pt-6 border-t border-[#777777] items-stretch sm:items-center justify-between gap-3">
             <div>
               {sectionHistory.length > 1 && (
                 <button
                   type="button"
                   onClick={handleBackSection}
-                  className="w-full sm:w-auto min-h-[42px] px-5 inline-flex items-center justify-center text-sm font-semibold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#f4f4f4] cursor-pointer"
+                  className="w-full sm:w-auto h-11 px-5 inline-flex items-center justify-center text-[14px] font-semibold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#f4f4f4] cursor-pointer"
                 >
                   前のページへ戻る
                 </button>
@@ -3090,7 +2995,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             <button
               type="submit"
               disabled={submitting || hasActiveUploads}
-              className="w-full sm:w-auto min-h-[42px] px-5 sm:px-7 inline-flex items-center justify-center text-sm font-bold text-white bg-[#003366] border border-[#003366] rounded-none hover:bg-[#002244] disabled:opacity-60 cursor-pointer whitespace-normal sm:whitespace-nowrap text-center leading-snug shrink-0 shadow-none"
+              className="w-full sm:w-auto h-11 px-6 sm:px-8 inline-flex items-center justify-center text-[14px] font-bold text-white bg-[#003366] border border-[#003366] rounded-none hover:bg-[#002244] disabled:opacity-60 cursor-pointer whitespace-normal sm:whitespace-nowrap text-center leading-snug shrink-0 shadow-none"
             >
               {hasActiveUploads
                 ? 'アップロード中...'

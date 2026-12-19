@@ -2,8 +2,8 @@
 
 @layer base {
   :root {
-    --font-sans: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Yu Gothic", "Meiryo", "メイリオ", system-ui, sans-serif;
-    --font-notosans: "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+    --font-sans: "Noto Sans JP", "Yu Gothic", "Yu Gothic UI", "Meiryo", "メイリオ", "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif;
+    --font-notosans: "Noto Sans JP", "Yu Gothic", "Yu Gothic UI", "Meiryo", "メイリオ", "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     --color-harp-navy: #003366;
     --color-harp-navy-hover: #002244;
@@ -78,7 +78,7 @@
 
 .glass-input {
   background: #ffffff;
-  border: 1px solid #888888;
+  border: 1px solid #999999;
   border-radius: 0px;
 }
 
