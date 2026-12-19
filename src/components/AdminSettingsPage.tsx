@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import type {
+  AppearanceSettingsView,
   AuthStatus,
   CloudflareSettingsView,
   DocumentSealSettingsView,
@@ -8,6 +9,7 @@ import type {
   StripeSettingsView,
 } from '../types/survey';
 import { AccountProfilePanel } from './AccountProfileModal';
+import { AppearanceSettingsPanel } from './AppearanceSettingsPanel';
 import { CloudflareSettingsPanel } from './CloudflareSettingsModal';
 import { SealSettingsPanel } from './SealSettingsModal';
 import { SmtpSettingsPanel } from './SmtpSettingsModal';
@@ -15,6 +17,7 @@ import { StripeSettingsPanel } from './StripeSettingsModal';
 import { UserManagementPanel } from './UserManagementModal';
 
 export type AdminSettingsTab =
+  | 'appearance'
   | 'stripe'
   | 'seal'
   | 'smtp'
@@ -30,9 +33,11 @@ interface AdminSettingsPageProps {
   onNavigate: (path: string) => void;
   onAuthRefresh?: () => void;
   onProfileSaved?: (updated: { displayName: string; avatarUrl: string | null }) => void;
+  onAppearanceSaved?: (updated: AppearanceSettingsView) => void;
 }
 
 const VALID_TABS: AdminSettingsTab[] = [
+  'appearance',
   'stripe',
   'seal',
   'smtp',
@@ -46,7 +51,7 @@ export function parseSettingsTab(raw: string | null | undefined): AdminSettingsT
   if (raw && VALID_TABS.includes(raw as AdminSettingsTab)) {
     return raw as AdminSettingsTab;
   }
-  return 'stripe';
+  return 'appearance';
 }
 
 export function AdminSettingsPage({
@@ -56,6 +61,7 @@ export function AdminSettingsPage({
   onNavigate,
   onAuthRefresh,
   onProfileSaved,
+  onAppearanceSaved,
 }: AdminSettingsPageProps) {
   const [activeTab, setActiveTab] = useState<AdminSettingsTab>(() => {
     if (initialTab) return initialTab;
@@ -63,9 +69,10 @@ export function AdminSettingsPage({
       const q = new URLSearchParams(window.location.search).get('tab');
       return parseSettingsTab(q);
     }
-    return 'stripe';
+    return 'appearance';
   });
 
+  const [appearanceSummary, setAppearanceSummary] = useState<AppearanceSettingsView | null>(null);
   const [stripeSummary, setStripeSummary] = useState<StripeSettingsView | null>(null);
   const [sealSummary, setSealSummary] = useState<DocumentSealSettingsView | null>(null);
   const [smtpSummary, setSmtpSummary] = useState<SmtpSettingsView | null>(null);
@@ -79,6 +86,10 @@ export function AdminSettingsPage({
   }, [initialTab]);
 
   const refreshSummaries = useCallback(() => {
+    api
+      .getAppearanceSettings(token)
+      .then((res) => setAppearanceSummary(res.settings))
+      .catch(() => undefined);
     api
       .getStripeSettings(token)
       .then((res) => setStripeSummary(res.settings))
@@ -136,6 +147,13 @@ export function AdminSettingsPage({
     meta: string;
     alert?: boolean;
   }> = [
+    {
+      id: 'appearance',
+      label: 'テーマ・タイトル設定',
+      meta: appearanceSummary
+        ? `${appearanceSummary.themeColor} / 表示名`
+        : 'テーマカラー・ページタイトル',
+    },
     {
       id: 'stripe',
       label: 'カード決済（Stripe）',
@@ -208,12 +226,12 @@ export function AdminSettingsPage({
         <button
           type="button"
           onClick={() => onNavigate('/admin')}
-          className="text-[12px] font-bold text-[#005A3E] hover:underline cursor-pointer"
+          className="text-[12px] font-bold text-[var(--brand-link)] hover:underline cursor-pointer"
         >
           ← フォーム一覧に戻る
         </button>
 
-        <h1 className="text-[22px] sm:text-[24px] font-bold text-[#222222] tracking-tight border-l-4 border-[#004B34] pl-3">
+        <h1 className="text-[22px] sm:text-[24px] font-bold text-[#222222] tracking-tight border-l-4 border-[var(--brand)] pl-3">
           システム設定
         </h1>
       </div>
@@ -232,8 +250,8 @@ export function AdminSettingsPage({
               onClick={() => handleSelectTab(item.id)}
               className={`h-8 px-3 rounded-[2px] text-[12px] font-bold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
                 isSelected
-                  ? 'bg-[#004B34] text-white border-[#004B34]'
-                  : 'bg-[#EBF2EE] text-[#222222] border-[#C4D0CA] hover:bg-[#DCE7E1]'
+                  ? 'bg-[var(--brand)] text-white border-[var(--brand)]'
+                  : 'bg-[var(--brand-tint)] text-[#222222] border-[#C4D0CA] hover:bg-[var(--brand-tint-hover)]'
               }`}
             >
               {item.label}
@@ -248,7 +266,7 @@ export function AdminSettingsPage({
         <aside className="hidden lg:block w-56 shrink-0 sticky top-[6.5rem]">
           <nav
             aria-label="設定カテゴリ"
-            className="bg-white border border-[#B8C6BF] border-t-2 border-t-[#004B34] divide-y divide-[#DCE3DF] overflow-hidden"
+            className="bg-white border border-[#B8C6BF] border-t-2 border-t-[var(--brand)] divide-y divide-[#DCE3DF] overflow-hidden"
           >
             {navItems.map((item) => {
               const isSelected = activeTab === item.id;
@@ -259,8 +277,8 @@ export function AdminSettingsPage({
                   onClick={() => handleSelectTab(item.id)}
                   className={`w-full px-3.5 py-2.5 text-left cursor-pointer transition-colors ${
                     isSelected
-                      ? 'bg-[#004B34] text-white'
-                      : 'bg-white text-[#222222] hover:bg-[#F2F7F4]'
+                      ? 'bg-[var(--brand)] text-white'
+                      : 'bg-white text-[#222222] hover:bg-[var(--brand-tint-soft)]'
                   }`}
                 >
                   <div className="text-[13px] font-bold truncate">
@@ -270,7 +288,7 @@ export function AdminSettingsPage({
                   <div
                     className={`text-[11px] truncate mt-0.5 ${
                       isSelected
-                        ? 'text-[#CFE3DA]'
+                        ? 'text-[var(--brand-subtext)]'
                         : item.alert
                           ? 'text-[#8A5A00] font-semibold'
                           : 'text-[#666666]'
@@ -285,6 +303,17 @@ export function AdminSettingsPage({
         </aside>
 
         <section className="flex-1 min-w-0 bg-white border border-[#C4D0CA] p-4 sm:p-6">
+          {activeTab === 'appearance' && (
+            <AppearanceSettingsPanel
+              active={activeTab === 'appearance'}
+              token={token}
+              onStatusUpdated={(s) => {
+                setAppearanceSummary(s);
+                onAppearanceSaved?.(s);
+              }}
+            />
+          )}
+
           {activeTab === 'stripe' && (
             <StripeSettingsPanel
               active={activeTab === 'stripe'}
@@ -334,10 +363,10 @@ export function AdminSettingsPage({
                 </h2>
               </div>
 
-              <div className="border border-[#B8C6BF] border-t-2 border-t-[#004B34] overflow-x-auto">
+              <div className="border border-[#B8C6BF] border-t-2 border-t-[var(--brand)] overflow-x-auto">
                 <table className="w-full border-collapse text-[13px] text-left">
                   <thead>
-                    <tr className="bg-[#E5ECE8] border-b border-[#B8C6BF] font-bold text-[#222222]">
+                    <tr className="bg-[var(--brand-tint-header)] border-b border-[#B8C6BF] font-bold text-[#222222]">
                       <th className="py-2.5 px-3.5 border-r border-[#C9D3CE]">連携項目</th>
                       <th className="py-2.5 px-3.5 border-r border-[#C9D3CE]">状態</th>
                       <th className="py-2.5 px-3.5 text-center w-[76px]">操作</th>
@@ -357,7 +386,7 @@ export function AdminSettingsPage({
                         <button
                           type="button"
                           onClick={() => handleSelectTab('stripe')}
-                          className="text-[#005A3E] font-bold underline cursor-pointer"
+                          className="text-[var(--brand-link)] font-bold underline cursor-pointer"
                         >
                           変更
                         </button>
@@ -376,7 +405,7 @@ export function AdminSettingsPage({
                         <button
                           type="button"
                           onClick={() => handleSelectTab('smtp')}
-                          className="text-[#005A3E] font-bold underline cursor-pointer"
+                          className="text-[var(--brand-link)] font-bold underline cursor-pointer"
                         >
                           変更
                         </button>
@@ -396,7 +425,7 @@ export function AdminSettingsPage({
                         <button
                           type="button"
                           onClick={() => handleSelectTab('cloudflare')}
-                          className="text-[#005A3E] font-bold underline cursor-pointer"
+                          className="text-[var(--brand-link)] font-bold underline cursor-pointer"
                         >
                           変更
                         </button>
@@ -443,7 +472,7 @@ export function AdminSettingsPage({
                         <button
                           type="button"
                           onClick={() => handleCopy(ep.id, ep.url)}
-                          className="h-8 px-3 rounded-[2px] text-[12px] font-bold text-white bg-[#004B34] hover:bg-[#003826] cursor-pointer"
+                          className="h-8 px-3 rounded-[2px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] cursor-pointer"
                         >
                           {copiedId === ep.id ? 'コピー済' : 'コピー'}
                         </button>
@@ -452,7 +481,7 @@ export function AdminSettingsPage({
                             href="/api/health"
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="h-8 px-3 rounded-[2px] text-[12px] font-bold text-[#004B34] bg-white border border-[#004B34] hover:bg-[#EBF2EE] inline-flex items-center"
+                            className="h-8 px-3 rounded-[2px] text-[12px] font-bold text-[var(--brand)] bg-white border border-[var(--brand)] hover:bg-[var(--brand-tint)] inline-flex items-center"
                           >
                             開く
                           </a>

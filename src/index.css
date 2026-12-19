@@ -5,10 +5,26 @@
     --font-sans: "Noto Sans JP", "Yu Gothic", "Yu Gothic UI", "Meiryo", "メイリオ", "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif;
     --font-notosans: "Noto Sans JP", "Yu Gothic", "Yu Gothic UI", "Meiryo", "メイリオ", "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    --color-harp-navy: #004B34;
-    --color-harp-navy-hover: #003826;
-    --color-harp-navy-deep: #003323;
-    --color-harp-sky: #006B50;
+    --brand: #004B34;
+    --brand-dark: #003C2A;
+    --brand-darker: #003625;
+    --brand-deepest: #003021;
+    --brand-mid: #246450;
+    --brand-active: #387361;
+    --brand-hover-item: #145944;
+    --brand-divider: #1E614C;
+    --brand-link: #004832;
+    --brand-tint: #E8F0ED;
+    --brand-tint-header: #DEE7E4;
+    --brand-tint-soft: #F2F6F5;
+    --brand-tint-hover: #D1DFDA;
+    --brand-border-soft: #9FB9B1;
+    --brand-subtext: #C7D7D2;
+    --brand-focus: rgba(0, 75, 52, 0.16);
+    --color-harp-navy: var(--brand);
+    --color-harp-navy-hover: var(--brand-dark);
+    --color-harp-navy-deep: var(--brand-darker);
+    --color-harp-sky: var(--brand-mid);
   }
 
   html {
@@ -43,7 +59,7 @@
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid #004B34;
+    outline: 2px solid var(--brand);
     outline-offset: 1px;
   }
 }
@@ -52,7 +68,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Corporate Banking Terminal Surfaces (crisp borders, practical 2-4px radius, minimal shadow) */
+/* Corporate Banking Terminal Surfaces (dynamic CSS variable theme) */
 .glass-header {
   background: #FFFFFF;
   color: #222222;
@@ -79,18 +95,18 @@
 }
 
 .glass-input:hover:not(:disabled):not(:focus) {
-  border-color: #004B34;
+  border-color: var(--brand);
 }
 
 .glass-input:focus {
   background: #FFFFFF;
-  border-color: #004B34;
+  border-color: var(--brand);
   outline: none;
-  box-shadow: 0 0 0 2px rgba(0, 75, 52, 0.15);
+  box-shadow: 0 0 0 2px var(--brand-focus);
 }
 
 .glass-segmented {
-  background: #E8EEEC;
+  background: var(--brand-tint);
   border: 1px solid #C4D0CA;
   border-radius: 3px;
 }
@@ -127,13 +143,13 @@
   display: inline-block;
   width: 9px;
   height: 9px;
-  background-color: #004B34;
+  background-color: var(--brand);
   flex-shrink: 0;
 }
 
 /* Flat static loading block */
 .skeleton-glass {
-  background-color: #E5ECE8;
+  background-color: var(--brand-tint-header);
   border-radius: 2px;
 }
 

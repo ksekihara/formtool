@@ -242,7 +242,7 @@ export function UserManagementPanel({
 
       {/* Existing users list */}
       <section className="space-y-2.5">
-        <h3 className="text-[13px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
+        <h3 className="text-[13px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-2">
           登録済みユーザー（{users.length} 名）
         </h3>
 
@@ -278,7 +278,7 @@ export function UserManagementPanel({
                           <span
                             className={`inline-block px-1.5 py-0.5 rounded-[5px] text-[11px] font-bold border ${
                               user.role === 'owner'
-                                ? 'bg-[#EEF5F2] text-[#006B50] border-[#9fb3c8]'
+                                ? 'bg-[var(--brand-tint)] text-[var(--brand)] border-[#9fb3c8]'
                                 : 'bg-[#F5F6F6] text-[#333333] border-[#CDD4D1]'
                             }`}
                           >
@@ -398,7 +398,7 @@ export function UserManagementPanel({
                           type="button"
                           disabled={rowBusy}
                           onClick={() => handleSaveResetPassword(user)}
-                          className="h-8 px-3.5 text-[12px] font-bold text-white bg-[#006B50] rounded-[5px] hover:bg-[#005540] disabled:opacity-60 cursor-pointer"
+                          className="h-8 px-3.5 text-[12px] font-bold text-white bg-[var(--brand)] rounded-[5px] hover:bg-[var(--brand-dark)] disabled:opacity-60 cursor-pointer"
                         >
                           {rowBusy ? '更新中...' : 'パスワードを更新'}
                         </button>
@@ -442,7 +442,7 @@ export function UserManagementPanel({
         onSubmit={handleCreateUser}
         className="border border-[#A8B3AF] bg-[#F9FAFA] rounded-[5px] p-4 space-y-3.5"
       >
-        <h3 className="text-[13px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
+        <h3 className="text-[13px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-2">
           新規ユーザーを追加
         </h3>
 
@@ -543,7 +543,7 @@ export function UserManagementPanel({
           <button
             type="submit"
             disabled={creating}
-            className="h-9 px-5 text-[13px] font-bold text-white bg-[#006B50] rounded-[5px] hover:bg-[#005540] disabled:opacity-60 cursor-pointer"
+            className="h-9 px-5 text-[13px] font-bold text-white bg-[var(--brand)] rounded-[5px] hover:bg-[var(--brand-dark)] disabled:opacity-60 cursor-pointer"
           >
             {creating ? '追加中...' : 'ユーザーを追加する'}
           </button>

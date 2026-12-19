@@ -197,12 +197,12 @@ export function StripeSettingsPanel({
               type="checkbox"
               checked={enabled}
               onChange={(e) => setEnabled(e.target.checked)}
-              className="w-4 h-4 accent-[#006B50] rounded-[3px] cursor-pointer shrink-0"
+              className="w-4 h-4 accent-[var(--brand)] rounded-[3px] cursor-pointer shrink-0"
             />
           </label>
 
           {envConfigured && (
-            <div className="px-3 py-2 rounded-[5px] bg-[#EEF5F2] border border-[#9fb3c8] text-[12px] text-[#006B50]">
+            <div className="px-3 py-2 rounded-[5px] bg-[var(--brand-tint)] border border-[#9fb3c8] text-[12px] text-[var(--brand)]">
               環境変数（STRIPE_SECRET_KEY など）が検出されています。画面側で上書きしない場合はそのまま接続テスト・利用が可能です。
             </div>
           )}
@@ -210,7 +210,7 @@ export function StripeSettingsPanel({
           {/* Mode & API Keys */}
           <div className="border border-[#A8B3AF] bg-white rounded-[5px] p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#D9DEDC]">
-              <h3 className="text-[14px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
+              <h3 className="text-[14px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-2">
                 API キー設定
               </h3>
               <div className="glass-segmented inline-flex p-1 rounded-[5px] gap-1">
@@ -221,7 +221,7 @@ export function StripeSettingsPanel({
                     onClick={() => setMode(m)}
                     className={`h-8 px-3 text-[12px] font-bold rounded-[5px] cursor-pointer ${
                       mode === m
-                        ? 'bg-[#006B50] text-white'
+                        ? 'bg-[var(--brand)] text-white'
                         : 'text-[#222222] hover:bg-[#ECEFEE]'
                     }`}
                   >
@@ -346,7 +346,7 @@ export function StripeSettingsPanel({
           {/* Receipt Issuer Info */}
           <div className="border border-[#A8B3AF] bg-white rounded-[5px] p-4 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#D9DEDC]">
-              <h3 className="text-[14px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
+              <h3 className="text-[14px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-2">
                 領収書（PDF）発行元情報
               </h3>
               <span className="text-[11px] text-[#555555]">
@@ -435,7 +435,7 @@ export function StripeSettingsPanel({
               type="button"
               onClick={handleTest}
               disabled={testing || saving}
-              className="h-9 px-4 text-[12px] font-bold text-[#006B50] bg-[#EEF5F2] border border-[#006B50] rounded-[5px] hover:bg-[#e2e8f0] disabled:opacity-60 cursor-pointer"
+              className="h-9 px-4 text-[12px] font-bold text-[var(--brand)] bg-[var(--brand-tint)] border border-[var(--brand)] rounded-[5px] hover:bg-[#e2e8f0] disabled:opacity-60 cursor-pointer"
             >
               {testing ? '接続確認中...' : 'Stripe 接続テスト'}
             </button>
@@ -453,7 +453,7 @@ export function StripeSettingsPanel({
               <button
                 type="submit"
                 disabled={saving || testing}
-                className="h-9 px-5 text-[13px] font-bold text-white bg-[#006B50] rounded-[5px] hover:bg-[#005540] disabled:opacity-60 cursor-pointer shadow-none"
+                className="h-9 px-5 text-[13px] font-bold text-white bg-[var(--brand)] rounded-[5px] hover:bg-[var(--brand-dark)] disabled:opacity-60 cursor-pointer shadow-none"
               >
                 {saving ? '保存中...' : '設定を暗号化して保存'}
               </button>

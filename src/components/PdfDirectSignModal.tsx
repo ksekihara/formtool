@@ -515,7 +515,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                 });
               }
             }}
-            className="min-h-[40px] px-3.5 sm:px-4 rounded-[5px] bg-[#006B50] hover:bg-[#005540] disabled:opacity-45 text-xs font-bold text-white whitespace-nowrap cursor-pointer"
+            className="min-h-[40px] px-3.5 sm:px-4 rounded-[5px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:opacity-45 text-xs font-bold text-white whitespace-nowrap cursor-pointer"
           >
             {missingRequiredSlots.length > 0
               ? `必須サイン残り ${missingRequiredSlots.length}箇所`
@@ -540,7 +540,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                 setPageIndex(target.pageIndex);
                 openSignPadForPresetSlot(target);
               }}
-              className="h-8 px-3 rounded-[5px] bg-[#006B50] hover:bg-[#005540] text-[12px] font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
+              className="h-8 px-3 rounded-[5px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-[12px] font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
             >
               未署名の必須枠へサイン
             </button>
@@ -663,7 +663,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                   className={`absolute rounded-[5px] transition-colors cursor-pointer flex items-center justify-center ${
                     placed
                       ? 'border-2 border-emerald-600/80 bg-[#EEF8F4]/20 hover:bg-[#EEF8F4]/35'
-                      : 'border-2 border-dashed border-[#006B50] bg-[#006B50]/10 hover:bg-[#006B50]/20'
+                      : 'border-2 border-dashed border-[var(--brand)] bg-[var(--brand)]/10 hover:bg-[var(--brand)]/20'
                   }`}
                 >
                   {placed ? (
@@ -687,7 +687,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                     </>
                   ) : (
                     <div className="px-1 text-center pointer-events-none">
-                      <div className="text-[10px] sm:text-[11px] font-bold text-[#006B50] leading-tight">
+                      <div className="text-[10px] sm:text-[11px] font-bold text-[var(--brand)] leading-tight">
                         {slot.label || 'タップしてサイン'}
                         {slot.required !== false ? ' *' : ''}
                       </div>
@@ -710,7 +710,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                   width: `${p.widthRatio * 100}%`,
                   height: `${p.heightRatio * 100}%`,
                 }}
-                className="absolute border-2 border-[#006B50]/80 bg-white/40 cursor-move flex items-center justify-center touch-none z-20"
+                className="absolute border-2 border-[var(--brand)]/80 bg-white/40 cursor-move flex items-center justify-center touch-none z-20"
               >
                 <img
                   src={p.imageDataUrl}
@@ -733,7 +733,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                   type="button"
                   aria-label="サイズ変更"
                   onPointerDown={(e) => handleFreeDragStart(e, p, 'resize')}
-                  className="absolute -right-3 -bottom-3 w-6 h-6 sm:-right-2 sm:-bottom-2 sm:w-4 sm:h-4 rounded-[5px] bg-white border-2 border-[#006B50] cursor-nwse-resize touch-none shadow-none"
+                  className="absolute -right-3 -bottom-3 w-6 h-6 sm:-right-2 sm:-bottom-2 sm:w-4 sm:h-4 rounded-[5px] bg-white border-2 border-[var(--brand)] cursor-nwse-resize touch-none shadow-none"
                 />
               </div>
             ))}
@@ -769,8 +769,8 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                 onClick={() => setPadTab('draw')}
                 className={`min-h-[36px] inline-flex items-center px-3 py-1.5 text-[12px] font-bold rounded-[5px] border-t border-l border-r cursor-pointer whitespace-nowrap ${
                   padTab === 'draw'
-                    ? 'bg-white border-[#BCC6C2] text-[#006B50] -mb-px'
-                    : 'bg-[#e6e6e6] border-transparent text-[#333333] hover:text-[#006B50]'
+                    ? 'bg-white border-[#BCC6C2] text-[var(--brand)] -mb-px'
+                    : 'bg-[#e6e6e6] border-transparent text-[#333333] hover:text-[var(--brand)]'
                 }`}
               >
                 手書き署名
@@ -780,8 +780,8 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                 onClick={() => setPadTab('type')}
                 className={`min-h-[36px] inline-flex items-center px-3 py-1.5 text-[12px] font-bold rounded-[5px] border-t border-l border-r cursor-pointer whitespace-nowrap ${
                   padTab === 'type'
-                    ? 'bg-white border-[#BCC6C2] text-[#006B50] -mb-px'
-                    : 'bg-[#e6e6e6] border-transparent text-[#333333] hover:text-[#006B50]'
+                    ? 'bg-white border-[#BCC6C2] text-[var(--brand)] -mb-px'
+                    : 'bg-[#e6e6e6] border-transparent text-[#333333] hover:text-[var(--brand)]'
                 }`}
               >
                 文字入力署名
@@ -877,7 +877,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                       value={typedText}
                       onChange={(e) => setTypedText(e.target.value)}
                       placeholder="例: 山田 太郎"
-                      className="w-full h-11 px-3 rounded-[5px] border border-gray-300 text-base text-black focus:outline-none focus:border-[#006B50]"
+                      className="w-full h-11 px-3 rounded-[5px] border border-gray-300 text-base text-black focus:outline-none focus:border-[var(--brand)]"
                     />
                   </div>
                   <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
@@ -888,7 +888,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                         onClick={() => setFontStyle(f.id)}
                         className={`min-h-[38px] px-1.5 sm:px-2 text-xs font-bold rounded-[5px] border cursor-pointer truncate ${
                           fontStyle === f.id
-                            ? 'bg-[#EEF5F2] border-[#006B50] text-[#006B50]'
+                            ? 'bg-[var(--brand-tint)] border-[var(--brand)] text-[var(--brand)]'
                             : 'bg-white border-gray-300 text-black hover:bg-[#F5F6F6]'
                         }`}
                       >
@@ -918,7 +918,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                       type="checkbox"
                       checked={applyToAllRemaining}
                       onChange={(e) => setApplyToAllRemaining(e.target.checked)}
-                      className="mt-0.5 w-4 h-4 accent-[#006B50] shrink-0"
+                      className="mt-0.5 w-4 h-4 accent-[var(--brand)] shrink-0"
                     />
                     <span>他の未署名サイン欄にも同じ署名をまとめて適用する</span>
                   </label>
@@ -938,7 +938,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                 type="button"
                 disabled={padTab === 'draw' ? strokes.length === 0 : !typedText.trim()}
                 onClick={commitTargetSignature}
-                className="h-9 px-4 rounded-[5px] bg-[#006B50] hover:bg-[#005540] disabled:opacity-45 text-[12px] font-bold text-white cursor-pointer"
+                className="h-9 px-4 rounded-[5px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:opacity-45 text-[12px] font-bold text-white cursor-pointer"
               >
                 この位置に署名を入れる
               </button>

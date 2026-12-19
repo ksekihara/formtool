@@ -646,3 +646,13 @@ export type QrVerificationResult =
       response?: SurveyResponseRecord | null;
     };
 
+export interface AppearanceSettingsView {
+  pageTitle: string;
+  themeColor: string;
+  updatedAt: string | null;
+}
+
+export interface AppearanceSettingsUpdatePayload {
+  pageTitle: string;
+  themeColor: string;
+}

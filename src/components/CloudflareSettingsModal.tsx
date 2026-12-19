@@ -170,7 +170,7 @@ export function CloudflareSettingsPanel({
           {/* Section 1: Cloudflare Turnstile */}
           <section className="border border-[#A8B3AF] bg-white rounded-[5px] p-4 space-y-4">
             <div className="flex items-center justify-between gap-3 pb-2 border-b border-[#D9DEDC]">
-              <h3 className="text-[14px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
+              <h3 className="text-[14px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-2">
                 Cloudflare Turnstile（ボット対策）
               </h3>
               <label className="inline-flex items-center gap-2 text-[12px] font-bold text-[#222222] cursor-pointer select-none">
@@ -179,14 +179,14 @@ export function CloudflareSettingsPanel({
                   checked={turnstileEnabled}
                   onChange={(e) => setTurnstileEnabled(e.target.checked)}
                   aria-label="Cloudflare Turnstile を有効にする"
-                  className="w-4 h-4 accent-[#006B50] rounded-[3px] cursor-pointer shrink-0"
+                  className="w-4 h-4 accent-[var(--brand)] rounded-[3px] cursor-pointer shrink-0"
                 />
                 <span>有効</span>
               </label>
             </div>
 
             {turnstileEnvConfigured && (
-              <div className="px-3 py-2 rounded-[5px] bg-[#EEF5F2] border border-[#9fb3c8] text-[12px] text-[#006B50]">
+              <div className="px-3 py-2 rounded-[5px] bg-[var(--brand-tint)] border border-[#9fb3c8] text-[12px] text-[var(--brand)]">
                 環境変数（TURNSTILE_SITE_KEY / TURNSTILE_SECRET_KEY）が検出されています。上書きしない場合はそのまま有効化できます。
               </div>
             )}
@@ -257,7 +257,7 @@ export function CloudflareSettingsPanel({
           {/* Section 2: Cloudflare Tunnel */}
           <section className="border border-[#A8B3AF] bg-white rounded-[5px] p-4 space-y-4">
             <div className="flex items-center justify-between gap-3 pb-2 border-b border-[#D9DEDC]">
-              <h3 className="text-[14px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
+              <h3 className="text-[14px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-2">
                 Cloudflare Tunnel（外部公開URL / Webhook連携）
               </h3>
               <label className="inline-flex items-center gap-2 text-[12px] font-bold text-[#222222] cursor-pointer select-none">
@@ -266,14 +266,14 @@ export function CloudflareSettingsPanel({
                   checked={tunnelEnabled}
                   onChange={(e) => setTunnelEnabled(e.target.checked)}
                   aria-label="Cloudflare Tunnel 公開URLを使用する"
-                  className="w-4 h-4 accent-[#006B50] rounded-[3px] cursor-pointer shrink-0"
+                  className="w-4 h-4 accent-[var(--brand)] rounded-[3px] cursor-pointer shrink-0"
                 />
                 <span>有効</span>
               </label>
             </div>
 
             {tunnelEnvConfigured && (
-              <div className="px-3 py-2 rounded-[5px] bg-[#EEF5F2] border border-[#9fb3c8] text-[12px] text-[#006B50]">
+              <div className="px-3 py-2 rounded-[5px] bg-[var(--brand-tint)] border border-[#9fb3c8] text-[12px] text-[var(--brand)]">
                 環境変数 CLOUDFLARE_TUNNEL_PUBLIC_URL が設定されています。
               </div>
             )}
@@ -403,7 +403,7 @@ export function CloudflareSettingsPanel({
             <button
               type="submit"
               disabled={saving}
-              className="h-9 px-5 text-[13px] font-bold text-white bg-[#006B50] rounded-[5px] hover:bg-[#005540] disabled:opacity-60 cursor-pointer shadow-none"
+              className="h-9 px-5 text-[13px] font-bold text-white bg-[var(--brand)] rounded-[5px] hover:bg-[var(--brand-dark)] disabled:opacity-60 cursor-pointer shadow-none"
             >
               {saving ? '保存中...' : '設定を暗号化して保存'}
             </button>

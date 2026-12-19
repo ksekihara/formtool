@@ -213,7 +213,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
                 title={preset.label}
                 aria-label={`${preset.label}を選択`}
                 className={`w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer text-[12px] font-bold text-white border transition-transform ${
-                  selected ? 'border-[#006B50] ring-2 ring-[#006B50]/35 ring-offset-1 scale-105' : 'border-black/15 hover:scale-105'
+                  selected ? 'border-[var(--brand)] ring-2 ring-[var(--brand)]/35 ring-offset-1 scale-105' : 'border-black/15 hover:scale-105'
                 }`}
                 style={{ backgroundColor: preset.hex }}
               >
@@ -254,7 +254,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
         <button
           type="submit"
           disabled={saving || processingImage}
-          className="h-9 px-5 rounded-[5px] bg-[#006B50] hover:bg-[#005540] disabled:opacity-60 text-white text-[13px] font-bold cursor-pointer"
+          className="h-9 px-5 rounded-[5px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:opacity-60 text-white text-[13px] font-bold cursor-pointer"
         >
           {saving ? '保存中...' : '保存する'}
         </button>

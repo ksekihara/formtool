@@ -206,7 +206,7 @@ export function SmtpSettingsPanel({
               type="checkbox"
               checked={enabled}
               onChange={(e) => setEnabled(e.target.checked)}
-              className="w-4 h-4 accent-[#006B50] rounded-[3px] shrink-0"
+              className="w-4 h-4 accent-[var(--brand)] rounded-[3px] shrink-0"
             />
           </label>
 
@@ -404,19 +404,19 @@ export function SmtpSettingsPanel({
                     onClick={() => setEmailFormat(opt.value)}
                     className={`p-3 rounded-[5px] border text-left cursor-pointer ${
                       active
-                        ? 'border-[#006B50] bg-[#EEF5F2]'
+                        ? 'border-[var(--brand)] bg-[var(--brand-tint)]'
                         : 'border-[#BCC6C2] bg-white hover:bg-[#F9FAFA]'
                     }`}
                   >
                     <div className="flex items-center gap-2">
                       <span
                         className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
-                          active ? 'border-[#006B50] bg-[#006B50]' : 'border-[#8B9793] bg-white'
+                          active ? 'border-[var(--brand)] bg-[var(--brand)]' : 'border-[#8B9793] bg-white'
                         }`}
                       >
                         {active && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
                       </span>
-                      <span className={`text-[13px] font-bold ${active ? 'text-[#006B50]' : 'text-[#222222]'}`}>
+                      <span className={`text-[13px] font-bold ${active ? 'text-[var(--brand)]' : 'text-[#222222]'}`}>
                         {opt.title}
                       </span>
                     </div>
@@ -427,7 +427,7 @@ export function SmtpSettingsPanel({
           </div>
 
           <div className="border border-[#A8B3AF] bg-[#F9FAFA] rounded-[5px] p-4 space-y-2.5">
-            <div className="text-[13px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
+            <div className="text-[13px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-2">
               暗号化保護・テスト送信
             </div>
             <div className="flex flex-col sm:flex-row gap-2">
@@ -481,7 +481,7 @@ export function SmtpSettingsPanel({
             <button
               type="submit"
               disabled={saving}
-              className="h-9 px-5 text-[13px] font-bold text-white bg-[#006B50] rounded-[5px] hover:bg-[#005540] disabled:opacity-60 cursor-pointer"
+              className="h-9 px-5 text-[13px] font-bold text-white bg-[var(--brand)] rounded-[5px] hover:bg-[var(--brand-dark)] disabled:opacity-60 cursor-pointer"
             >
               {saving ? '暗号化して保存中...' : 'SMTP設定を保存する'}
             </button>

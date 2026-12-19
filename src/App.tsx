@@ -12,7 +12,12 @@ import {
   SurveyResultsSkeleton,
 } from './components/Skeletons';
 import { api } from './lib/api';
-import type { AuthStatus, SurveyFormMode } from './types/survey';
+import {
+  applyAppearanceToDocument,
+  readCachedAppearance,
+  writeCachedAppearance,
+} from './lib/theme';
+import type { AppearanceSettingsView, AuthStatus, SurveyFormMode } from './types/survey';
 
 const AdminDashboardPage = lazy(() =>
   import('./components/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
@@ -34,6 +39,7 @@ const QrVerifyPage = lazy(() =>
 );
 
 const VALID_SETTINGS_TABS: AdminSettingsTab[] = [
+  'appearance',
   'stripe',
   'seal',
   'smtp',
@@ -47,7 +53,7 @@ function parseSettingsTab(raw: string | null | undefined): AdminSettingsTab {
   if (raw && VALID_SETTINGS_TABS.includes(raw as AdminSettingsTab)) {
     return raw as AdminSettingsTab;
   }
-  return 'stripe';
+  return 'appearance';
 }
 
 type RouteMatch =
@@ -60,8 +66,6 @@ type RouteMatch =
   | { view: 'admin_verify'; code?: string }
   | { view: 'admin_edit'; id: string }
   | { view: 'admin_results'; id: string };
-
-const SYSTEM_TITLE = '関原賢樹　集計システム';
 
 function matchRoute(locationPath: string): RouteMatch {
   const [rawPath, rawQuery = ''] = locationPath.split('?');
@@ -135,6 +139,7 @@ function writeStoredAdminToken(token: string | null) {
 }
 
 const SETTINGS_SUB_ITEMS: Array<{ tab: AdminSettingsTab; label: string }> = [
+  { tab: 'appearance', label: 'テーマ・タイトル設定' },
   { tab: 'stripe', label: 'カード決済（Stripe）' },
   { tab: 'seal', label: '発行元・電子印鑑' },
   { tab: 'smtp', label: 'メール通知（SMTP）' },
@@ -155,7 +160,34 @@ export default function App() {
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsExpanded, setSettingsExpanded] = useState(true);
+  const [appearance, setAppearance] = useState<AppearanceSettingsView>(() => {
+    const cached = readCachedAppearance();
+    applyAppearanceToDocument(cached);
+    return cached;
+  });
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getPublicAppearance()
+      .then((res) => {
+        if (!active) return;
+        setAppearance(res.settings);
+        applyAppearanceToDocument(res.settings);
+        writeCachedAppearance(res.settings);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleAppearanceSaved = useCallback((updated: AppearanceSettingsView) => {
+    setAppearance(updated);
+    applyAppearanceToDocument(updated);
+    writeCachedAppearance(updated);
+  }, []);
 
   useEffect(() => {
     if (!accountMenuOpen) return;
@@ -257,10 +289,11 @@ export default function App() {
   }, []);
 
   const isAdminAuthenticated = Boolean(authStatus?.authenticated);
+  const systemTitle = appearance.pageTitle;
 
   const renderSidebarContent = () => (
     <nav aria-label="管理メニュー" className="flex flex-col h-full text-white">
-      <div className="h-8 bg-[#003D2A] border-b border-[#0F5D44] px-3 flex items-center justify-between text-[11px] text-[#C8DFD4] font-semibold">
+      <div className="h-8 bg-[var(--brand-dark)] border-b border-[var(--brand-divider)] px-3 flex items-center justify-between text-[11px] text-[var(--brand-subtext)] font-semibold">
         <span>業務メニュー</span>
         <button
           type="button"
@@ -272,14 +305,14 @@ export default function App() {
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto divide-y divide-[#105F46]">
+      <div className="flex-1 overflow-y-auto divide-y divide-[var(--brand-divider)]">
         <button
           type="button"
           onClick={() => navigate('/admin')}
           className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
             route.view === 'admin_list'
-              ? 'bg-[#1D7F5B] font-bold text-white'
-              : 'hover:bg-[#0D5C43] text-[#F1F6F3] font-medium'
+              ? 'bg-[var(--brand-active)] font-bold text-white'
+              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
           }`}
         >
           <span>フォーム・決済一覧</span>
@@ -290,8 +323,8 @@ export default function App() {
           onClick={() => navigate('/admin/new')}
           className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
             route.view === 'admin_new' && route.formMode === 'survey'
-              ? 'bg-[#1D7F5B] font-bold text-white'
-              : 'hover:bg-[#0D5C43] text-[#F1F6F3] font-medium'
+              ? 'bg-[var(--brand-active)] font-bold text-white'
+              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
           }`}
         >
           <span>新規アンケート作成</span>
@@ -302,21 +335,21 @@ export default function App() {
           onClick={() => navigate('/admin/new?mode=payment')}
           className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
             route.view === 'admin_new' && route.formMode === 'payment_only'
-              ? 'bg-[#1D7F5B] font-bold text-white'
-              : 'hover:bg-[#0D5C43] text-[#F1F6F3] font-medium'
+              ? 'bg-[var(--brand-active)] font-bold text-white'
+              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
           }`}
         >
           <span>新規決済ページ作成</span>
         </button>
 
         {route.view === 'admin_edit' && (
-          <div className="w-full px-4 py-3 text-left text-[13px] bg-[#1D7F5B] font-bold text-white">
+          <div className="w-full px-4 py-3 text-left text-[13px] bg-[var(--brand-active)] font-bold text-white">
             フォーム・設問編集
           </div>
         )}
 
         {route.view === 'admin_results' && (
-          <div className="w-full px-4 py-3 text-left text-[13px] bg-[#1D7F5B] font-bold text-white">
+          <div className="w-full px-4 py-3 text-left text-[13px] bg-[var(--brand-active)] font-bold text-white">
             集計・回答管理レポート
           </div>
         )}
@@ -326,8 +359,8 @@ export default function App() {
           onClick={() => navigate('/admin/verify')}
           className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
             route.view === 'admin_verify'
-              ? 'bg-[#1D7F5B] font-bold text-white'
-              : 'hover:bg-[#0D5C43] text-[#F1F6F3] font-medium'
+              ? 'bg-[var(--brand-active)] font-bold text-white'
+              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
           }`}
         >
           <span>PDF・QRコード照合</span>
@@ -339,18 +372,18 @@ export default function App() {
             onClick={() => setSettingsExpanded((prev) => !prev)}
             className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
               route.view === 'admin_settings'
-                ? 'bg-[#0C5A41] font-bold text-white'
-                : 'hover:bg-[#0D5C43] text-[#F1F6F3] font-medium'
+                ? 'bg-[var(--brand-hover-item)] font-bold text-white'
+                : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
             }`}
           >
             <span>各種設定</span>
-            <span className="text-[11px] text-[#B8D5C8]" aria-hidden="true">
+            <span className="text-[11px] text-[var(--brand-subtext)]" aria-hidden="true">
               {settingsExpanded ? '▼' : '»'}
             </span>
           </button>
 
           {settingsExpanded && (
-            <div className="bg-[#003F2B] divide-y divide-[#0F5740]">
+            <div className="bg-[var(--brand-dark)] divide-y divide-[var(--brand-divider)]">
               {SETTINGS_SUB_ITEMS.map((sub) => {
                 const subActive = route.view === 'admin_settings' && route.tab === sub.tab;
                 return (
@@ -360,8 +393,8 @@ export default function App() {
                     onClick={() => navigate(`/admin/settings?tab=${sub.tab}`)}
                     className={`w-full pl-6 pr-3 py-2.5 text-left text-[12px] flex items-center justify-between cursor-pointer transition-colors ${
                       subActive
-                        ? 'bg-[#1D7F5B] font-bold text-white'
-                        : 'text-[#DCEBE4] hover:bg-[#0C5740]'
+                        ? 'bg-[var(--brand-active)] font-bold text-white'
+                        : 'text-[#DCEBE4] hover:bg-[var(--brand-hover-item)]'
                     }`}
                   >
                     <span className="truncate">{sub.label}</span>
@@ -373,11 +406,11 @@ export default function App() {
         </div>
       </div>
 
-      <div className="border-t border-[#105F46] bg-[#003826] p-3">
+      <div className="border-t border-[var(--brand-divider)] bg-[var(--brand-darker)] p-3">
         <button
           type="button"
           onClick={handleLogout}
-          className="w-full h-9 rounded-[2px] border border-[#2F7C61] bg-transparent hover:bg-[#0C5740] text-[12px] font-bold text-white cursor-pointer transition-colors"
+          className="w-full h-9 rounded-[2px] border border-white/30 bg-transparent hover:bg-[var(--brand-hover-item)] text-[12px] font-bold text-white cursor-pointer transition-colors"
         >
           ログアウト
         </button>
@@ -425,14 +458,14 @@ export default function App() {
       <div className={`min-h-dvh flex flex-col text-[#222222] ${isAdminRoute && isAdminAuthenticated ? 'bg-white' : 'bg-[#F4F6F5]'}`}>
         {isAdminRoute ? (
           <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 flex items-center">
-            {/* Left Brand Column aligned with Sidebar */}
+            {/* Left Brand Column aligned with Sidebar (no icon next to title) */}
             <div className="h-full px-3 sm:px-4 lg:w-[224px] lg:shrink-0 lg:border-r lg:border-[#DCE3DF] flex items-center gap-2.5 min-w-0">
               {isAdminAuthenticated && (
                 <button
                   type="button"
                   onClick={() => setSidebarOpen(true)}
                   aria-label="メニューを開く"
-                  className="lg:hidden h-8 w-8 rounded-[3px] border border-[#004B34] bg-[#004B34] text-white inline-flex flex-col items-center justify-center gap-1 shrink-0 cursor-pointer"
+                  className="lg:hidden h-8 w-8 rounded-[3px] border border-[var(--brand)] bg-[var(--brand)] text-white inline-flex flex-col items-center justify-center gap-1 shrink-0 cursor-pointer"
                 >
                   <span className="w-4 h-[1.5px] bg-white block" />
                   <span className="w-4 h-[1.5px] bg-white block" />
@@ -446,17 +479,9 @@ export default function App() {
                   e.preventDefault();
                   navigate('/admin');
                 }}
-                className="min-w-0 inline-flex items-center gap-2 text-[#1A2B24] hover:text-[#004B34] whitespace-nowrap truncate"
+                className="min-w-0 text-[14px] sm:text-[15px] font-bold text-[#1A2B24] hover:text-[var(--brand)] whitespace-nowrap truncate tracking-tight"
               >
-                <span
-                  aria-hidden="true"
-                  className="w-6 h-6 rounded-[2px] bg-[#004B34] text-white text-[12px] font-bold inline-flex items-center justify-center shrink-0"
-                >
-                  関
-                </span>
-                <span className="text-[14px] sm:text-[15px] font-bold tracking-tight truncate">
-                  {SYSTEM_TITLE}
-                </span>
+                {systemTitle}
               </a>
             </div>
 
@@ -465,7 +490,7 @@ export default function App() {
               <div className="hidden sm:flex flex-col justify-center leading-tight min-w-0">
                 {isAdminAuthenticated ? (
                   <>
-                    <span className="text-[11px] font-semibold text-[#004B34] truncate">
+                    <span className="text-[11px] font-semibold text-[var(--brand)] truncate">
                       管理ポータル
                     </span>
                     <span className="text-[13px] font-bold text-[#222222] truncate">
@@ -484,7 +509,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => navigate('/admin/settings')}
-                    className="hidden md:inline-flex h-8 px-3 rounded-[2px] border border-[#004B34] bg-[#004B34] hover:bg-[#003826] text-[12px] font-bold text-white items-center whitespace-nowrap cursor-pointer transition-colors"
+                    className="hidden md:inline-flex h-8 px-3 rounded-[2px] border border-[var(--brand)] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-[12px] font-bold text-white items-center whitespace-nowrap cursor-pointer transition-colors"
                   >
                     システム設定
                   </button>
@@ -494,7 +519,7 @@ export default function App() {
                       type="button"
                       onClick={() => setAccountMenuOpen((prev) => !prev)}
                       aria-expanded={accountMenuOpen}
-                      className="h-9 pl-1.5 pr-2.5 inline-flex items-center gap-2 rounded-[3px] border border-[#B8C6BF] bg-white hover:bg-[#F2F6F4] text-[12px] font-semibold text-[#222222] whitespace-nowrap cursor-pointer transition-colors"
+                      className="h-9 pl-1.5 pr-2.5 inline-flex items-center gap-2 rounded-[3px] border border-[#B8C6BF] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-semibold text-[#222222] whitespace-nowrap cursor-pointer transition-colors"
                     >
                       <UserAvatar
                         displayName={authStatus?.displayName || authStatus?.userEmail}
@@ -512,7 +537,7 @@ export default function App() {
 
                     {accountMenuOpen && (
                       <div className="absolute right-0 top-full mt-1 w-64 max-w-[calc(100vw-2rem)] bg-white rounded-[3px] border border-[#9FB0A8] shadow-[0_6px_18px_rgba(0,0,0,0.12)] z-50 text-[#222222] overflow-hidden">
-                        <div className="px-3.5 py-3 border-b border-[#D6DFDB] bg-[#EDF3F0] flex items-center gap-2.5">
+                        <div className="px-3.5 py-3 border-b border-[#D6DFDB] bg-[var(--brand-tint)] flex items-center gap-2.5">
                           <UserAvatar
                             displayName={authStatus?.displayName || authStatus?.userEmail}
                             email={authStatus?.userEmail}
@@ -536,7 +561,7 @@ export default function App() {
                               setAccountMenuOpen(false);
                               navigate('/admin/verify');
                             }}
-                            className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-[#222222] hover:bg-[#EBF2EE] hover:text-[#004B34] cursor-pointer"
+                            className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-[#222222] hover:bg-[var(--brand-tint)] hover:text-[var(--brand)] cursor-pointer"
                           >
                             QRコード照合
                           </button>
@@ -546,7 +571,7 @@ export default function App() {
                               setAccountMenuOpen(false);
                               navigate('/admin/settings');
                             }}
-                            className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-[#222222] hover:bg-[#EBF2EE] hover:text-[#004B34] cursor-pointer"
+                            className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-[#222222] hover:bg-[var(--brand-tint)] hover:text-[var(--brand)] cursor-pointer"
                           >
                             システム設定
                           </button>
@@ -556,7 +581,7 @@ export default function App() {
                               setAccountMenuOpen(false);
                               setProfileModalOpen(true);
                             }}
-                            className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-[#222222] hover:bg-[#EBF2EE] hover:text-[#004B34] cursor-pointer"
+                            className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-[#222222] hover:bg-[var(--brand-tint)] hover:text-[var(--brand)] cursor-pointer"
                           >
                             アカウント設定
                           </button>
@@ -582,26 +607,18 @@ export default function App() {
         ) : (
           <header className="glass-header sticky top-0 z-30">
             <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-              <span className="min-w-0 flex-1 inline-flex items-center gap-2">
-                <span
-                  aria-hidden="true"
-                  className="w-6 h-6 rounded-[2px] bg-[#004B34] text-white text-[12px] font-bold inline-flex items-center justify-center shrink-0"
-                >
-                  関
-                </span>
-                <span className="text-[15px] sm:text-[16px] font-bold text-[#1A2B24] whitespace-nowrap truncate tracking-tight">
-                  {SYSTEM_TITLE}
-                </span>
+              <span className="min-w-0 flex-1 text-[15px] sm:text-[16px] font-bold text-[#1A2B24] whitespace-nowrap truncate tracking-tight">
+                {systemTitle}
               </span>
             </div>
           </header>
         )}
 
-        {/* Authenticated Admin Shell: Deep Green Left Sidebar + Process Step Bar + White Workspace */}
+        {/* Authenticated Admin Shell: Dynamic Theme Left Sidebar + Process Step Bar + White Workspace */}
         {isAdminRoute && isAdminAuthenticated ? (
           <div className="flex-1 flex min-w-0 w-full">
-            {/* Desktop fixed left deep-green sidebar */}
-            <aside className="hidden lg:block w-[224px] shrink-0 bg-[#004B34] border-r border-[#003D2A]">
+            {/* Desktop fixed left sidebar */}
+            <aside className="hidden lg:block w-[224px] shrink-0 bg-[var(--brand)] border-r border-[var(--brand-dark)]">
               <div className="sticky top-14 h-[calc(100dvh-3.5rem)]">
                 {renderSidebarContent()}
               </div>
@@ -615,7 +632,7 @@ export default function App() {
                   onClick={() => setSidebarOpen(false)}
                   aria-hidden="true"
                 />
-                <aside className="relative z-10 w-[260px] max-w-[82vw] h-full bg-[#004B34] shadow-xl">
+                <aside className="relative z-10 w-[260px] max-w-[82vw] h-full bg-[var(--brand)] shadow-xl">
                   {renderSidebarContent()}
                 </aside>
               </div>
@@ -632,7 +649,7 @@ export default function App() {
                     onClick={() => navigate(step.path)}
                     className={`bank-step-item cursor-pointer transition-colors ${
                       step.active
-                        ? 'bg-[#006445] z-10'
+                        ? 'bg-[var(--brand-mid)] z-10'
                         : 'bg-[#8F9995] hover:bg-[#7A8480]'
                     }`}
                   >
@@ -667,6 +684,7 @@ export default function App() {
                       initialTab={route.tab}
                       onNavigate={navigate}
                       onAuthRefresh={() => refreshAuthStatus()}
+                      onAppearanceSaved={handleAppearanceSaved}
                       onProfileSaved={(updated) => {
                         setAuthStatus((prev) =>
                           prev

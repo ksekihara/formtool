@@ -81,7 +81,7 @@ export function AdminAuthGate({
   return (
     <main className="max-w-md mx-auto px-4 sm:px-6 py-10 sm:py-16">
       <div className="bg-white rounded-[3px] border border-[#9FB0A8] overflow-hidden">
-        <div className="px-6 py-3.5 bg-[#004B34] text-white">
+        <div className="px-6 py-3.5 bg-[var(--brand)] text-white">
           <h1 className="text-[18px] font-bold">
             {isSetup ? '初期管理者アカウント設定' : '管理画面ログイン'}
           </h1>
@@ -162,7 +162,7 @@ export function AdminAuthGate({
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="text-[12px] font-semibold text-[#005A3E] underline cursor-pointer"
+                  className="text-[12px] font-semibold text-[var(--brand-link)] underline cursor-pointer"
                 >
                   {showPassword ? 'パスワードを隠す' : 'パスワードを表示'}
                 </button>
@@ -210,7 +210,7 @@ export function AdminAuthGate({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full h-11 rounded-[3px] text-[14px] font-bold text-white bg-[#004B34] hover:bg-[#003826] disabled:opacity-60 cursor-pointer transition-colors"
+              className="w-full h-11 rounded-[3px] text-[14px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:opacity-60 cursor-pointer transition-colors"
             >
               {submitting
                 ? '確認中...'

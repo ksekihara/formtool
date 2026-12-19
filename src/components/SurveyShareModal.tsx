@@ -414,7 +414,7 @@ export function SurveyShareModal({
                     type="button"
                     disabled={!query.trim()}
                     onClick={stageFromSearchInput}
-                    className="h-9 px-4 rounded-[5px] bg-[#006B50] hover:bg-[#005540] disabled:bg-[#D9DEDC] disabled:text-[#555555] text-white text-[12px] font-bold inline-flex items-center justify-center cursor-pointer shrink-0"
+                    className="h-9 px-4 rounded-[5px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:bg-[#D9DEDC] disabled:text-[#555555] text-white text-[12px] font-bold inline-flex items-center justify-center cursor-pointer shrink-0"
                   >
                     追加
                   </button>
@@ -459,11 +459,11 @@ export function SurveyShareModal({
               {/* People with access */}
               <section className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-[13px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
+                  <h3 className="text-[13px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-2">
                     アクセスできるユーザー（{totalDisplayedMembers}名）
                   </h3>
                   {hasPendingChanges && (
-                    <span className="text-[11px] font-bold text-[#006B50]">
+                    <span className="text-[11px] font-bold text-[var(--brand)]">
                       未適用の変更あり（「完了」で反映）
                     </span>
                   )}
@@ -597,7 +597,7 @@ export function SurveyShareModal({
                                     aria-expanded={isExpanded}
                                     className={`h-8 px-2.5 inline-flex items-center justify-center rounded-[5px] border cursor-pointer text-[12px] font-bold whitespace-nowrap ${
                                       isExpanded
-                                        ? 'border-[#006B50] bg-[#EEF5F2] text-[#006B50]'
+                                        ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
                                         : 'border-[#8B9793] bg-white text-[#222222] hover:bg-[#ECEFEE]'
                                     }`}
                                   >
@@ -654,7 +654,7 @@ export function SurveyShareModal({
                                       <span
                                         className={`w-4 h-4 rounded-[5px] flex items-center justify-center border text-[10px] font-bold leading-none shrink-0 ${
                                           checked
-                                            ? 'bg-[#006B50] border-[#006B50] text-white'
+                                            ? 'bg-[var(--brand)] border-[var(--brand)] text-white'
                                             : 'border-[#8B9793] bg-white text-transparent'
                                         }`}
                                       >
@@ -747,7 +747,7 @@ export function SurveyShareModal({
                                 aria-expanded={isExpanded}
                                 className={`h-8 px-2.5 inline-flex items-center justify-center rounded-[5px] border cursor-pointer text-[12px] font-bold whitespace-nowrap ${
                                   isExpanded
-                                    ? 'border-[#006B50] bg-[#EEF5F2] text-[#006B50]'
+                                    ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
                                     : 'border-[#8B9793] bg-white text-[#222222] hover:bg-[#ECEFEE]'
                                 }`}
                               >
@@ -802,7 +802,7 @@ export function SurveyShareModal({
                                       <span
                                         className={`w-4 h-4 rounded-[5px] flex items-center justify-center border text-[10px] font-bold leading-none shrink-0 ${
                                           checked
-                                            ? 'bg-[#006B50] border-[#006B50] text-white'
+                                            ? 'bg-[var(--brand)] border-[var(--brand)] text-white'
                                             : 'border-[#8B9793] bg-white text-transparent'
                                         }`}
                                       >
@@ -824,7 +824,7 @@ export function SurveyShareModal({
 
               {/* General access section */}
               <section className="space-y-2">
-                <h3 className="text-[13px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
+                <h3 className="text-[13px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-2">
                   一般的なアクセス
                 </h3>
                 <div className="border border-[#A8B3AF] rounded-[5px] bg-[#F9FAFA] px-3.5 py-2.5 flex items-start gap-3">
@@ -899,7 +899,7 @@ export function SurveyShareModal({
                   type="button"
                   disabled={saving}
                   onClick={handleDone}
-                  className="h-9 flex-1 sm:flex-initial px-6 rounded-[5px] bg-[#006B50] hover:bg-[#005540] disabled:opacity-60 text-white text-[13px] font-bold cursor-pointer"
+                  className="h-9 flex-1 sm:flex-initial px-6 rounded-[5px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:opacity-60 text-white text-[13px] font-bold cursor-pointer"
                 >
                   {saving ? '反映中...' : '完了'}
                 </button>

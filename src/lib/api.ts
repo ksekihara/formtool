@@ -750,6 +750,32 @@ export const api = {
     );
   },
 
+  getPublicAppearance() {
+    return requestJson<{ settings: import('../types/survey').AppearanceSettingsView }>(
+      '/api/appearance',
+      { method: 'GET' }
+    );
+  },
+
+  getAppearanceSettings(token: string | null) {
+    return requestJson<{ settings: import('../types/survey').AppearanceSettingsView }>(
+      '/api/admin/appearance',
+      { method: 'GET' },
+      token
+    );
+  },
+
+  saveAppearanceSettings(
+    token: string | null,
+    payload: import('../types/survey').AppearanceSettingsUpdatePayload
+  ) {
+    return requestJson<{ settings: import('../types/survey').AppearanceSettingsView }>(
+      '/api/admin/appearance',
+      { method: 'PUT', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
   async uploadSurveyReferenceFile(
     token: string | null,
     surveyId: string,

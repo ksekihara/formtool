@@ -187,7 +187,7 @@ export function AdminDashboardPage({
     <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-6 bg-white">
       {/* Page Title */}
       <div className="pb-3 border-b border-[#C4D0CA]">
-        <h1 className="text-[22px] sm:text-[24px] font-bold text-[#222222] tracking-tight border-l-4 border-[#004B34] pl-3">
+        <h1 className="text-[22px] sm:text-[24px] font-bold text-[#222222] tracking-tight border-l-4 border-[var(--brand)] pl-3">
           フォーム・決済管理
         </h1>
       </div>
@@ -243,28 +243,28 @@ export function AdminDashboardPage({
         <button
           type="button"
           onClick={() => onNavigate('/admin/new')}
-          className="h-11 px-4 rounded-[3px] bg-[#004B34] hover:bg-[#003826] text-white text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap"
+          className="h-11 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap"
         >
           新規アンケート作成
         </button>
         <button
           type="button"
           onClick={() => onNavigate('/admin/new?mode=payment')}
-          className="h-11 px-4 rounded-[3px] bg-[#004B34] hover:bg-[#003826] text-white text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap"
+          className="h-11 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap"
         >
           新規決済ページ作成
         </button>
         <button
           type="button"
           onClick={() => setFilesOpen(true)}
-          className="h-11 px-4 rounded-[3px] bg-[#004B34] hover:bg-[#003826] text-white text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap"
+          className="h-11 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap"
         >
           収集ファイル一覧
         </button>
         <button
           type="button"
           onClick={() => onNavigate('/admin/verify')}
-          className="h-11 px-4 rounded-[3px] bg-[#004B34] hover:bg-[#003826] text-white text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap"
+          className="h-11 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap"
         >
           PDF・QRコード照合
         </button>
@@ -280,7 +280,7 @@ export function AdminDashboardPage({
         <div className="max-w-3xl border border-[#B8C6BF] rounded-[2px] overflow-x-auto bg-white">
           <table className="w-full border-collapse text-[13px] min-w-[420px]">
             <thead>
-              <tr className="bg-[#EBF2EE] border-b border-[#B8C6BF] text-[#222222] font-bold">
+              <tr className="bg-[var(--brand-tint)] border-b border-[#B8C6BF] text-[#222222] font-bold">
                 <th className="py-2 px-3 border-r border-[#C9D3CE] text-center w-[20%]">すべて</th>
                 <th className="py-2 px-3 border-r border-[#C9D3CE] text-center w-[20%]">公開中</th>
                 <th className="py-2 px-3 border-r border-[#C9D3CE] text-center w-[20%]">下書き</th>
@@ -292,7 +292,7 @@ export function AdminDashboardPage({
               <tr className="bg-white">
                 {(
                   [
-                    ['all', surveys.length, 'text-[#004B34]'],
+                    ['all', surveys.length, 'text-[var(--brand)]'],
                     ['published', publishedCount, 'text-[#16835B]'],
                     ['draft', draftCount, unpublishedChangesCount > 0 ? 'text-[#8A5A00]' : 'text-[#222222]'],
                     ['closed', closedCount, 'text-[#555555]'],
@@ -301,7 +301,7 @@ export function AdminDashboardPage({
                   <td
                     key={val}
                     className={`py-2.5 px-3 border-r border-[#D6DFDB] text-right tabular-nums ${
-                      statusFilter === val ? 'bg-[#F2F7F4]' : ''
+                      statusFilter === val ? 'bg-[var(--brand-tint-soft)]' : ''
                     }`}
                   >
                     <button
@@ -313,7 +313,7 @@ export function AdminDashboardPage({
                     </button>
                   </td>
                 ))}
-                <td className="py-2.5 px-3 text-right tabular-nums font-bold text-[14px] text-[#004B34] bg-[#F2F7F4]">
+                <td className="py-2.5 px-3 text-right tabular-nums font-bold text-[14px] text-[var(--brand)] bg-[var(--brand-tint-soft)]">
                   {totalResponsesAll}件
                 </td>
               </tr>
@@ -368,14 +368,14 @@ export function AdminDashboardPage({
                 setStatusFilter('all');
               }}
               disabled={!hasAnyFilter}
-              className="h-9 px-3 rounded-[2px] text-[12px] font-bold text-white bg-[#004B34] hover:bg-[#003826] disabled:opacity-45 cursor-pointer whitespace-nowrap"
+              className="h-9 px-3 rounded-[2px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:opacity-45 cursor-pointer whitespace-nowrap"
             >
               解除
             </button>
           </div>
 
           <div className="lg:ml-auto flex-1 lg:flex-none lg:min-w-[280px] border border-[#C4D0CA] bg-[#F8FAF9] px-3 py-1.5 text-[12px] text-[#333333] flex items-center gap-2 flex-wrap">
-            <span className="font-bold text-[#004B34]">表示条件</span>
+            <span className="font-bold text-[var(--brand)]">表示条件</span>
             <span>状態：{statusLabelMap[statusFilter]}</span>
             {query.trim() && <span>検索：「{query.trim()}」</span>}
           </div>
@@ -401,7 +401,7 @@ export function AdminDashboardPage({
                   className={`cursor-pointer ${
                     statusFilter === val
                       ? 'font-bold text-[#222222]'
-                      : 'text-[#006B50] underline hover:text-[#004B34]'
+                      : 'text-[var(--brand)] underline hover:text-[var(--brand)]'
                   }`}
                 >
                   {label}
@@ -418,14 +418,14 @@ export function AdminDashboardPage({
               <button
                 type="button"
                 onClick={() => onNavigate('/admin/new?mode=payment')}
-                className="h-9 px-4 rounded-[3px] text-[13px] font-bold text-[#004B34] bg-white border border-[#004B34] hover:bg-[#EBF2EE] cursor-pointer"
+                className="h-9 px-4 rounded-[3px] text-[13px] font-bold text-[var(--brand)] bg-white border border-[var(--brand)] hover:bg-[var(--brand-tint)] cursor-pointer"
               >
                 新規決済ページ作成
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('/admin/new')}
-                className="h-9 px-4 rounded-[3px] text-[13px] font-bold text-white bg-[#004B34] hover:bg-[#003826] cursor-pointer"
+                className="h-9 px-4 rounded-[3px] text-[13px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] cursor-pointer"
               >
                 新規アンケート作成
               </button>
@@ -454,7 +454,7 @@ export function AdminDashboardPage({
                               : `/admin/surveys/${s.id}/results`
                           )
                         }
-                        className="text-left text-[15px] font-bold text-[#005A3E] underline hover:text-[#003826] cursor-pointer break-words [overflow-wrap:anywhere]"
+                        className="text-left text-[15px] font-bold text-[var(--brand-link)] underline hover:text-[var(--brand-dark)] cursor-pointer break-words [overflow-wrap:anywhere]"
                       >
                         {s.title}
                       </button>
@@ -489,7 +489,7 @@ export function AdminDashboardPage({
                               setSlugDraft(s.slug);
                               setSlugError(null);
                             }}
-                            className="text-[#005A3E] underline font-semibold cursor-pointer"
+                            className="text-[var(--brand-link)] underline font-semibold cursor-pointer"
                           >
                             URL変更
                           </button>
@@ -535,7 +535,7 @@ export function AdminDashboardPage({
                         <button
                           type="button"
                           onClick={() => onNavigate(`/admin/surveys/${s.id}/results`)}
-                          className="h-8 px-3 rounded-[2px] text-[12px] font-bold text-white bg-[#004B34] hover:bg-[#003826] cursor-pointer"
+                          className="h-8 px-3 rounded-[2px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] cursor-pointer"
                         >
                           集計
                         </button>
@@ -544,7 +544,7 @@ export function AdminDashboardPage({
                         <button
                           type="button"
                           onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
-                          className="h-8 px-3 rounded-[2px] text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[#F2F6F4] cursor-pointer"
+                          className="h-8 px-3 rounded-[2px] text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[var(--brand-tint-soft)] cursor-pointer"
                         >
                           編集
                         </button>
@@ -565,10 +565,10 @@ export function AdminDashboardPage({
             </div>
 
             {/* Desktop Corporate Banking Data Table (Image 1 style) */}
-            <div className="hidden md:block border border-[#B8C6BF] border-t-2 border-t-[#004B34] overflow-x-auto bg-white">
+            <div className="hidden md:block border border-[#B8C6BF] border-t-2 border-t-[var(--brand)] overflow-x-auto bg-white">
               <table className="w-full border-collapse text-left text-[13px]">
                 <thead>
-                  <tr className="bg-[#E5ECE8] border-b border-[#B8C6BF] font-bold text-[#222222]">
+                  <tr className="bg-[var(--brand-tint-header)] border-b border-[#B8C6BF] font-bold text-[#222222]">
                     <th className="py-2.5 px-3 border-r border-[#C9D3CE] whitespace-nowrap w-[88px]">
                       種別
                     </th>
@@ -622,7 +622,7 @@ export function AdminDashboardPage({
                                       : `/admin/surveys/${s.id}/results`
                                   )
                                 }
-                                className="text-left font-bold text-[13px] text-[#005A3E] hover:underline cursor-pointer break-words [overflow-wrap:anywhere]"
+                                className="text-left font-bold text-[13px] text-[var(--brand-link)] hover:underline cursor-pointer break-words [overflow-wrap:anywhere]"
                               >
                                 {s.title}
                               </button>
@@ -648,7 +648,7 @@ export function AdminDashboardPage({
                                     setSlugDraft(s.slug);
                                     setSlugError(null);
                                   }}
-                                  className="text-[#005A3E] underline hover:text-[#003826] cursor-pointer"
+                                  className="text-[var(--brand-link)] underline hover:text-[var(--brand-dark)] cursor-pointer"
                                 >
                                   URL変更
                                 </button>
@@ -656,14 +656,14 @@ export function AdminDashboardPage({
                               <button
                                 type="button"
                                 onClick={() => handleCopyPermalink(s)}
-                                className="text-[#333333] underline hover:text-[#004B34] cursor-pointer"
+                                className="text-[#333333] underline hover:text-[var(--brand)] cursor-pointer"
                               >
                                 {copiedId === s.id ? 'コピー済' : 'コピー'}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => onNavigate(`/s/${liveSlug}`)}
-                                className="text-[#333333] underline hover:text-[#004B34] cursor-pointer"
+                                className="text-[#333333] underline hover:text-[var(--brand)] cursor-pointer"
                               >
                                 表示
                               </button>
@@ -694,14 +694,14 @@ export function AdminDashboardPage({
                             : `${s.questions.length}問`}
                         </td>
 
-                        <td className="py-2.5 px-3 border-r border-[#DCE3DF] whitespace-nowrap text-right font-bold text-[#004B34] tabular-nums">
+                        <td className="py-2.5 px-3 border-r border-[#DCE3DF] whitespace-nowrap text-right font-bold text-[var(--brand)] tabular-nums">
                           {s.responseCount ?? 0}件
                         </td>
 
                         <td className="py-2.5 px-3 border-r border-[#DCE3DF] whitespace-nowrap text-[#555555] tabular-nums">
                           <div>{formatJaDateTime(s.updatedAt)}</div>
                           {(s.collaboratorCount ?? 0) > 1 && (
-                            <div className="text-[11px] text-[#005A3E] font-semibold">
+                            <div className="text-[11px] text-[var(--brand-link)] font-semibold">
                               共有 {s.collaboratorCount}名
                             </div>
                           )}
@@ -713,7 +713,7 @@ export function AdminDashboardPage({
                               <button
                                 type="button"
                                 onClick={() => onNavigate(`/admin/surveys/${s.id}/results`)}
-                                className="h-7 px-2.5 rounded-[2px] text-[12px] font-bold text-white bg-[#004B34] hover:bg-[#003826] cursor-pointer"
+                                className="h-7 px-2.5 rounded-[2px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] cursor-pointer"
                               >
                                 集計
                               </button>
@@ -722,7 +722,7 @@ export function AdminDashboardPage({
                               <button
                                 type="button"
                                 onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
-                                className="h-7 px-2.5 rounded-[2px] text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[#F2F6F4] cursor-pointer"
+                                className="h-7 px-2.5 rounded-[2px] text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[var(--brand-tint-soft)] cursor-pointer"
                               >
                                 編集
                               </button>
@@ -757,21 +757,21 @@ export function AdminDashboardPage({
         <button
           type="button"
           onClick={() => onNavigate('/admin/settings')}
-          className="h-10 px-4 rounded-[3px] bg-[#004B34] hover:bg-[#003826] text-white text-[13px] font-bold cursor-pointer transition-colors"
+          className="h-10 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold cursor-pointer transition-colors"
         >
           各種設定
         </button>
         <button
           type="button"
           onClick={() => onNavigate('/admin/verify')}
-          className="h-10 px-4 rounded-[3px] bg-[#004B34] hover:bg-[#003826] text-white text-[13px] font-bold cursor-pointer transition-colors"
+          className="h-10 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold cursor-pointer transition-colors"
         >
           QRコード照合
         </button>
         <button
           type="button"
           onClick={() => setFilesOpen(true)}
-          className="h-10 px-4 rounded-[3px] bg-[#004B34] hover:bg-[#003826] text-white text-[13px] font-bold cursor-pointer transition-colors"
+          className="h-10 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold cursor-pointer transition-colors"
         >
           収集ファイル
         </button>
@@ -786,7 +786,7 @@ export function AdminDashboardPage({
           aria-labelledby="permalink-modal-title"
         >
           <div className="bg-white rounded-[3px] border border-[#9FB0A8] shadow-[0_8px_24px_rgba(0,0,0,0.16)] max-w-md w-full overflow-hidden">
-            <div className="px-5 py-3 bg-[#004B34] text-white">
+            <div className="px-5 py-3 bg-[var(--brand)] text-white">
               <h2 id="permalink-modal-title" className="text-[15px] font-bold">
                 回答・手続き用URLを変更
               </h2>
@@ -803,7 +803,7 @@ export function AdminDashboardPage({
                   新しいスラッグ（半角英小文字・数字・ハイフン）
                 </label>
                 <div className="glass-input flex items-center overflow-hidden">
-                  <span className="px-2.5 text-[13px] font-notosans text-[#555555] bg-[#EBF2EE] border-r border-[#C4D0CA] h-9 inline-flex items-center select-none">
+                  <span className="px-2.5 text-[13px] font-notosans text-[#555555] bg-[var(--brand-tint)] border-r border-[#C4D0CA] h-9 inline-flex items-center select-none">
                     /s/
                   </span>
                   <input
@@ -830,7 +830,7 @@ export function AdminDashboardPage({
                 <button
                   type="button"
                   onClick={() => setEditingSlugSurvey(null)}
-                  className="h-9 px-4 rounded-[2px] text-[13px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[#F2F6F4] cursor-pointer"
+                  className="h-9 px-4 rounded-[2px] text-[13px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[var(--brand-tint-soft)] cursor-pointer"
                 >
                   キャンセル
                 </button>
@@ -838,7 +838,7 @@ export function AdminDashboardPage({
                   type="button"
                   onClick={handleSaveQuickSlug}
                   disabled={savingSlug}
-                  className="h-9 px-4 rounded-[2px] text-[13px] font-bold text-white bg-[#004B34] hover:bg-[#003826] disabled:opacity-60 cursor-pointer"
+                  className="h-9 px-4 rounded-[2px] text-[13px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:opacity-60 cursor-pointer"
                 >
                   {savingSlug ? '更新中...' : 'URLを更新する'}
                 </button>
@@ -870,7 +870,7 @@ export function AdminDashboardPage({
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(null)}
-                  className="h-9 px-4 rounded-[2px] text-[13px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[#F2F6F4] cursor-pointer"
+                  className="h-9 px-4 rounded-[2px] text-[13px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[var(--brand-tint-soft)] cursor-pointer"
                 >
                   キャンセル
                 </button>

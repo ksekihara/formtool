@@ -19,7 +19,7 @@ export function StatusLabel({ status, closesAt }: StatusLabelProps) {
 
   if (status === 'published') {
     return (
-      <span className="inline-block px-2 py-0.5 text-[11px] font-bold rounded-[2px] text-[#005A3E] bg-[#EBF5F0] border border-[#92C4AE] whitespace-nowrap">
+      <span className="inline-block px-2 py-0.5 text-[11px] font-bold rounded-[2px] text-[var(--brand-link)] bg-[#EBF5F0] border border-[#92C4AE] whitespace-nowrap">
         公開中
       </span>
     );

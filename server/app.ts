@@ -3665,6 +3665,96 @@ export function createApiApp(): express.Express {
     res.json({ settings: toDocumentSealSettingsView(check.config) });
   });
 
+  // Public & Admin Appearance (Page Title & Theme Color) configuration routes
+  const DEFAULT_APPEARANCE_TITLE = '関原賢樹　集計システム';
+  const DEFAULT_APPEARANCE_COLOR = '#004B34';
+  const APPEARANCE_HEX_RE = /^#[0-9A-Fa-f]{6}$/;
+
+  const loadAppearanceConfig = async (db: Awaited<ReturnType<typeof getDb>>) => {
+    try {
+      const row = await db.queryOne<{ value: string; updated_at: string }>(
+        'SELECT value, updated_at FROM admin_config WHERE key = ?',
+        ['appearance_config']
+      );
+      if (row?.value) {
+        const parsed = JSON.parse(String(row.value)) as {
+          pageTitle?: unknown;
+          themeColor?: unknown;
+          updatedAt?: unknown;
+        };
+        const pageTitle =
+          typeof parsed.pageTitle === 'string' && parsed.pageTitle.trim()
+            ? parsed.pageTitle.trim().slice(0, 60)
+            : DEFAULT_APPEARANCE_TITLE;
+        const themeColor =
+          typeof parsed.themeColor === 'string' && APPEARANCE_HEX_RE.test(parsed.themeColor.trim())
+            ? parsed.themeColor.trim().toUpperCase()
+            : DEFAULT_APPEARANCE_COLOR;
+        const updatedAt =
+          typeof parsed.updatedAt === 'string'
+            ? parsed.updatedAt
+            : typeof row.updated_at === 'string'
+              ? row.updated_at
+              : null;
+        return { pageTitle, themeColor, updatedAt };
+      }
+    } catch {
+      // fall through to default
+    }
+    return {
+      pageTitle: DEFAULT_APPEARANCE_TITLE,
+      themeColor: DEFAULT_APPEARANCE_COLOR,
+      updatedAt: null,
+    };
+  };
+
+  app.get('/api/appearance', async (_req, res) => {
+    const db = await getDb();
+    const cfg = await loadAppearanceConfig(db);
+    res.json({ settings: cfg });
+  });
+
+  app.get('/api/admin/appearance', requireAdmin, async (_req, res) => {
+    const db = await getDb();
+    const cfg = await loadAppearanceConfig(db);
+    res.json({ settings: cfg });
+  });
+
+  app.put('/api/admin/appearance', requireAdmin, async (req, res) => {
+    const body =
+      req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const rawTitle = typeof body.pageTitle === 'string' ? body.pageTitle.trim() : '';
+    const rawColor = typeof body.themeColor === 'string' ? body.themeColor.trim() : '';
+
+    if (!rawTitle) {
+      res.status(400).json({ error: 'ページタイトルを入力してください。' });
+      return;
+    }
+    if (rawTitle.length > 60) {
+      res.status(400).json({ error: 'ページタイトルは60文字以内で入力してください。' });
+      return;
+    }
+    if (!APPEARANCE_HEX_RE.test(rawColor)) {
+      res.status(400).json({ error: 'テーマカラーは #RRGGBB 形式の6桁カラーコードで指定してください。' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const config = {
+      pageTitle: rawTitle,
+      themeColor: rawColor.toUpperCase(),
+      updatedAt: now,
+    };
+    const db = await getDb();
+    await db.execute(
+      `INSERT INTO admin_config (key, value, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      ['appearance_config', JSON.stringify(config), now]
+    );
+    res.json({ settings: config });
+  });
+
   app.get('/api/admin/stripe', requireAdmin, async (_req, res) => {
     const db = await getDb();
     const sessionSecret = await resolveSessionSecret(db);

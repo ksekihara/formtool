@@ -346,7 +346,7 @@ export function CollectedFilesModal({
                                   onClose();
                                   onNavigate(`/admin/surveys/${file.surveyId}/results`);
                                 }}
-                                className="font-bold text-[#006B50] hover:underline cursor-pointer text-left break-words [overflow-wrap:anywhere]"
+                                className="font-bold text-[var(--brand)] hover:underline cursor-pointer text-left break-words [overflow-wrap:anywhere]"
                               >
                                 {file.surveyTitle}
                               </button>
@@ -372,7 +372,7 @@ export function CollectedFilesModal({
                               type="button"
                               onClick={() => void handleDownload(file)}
                               disabled={downloadingId === file.id}
-                              className="h-7 px-2.5 rounded-[5px] border border-[#006B50] bg-[#EEF5F2] text-[#006B50] text-[12px] font-bold hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-50"
+                              className="h-7 px-2.5 rounded-[5px] border border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)] text-[12px] font-bold hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-50"
                             >
                               {downloadingId === file.id ? '取得中...' : 'ダウンロード'}
                             </button>
@@ -415,7 +415,7 @@ export function CollectedFilesModal({
                               onClose();
                               onNavigate(`/admin/surveys/${file.surveyId}/results`);
                             }}
-                            className="text-[12px] font-bold text-[#006B50] hover:underline cursor-pointer text-left break-words [overflow-wrap:anywhere]"
+                            className="text-[12px] font-bold text-[var(--brand)] hover:underline cursor-pointer text-left break-words [overflow-wrap:anywhere]"
                           >
                             {file.surveyTitle}
                           </button>
@@ -434,7 +434,7 @@ export function CollectedFilesModal({
                         type="button"
                         onClick={() => void handleDownload(file)}
                         disabled={downloadingId === file.id}
-                        className="h-8 px-3 rounded-[5px] border border-[#006B50] bg-[#EEF5F2] text-[#006B50] text-[12px] font-bold hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-50"
+                        className="h-8 px-3 rounded-[5px] border border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)] text-[12px] font-bold hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-50"
                       >
                         {downloadingId === file.id ? '取得中...' : 'ダウンロード'}
                       </button>

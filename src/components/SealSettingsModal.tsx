@@ -375,7 +375,7 @@ export function SealSettingsPanel({
         <form onSubmit={handleSave} className="space-y-5">
           {/* Issuer Details */}
           <div className="border border-[#A8B3AF] bg-white rounded-[5px] p-4 space-y-3.5">
-            <h3 className="text-[14px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
+            <h3 className="text-[14px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-2">
               書類発行元情報（領収書・回答控え共通）
             </h3>
 
@@ -440,7 +440,7 @@ export function SealSettingsPanel({
           {/* Electronic Seal Upload */}
           <div className="border border-[#A8B3AF] bg-white rounded-[5px] p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#D9DEDC]">
-              <h3 className="text-[14px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
+              <h3 className="text-[14px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-2">
                 電子印鑑（角印・社印・認印）
               </h3>
 
@@ -457,7 +457,7 @@ export function SealSettingsPanel({
                     onClick={() => setSealPosition(opt.key)}
                     className={`h-8 px-2.5 text-[12px] font-bold rounded-[5px] cursor-pointer truncate ${
                       sealPosition === opt.key
-                        ? 'bg-[#006B50] text-white'
+                        ? 'bg-[var(--brand)] text-white'
                         : 'text-[#222222] hover:bg-[#ECEFEE]'
                     }`}
                   >
@@ -494,7 +494,7 @@ export function SealSettingsPanel({
                     type="checkbox"
                     checked={transparentBgForSeal}
                     onChange={(e) => setTransparentBgForSeal(e.target.checked)}
-                    className="w-4 h-4 accent-[#006B50] rounded-[3px] cursor-pointer shrink-0"
+                    className="w-4 h-4 accent-[var(--brand)] rounded-[3px] cursor-pointer shrink-0"
                   />
                   <span>白い背景を自動で透過する（スキャン・写真印影向け）</span>
                 </label>
@@ -503,7 +503,7 @@ export function SealSettingsPanel({
                   <button
                     type="button"
                     onClick={() => sealInputRef.current?.click()}
-                    className="h-9 px-3.5 text-[12px] font-bold text-[#006B50] bg-[#EEF5F2] border border-[#006B50] rounded-[5px] hover:bg-[#e2e8f0] cursor-pointer whitespace-nowrap"
+                    className="h-9 px-3.5 text-[12px] font-bold text-[var(--brand)] bg-[var(--brand-tint)] border border-[var(--brand)] rounded-[5px] hover:bg-[#e2e8f0] cursor-pointer whitespace-nowrap"
                   >
                     {sealImageDataUrl && !clearSealImage ? '印鑑画像を変更' : '印鑑画像をアップロード'}
                   </button>
@@ -528,7 +528,7 @@ export function SealSettingsPanel({
           {/* Electronic Signature Upload / Draw */}
           <div className="border border-[#A8B3AF] bg-white rounded-[5px] p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#D9DEDC]">
-              <h3 className="text-[14px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
+              <h3 className="text-[14px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-2">
                 電子サイン（発行者署名・ロゴ署名）
               </h3>
 
@@ -537,7 +537,7 @@ export function SealSettingsPanel({
                   type="button"
                   onClick={() => setSignatureInputTab('draw')}
                   className={`h-8 px-2.5 text-[12px] font-bold rounded-[5px] cursor-pointer ${
-                    signatureInputTab === 'draw' ? 'bg-[#006B50] text-white' : 'text-[#222222] hover:bg-[#ECEFEE]'
+                    signatureInputTab === 'draw' ? 'bg-[var(--brand)] text-white' : 'text-[#222222] hover:bg-[#ECEFEE]'
                   }`}
                 >
                   手書きで作成
@@ -546,7 +546,7 @@ export function SealSettingsPanel({
                   type="button"
                   onClick={() => setSignatureInputTab('upload')}
                   className={`h-8 px-2.5 text-[12px] font-bold rounded-[5px] cursor-pointer ${
-                    signatureInputTab === 'upload' ? 'bg-[#006B50] text-white' : 'text-[#222222] hover:bg-[#ECEFEE]'
+                    signatureInputTab === 'upload' ? 'bg-[var(--brand)] text-white' : 'text-[#222222] hover:bg-[#ECEFEE]'
                   }`}
                 >
                   画像アップロード
@@ -595,14 +595,14 @@ export function SealSettingsPanel({
                     type="checkbox"
                     checked={transparentBgForSig}
                     onChange={(e) => setTransparentBgForSig(e.target.checked)}
-                    className="w-4 h-4 accent-[#006B50] rounded-[3px] cursor-pointer shrink-0"
+                    className="w-4 h-4 accent-[var(--brand)] rounded-[3px] cursor-pointer shrink-0"
                   />
                   <span>白い背景を自動で透過する</span>
                 </label>
                 <button
                   type="button"
                   onClick={() => sigUploadInputRef.current?.click()}
-                  className="h-9 px-3.5 text-[12px] font-bold text-[#006B50] bg-[#EEF5F2] border border-[#006B50] rounded-[5px] hover:bg-[#e2e8f0] cursor-pointer"
+                  className="h-9 px-3.5 text-[12px] font-bold text-[var(--brand)] bg-[var(--brand-tint)] border border-[var(--brand)] rounded-[5px] hover:bg-[#e2e8f0] cursor-pointer"
                 >
                   サイン画像をアップロード
                 </button>
@@ -643,7 +643,7 @@ export function SealSettingsPanel({
 
           {/* Live Document Stamp Preview */}
           <div className="border border-[#A8B3AF] bg-[#F9FAFA] rounded-[5px] p-4 space-y-3">
-            <h3 className="text-[14px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
+            <h3 className="text-[14px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-2">
               書類押印イメージ（プレビュー）
             </h3>
             <div className="bg-white border border-[#BCC6C2] rounded-[5px] p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -708,7 +708,7 @@ export function SealSettingsPanel({
             <button
               type="submit"
               disabled={saving}
-              className="h-9 px-6 text-[13px] font-bold text-white bg-[#006B50] rounded-[5px] hover:bg-[#005540] disabled:opacity-60 cursor-pointer shadow-none"
+              className="h-9 px-6 text-[13px] font-bold text-white bg-[var(--brand)] rounded-[5px] hover:bg-[var(--brand-dark)] disabled:opacity-60 cursor-pointer shadow-none"
             >
               {saving ? '保存中...' : '電子印鑑・サイン設定を保存'}
             </button>
