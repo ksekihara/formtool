@@ -1,19 +1,23 @@
 import React from 'react';
 
 const AVATAR_COLOR_POOL = [
-  '#003366',
-  '#334155',
+  '#006B50',
+  '#1d4ed8',
+  '#0f766e',
+  '#4338ca',
+  '#D4A44B',
+  '#be123c',
   '#475569',
-  '#1e3a5f',
-  '#4b5563',
 ];
 
 export const AVATAR_PRESET_COLORS = [
-  { label: '濃紺', value: 'preset:#003366', hex: '#003366' },
-  { label: '紺', value: 'preset:#1e3a5f', hex: '#1e3a5f' },
-  { label: '濃灰', value: 'preset:#334155', hex: '#334155' },
-  { label: '灰', value: 'preset:#4b5563', hex: '#4b5563' },
-  { label: '黒', value: 'preset:#1f2937', hex: '#1f2937' },
+  { label: 'グリーン', value: 'preset:#006b50', hex: '#006B50' },
+  { label: 'ブルー', value: 'preset:#1d4ed8', hex: '#1d4ed8' },
+  { label: 'ティール', value: 'preset:#0f766e', hex: '#0f766e' },
+  { label: 'インディゴ', value: 'preset:#4338ca', hex: '#4338ca' },
+  { label: 'アンバー', value: 'preset:#D4A44B', hex: '#D4A44B' },
+  { label: 'ローズ', value: 'preset:#be123c', hex: '#be123c' },
+  { label: 'スレート', value: 'preset:#475569', hex: '#475569' },
 ];
 
 export function pickAvatarColor(seed: string): string {
@@ -70,10 +74,10 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   return (
     <span
       title={title}
-      className={`inline-flex align-middle shrink-0 aspect-square leading-none items-center justify-center rounded-none border overflow-hidden font-bold text-white select-none ${SIZE_CLASSES[size]} ${className}`}
+      className={`inline-flex align-middle shrink-0 aspect-square leading-none items-center justify-center rounded-full border-2 overflow-hidden font-bold text-white select-none shadow-[0_1px_2px_rgba(0,0,0,0.08)] ${SIZE_CLASSES[size]} ${className}`}
       style={{
-        backgroundColor: isImageData ? '#e5e5e5' : bgColor,
-        borderColor: ringColor || '#888888',
+        backgroundColor: isImageData ? '#eef1f0' : bgColor,
+        borderColor: ringColor || '#ffffff',
       }}
     >
       {isImageData ? (

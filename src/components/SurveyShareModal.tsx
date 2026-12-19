@@ -325,13 +325,13 @@ export function SurveyShareModal({
         if (e.target === e.currentTarget && !saving) onClose();
       }}
     >
-      <div className="bg-white rounded-none border border-[#666666] shadow-none max-w-2xl w-full max-h-[94dvh] flex flex-col overflow-hidden">
+      <div className="bg-white rounded-[5px] border border-[#D9DEDC] shadow-[0_8px_24px_rgba(0,0,0,0.12)] max-w-2xl w-full max-h-[94dvh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-4 py-2.5 border-b border-[#999999] flex items-center justify-between gap-3 bg-[#f2f2f2] shrink-0">
+        <div className="px-4 py-2.5 border-b border-[#BCC6C2] flex items-center justify-between gap-3 bg-[#F3F5F4] shrink-0">
           <div className="min-w-0 flex-1">
             <h2
               id="survey-share-modal-title"
-              className="text-[15px] font-bold text-[#111111] break-words [overflow-wrap:anywhere]"
+              className="text-[15px] font-bold text-[#222222] break-words [overflow-wrap:anywhere]"
             >
               「{surveyTitle || '無題のアンケート'}」を共有
             </h2>
@@ -340,7 +340,7 @@ export function SurveyShareModal({
             type="button"
             disabled={saving}
             onClick={onClose}
-            className="h-8 px-3 inline-flex items-center justify-center rounded-none border border-[#777777] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#eeeeee] disabled:opacity-50 cursor-pointer shrink-0"
+            className="h-8 px-3 inline-flex items-center justify-center rounded-[5px] border border-[#8B9793] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#ECEFEE] disabled:opacity-50 cursor-pointer shrink-0"
           >
             閉じる
           </button>
@@ -350,7 +350,7 @@ export function SurveyShareModal({
           {error && (
             <div
               role="alert"
-              className="px-3 py-2 rounded-none border border-[#c00000] bg-[#fff5f5] text-[12px] font-bold text-[#900000]"
+              className="px-3 py-2 rounded-[5px] border border-[#C83232] bg-[#FDF2F2] text-[12px] font-bold text-[#B42323]"
             >
               {error}
             </div>
@@ -388,7 +388,7 @@ export function SurveyShareModal({
                       setError(null);
                     }}
                     placeholder="ユーザー名・メールアドレスで検索して追加"
-                    className="glass-input w-full h-9 px-3 rounded-none text-[13px] text-[#222222] placeholder:text-[#666666]"
+                    className="glass-input w-full h-9 px-3 rounded-[5px] text-[13px] text-[#222222] placeholder:text-[#666666]"
                   />
                 </div>
 
@@ -401,7 +401,7 @@ export function SurveyShareModal({
                         e.target.value as Exclude<SurveyCollaboratorRole, 'owner' | 'custom'>
                       )
                     }
-                    className="glass-input flex-1 sm:flex-initial h-9 px-2.5 rounded-none text-[12px] font-bold text-[#222222] cursor-pointer"
+                    className="glass-input flex-1 sm:flex-initial h-9 px-2.5 rounded-[5px] text-[12px] font-bold text-[#222222] cursor-pointer"
                   >
                     {ROLE_PRESET_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -414,7 +414,7 @@ export function SurveyShareModal({
                     type="button"
                     disabled={!query.trim()}
                     onClick={stageFromSearchInput}
-                    className="h-9 px-4 rounded-none bg-[#003366] hover:bg-[#002244] disabled:bg-[#cccccc] disabled:text-[#555555] text-white text-[12px] font-bold inline-flex items-center justify-center cursor-pointer shrink-0"
+                    className="h-9 px-4 rounded-[5px] bg-[#006B50] hover:bg-[#005540] disabled:bg-[#D9DEDC] disabled:text-[#555555] text-white text-[12px] font-bold inline-flex items-center justify-center cursor-pointer shrink-0"
                   >
                     追加
                   </button>
@@ -422,7 +422,7 @@ export function SurveyShareModal({
               </div>
 
               {dropdownOpen && filteredSuggestions.length > 0 && (
-                <div className="absolute left-0 right-0 mt-1 bg-white border border-[#666666] rounded-none shadow-none z-20 max-h-60 overflow-y-auto divide-y divide-[#cccccc]">
+                <div className="absolute left-0 right-0 mt-1 bg-white border border-[#D9DEDC] shadow-[0_8px_24px_rgba(0,0,0,0.12)] rounded-[5px] z-20 max-h-60 overflow-y-auto divide-y divide-[#D9DEDC]">
                       {filteredSuggestions.map((u) => (
                         <button
                           key={u.id}
@@ -459,26 +459,26 @@ export function SurveyShareModal({
               {/* People with access */}
               <section className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-[13px] font-bold text-[#111111] border-l-4 border-[#003366] pl-2">
+                  <h3 className="text-[13px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
                     アクセスできるユーザー（{totalDisplayedMembers}名）
                   </h3>
                   {hasPendingChanges && (
-                    <span className="text-[11px] font-bold text-[#003366]">
+                    <span className="text-[11px] font-bold text-[#006B50]">
                       未適用の変更あり（「完了」で反映）
                     </span>
                   )}
                 </div>
 
                 {loading ? (
-                  <div className="py-6 text-center text-[13px] text-[#333333] bg-white border border-[#888888] rounded-none">
+                  <div className="py-6 text-center text-[13px] text-[#333333] bg-white border border-[#A8B3AF] rounded-[5px]">
                     読み込み中...
                   </div>
                 ) : collaborators.length === 0 && pendingAdds.length === 0 ? (
-                  <div className="border border-[#888888] rounded-none bg-white px-4 py-3 text-[13px] text-[#333333]">
+                  <div className="border border-[#A8B3AF] rounded-[5px] bg-white px-4 py-3 text-[13px] text-[#333333]">
                     システムオーナーおよび作成者がアクセスできます。上の欄から共同編集者を追加してください。
                   </div>
                 ) : (
-                  <div className="divide-y divide-[#cccccc] border border-[#888888] rounded-none bg-white overflow-hidden shadow-none">
+                  <div className="divide-y divide-[#D9DEDC] border border-[#A8B3AF] rounded-[5px] bg-white overflow-hidden shadow-none">
                     {collaborators.map((collab) => {
                       const isSelf =
                         currentUserEmail &&
@@ -497,7 +497,7 @@ export function SurveyShareModal({
                         <div
                           key={collab.id}
                           className={`px-3.5 sm:px-4 py-3.5 sm:py-3 transition-colors ${
-                            isRemoved ? 'bg-rose-50/50 opacity-70' : 'hover:bg-slate-50/60'
+                            isRemoved ? 'bg-rose-50/50 opacity-70' : 'hover:bg-[#F5F6F6]/60'
                           }`}
                         >
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
@@ -525,12 +525,12 @@ export function SurveyShareModal({
                                     </span>
                                   )}
                                   {isModified && !isRemoved && (
-                                    <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded-none">
+                                    <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded-[5px]">
                                       権限変更予定
                                     </span>
                                   )}
                                   {isRemoved && (
-                                    <span className="text-[11px] font-semibold text-rose-700 bg-rose-100 border border-rose-200 px-1.5 py-0.5 rounded-none">
+                                    <span className="text-[11px] font-semibold text-rose-700 bg-rose-100 border border-rose-200 px-1.5 py-0.5 rounded-[5px]">
                                       完了で解除
                                     </span>
                                   )}
@@ -543,14 +543,14 @@ export function SurveyShareModal({
 
                             <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto pt-2 sm:pt-0 border-t border-slate-100 sm:border-t-0">
                               {collab.role === 'owner' ? (
-                                <span className="px-2.5 py-1 text-xs font-semibold rounded-none border border-blue-200 bg-blue-50 text-blue-800 ml-auto sm:ml-0">
+                                <span className="px-2.5 py-1 text-xs font-semibold rounded-[5px] border border-blue-200 bg-blue-50 text-blue-800 ml-auto sm:ml-0">
                                   オーナー
                                 </span>
                               ) : isRemoved ? (
                                 <button
                                   type="button"
                                   onClick={() => toggleRemoval(collab.userId)}
-                                  className="h-8 px-2.5 inline-flex items-center justify-center rounded-none border border-[#777777] bg-white hover:bg-[#eeeeee] text-[12px] font-bold text-[#222222] cursor-pointer ml-auto sm:ml-0"
+                                  className="h-8 px-2.5 inline-flex items-center justify-center rounded-[5px] border border-[#8B9793] bg-white hover:bg-[#ECEFEE] text-[12px] font-bold text-[#222222] cursor-pointer ml-auto sm:ml-0"
                                 >
                                   取り消す
                                 </button>
@@ -575,7 +575,7 @@ export function SurveyShareModal({
                                         )
                                       );
                                     }}
-                                    className="glass-input flex-1 sm:flex-initial h-8 px-2 rounded-none text-[12px] font-bold text-[#222222] cursor-pointer"
+                                    className="glass-input flex-1 sm:flex-initial h-8 px-2 rounded-[5px] text-[12px] font-bold text-[#222222] cursor-pointer"
                                   >
                                     {ROLE_PRESET_OPTIONS.map((opt) => (
                                       <option key={opt.value} value={opt.value}>
@@ -595,10 +595,10 @@ export function SurveyShareModal({
                                       )
                                     }
                                     aria-expanded={isExpanded}
-                                    className={`h-8 px-2.5 inline-flex items-center justify-center rounded-none border cursor-pointer text-[12px] font-bold whitespace-nowrap ${
+                                    className={`h-8 px-2.5 inline-flex items-center justify-center rounded-[5px] border cursor-pointer text-[12px] font-bold whitespace-nowrap ${
                                       isExpanded
-                                        ? 'border-[#003366] bg-[#f0f3f7] text-[#003366]'
-                                        : 'border-[#777777] bg-white text-[#222222] hover:bg-[#eeeeee]'
+                                        ? 'border-[#006B50] bg-[#EEF5F2] text-[#006B50]'
+                                        : 'border-[#8B9793] bg-white text-[#222222] hover:bg-[#ECEFEE]'
                                     }`}
                                   >
                                     詳細
@@ -608,13 +608,13 @@ export function SurveyShareModal({
                                     type="button"
                                     onClick={() => toggleRemoval(collab.userId)}
                                     aria-label={`${collab.displayName} のアクセス権を削除`}
-                                    className="h-8 px-2.5 inline-flex items-center justify-center rounded-none border border-[#c00000] bg-white text-[12px] font-bold text-[#900000] hover:bg-[#fff5f5] cursor-pointer whitespace-nowrap"
+                                    className="h-8 px-2.5 inline-flex items-center justify-center rounded-[5px] border border-[#C83232] bg-white text-[12px] font-bold text-[#B42323] hover:bg-[#FDF2F2] cursor-pointer whitespace-nowrap"
                                   >
                                     削除
                                   </button>
                                 </>
                               ) : (
-                                <span className="px-2.5 py-1 text-xs font-semibold rounded-none border border-slate-200 bg-slate-50 text-black ml-auto sm:ml-0">
+                                <span className="px-2.5 py-1 text-xs font-semibold rounded-[5px] border border-[#D9DEDC] bg-[#F5F6F6] text-black ml-auto sm:ml-0">
                                   {formatCollaboratorRoleLabel(collab.role, collab.permissions)}
                                 </span>
                               )}
@@ -644,18 +644,18 @@ export function SurveyShareModal({
                                         [permKey]: !checked,
                                       })
                                     }
-                                    className={`min-h-[42px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1 w-full sm:w-auto rounded-none border text-xs font-semibold inline-flex items-center justify-between sm:justify-start gap-2 sm:gap-1.5 transition-colors cursor-pointer ${
+                                    className={`min-h-[42px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1 w-full sm:w-auto rounded-[5px] border text-xs font-semibold inline-flex items-center justify-between sm:justify-start gap-2 sm:gap-1.5 transition-colors cursor-pointer ${
                                       checked
                                         ? 'border-blue-300 bg-blue-50 text-blue-800'
-                                        : 'border-slate-200 bg-white text-black hover:bg-slate-50'
+                                        : 'border-[#D9DEDC] bg-white text-black hover:bg-[#F5F6F6]'
                                     }`}
                                   >
                                     <span className="inline-flex items-center gap-2">
                                       <span
-                                        className={`w-4 h-4 rounded-none flex items-center justify-center border text-[10px] font-bold leading-none shrink-0 ${
+                                        className={`w-4 h-4 rounded-[5px] flex items-center justify-center border text-[10px] font-bold leading-none shrink-0 ${
                                           checked
-                                            ? 'bg-[#003366] border-[#003366] text-white'
-                                            : 'border-[#777777] bg-white text-transparent'
+                                            ? 'bg-[#006B50] border-[#006B50] text-white'
+                                            : 'border-[#8B9793] bg-white text-transparent'
                                         }`}
                                       >
                                         ✓
@@ -696,7 +696,7 @@ export function SurveyShareModal({
                                   <span className="text-sm font-bold text-black break-words [overflow-wrap:anywhere] min-w-0">
                                     {pending.displayName}
                                   </span>
-                                  <span className="text-[11px] font-semibold text-blue-700 bg-blue-100/80 border border-blue-200 px-1.5 py-0.5 rounded-none">
+                                  <span className="text-[11px] font-semibold text-blue-700 bg-blue-100/80 border border-blue-200 px-1.5 py-0.5 rounded-[5px]">
                                     追加予定・完了で招待メール送信
                                   </span>
                                 </div>
@@ -706,7 +706,7 @@ export function SurveyShareModal({
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto pt-2 sm:pt-0 border-t border-[#cccccc] sm:border-t-0">
+                            <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto pt-2 sm:pt-0 border-t border-[#D9DEDC] sm:border-t-0">
                               <select
                                 aria-label={`${pending.displayName} の招待権限`}
                                 value={pendingRole}
@@ -723,7 +723,7 @@ export function SurveyShareModal({
                                     )
                                   );
                                 }}
-                                className="glass-input flex-1 sm:flex-initial h-8 px-2 rounded-none text-[12px] font-bold text-[#222222] cursor-pointer"
+                                className="glass-input flex-1 sm:flex-initial h-8 px-2 rounded-[5px] text-[12px] font-bold text-[#222222] cursor-pointer"
                               >
                                 {ROLE_PRESET_OPTIONS.map((opt) => (
                                   <option key={opt.value} value={opt.value}>
@@ -745,10 +745,10 @@ export function SurveyShareModal({
                                   )
                                 }
                                 aria-expanded={isExpanded}
-                                className={`h-8 px-2.5 inline-flex items-center justify-center rounded-none border cursor-pointer text-[12px] font-bold whitespace-nowrap ${
+                                className={`h-8 px-2.5 inline-flex items-center justify-center rounded-[5px] border cursor-pointer text-[12px] font-bold whitespace-nowrap ${
                                   isExpanded
-                                    ? 'border-[#003366] bg-[#f0f3f7] text-[#003366]'
-                                    : 'border-[#777777] bg-white text-[#222222] hover:bg-[#eeeeee]'
+                                    ? 'border-[#006B50] bg-[#EEF5F2] text-[#006B50]'
+                                    : 'border-[#8B9793] bg-white text-[#222222] hover:bg-[#ECEFEE]'
                                 }`}
                               >
                                 詳細
@@ -762,7 +762,7 @@ export function SurveyShareModal({
                                   )
                                 }
                                 aria-label={`${pending.displayName} の追加予定を取り消す`}
-                                className="h-8 px-2.5 inline-flex items-center justify-center rounded-none border border-[#c00000] bg-white text-[12px] font-bold text-[#900000] hover:bg-[#fff5f5] cursor-pointer whitespace-nowrap"
+                                className="h-8 px-2.5 inline-flex items-center justify-center rounded-[5px] border border-[#C83232] bg-white text-[12px] font-bold text-[#B42323] hover:bg-[#FDF2F2] cursor-pointer whitespace-nowrap"
                               >
                                 取消
                               </button>
@@ -792,18 +792,18 @@ export function SurveyShareModal({
                                         [permKey]: !checked,
                                       })
                                     }
-                                    className={`min-h-[42px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1 w-full sm:w-auto rounded-none border text-xs font-semibold inline-flex items-center justify-between sm:justify-start gap-2 sm:gap-1.5 transition-colors cursor-pointer ${
+                                    className={`min-h-[42px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1 w-full sm:w-auto rounded-[5px] border text-xs font-semibold inline-flex items-center justify-between sm:justify-start gap-2 sm:gap-1.5 transition-colors cursor-pointer ${
                                       checked
                                         ? 'border-blue-300 bg-blue-50 text-blue-800'
-                                        : 'border-slate-200 bg-white text-black hover:bg-slate-50'
+                                        : 'border-[#D9DEDC] bg-white text-black hover:bg-[#F5F6F6]'
                                     }`}
                                   >
                                     <span className="inline-flex items-center gap-2">
                                       <span
-                                        className={`w-4 h-4 rounded-none flex items-center justify-center border text-[10px] font-bold leading-none shrink-0 ${
+                                        className={`w-4 h-4 rounded-[5px] flex items-center justify-center border text-[10px] font-bold leading-none shrink-0 ${
                                           checked
-                                            ? 'bg-[#003366] border-[#003366] text-white'
-                                            : 'border-[#777777] bg-white text-transparent'
+                                            ? 'bg-[#006B50] border-[#006B50] text-white'
+                                            : 'border-[#8B9793] bg-white text-transparent'
                                         }`}
                                       >
                                         ✓
@@ -824,15 +824,15 @@ export function SurveyShareModal({
 
               {/* General access section */}
               <section className="space-y-2">
-                <h3 className="text-[13px] font-bold text-[#111111] border-l-4 border-[#003366] pl-2">
+                <h3 className="text-[13px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
                   一般的なアクセス
                 </h3>
-                <div className="border border-[#888888] rounded-none bg-[#fafafa] px-3.5 py-2.5 flex items-start gap-3">
+                <div className="border border-[#A8B3AF] rounded-[5px] bg-[#F9FAFA] px-3.5 py-2.5 flex items-start gap-3">
                   <span
-                    className={`px-2 py-0.5 text-[11px] font-bold rounded-none border shrink-0 ${
+                    className={`px-2 py-0.5 text-[11px] font-bold rounded-[5px] border shrink-0 ${
                       isPublished
-                        ? 'border-[#2b6b43] bg-[#f4faf6] text-[#1f5132]'
-                        : 'border-[#777777] bg-white text-[#333333]'
+                        ? 'border-[#16835B] bg-[#EEF8F4] text-[#16835B]'
+                        : 'border-[#8B9793] bg-white text-[#333333]'
                     }`}
                   >
                     {isPublished ? '公開' : surveyStatus === 'closed' ? '終了' : '制限'}
@@ -856,15 +856,15 @@ export function SurveyShareModal({
             </div>
 
             {/* Footer actions */}
-            <div className="px-4 py-3 pb-safe border-t border-[#999999] bg-[#f2f2f2] flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
+            <div className="px-4 py-3 pb-safe border-t border-[#BCC6C2] bg-[#F3F5F4] flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
               <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => handleCopy('editor')}
-                  className={`h-9 px-3 rounded-none border text-[12px] font-bold cursor-pointer whitespace-nowrap ${
+                  className={`h-9 px-3 rounded-[5px] border text-[12px] font-bold cursor-pointer whitespace-nowrap ${
                     copiedTarget === 'editor'
-                      ? 'border-[#2b6b43] bg-[#f4faf6] text-[#1f5132]'
-                      : 'border-[#777777] bg-white hover:bg-[#eeeeee] text-[#222222]'
+                      ? 'border-[#16835B] bg-[#EEF8F4] text-[#16835B]'
+                      : 'border-[#8B9793] bg-white hover:bg-[#ECEFEE] text-[#222222]'
                   }`}
                 >
                   {copiedTarget === 'editor' ? '管理URLコピー済' : '管理URLコピー'}
@@ -873,10 +873,10 @@ export function SurveyShareModal({
                   <button
                     type="button"
                     onClick={() => handleCopy('respondent')}
-                    className={`h-9 px-3 rounded-none border text-[12px] font-bold cursor-pointer whitespace-nowrap ${
+                    className={`h-9 px-3 rounded-[5px] border text-[12px] font-bold cursor-pointer whitespace-nowrap ${
                       copiedTarget === 'respondent'
-                        ? 'border-[#2b6b43] bg-[#f4faf6] text-[#1f5132]'
-                        : 'border-[#777777] bg-white hover:bg-[#eeeeee] text-[#222222]'
+                        ? 'border-[#16835B] bg-[#EEF8F4] text-[#16835B]'
+                        : 'border-[#8B9793] bg-white hover:bg-[#ECEFEE] text-[#222222]'
                     }`}
                   >
                     {copiedTarget === 'respondent' ? '回答URLコピー済' : '回答URLコピー'}
@@ -890,7 +890,7 @@ export function SurveyShareModal({
                     type="button"
                     disabled={saving}
                     onClick={onClose}
-                    className="h-9 flex-1 sm:flex-initial px-4 rounded-none border border-[#777777] bg-white hover:bg-[#eeeeee] text-[13px] font-bold text-[#222222] cursor-pointer"
+                    className="h-9 flex-1 sm:flex-initial px-4 rounded-[5px] border border-[#8B9793] bg-white hover:bg-[#ECEFEE] text-[13px] font-bold text-[#222222] cursor-pointer"
                   >
                     キャンセル
                   </button>
@@ -899,7 +899,7 @@ export function SurveyShareModal({
                   type="button"
                   disabled={saving}
                   onClick={handleDone}
-                  className="h-9 flex-1 sm:flex-initial px-6 rounded-none bg-[#003366] hover:bg-[#002244] disabled:opacity-60 text-white text-[13px] font-bold cursor-pointer"
+                  className="h-9 flex-1 sm:flex-initial px-6 rounded-[5px] bg-[#006B50] hover:bg-[#005540] disabled:opacity-60 text-white text-[13px] font-bold cursor-pointer"
                 >
                   {saving ? '反映中...' : '完了'}
                 </button>

@@ -5,14 +5,14 @@
     --font-sans: "Noto Sans JP", "Yu Gothic", "Yu Gothic UI", "Meiryo", "メイリオ", "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif;
     --font-notosans: "Noto Sans JP", "Yu Gothic", "Yu Gothic UI", "Meiryo", "メイリオ", "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    --color-harp-navy: #003366;
-    --color-harp-navy-hover: #002244;
-    --color-harp-navy-deep: #001a33;
-    --color-harp-sky: #003366;
+    --color-harp-navy: #004B34;
+    --color-harp-navy-hover: #003826;
+    --color-harp-navy-deep: #003323;
+    --color-harp-sky: #006B50;
   }
 
   html {
-    background-color: #f4f4f4;
+    background-color: #F4F6F5;
     color: #222222;
     -webkit-tap-highlight-color: transparent;
     overflow-x: clip;
@@ -22,15 +22,8 @@
     font-family: var(--font-sans);
     min-height: 100dvh;
     overflow-x: clip;
-    background-color: #ffffff;
+    background-color: #F4F6F5;
     color: #222222;
-  }
-
-  @media (min-width: 640px) {
-    html,
-    body {
-      background-color: #f4f4f4;
-    }
   }
 
   .font-notosans,
@@ -50,8 +43,8 @@
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid #003366;
-    outline-offset: 0px;
+    outline: 2px solid #004B34;
+    outline-offset: 1px;
   }
 }
 
@@ -59,55 +52,89 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Megabank Business System Flat Surfaces (0px radius, 0 shadows, crisp borders) */
+/* Corporate Banking Terminal Surfaces (crisp borders, practical 2-4px radius, minimal shadow) */
 .glass-header {
-  background: #ffffff;
+  background: #FFFFFF;
   color: #222222;
-  border-bottom: 1px solid #999999;
+  border-bottom: 1px solid #C4D0CA;
 }
 
 .glass-card {
-  background: #ffffff;
-  border: 1px solid #cccccc;
+  background: #FFFFFF;
+  border: 1px solid #C4D0CA;
+  border-radius: 3px;
 }
 
 .glass-subcard {
-  background: #ffffff;
-  border: 1px solid #999999;
+  background: #FFFFFF;
+  border: 1px solid #D1DAD5;
+  border-radius: 3px;
 }
 
 .glass-input {
-  background: #ffffff;
-  border: 1px solid #999999;
-  border-radius: 0px;
+  background: #FFFFFF;
+  border: 1px solid #9FB0A8;
+  border-radius: 3px;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .glass-input:hover:not(:disabled):not(:focus) {
-  border-color: #444444;
+  border-color: #004B34;
 }
 
 .glass-input:focus {
-  background: #ffffff;
-  border-color: #003366;
-  outline: 1px solid #003366;
-  outline-offset: 0px;
+  background: #FFFFFF;
+  border-color: #004B34;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(0, 75, 52, 0.15);
 }
 
 .glass-segmented {
-  background: #f0f0f0;
-  border: 1px solid #aaaaaa;
-  border-radius: 0px;
+  background: #E8EEEC;
+  border: 1px solid #C4D0CA;
+  border-radius: 3px;
 }
 
 .glass-sticky-bar {
-  background: #f7f7f7;
-  border-top: 1px solid #999999;
+  background: #FFFFFF;
+  border-top: 1px solid #C4D0CA;
+}
+
+/* Corporate banking slanted step bar (flat solid colors, zero gradients) */
+.bank-step-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 0 18px 0 22px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 700;
+  color: #FFFFFF;
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%, 12px 50%);
+  margin-left: -10px;
+}
+
+.bank-step-item:first-child {
+  padding-left: 16px;
+  margin-left: 0;
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%);
+}
+
+/* Section square accent bullet (inspired by megabank report statements) */
+.bank-section-marker {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  background-color: #004B34;
+  flex-shrink: 0;
 }
 
 /* Flat static loading block */
 .skeleton-glass {
-  background-color: #e5e5e5;
-  border-radius: 0px;
+  background-color: #E5ECE8;
+  border-radius: 2px;
 }
 
 .pb-safe {

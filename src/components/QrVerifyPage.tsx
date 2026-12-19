@@ -99,8 +99,8 @@ function formatPaymentStatusMeta(payment: ResponsePaymentSummary): {
     case 'paid':
       return {
         label: 'お支払い完了',
-        textClass: 'text-emerald-800',
-        bgClass: 'bg-emerald-50 border-emerald-200',
+        textClass: 'text-[#16835B]',
+        bgClass: 'bg-[#EEF8F4] border-[#9FD4BE]',
       };
     case 'pending':
       return {
@@ -112,19 +112,19 @@ function formatPaymentStatusMeta(payment: ResponsePaymentSummary): {
       return {
         label: 'キャンセル',
         textClass: 'text-black',
-        bgClass: 'bg-slate-100 border-slate-300',
+        bgClass: 'bg-slate-100 border-[#C5CECA]',
       };
     case 'refunded':
       return {
         label: '返金済み',
         textClass: 'text-black',
-        bgClass: 'bg-slate-100 border-slate-300',
+        bgClass: 'bg-slate-100 border-[#C5CECA]',
       };
     default:
       return {
         label: '未完了',
-        textClass: 'text-red-800',
-        bgClass: 'bg-red-50 border-red-200',
+        textClass: 'text-[#9E2121]',
+        bgClass: 'bg-[#FDF2F2] border-[#E8B4B4]',
       };
   }
 }
@@ -245,12 +245,12 @@ function VerifiedUploadedFileChip({
 
   return (
     <>
-      <div className="inline-flex items-center gap-3 p-2.5 rounded-none border border-gray-200 bg-white max-w-full">
+      <div className="inline-flex items-center gap-3 p-2.5 rounded-[5px] border border-[#D9DEDC] bg-white max-w-full">
         {isImage && thumbUrl && !previewError ? (
           <button
             type="button"
             onClick={() => setPreviewOpen(true)}
-            className="w-12 h-12 rounded-none overflow-hidden border border-gray-200 bg-white shrink-0 cursor-pointer"
+            className="w-12 h-12 rounded-[5px] overflow-hidden border border-[#D9DEDC] bg-white shrink-0 cursor-pointer"
             title="画像を拡大表示"
           >
             <img
@@ -261,19 +261,19 @@ function VerifiedUploadedFileChip({
             />
           </button>
         ) : (
-          <div className="w-11 h-11 rounded-none border border-[#999999] bg-[#f4f4f4] flex items-center justify-center shrink-0 text-[11px] font-bold text-[#333333]">
+          <div className="w-11 h-11 rounded-[5px] border border-[#BCC6C2] bg-[#F5F6F6] flex items-center justify-center shrink-0 text-[11px] font-bold text-[#333333]">
             {isImage ? '画像' : '文書'}
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <div className="text-[13px] font-bold text-[#111111] truncate">{file.name}</div>
+          <div className="text-[13px] font-bold text-[#222222] truncate">{file.name}</div>
           <div className="text-[12px] text-[#555555] tabular-nums">{formatFileSize(file.size)}</div>
         </div>
         <button
           type="button"
           onClick={() => void handleDownload()}
           disabled={downloading}
-          className="h-8 px-2.5 text-[12px] font-bold text-[#003366] bg-[#f0f3f7] border border-[#003366] rounded-none hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-60 shrink-0 whitespace-nowrap"
+          className="h-8 px-2.5 text-[12px] font-bold text-[#006B50] bg-[#EEF5F2] border border-[#006B50] rounded-[5px] hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-60 shrink-0 whitespace-nowrap"
         >
           {downloading ? '取得中...' : '保存'}
         </button>
@@ -288,7 +288,7 @@ function VerifiedUploadedFileChip({
           aria-label={file.name}
         >
           <div
-            className="max-w-3xl max-h-[90dvh] bg-white rounded-none p-3 space-y-2 overflow-hidden"
+            className="max-w-3xl max-h-[90dvh] bg-white rounded-[5px] p-3 space-y-2 overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-4 px-1">
@@ -296,7 +296,7 @@ function VerifiedUploadedFileChip({
               <button
                 type="button"
                 onClick={() => setPreviewOpen(false)}
-                className="min-h-[36px] px-3 text-xs font-bold text-black bg-slate-100 rounded-none hover:bg-slate-200 cursor-pointer"
+                className="min-h-[36px] px-3 text-xs font-bold text-black bg-slate-100 rounded-[5px] hover:bg-slate-200 cursor-pointer"
               >
                 閉じる
               </button>
@@ -305,7 +305,7 @@ function VerifiedUploadedFileChip({
               src={thumbUrl}
               alt={file.name}
               referrerPolicy="no-referrer"
-              className="max-h-[78dvh] w-auto mx-auto object-contain rounded-none"
+              className="max-h-[78dvh] w-auto mx-auto object-contain rounded-[5px]"
             />
           </div>
         </div>
@@ -901,7 +901,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
   const matchedPaymentMeta = matchedPayment ? formatPaymentStatusMeta(matchedPayment) : null;
 
   return (
-    <main className="max-w-5xl mx-auto px-0 sm:px-6 py-0 sm:py-8 bg-white sm:bg-transparent">
+    <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 bg-white">
       <AnimatePresence mode="wait" initial={false}>
         {screenMode === 'scanner' ? (
           <motion.div
@@ -910,19 +910,19 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
             transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
-            className="space-y-0 sm:space-y-6"
+            className="space-y-5"
           >
             {/* Top Bar */}
-            <div className="px-4 pt-4 sm:px-0 sm:pt-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#999999]">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-3.5 border-b border-[#C4D0CA]">
               <div className="min-w-0">
                 <button
                   type="button"
                   onClick={() => onNavigate('/admin')}
-                  className="h-8 px-2.5 border border-[#777777] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#eeeeee] cursor-pointer"
+                  className="h-7 px-2.5 rounded-[2px] border border-[#9FB0A8] bg-white text-[12px] font-semibold text-[#222222] hover:bg-[#F2F6F4] cursor-pointer"
                 >
                   管理一覧へ戻る
                 </button>
-                <h1 className="mt-2 text-lg sm:text-xl font-bold text-[#111111] [text-wrap:balance]">
+                <h1 className="mt-2.5 text-[22px] sm:text-[24px] font-bold text-[#222222] tracking-tight border-l-4 border-[#004B34] pl-3 [text-wrap:balance]">
                   PDF・QRコード照合
                 </h1>
               </div>
@@ -934,26 +934,27 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                     stopCamera();
                     setScreenMode('result');
                   }}
-                  className="h-9 px-3.5 text-[13px] font-bold text-[#003366] bg-[#f0f3f7] border border-[#003366] rounded-none hover:bg-[#e2e8f0] cursor-pointer whitespace-nowrap shrink-0"
+                  className="h-9 px-3.5 text-[13px] font-bold text-white bg-[#004B34] rounded-[2px] hover:bg-[#003826] cursor-pointer whitespace-nowrap shrink-0"
                 >
                   直前の照合結果を見る
                 </button>
               )}
             </div>
 
-            <div className="max-w-3xl mx-auto space-y-0 sm:space-y-5">
+            <div className="max-w-3xl mx-auto space-y-5">
               {/* Camera & File Scanner Card */}
-              <section className="bg-white border-b sm:border border-[#888888] rounded-none shadow-none p-4 sm:p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#cccccc]">
-                  <h2 className="text-[14px] font-bold text-[#111111] border-l-4 border-[#003366] pl-2">
-                    カメラ・画像・PDFで読み取り
+              <section className="bg-white border border-[#B8C6BF] border-t-2 border-t-[#004B34] p-4 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#DCE3DF]">
+                  <h2 className="text-[15px] font-bold text-[#222222] flex items-center gap-2">
+                    <span className="bank-section-marker" aria-hidden="true" />
+                    <span>カメラ・画像・PDFで読み取り</span>
                   </h2>
                   <div className="flex items-center gap-2">
                     {cameraActive && (
                       <button
                         type="button"
                         onClick={handleSwitchCamera}
-                        className="h-8 px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer whitespace-nowrap"
+                        className="h-8 px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] cursor-pointer whitespace-nowrap"
                       >
                         カメラ切替
                       </button>
@@ -962,7 +963,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                       <button
                         type="button"
                         onClick={stopCamera}
-                        className="h-8 px-3 text-[12px] font-bold text-[#900000] bg-[#fff5f5] border border-[#c00000] rounded-none hover:bg-[#ffe5e5] cursor-pointer whitespace-nowrap"
+                        className="h-8 px-3 text-[12px] font-bold text-[#B42323] bg-[#FDF2F2] border border-[#C83232] rounded-[5px] hover:bg-[#ffe5e5] cursor-pointer whitespace-nowrap"
                       >
                         停止
                       </button>
@@ -971,7 +972,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                         type="button"
                         onClick={() => void startCamera(facingMode)}
                         disabled={cameraStarting}
-                        className="h-8 px-3.5 text-[12px] font-bold text-white bg-[#003366] rounded-none hover:bg-[#002244] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                        className="h-8 px-3.5 text-[12px] font-bold text-white bg-[#006B50] rounded-[5px] hover:bg-[#005540] disabled:opacity-60 cursor-pointer whitespace-nowrap"
                       >
                         {cameraStarting ? '起動中...' : 'カメラ起動'}
                       </button>
@@ -979,7 +980,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                   </div>
                 </div>
 
-                <div className="relative aspect-[4/3] sm:aspect-[16/10] w-full overflow-hidden rounded-none border border-[#888888] bg-[#222222] flex items-center justify-center">
+                <div className="relative aspect-[4/3] sm:aspect-[16/10] w-full overflow-hidden rounded-[5px] border border-[#A8B3AF] bg-[#222222] flex items-center justify-center">
                   <video
                     ref={videoRef}
                     playsInline
@@ -990,7 +991,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
 
                   {cameraActive ? (
                     <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                      <div className="w-52 h-52 sm:w-64 sm:h-64 border-2 border-white/90 rounded-none shadow-[0_0_0_9999px_rgba(0,0,0,0.34)]" />
+                      <div className="w-52 h-52 sm:w-64 sm:h-64 border-2 border-white/90 rounded-[5px] shadow-[0_0_0_9999px_rgba(0,0,0,0.34)]" />
                     </div>
                   ) : (
                     <div className="p-6 text-center space-y-4">
@@ -1001,7 +1002,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                         type="button"
                         onClick={() => void startCamera(facingMode)}
                         disabled={cameraStarting}
-                        className="h-9 px-5 text-[13px] font-bold text-[#111111] bg-white border border-[#cccccc] rounded-none hover:bg-[#eeeeee] disabled:opacity-60 cursor-pointer"
+                        className="h-9 px-5 text-[13px] font-bold text-[#222222] bg-white border border-[#D9DEDC] rounded-[5px] hover:bg-[#ECEFEE] disabled:opacity-60 cursor-pointer"
                       >
                         カメラを起動する
                       </button>
@@ -1012,7 +1013,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                 {cameraError && (
                   <div
                     role="alert"
-                    className="p-3.5 rounded-none border border-red-300 bg-red-50 text-sm font-semibold text-red-800"
+                    className="p-3.5 rounded-[5px] border border-[#E8B4B4] bg-[#FDF2F2] text-sm font-semibold text-[#9E2121]"
                   >
                     {cameraError}
                   </div>
@@ -1030,7 +1031,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={fileScanBusy}
-                    className="h-9 flex-1 px-4 text-[13px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] disabled:opacity-60 cursor-pointer"
+                    className="h-9 flex-1 px-4 text-[13px] font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] disabled:opacity-60 cursor-pointer"
                   >
                     {fileScanBusy ? 'ファイルを解析中...' : '画像・PDFファイルから読み取り'}
                   </button>
@@ -1039,7 +1040,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                 {fileScanNotice && (
                   <div
                     role="alert"
-                    className="p-3 rounded-none border border-[#d6b66f] bg-[#fffaf0] text-[13px] font-bold text-[#7c5100]"
+                    className="p-3 rounded-[5px] border border-[#E5C98B] bg-[#FFF9EE] text-[13px] font-bold text-[#8A5A00]"
                   >
                     {fileScanNotice}
                   </div>
@@ -1049,9 +1050,9 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
               {/* Manual / USB Scanner Input */}
               <form
                 onSubmit={handleManualSubmit}
-                className="bg-white border-b sm:border border-[#888888] rounded-none shadow-none p-4 sm:p-5 space-y-3"
+                className="bg-white border-b sm:border border-[#A8B3AF] rounded-[5px] shadow-none p-4 sm:p-5 space-y-3"
               >
-                <label htmlFor="qr-manual-input" className="block text-[14px] font-bold text-[#111111] border-l-4 border-[#003366] pl-2">
+                <label htmlFor="qr-manual-input" className="block text-[14px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
                   番号・管理コードを直接入力して照合
                 </label>
                 <div className="flex flex-col sm:flex-row gap-2">
@@ -1061,12 +1062,12 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                     value={codeInput}
                     onChange={(e) => setCodeInput(e.target.value)}
                     placeholder="領収書番号（KF-...）・受付番号・管理番号・スラッグ"
-                    className="glass-input flex-1 h-9 px-3 rounded-none text-[13px] font-notosans text-[#222222] placeholder:text-[#666666]"
+                    className="glass-input flex-1 h-9 px-3 rounded-[5px] text-[13px] font-notosans text-[#222222] placeholder:text-[#666666]"
                   />
                   <button
                     type="submit"
                     disabled={verifying}
-                    className="h-9 px-6 text-[13px] font-bold text-white bg-[#003366] rounded-none hover:bg-[#002244] disabled:opacity-60 cursor-pointer shrink-0 whitespace-nowrap"
+                    className="h-9 px-6 text-[13px] font-bold text-white bg-[#006B50] rounded-[5px] hover:bg-[#005540] disabled:opacity-60 cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     照合する
                   </button>
@@ -1075,23 +1076,23 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
 
               {/* Session Verification History */}
               {history.length > 0 && (
-                <section className="bg-white border-b sm:border border-[#888888] rounded-none shadow-none p-4 sm:p-5 space-y-3">
-                  <h2 className="text-[14px] font-bold text-[#111111] border-l-4 border-[#003366] pl-2">
+                <section className="bg-white border-b sm:border border-[#A8B3AF] rounded-[5px] shadow-none p-4 sm:p-5 space-y-3">
+                  <h2 className="text-[14px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
                     今回の照合履歴（{history.length}件）
                   </h2>
-                  <div className="divide-y divide-[#cccccc] border border-[#888888] rounded-none overflow-hidden">
+                  <div className="divide-y divide-[#D9DEDC] border border-[#A8B3AF] rounded-[5px] overflow-hidden">
                     {history.map((item) => (
                       <button
                         key={getHistoryItemKey(item)}
                         type="button"
                         onClick={() => handleOpenHistoryItem(item)}
-                        className="w-full px-4 py-3 text-left bg-white hover:bg-slate-50 transition-colors cursor-pointer"
+                        className="w-full px-4 py-3 text-left bg-white hover:bg-[#F5F6F6] transition-colors cursor-pointer"
                       >
                         <div className="flex items-center justify-between gap-3">
                           <span className="text-sm font-bold text-black truncate">
                             {getHistoryItemTitle(item)}
                           </span>
-                          <span className="text-xs font-bold text-[#003366] shrink-0">
+                          <span className="text-xs font-bold text-[#006B50] shrink-0">
                             {formatMatchedByLabel(item.matchedBy)}
                           </span>
                         </div>
@@ -1118,11 +1119,11 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
             className="space-y-0 sm:space-y-6"
           >
             {/* Result Screen Top Bar */}
-            <div className="px-4 pt-4 sm:px-0 sm:pt-0 flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#999999]">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-[#C4D0CA]">
               <button
                 type="button"
                 onClick={() => handleReturnToScanner(false)}
-                className="h-9 px-3 border border-[#777777] bg-white text-[13px] font-bold text-[#222222] hover:bg-[#eeeeee] cursor-pointer whitespace-nowrap"
+                className="h-9 px-3.5 rounded-[2px] border border-[#9FB0A8] bg-white text-[13px] font-semibold text-[#222222] hover:bg-[#F2F6F4] cursor-pointer whitespace-nowrap"
               >
                 読み取り画面へ戻る
               </button>
@@ -1131,14 +1132,14 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                 <button
                   type="button"
                   onClick={() => onNavigate('/admin')}
-                  className="h-9 px-3.5 text-[13px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer whitespace-nowrap"
+                  className="h-9 px-3.5 text-[13px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] rounded-[2px] hover:bg-[#F2F6F4] cursor-pointer whitespace-nowrap"
                 >
                   管理一覧へ
                 </button>
                 <button
                   type="button"
                   onClick={() => handleReturnToScanner(true)}
-                  className="h-9 px-4 text-[13px] font-bold text-white bg-[#003366] rounded-none hover:bg-[#002244] cursor-pointer whitespace-nowrap"
+                  className="h-9 px-4 text-[13px] font-bold text-white bg-[#004B34] rounded-[2px] hover:bg-[#003826] cursor-pointer whitespace-nowrap"
                 >
                   次のQRを読み取る
                 </button>
@@ -1146,24 +1147,24 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
             </div>
 
             {verifying && (
-              <div className="bg-white border-b sm:border border-[#888888] rounded-none shadow-none p-10 text-center space-y-2">
-                <p className="text-[15px] font-bold text-[#111111]">データを照合しています...</p>
-                <p className="text-[13px] font-notosans text-[#444444] break-all">{codeInput}</p>
+              <div className="bg-white border-b sm:border border-[#D9DEDC] sm:rounded-[6px] shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-10 text-center space-y-2">
+                <p className="text-[15px] font-bold text-[#222222]">データを照合しています...</p>
+                <p className="text-[13px] font-notosans text-[#666666] break-all">{codeInput}</p>
               </div>
             )}
 
             {!verifying && verifyError && (
               <div
                 role="alert"
-                className="bg-white border-b sm:border border-[#c00000] rounded-none shadow-none p-5 sm:p-6 space-y-4"
+                className="bg-white border-b sm:border border-[#E8B4B4] sm:rounded-[6px] shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-5 sm:p-6 space-y-4"
               >
                 <div className="space-y-1.5 min-w-0">
-                  <h1 className="text-[16px] font-bold text-[#900000]">照合できませんでした</h1>
-                  <p className="text-[14px] font-bold text-[#222222] break-words [overflow-wrap:anywhere]">
+                  <h1 className="text-[18px] font-bold text-[#C83232]">照合できませんでした</h1>
+                  <p className="text-[14px] font-semibold text-[#222222] break-words [overflow-wrap:anywhere]">
                     {verifyError}
                   </p>
                   {codeInput && (
-                    <p className="text-[12px] font-notosans text-[#444444] break-all">
+                    <p className="text-[12px] font-notosans text-[#666666] break-all">
                       読み取りコード: {codeInput}
                     </p>
                   )}
@@ -1172,14 +1173,14 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                   <button
                     type="button"
                     onClick={() => handleReturnToScanner(true)}
-                    className="h-9 px-4 text-[13px] font-bold text-white bg-[#003366] rounded-none hover:bg-[#002244] cursor-pointer"
+                    className="h-9 px-4 text-[13px] font-bold text-white bg-[#006B50] rounded-[5px] hover:bg-[#005540] cursor-pointer"
                   >
                     カメラで再読み取り
                   </button>
                   <button
                     type="button"
                     onClick={() => handleReturnToScanner(false)}
-                    className="h-9 px-4 text-[13px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer"
+                    className="h-9 px-4 text-[13px] font-semibold text-[#222222] bg-white border border-[#BCC6C2] rounded-[5px] hover:bg-[#F5F6F6] cursor-pointer"
                   >
                     番号を修正して入力
                   </button>
@@ -1190,13 +1191,13 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
             {!verifying && !verifyError && result && result.targetType === 'response' && (
               <div className="space-y-0 sm:space-y-5">
                 {/* Main Response Verification Summary Card */}
-                <section className="bg-white border-b sm:border border-[#888888] rounded-none shadow-none overflow-hidden">
-                  <div className="px-4 sm:px-6 py-3 bg-[#f4faf6] border-b border-[#7fb091] flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-[15px] font-bold text-[#1f5132]">
+                <section className="bg-white border-b sm:border border-[#D9DEDC] sm:rounded-[6px] shadow-[0_1px_2px_rgba(0,0,0,0.03)] overflow-hidden">
+                  <div className="px-4 sm:px-6 py-3 bg-[#EEF8F4] border-b border-[#9FD4BE] flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-[15px] font-bold text-[#16835B]">
                       照合完了（正規データ）
                     </span>
                     <div className="flex flex-wrap items-center gap-2 text-[13px] text-[#222222]">
-                      <span className="font-bold text-[#1f5132]">
+                      <span className="font-bold text-[#16835B]">
                         {formatMatchedByLabel(result.matchedBy)}
                       </span>
                       <span aria-hidden="true">·</span>
@@ -1207,21 +1208,21 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                   <div className="p-4 sm:p-7 space-y-5">
                     <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
                       <div className="min-w-0 space-y-2">
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-bold text-[#003366]">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] font-semibold text-[#006B50]">
                           <span>
                             {result.survey.formMode === 'payment_only'
                               ? '決済専用フォーム'
                               : 'アンケートフォーム'}
                           </span>
-                          <span aria-hidden="true" className="text-black">·</span>
-                          <span className="text-black tabular-nums">
+                          <span aria-hidden="true" className="text-[#BCC6C2]">·</span>
+                          <span className="text-[#666666] font-normal tabular-nums">
                             受付日時 {formatJaDateTime(result.response.submittedAt)}
                           </span>
                         </div>
-                        <h1 className="text-xl sm:text-2xl font-bold text-black break-words [overflow-wrap:anywhere] [text-wrap:balance]">
+                        <h1 className="text-[22px] sm:text-[24px] font-bold text-[#222222] tracking-tight break-words [overflow-wrap:anywhere] [text-wrap:balance]">
                           {result.survey.title}
                         </h1>
-                        <div className="text-sm text-black font-notosans break-all">
+                        <div className="text-[13px] text-[#666666] font-notosans break-all">
                           受付番号: {result.response.id}
                         </div>
                       </div>
@@ -1232,7 +1233,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                             href={copyBlobUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="h-9 px-3.5 inline-flex items-center justify-center text-[13px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] whitespace-nowrap"
+                            className="h-9 px-3.5 inline-flex items-center justify-center text-[13px] font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] whitespace-nowrap"
                           >
                             回答控えPDF
                           </a>
@@ -1241,7 +1242,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                             type="button"
                             onClick={() => void handleDownloadResponseCopy()}
                             disabled={generatingPdfKey === `copy:${result.response.id}`}
-                            className="h-9 px-3.5 text-[13px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                            className="h-9 px-3.5 text-[13px] font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] disabled:opacity-60 cursor-pointer whitespace-nowrap"
                           >
                             {generatingPdfKey === `copy:${result.response.id}` ? '取得中...' : '回答控えPDF'}
                           </button>
@@ -1262,7 +1263,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                                 )
                               }
                               disabled={signedBusy}
-                              className="h-9 max-w-full min-w-0 px-3.5 text-[13px] font-bold text-[#003366] bg-[#f0f3f7] border border-[#003366] rounded-none hover:bg-[#e2e8f0] disabled:opacity-60 cursor-pointer truncate"
+                              className="h-9 max-w-full min-w-0 px-3.5 text-[13px] font-bold text-[#006B50] bg-[#EEF5F2] border border-[#006B50] rounded-[5px] hover:bg-[#e2e8f0] disabled:opacity-60 cursor-pointer truncate"
                             >
                               {signedBusy ? '取得中...' : `署名済みPDF: ${doc.fileName}`}
                             </button>
@@ -1276,7 +1277,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                               href={receiptBlobUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="h-9 px-3.5 inline-flex items-center justify-center text-[13px] font-bold text-[#1f5132] bg-[#f4faf6] border border-[#2b6b43] rounded-none hover:bg-[#e6f3ea] whitespace-nowrap"
+                              className="h-9 px-3.5 inline-flex items-center justify-center text-[13px] font-bold text-[#16835B] bg-[#EEF8F4] border border-[#16835B] rounded-[5px] hover:bg-[#e6f3ea] whitespace-nowrap"
                             >
                               領収書PDF
                             </a>
@@ -1285,7 +1286,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                               type="button"
                               onClick={() => void handleDownloadReceipt()}
                               disabled={generatingPdfKey === `receipt:${result.response.id}`}
-                              className="h-9 px-3.5 text-[13px] font-bold text-[#1f5132] bg-[#f4faf6] border border-[#2b6b43] rounded-none hover:bg-[#e6f3ea] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                              className="h-9 px-3.5 text-[13px] font-bold text-[#16835B] bg-[#EEF8F4] border border-[#16835B] rounded-[5px] hover:bg-[#e6f3ea] disabled:opacity-60 cursor-pointer whitespace-nowrap"
                             >
                               {generatingPdfKey === `receipt:${result.response.id}` ? '取得中...' : '領収書PDF'}
                             </button>
@@ -1294,7 +1295,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                         <button
                           type="button"
                           onClick={() => onNavigate(`/admin/surveys/${result.survey.id}/results`)}
-                          className="h-9 px-3.5 text-[13px] font-bold text-[#003366] bg-[#f0f3f7] border border-[#003366] rounded-none hover:bg-[#e2e8f0] cursor-pointer whitespace-nowrap"
+                          className="h-9 px-3.5 text-[13px] font-bold text-[#006B50] bg-[#EEF5F2] border border-[#006B50] rounded-[5px] hover:bg-[#e2e8f0] cursor-pointer whitespace-nowrap"
                         >
                           集計・回答一覧
                         </button>
@@ -1304,7 +1305,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                     {pdfError && (
                       <div
                         role="alert"
-                        className="p-3 rounded-none border border-[#c00000] bg-[#fff5f5] text-[13px] font-bold text-[#900000]"
+                        className="p-3 rounded-[5px] border border-[#C83232] bg-[#FDF2F2] text-[13px] font-bold text-[#B42323]"
                       >
                         {pdfError}
                       </div>
@@ -1314,14 +1315,14 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
 
                 {/* Payment & Receipt Section */}
                 {matchedPayment && matchedPaymentMeta && (
-                  <section className="bg-white border-b sm:border border-[#888888] rounded-none shadow-none p-4 sm:p-6 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#cccccc]">
-                      <h2 className="text-[15px] font-bold text-[#111111] border-l-4 border-[#003366] pl-2">
+                  <section className="bg-white border-b sm:border border-[#A8B3AF] rounded-[5px] shadow-none p-4 sm:p-6 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#D9DEDC]">
+                      <h2 className="text-[15px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
                         決済・領収書情報
                       </h2>
                       <div className="flex flex-wrap items-baseline gap-3">
                         <span
-                          className={`px-3 py-1 text-xs font-bold border rounded-none ${matchedPaymentMeta.bgClass} ${matchedPaymentMeta.textClass}`}
+                          className={`px-3 py-1 text-xs font-bold border rounded-[5px] ${matchedPaymentMeta.bgClass} ${matchedPaymentMeta.textClass}`}
                         >
                           {matchedPaymentMeta.label}
                         </span>
@@ -1332,25 +1333,25 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                     </div>
 
                     <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-4 text-sm">
-                      <div className="pb-3 border-b border-gray-200">
+                      <div className="pb-3 border-b border-[#D9DEDC]">
                         <dt className="text-xs font-bold text-black">領収書番号</dt>
                         <dd className="mt-1 text-base font-notosans font-bold text-black break-all">
                           {matchedPayment.receiptNumber}
                         </dd>
                       </div>
-                      <div className="pb-3 border-b border-gray-200">
+                      <div className="pb-3 border-b border-[#D9DEDC]">
                         <dt className="text-xs font-bold text-black">決済完了日時</dt>
                         <dd className="mt-1 text-base font-semibold text-black tabular-nums">
                           {matchedPayment.paidAt ? formatJaDateTime(matchedPayment.paidAt) : '—'}
                         </dd>
                       </div>
-                      <div className="pb-3 border-b border-gray-200">
+                      <div className="pb-3 border-b border-[#D9DEDC]">
                         <dt className="text-xs font-bold text-black">品目・但し書き</dt>
                         <dd className="mt-1 text-base font-semibold text-black break-words [overflow-wrap:anywhere]">
                           {matchedPayment.itemName || result.survey.title}
                         </dd>
                       </div>
-                      <div className="pb-3 border-b border-gray-200">
+                      <div className="pb-3 border-b border-[#D9DEDC]">
                         <dt className="text-xs font-bold text-black">宛名・連絡先メール</dt>
                         <dd className="mt-1 text-base font-semibold text-black break-words [overflow-wrap:anywhere]">
                           {matchedPayment.customerName || '—'}
@@ -1374,8 +1375,8 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                 )}
 
                 {/* Submitted Answers Section */}
-                <section className="bg-white border-b sm:border border-gray-200 rounded-none  shadow-none p-4 sm:p-7 space-y-4">
-                  <div className="pb-4 border-b border-gray-200 flex items-center justify-between gap-2">
+                <section className="bg-white border-b sm:border border-[#D9DEDC] rounded-[5px]  shadow-none p-4 sm:p-7 space-y-4">
+                  <div className="pb-4 border-b border-[#D9DEDC] flex items-center justify-between gap-2">
                     <h2 className="text-lg font-bold text-black">ご回答内容</h2>
                     <span className="text-sm font-bold text-black tabular-nums">
                       全 {result.survey.questions.length} 項目
@@ -1424,7 +1425,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                                         imageDataUrl: val.imageDataUrl,
                                       })
                                     }
-                                    className="inline-block bg-white border border-gray-300 rounded-none p-2.5 hover:border-[#003366] cursor-pointer"
+                                    className="inline-block bg-white border border-gray-300 rounded-[5px] p-2.5 hover:border-[#006B50] cursor-pointer"
                                     title="署名を拡大表示"
                                   >
                                     <img
@@ -1458,13 +1459,13 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
             {!verifying && !verifyError && result && result.targetType === 'report' && (
               <div className="space-y-0 sm:space-y-6">
                 {/* Report Verification Summary Header */}
-                <section className="bg-white border-b sm:border border-[#888888] rounded-none shadow-none overflow-hidden">
-                  <div className="px-4 sm:px-6 py-3 bg-[#f4faf6] border-b border-[#7fb091] flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-[15px] font-bold text-[#1f5132]">
+                <section className="bg-white border-b sm:border border-[#D9DEDC] sm:rounded-[6px] shadow-[0_1px_2px_rgba(0,0,0,0.03)] overflow-hidden">
+                  <div className="px-4 sm:px-6 py-3 bg-[#EEF8F4] border-b border-[#9FD4BE] flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-[15px] font-bold text-[#16835B]">
                       照合完了（正規集計レポート）
                     </span>
                     <div className="flex flex-wrap items-center gap-2 text-[13px] text-[#222222]">
-                      <span className="font-bold text-[#1f5132]">
+                      <span className="font-bold text-[#16835B]">
                         {formatMatchedByLabel(result.matchedBy)}
                       </span>
                       <span aria-hidden="true">/</span>
@@ -1475,21 +1476,21 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                   <div className="p-4 sm:p-6 space-y-5">
                     <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
                       <div className="min-w-0 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-bold text-[#003366]">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-semibold text-[#006B50]">
                           <span>
                             {result.analytics.survey.formMode === 'payment_only'
                               ? '決済専用フォーム'
                               : 'アンケートフォーム'}
                           </span>
-                          <span aria-hidden="true" className="text-[#888888]">/</span>
-                          <span className="text-[#444444] font-notosans">
+                          <span aria-hidden="true" className="text-[#BCC6C2]">/</span>
+                          <span className="text-[#666666] font-normal font-notosans">
                             /s/{result.analytics.survey.publishedSlug || result.analytics.survey.slug}
                           </span>
                         </div>
-                        <h1 className="text-lg sm:text-xl font-bold text-[#111111] break-words [overflow-wrap:anywhere] [text-wrap:balance]">
+                        <h1 className="text-[22px] sm:text-[24px] font-bold text-[#222222] tracking-tight break-words [overflow-wrap:anywhere] [text-wrap:balance]">
                           {result.analytics.survey.title}
                         </h1>
-                        <div className="text-[12px] text-[#444444] font-notosans break-all">
+                        <div className="text-[12px] text-[#666666] font-notosans break-all">
                           管理番号: {result.analytics.survey.id}
                         </div>
                       </div>
@@ -1500,7 +1501,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                             href={reportBlobUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="h-9 px-4 inline-flex items-center justify-center text-[13px] font-bold text-white bg-[#003366] rounded-none hover:bg-[#002244] whitespace-nowrap"
+                            className="h-9 px-4 inline-flex items-center justify-center text-[13px] font-bold text-white bg-[#006B50] rounded-[5px] hover:bg-[#005540] whitespace-nowrap"
                           >
                             最新の集計PDF
                           </a>
@@ -1509,7 +1510,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                             type="button"
                             onClick={() => void handleDownloadReportPdf()}
                             disabled={generatingPdfKey === `report:${result.analytics.survey.id}`}
-                            className="h-9 px-4 text-[13px] font-bold text-white bg-[#003366] rounded-none hover:bg-[#002244] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                            className="h-9 px-4 text-[13px] font-bold text-white bg-[#006B50] rounded-[5px] hover:bg-[#005540] disabled:opacity-60 cursor-pointer whitespace-nowrap"
                           >
                             {generatingPdfKey === `report:${result.analytics.survey.id}` ? '生成中...' : '最新の集計PDF'}
                           </button>
@@ -1520,7 +1521,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                           onClick={() =>
                             onNavigate(`/admin/surveys/${result.analytics.survey.id}/results`)
                           }
-                          className="h-9 px-4 text-[13px] font-bold text-[#003366] bg-[#f0f3f7] border border-[#003366] rounded-none hover:bg-[#e2e8f0] cursor-pointer whitespace-nowrap"
+                          className="h-9 px-4 text-[13px] font-bold text-[#006B50] bg-[#EEF5F2] border border-[#006B50] rounded-[5px] hover:bg-[#e2e8f0] cursor-pointer whitespace-nowrap"
                         >
                           集計・分析ページを開く
                         </button>
@@ -1530,14 +1531,14 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                     {pdfError && (
                       <div
                         role="alert"
-                        className="p-3.5 rounded-none border border-red-300 bg-red-50 text-sm font-semibold text-red-800"
+                        className="p-3.5 rounded-[5px] border border-[#E8B4B4] bg-[#FDF2F2] text-sm font-semibold text-[#9E2121]"
                       >
                         {pdfError}
                       </div>
                     )}
 
                     {/* KPI Summary Strip */}
-                    <dl className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-4 border-t border-gray-200">
+                    <dl className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-4 border-t border-[#D9DEDC]">
                       <div>
                         <dt className="text-xs font-bold text-black">最新の総受付数</dt>
                         <dd className="mt-1 text-2xl font-bold text-black tabular-nums">
@@ -1578,9 +1579,9 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                 </section>
 
                 {/* Question Summary */}
-                <section className="bg-white border-b sm:border border-[#888888] rounded-none shadow-none p-4 sm:p-6 space-y-4">
-                  <div className="pb-3 border-b border-[#cccccc]">
-                    <h2 className="text-[15px] font-bold text-[#111111] border-l-4 border-[#003366] pl-2">
+                <section className="bg-white border-b sm:border border-[#A8B3AF] rounded-[5px] shadow-none p-4 sm:p-6 space-y-4">
+                  <div className="pb-3 border-b border-[#D9DEDC]">
+                    <h2 className="text-[15px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
                       設問別集計サマリー（最新データ）
                     </h2>
                   </div>
@@ -1611,9 +1612,9 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                                       {c.count} 件 ({c.percentage.toFixed(1)}%)
                                     </span>
                                   </div>
-                                  <div className="h-2.5 w-full bg-slate-100 rounded-none overflow-hidden">
+                                  <div className="h-2.5 w-full bg-slate-100 rounded-[5px] overflow-hidden">
                                     <div
-                                      className="h-full bg-[#003366] rounded-none"
+                                      className="h-full bg-[#006B50] rounded-[5px]"
                                       style={{ width: `${Math.min(100, Math.max(0, c.percentage))}%` }}
                                     />
                                   </div>
@@ -1653,8 +1654,8 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
 
                 {/* Individual Responses Quick Lookup */}
                 {result.analytics.responses.length > 0 && (
-                  <section className="bg-white border-b sm:border border-gray-200 rounded-none  shadow-none p-4 sm:p-7 space-y-4">
-                    <div className="pb-3 border-b border-gray-200 flex items-center justify-between gap-2">
+                  <section className="bg-white border-b sm:border border-[#D9DEDC] rounded-[5px]  shadow-none p-4 sm:p-7 space-y-4">
+                    <div className="pb-3 border-b border-[#D9DEDC] flex items-center justify-between gap-2">
                       <h2 className="text-lg font-bold text-black">登録済み回答一覧</h2>
                       <span className="text-xs font-bold text-black tabular-nums">
                         最新 {Math.min(20, result.analytics.responses.length)} 件を表示
@@ -1666,7 +1667,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                           key={resp.id}
                           type="button"
                           onClick={() => void handleVerifyCode(resp.id)}
-                          className="w-full py-3.5 text-left flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50 px-2 rounded-none transition-colors cursor-pointer"
+                          className="w-full py-3.5 text-left flex flex-wrap items-center justify-between gap-3 hover:bg-[#F5F6F6] px-2 rounded-[5px] transition-colors cursor-pointer"
                         >
                           <div className="min-w-0 space-y-0.5">
                             <div className="text-sm font-notosans font-bold text-black break-all">
@@ -1679,7 +1680,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                                 : ''}
                             </div>
                           </div>
-                          <span className="text-xs font-bold text-[#003366] shrink-0">
+                          <span className="text-xs font-bold text-[#006B50] shrink-0">
                             詳細を照合表示 →
                           </span>
                         </button>
@@ -1692,13 +1693,13 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
 
             {!verifying && !verifyError && result && result.targetType === 'document' && (
               <div className="space-y-0 sm:space-y-6">
-                <section className="bg-white border-b sm:border border-[#888888] rounded-none shadow-none overflow-hidden">
-                  <div className="px-4 sm:px-6 py-3 bg-[#f4faf6] border-b border-[#7fb091] flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-[15px] font-bold text-[#1f5132]">
+                <section className="bg-white border-b sm:border border-[#D9DEDC] sm:rounded-[6px] shadow-[0_1px_2px_rgba(0,0,0,0.03)] overflow-hidden">
+                  <div className="px-4 sm:px-6 py-3 bg-[#EEF8F4] border-b border-[#9FD4BE] flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-[15px] font-bold text-[#16835B]">
                       照合完了（正規書類データ）
                     </span>
                     <div className="flex flex-wrap items-center gap-2 text-[13px] text-[#222222]">
-                      <span className="font-bold text-[#1f5132]">
+                      <span className="font-bold text-[#16835B]">
                         {formatMatchedByLabel(result.matchedBy)}
                       </span>
                       <span aria-hidden="true">/</span>
@@ -1709,7 +1710,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                   <div className="p-4 sm:p-6 space-y-5">
                     <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
                       <div className="min-w-0 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-bold text-[#003366]">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-semibold text-[#006B50]">
                           <span>
                             {result.document.kind === 'reference'
                               ? '参照用書類・契約書'
@@ -1717,17 +1718,17 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                           </span>
                           {result.document.stampedWithSeal && (
                             <>
-                              <span aria-hidden="true" className="text-[#888888]">/</span>
-                              <span className="text-[#1f5132] font-bold">
+                              <span aria-hidden="true" className="text-[#BCC6C2]">/</span>
+                              <span className="text-[#16835B] font-semibold">
                                 電子印鑑・サイン押印済み
                               </span>
                             </>
                           )}
                         </div>
-                        <h1 className="text-lg sm:text-xl font-bold text-[#111111] break-words [overflow-wrap:anywhere] [text-wrap:balance]">
+                        <h1 className="text-[22px] sm:text-[24px] font-bold text-[#222222] tracking-tight break-words [overflow-wrap:anywhere] [text-wrap:balance]">
                           {result.document.fileName}
                         </h1>
-                        <div className="text-[13px] font-bold text-[#333333] break-words [overflow-wrap:anywhere]">
+                        <div className="text-[13px] font-medium text-[#666666] break-words [overflow-wrap:anywhere]">
                           関連フォーム: {result.survey.title}
                         </div>
                       </div>
@@ -1738,7 +1739,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                             href={documentBlobUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="h-9 px-4 inline-flex items-center justify-center text-[13px] font-bold text-white bg-[#003366] rounded-none hover:bg-[#002244] whitespace-nowrap"
+                            className="h-9 px-4 inline-flex items-center justify-center text-[13px] font-bold text-white bg-[#006B50] rounded-[5px] hover:bg-[#005540] whitespace-nowrap"
                           >
                             書類を開く（別タブ）
                           </a>
@@ -1747,7 +1748,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                             type="button"
                             onClick={() => void handleOpenVerifiedDocument()}
                             disabled={documentOpening}
-                            className="h-9 px-4 text-[13px] font-bold text-white bg-[#003366] rounded-none hover:bg-[#002244] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                            className="h-9 px-4 text-[13px] font-bold text-white bg-[#006B50] rounded-[5px] hover:bg-[#005540] disabled:opacity-60 cursor-pointer whitespace-nowrap"
                           >
                             {documentOpening ? '読み込み中...' : '書類を開く（別タブ）'}
                           </button>
@@ -1760,7 +1761,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                               result.document.responseId &&
                               void handleVerifyCode(result.document.responseId)
                             }
-                            className="h-9 px-4 text-[13px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer whitespace-nowrap"
+                            className="h-9 px-4 text-[13px] font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] cursor-pointer whitespace-nowrap"
                           >
                             紐づく回答を表示
                           </button>
@@ -1769,7 +1770,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                         <button
                           type="button"
                           onClick={() => onNavigate(`/admin/surveys/${result.survey.id}/results`)}
-                          className="h-9 px-4 text-[13px] font-bold text-[#003366] bg-[#f0f3f7] border border-[#003366] rounded-none hover:bg-[#e2e8f0] cursor-pointer whitespace-nowrap"
+                          className="h-9 px-4 text-[13px] font-bold text-[#006B50] bg-[#EEF5F2] border border-[#006B50] rounded-[5px] hover:bg-[#e2e8f0] cursor-pointer whitespace-nowrap"
                         >
                           集計・回答一覧
                         </button>
@@ -1779,20 +1780,20 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                     {documentOpenError && (
                       <div
                         role="alert"
-                        className="p-3.5 rounded-none border border-red-300 bg-red-50 text-sm font-semibold text-red-800"
+                        className="p-3.5 rounded-[5px] border border-[#E8B4B4] bg-[#FDF2F2] text-sm font-semibold text-[#9E2121]"
                       >
                         {documentOpenError}
                       </div>
                     )}
 
-                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-4 pt-4 border-t border-gray-200 text-sm">
-                      <div className="pb-3 border-b border-gray-200">
+                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-4 pt-4 border-t border-[#D9DEDC] text-sm">
+                      <div className="pb-3 border-b border-[#D9DEDC]">
                         <dt className="text-xs font-bold text-black">書類ID</dt>
                         <dd className="mt-1 font-notosans font-bold text-black break-all">
                           {result.document.id}
                         </dd>
                       </div>
-                      <div className="pb-3 border-b border-gray-200">
+                      <div className="pb-3 border-b border-[#D9DEDC]">
                         <dt className="text-xs font-bold text-black">登録日時</dt>
                         <dd className="mt-1 font-semibold text-black tabular-nums">
                           {result.document.uploadedAt
@@ -1800,13 +1801,13 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                             : '—'}
                         </dd>
                       </div>
-                      <div className="pb-3 border-b border-gray-200">
+                      <div className="pb-3 border-b border-[#D9DEDC]">
                         <dt className="text-xs font-bold text-black">ファイル形式・サイズ</dt>
                         <dd className="mt-1 font-semibold text-black tabular-nums">
                           {result.document.mimeType} · {formatFileSize(result.document.fileSize)}
                         </dd>
                       </div>
-                      <div className="pb-3 border-b border-gray-200">
+                      <div className="pb-3 border-b border-[#D9DEDC]">
                         <dt className="text-xs font-bold text-black">電子印鑑・サイン設定</dt>
                         <dd className="mt-1 font-semibold text-black">
                           {result.document.stampedWithSeal ? '押印対象（PDF押印有効）' : '押印なし'}
@@ -1838,7 +1839,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
           aria-label={`${enlargedSignature.label} の拡大署名`}
         >
           <div
-            className="w-full max-w-2xl bg-white rounded-none p-4 space-y-3"
+            className="w-full max-w-2xl bg-white rounded-[5px] p-4 space-y-3"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-3">
@@ -1848,12 +1849,12 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
               <button
                 type="button"
                 onClick={() => setEnlargedSignature(null)}
-                className="min-h-[36px] px-3 text-xs font-bold text-black bg-slate-100 rounded-none hover:bg-slate-200 cursor-pointer"
+                className="min-h-[36px] px-3 text-xs font-bold text-black bg-slate-100 rounded-[5px] hover:bg-slate-200 cursor-pointer"
               >
                 閉じる
               </button>
             </div>
-            <div className="border border-slate-200 rounded-none p-4 bg-white">
+            <div className="border border-[#D9DEDC] rounded-[5px] p-4 bg-white">
               <img
                 src={enlargedSignature.imageDataUrl}
                 alt={`${enlargedSignature.label} の署名`}

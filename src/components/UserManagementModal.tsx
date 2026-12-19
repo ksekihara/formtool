@@ -206,8 +206,8 @@ export function UserManagementPanel({
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#999999]">
-        <h2 id="user-mgmt-modal-title" className="text-[16px] font-bold text-[#111111]">
+      <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#BCC6C2]">
+        <h2 id="user-mgmt-modal-title" className="text-[16px] font-bold text-[#222222]">
           管理者ユーザー管理
         </h2>
         {onClose && (
@@ -215,7 +215,7 @@ export function UserManagementPanel({
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="h-8 px-3 rounded-none border border-[#777777] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#eeeeee] cursor-pointer shrink-0"
+            className="h-8 px-3 rounded-[5px] border border-[#8B9793] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#ECEFEE] cursor-pointer shrink-0"
           >
             閉じる
           </button>
@@ -225,7 +225,7 @@ export function UserManagementPanel({
       {error && (
         <div
           role="alert"
-          className="px-3.5 py-2.5 rounded-none border border-[#c00000] bg-[#fff5f5] text-[13px] font-bold text-[#900000]"
+          className="px-3.5 py-2.5 rounded-[5px] border border-[#C83232] bg-[#FDF2F2] text-[13px] font-bold text-[#B42323]"
         >
           {error}
         </div>
@@ -234,7 +234,7 @@ export function UserManagementPanel({
       {notice && (
         <div
           role="status"
-          className="px-3.5 py-2.5 rounded-none border border-[#2b6b43] bg-[#f4faf6] text-[13px] font-bold text-[#1f5132]"
+          className="px-3.5 py-2.5 rounded-[5px] border border-[#16835B] bg-[#EEF8F4] text-[13px] font-bold text-[#16835B]"
         >
           {notice}
         </div>
@@ -242,16 +242,16 @@ export function UserManagementPanel({
 
       {/* Existing users list */}
       <section className="space-y-2.5">
-        <h3 className="text-[13px] font-bold text-[#111111] border-l-4 border-[#003366] pl-2">
+        <h3 className="text-[13px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
           登録済みユーザー（{users.length} 名）
         </h3>
 
         {loading ? (
-          <div className="py-10 text-center text-[13px] text-[#444444]">
+          <div className="py-10 text-center text-[13px] text-[#4A5250]">
             読み込み中...
           </div>
         ) : (
-          <div className="border border-[#888888] divide-y divide-[#cccccc]">
+          <div className="border border-[#A8B3AF] divide-y divide-[#D9DEDC]">
             {users.map((user) => {
               const self = isSelfUser(user);
               const isLastActiveOwner =
@@ -272,29 +272,29 @@ export function UserManagementPanel({
                       />
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          <span className="text-[14px] font-bold text-[#111111] break-words [overflow-wrap:anywhere] min-w-0">
+                          <span className="text-[14px] font-bold text-[#222222] break-words [overflow-wrap:anywhere] min-w-0">
                             {user.displayName}
                           </span>
                           <span
-                            className={`inline-block px-1.5 py-0.5 rounded-none text-[11px] font-bold border ${
+                            className={`inline-block px-1.5 py-0.5 rounded-[5px] text-[11px] font-bold border ${
                               user.role === 'owner'
-                                ? 'bg-[#f0f3f7] text-[#003366] border-[#9fb3c8]'
-                                : 'bg-[#f4f4f4] text-[#333333] border-[#bbbbbb]'
+                                ? 'bg-[#EEF5F2] text-[#006B50] border-[#9fb3c8]'
+                                : 'bg-[#F5F6F6] text-[#333333] border-[#CDD4D1]'
                             }`}
                           >
                             {user.role === 'owner' ? 'オーナー' : '管理者'}
                           </span>
                           <span
-                            className={`inline-block px-1.5 py-0.5 rounded-none text-[11px] font-bold border ${
+                            className={`inline-block px-1.5 py-0.5 rounded-[5px] text-[11px] font-bold border ${
                               user.isActive
-                                ? 'bg-[#f4faf6] text-[#1f5132] border-[#7fb091]'
-                                : 'bg-[#fffaf0] text-[#7c5100] border-[#d6b66f]'
+                                ? 'bg-[#EEF8F4] text-[#16835B] border-[#7fb091]'
+                                : 'bg-[#FFF9EE] text-[#8A5A00] border-[#E5C98B]'
                             }`}
                           >
                             {user.isActive ? '有効' : '停止中'}
                           </span>
                           {self && (
-                            <span className="inline-block px-1.5 py-0.5 rounded-none text-[11px] font-bold bg-[#333333] text-white border border-[#333333]">
+                            <span className="inline-block px-1.5 py-0.5 rounded-[5px] text-[11px] font-bold bg-[#333333] text-white border border-[#333333]">
                               ログイン中
                             </span>
                           )}
@@ -318,7 +318,7 @@ export function UserManagementPanel({
                           onChange={(e) =>
                             handleChangeRole(user, e.target.value as AdminUserRole)
                           }
-                          className="glass-input h-8 px-2 rounded-none text-[12px] text-[#222222] disabled:opacity-50 cursor-pointer"
+                          className="glass-input h-8 px-2 rounded-[5px] text-[12px] text-[#222222] disabled:opacity-50 cursor-pointer"
                         >
                           <option value="owner">オーナー</option>
                           <option value="admin">管理者</option>
@@ -338,7 +338,7 @@ export function UserManagementPanel({
                             setShowResetPassword(false);
                           }
                         }}
-                        className="h-8 px-2.5 rounded-none text-[12px] font-bold text-[#222222] bg-white border border-[#777777] hover:bg-[#eeeeee] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                        className="h-8 px-2.5 rounded-[5px] text-[12px] font-bold text-[#222222] bg-white border border-[#8B9793] hover:bg-[#ECEFEE] disabled:opacity-50 cursor-pointer whitespace-nowrap"
                       >
                         パスワード変更
                       </button>
@@ -347,7 +347,7 @@ export function UserManagementPanel({
                         type="button"
                         disabled={rowBusy || self || isLastActiveOwner || lockedOwnerForNonOwner}
                         onClick={() => handleToggleActive(user)}
-                        className="h-8 px-2.5 rounded-none text-[12px] font-bold text-[#222222] bg-white border border-[#777777] hover:bg-[#eeeeee] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                        className="h-8 px-2.5 rounded-[5px] text-[12px] font-bold text-[#222222] bg-white border border-[#8B9793] hover:bg-[#ECEFEE] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                       >
                         {user.isActive ? '停止する' : '有効化する'}
                       </button>
@@ -357,7 +357,7 @@ export function UserManagementPanel({
                         disabled={rowBusy || self || isLastActiveOwner || lockedOwnerForNonOwner}
                         onClick={() => setConfirmDeleteUser(user)}
                         aria-label={`${user.email} を削除`}
-                        className="h-8 px-2.5 rounded-none text-[12px] font-bold text-[#900000] bg-white border border-[#c00000] hover:bg-[#fff5f5] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                        className="h-8 px-2.5 rounded-[5px] text-[12px] font-bold text-[#B42323] bg-white border border-[#C83232] hover:bg-[#FDF2F2] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                       >
                         削除
                       </button>
@@ -365,7 +365,7 @@ export function UserManagementPanel({
                   </div>
 
                   {resetTargetId === user.id && (
-                    <div className="pt-3 border-t border-[#cccccc] flex flex-col sm:flex-row gap-2">
+                    <div className="pt-3 border-t border-[#D9DEDC] flex flex-col sm:flex-row gap-2">
                       <div className="flex flex-1 gap-1.5">
                         <input
                           type={showResetPassword ? 'text' : 'password'}
@@ -373,12 +373,12 @@ export function UserManagementPanel({
                           value={resetPassword}
                           onChange={(e) => setResetPassword(e.target.value)}
                           placeholder="新しいパスワード（8文字以上）"
-                          className="glass-input flex-1 h-8 px-3 rounded-none text-[13px] text-[#222222] placeholder:text-[#666666]"
+                          className="glass-input flex-1 h-8 px-3 rounded-[5px] text-[13px] text-[#222222] placeholder:text-[#666666]"
                         />
                         <button
                           type="button"
                           onClick={() => setShowResetPassword((p) => !p)}
-                          className="h-8 px-2.5 rounded-none border border-[#777777] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#eeeeee] cursor-pointer whitespace-nowrap"
+                          className="h-8 px-2.5 rounded-[5px] border border-[#8B9793] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#ECEFEE] cursor-pointer whitespace-nowrap"
                         >
                           {showResetPassword ? '隠す' : '表示'}
                         </button>
@@ -390,7 +390,7 @@ export function UserManagementPanel({
                             setResetTargetId(null);
                             setResetPassword('');
                           }}
-                          className="h-8 px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer"
+                          className="h-8 px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] cursor-pointer"
                         >
                           キャンセル
                         </button>
@@ -398,7 +398,7 @@ export function UserManagementPanel({
                           type="button"
                           disabled={rowBusy}
                           onClick={() => handleSaveResetPassword(user)}
-                          className="h-8 px-3.5 text-[12px] font-bold text-white bg-[#003366] rounded-none hover:bg-[#002244] disabled:opacity-60 cursor-pointer"
+                          className="h-8 px-3.5 text-[12px] font-bold text-white bg-[#006B50] rounded-[5px] hover:bg-[#005540] disabled:opacity-60 cursor-pointer"
                         >
                           {rowBusy ? '更新中...' : 'パスワードを更新'}
                         </button>
@@ -413,15 +413,15 @@ export function UserManagementPanel({
       </section>
 
       {confirmDeleteUser && (
-        <div className="p-3.5 rounded-none border border-[#c00000] bg-[#fff5f5] space-y-3">
-          <p className="text-[13px] font-bold text-[#900000]">
+        <div className="p-3.5 rounded-[5px] border border-[#C83232] bg-[#FDF2F2] space-y-3">
+          <p className="text-[13px] font-bold text-[#B42323]">
             「{confirmDeleteUser.email}」を削除しますか？この操作は取り消せません。
           </p>
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={() => setConfirmDeleteUser(null)}
-              className="h-8 px-3.5 text-[12px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer"
+              className="h-8 px-3.5 text-[12px] font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] cursor-pointer"
             >
               キャンセル
             </button>
@@ -429,7 +429,7 @@ export function UserManagementPanel({
               type="button"
               disabled={busyId === confirmDeleteUser.id}
               onClick={handleDeleteUser}
-              className="h-8 px-4 text-[12px] font-bold text-white bg-[#a00000] rounded-none hover:bg-[#800000] disabled:opacity-60 cursor-pointer"
+              className="h-8 px-4 text-[12px] font-bold text-white bg-[#B42323] rounded-[5px] hover:bg-[#800000] disabled:opacity-60 cursor-pointer"
             >
               {busyId === confirmDeleteUser.id ? '削除中...' : '削除を実行'}
             </button>
@@ -440,9 +440,9 @@ export function UserManagementPanel({
       {/* Add new admin user form */}
       <form
         onSubmit={handleCreateUser}
-        className="border border-[#888888] bg-[#fafafa] rounded-none p-4 space-y-3.5"
+        className="border border-[#A8B3AF] bg-[#F9FAFA] rounded-[5px] p-4 space-y-3.5"
       >
-        <h3 className="text-[13px] font-bold text-[#111111] border-l-4 border-[#003366] pl-2">
+        <h3 className="text-[13px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
           新規ユーザーを追加
         </h3>
 
@@ -460,7 +460,7 @@ export function UserManagementPanel({
               value={newEmail}
               onChange={(e) => setNewEmail(e.target.value)}
               placeholder="name@example.com"
-              className="glass-input w-full h-9 px-3 rounded-none text-[13px] text-[#222222] placeholder:text-[#666666]"
+              className="glass-input w-full h-9 px-3 rounded-[5px] text-[13px] text-[#222222] placeholder:text-[#666666]"
             />
           </div>
 
@@ -477,7 +477,7 @@ export function UserManagementPanel({
               value={newDisplayName}
               onChange={(e) => setNewDisplayName(e.target.value)}
               placeholder="例: 担当者名"
-              className="glass-input w-full h-9 px-3 rounded-none text-[13px] text-[#222222] placeholder:text-[#666666]"
+              className="glass-input w-full h-9 px-3 rounded-[5px] text-[13px] text-[#222222] placeholder:text-[#666666]"
             />
           </div>
         </div>
@@ -495,7 +495,7 @@ export function UserManagementPanel({
               value={callerIsOwner ? newRole : 'admin'}
               disabled={!callerIsOwner}
               onChange={(e) => setNewRole(e.target.value as AdminUserRole)}
-              className="glass-input w-full h-9 px-2.5 rounded-none text-[13px] text-[#222222]"
+              className="glass-input w-full h-9 px-2.5 rounded-[5px] text-[13px] text-[#222222]"
             >
               <option value="admin">管理者</option>
               {callerIsOwner && <option value="owner">オーナー</option>}
@@ -517,12 +517,12 @@ export function UserManagementPanel({
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="8文字以上で入力"
-                className="glass-input flex-1 h-9 px-3 rounded-none text-[13px] text-[#222222] placeholder:text-[#666666]"
+                className="glass-input flex-1 h-9 px-3 rounded-[5px] text-[13px] text-[#222222] placeholder:text-[#666666]"
               />
               <button
                 type="button"
                 onClick={() => setShowNewPassword((p) => !p)}
-                className="h-9 px-3 rounded-none border border-[#777777] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#eeeeee] cursor-pointer whitespace-nowrap"
+                className="h-9 px-3 rounded-[5px] border border-[#8B9793] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#ECEFEE] cursor-pointer whitespace-nowrap"
               >
                 {showNewPassword ? '隠す' : '表示'}
               </button>
@@ -535,7 +535,7 @@ export function UserManagementPanel({
             <button
               type="button"
               onClick={onClose}
-              className="h-9 px-4 text-[13px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer"
+              className="h-9 px-4 text-[13px] font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] cursor-pointer"
             >
               閉じる
             </button>
@@ -543,7 +543,7 @@ export function UserManagementPanel({
           <button
             type="submit"
             disabled={creating}
-            className="h-9 px-5 text-[13px] font-bold text-white bg-[#003366] rounded-none hover:bg-[#002244] disabled:opacity-60 cursor-pointer"
+            className="h-9 px-5 text-[13px] font-bold text-white bg-[#006B50] rounded-[5px] hover:bg-[#005540] disabled:opacity-60 cursor-pointer"
           >
             {creating ? '追加中...' : 'ユーザーを追加する'}
           </button>
@@ -579,7 +579,7 @@ export function UserManagementModal({
       aria-modal="true"
       aria-labelledby="user-mgmt-modal-title"
     >
-      <div className="bg-white border border-[#666666] shadow-none rounded-none max-w-3xl w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-6 pb-safe">
+      <div className="bg-white border border-[#D9DEDC] shadow-[0_8px_24px_rgba(0,0,0,0.12)] rounded-[5px] max-w-3xl w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-6 pb-safe">
         <UserManagementPanel
           active={open}
           token={token}

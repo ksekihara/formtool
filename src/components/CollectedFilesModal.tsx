@@ -87,13 +87,13 @@ function FileTypeThumb({
       <img
         src={thumbUrl}
         alt={file.fileName}
-        className="w-11 h-11 rounded-none object-cover border border-[#999999] shrink-0 bg-white"
+        className="w-11 h-11 rounded-[5px] object-cover border border-[#BCC6C2] shrink-0 bg-white"
       />
     );
   }
 
   return (
-    <div className="w-11 h-11 rounded-none border border-[#999999] bg-[#f4f4f4] flex items-center justify-center shrink-0 text-[11px] font-bold text-[#333333]">
+    <div className="w-11 h-11 rounded-[5px] border border-[#BCC6C2] bg-[#F5F6F6] flex items-center justify-center shrink-0 text-[11px] font-bold text-[#333333]">
       {getFileTypeLabel(file)}
     </div>
   );
@@ -210,17 +210,17 @@ export function CollectedFilesModal({
         if (e.target === e.currentTarget && !deleting) onClose();
       }}
     >
-      <div className="bg-white border border-[#666666] rounded-none shadow-none max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="bg-white border border-[#D9DEDC] shadow-[0_8px_24px_rgba(0,0,0,0.12)] rounded-[5px] max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-4 sm:px-5 py-3 bg-[#f2f2f2] border-b border-[#999999] flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-5 py-3 bg-[#F3F5F4] border-b border-[#BCC6C2] flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <h2
               id="collected-files-modal-title"
-              className="text-[15px] font-bold text-[#111111] truncate"
+              className="text-[15px] font-bold text-[#222222] truncate"
             >
               収集ファイル一覧
             </h2>
-            <p className="text-[12px] text-[#444444] tabular-nums">
+            <p className="text-[12px] text-[#4A5250] tabular-nums">
               {filteredFiles.length === files.length
                 ? `全 ${files.length} 件 / 合計 ${formatFileSize(totalBytes)}`
                 : `${filteredFiles.length} / ${files.length} 件表示 / ${formatFileSize(filteredBytes)}`}
@@ -232,7 +232,7 @@ export function CollectedFilesModal({
               onClick={() => void loadFiles()}
               disabled={loading}
               aria-label="ファイル一覧を再読み込み"
-              className="h-8 px-3 rounded-none border border-[#777777] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#eeeeee] cursor-pointer disabled:opacity-50"
+              className="h-8 px-3 rounded-[5px] border border-[#8B9793] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#ECEFEE] cursor-pointer disabled:opacity-50"
             >
               {loading ? '読込中...' : '再読み込み'}
             </button>
@@ -240,7 +240,7 @@ export function CollectedFilesModal({
               type="button"
               onClick={onClose}
               aria-label="閉じる"
-              className="h-8 px-3 rounded-none border border-[#777777] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#eeeeee] cursor-pointer"
+              className="h-8 px-3 rounded-[5px] border border-[#8B9793] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#ECEFEE] cursor-pointer"
             >
               閉じる
             </button>
@@ -248,7 +248,7 @@ export function CollectedFilesModal({
         </div>
 
         {/* Filter Toolbar */}
-        <div className="px-4 sm:px-5 py-3 border-b border-[#cccccc] bg-[#fafafa] flex flex-col sm:flex-row gap-2.5 shrink-0">
+        <div className="px-4 sm:px-5 py-3 border-b border-[#D9DEDC] bg-[#F9FAFA] flex flex-col sm:flex-row gap-2.5 shrink-0">
           <div className="flex-1">
             <label htmlFor="collected-files-search" className="sr-only">
               検索
@@ -259,7 +259,7 @@ export function CollectedFilesModal({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="ファイル名・アンケート名・質問名で絞り込み"
-              className="glass-input w-full h-9 px-3 rounded-none text-[13px] text-[#222222] placeholder:text-[#666666]"
+              className="glass-input w-full h-9 px-3 rounded-[5px] text-[13px] text-[#222222] placeholder:text-[#666666]"
             />
           </div>
           {!initialSurveyId && surveyOptions.length > 1 && (
@@ -267,7 +267,7 @@ export function CollectedFilesModal({
               aria-label="アンケートで絞り込む"
               value={surveyFilter}
               onChange={(e) => setSurveyFilter(e.target.value)}
-              className="glass-input h-9 px-3 rounded-none text-[13px] text-[#222222] sm:max-w-[240px]"
+              className="glass-input h-9 px-3 rounded-[5px] text-[13px] text-[#222222] sm:max-w-[240px]"
             >
               <option value="all">すべてのアンケート</option>
               {surveyOptions.map((opt) => (
@@ -284,18 +284,18 @@ export function CollectedFilesModal({
           {error && (
             <div
               role="alert"
-              className="px-3.5 py-2.5 rounded-none border border-[#c00000] bg-[#fff5f5] text-[13px] font-bold text-[#900000]"
+              className="px-3.5 py-2.5 rounded-[5px] border border-[#C83232] bg-[#FDF2F2] text-[13px] font-bold text-[#B42323]"
             >
               {error}
             </div>
           )}
 
           {loading && files.length === 0 ? (
-            <div className="py-12 text-center text-[13px] text-[#444444]">
+            <div className="py-12 text-center text-[13px] text-[#4A5250]">
               ファイル一覧を読み込み中...
             </div>
           ) : filteredFiles.length === 0 ? (
-            <div className="py-12 text-center border border-[#cccccc] bg-[#fafafa]">
+            <div className="py-12 text-center border border-[#D9DEDC] bg-[#F9FAFA]">
               <p className="text-[13px] font-bold text-[#333333]">
                 {files.length === 0
                   ? 'アップロードされたファイルはまだありません。'
@@ -306,22 +306,22 @@ export function CollectedFilesModal({
             <>
               {/* Desktop table */}
               <div className="hidden sm:block overflow-x-auto">
-                <table className="w-full border-collapse border border-[#888888] text-[13px]">
+                <table className="w-full border-collapse border border-[#A8B3AF] text-[13px]">
                   <thead>
-                    <tr className="bg-[#e9ecef] text-[#111111]">
-                      <th className="border border-[#999999] px-3 py-2 text-left font-bold">
+                    <tr className="bg-[#F0F3F2] text-[#222222]">
+                      <th className="border border-[#BCC6C2] px-3 py-2 text-left font-bold">
                         ファイル名
                       </th>
-                      <th className="border border-[#999999] px-3 py-2 text-left font-bold">
+                      <th className="border border-[#BCC6C2] px-3 py-2 text-left font-bold">
                         アンケート / 質問
                       </th>
-                      <th className="border border-[#999999] px-3 py-2 text-right font-bold whitespace-nowrap">
+                      <th className="border border-[#BCC6C2] px-3 py-2 text-right font-bold whitespace-nowrap">
                         サイズ
                       </th>
-                      <th className="border border-[#999999] px-3 py-2 text-left font-bold whitespace-nowrap">
+                      <th className="border border-[#BCC6C2] px-3 py-2 text-left font-bold whitespace-nowrap">
                         登録日時
                       </th>
-                      <th className="border border-[#999999] px-3 py-2 text-center font-bold whitespace-nowrap">
+                      <th className="border border-[#BCC6C2] px-3 py-2 text-center font-bold whitespace-nowrap">
                         操作
                       </th>
                     </tr>
@@ -329,15 +329,15 @@ export function CollectedFilesModal({
                   <tbody>
                     {filteredFiles.map((file) => (
                       <tr key={file.id} className="bg-white hover:bg-[#f7f9fc]">
-                        <td className="border border-[#cccccc] px-3 py-2 align-middle">
+                        <td className="border border-[#D9DEDC] px-3 py-2 align-middle">
                           <div className="flex items-center gap-2.5 min-w-0">
                             <FileTypeThumb file={file} token={token} />
-                            <span className="font-bold text-[#111111] break-words [overflow-wrap:anywhere] min-w-0">
+                            <span className="font-bold text-[#222222] break-words [overflow-wrap:anywhere] min-w-0">
                               {file.fileName}
                             </span>
                           </div>
                         </td>
-                        <td className="border border-[#cccccc] px-3 py-2 align-middle">
+                        <td className="border border-[#D9DEDC] px-3 py-2 align-middle">
                           <div className="space-y-0.5 min-w-0">
                             {onNavigate ? (
                               <button
@@ -346,7 +346,7 @@ export function CollectedFilesModal({
                                   onClose();
                                   onNavigate(`/admin/surveys/${file.surveyId}/results`);
                                 }}
-                                className="font-bold text-[#003366] hover:underline cursor-pointer text-left break-words [overflow-wrap:anywhere]"
+                                className="font-bold text-[#006B50] hover:underline cursor-pointer text-left break-words [overflow-wrap:anywhere]"
                               >
                                 {file.surveyTitle}
                               </button>
@@ -360,19 +360,19 @@ export function CollectedFilesModal({
                             </div>
                           </div>
                         </td>
-                        <td className="border border-[#cccccc] px-3 py-2 text-right tabular-nums whitespace-nowrap align-middle text-[#222222]">
+                        <td className="border border-[#D9DEDC] px-3 py-2 text-right tabular-nums whitespace-nowrap align-middle text-[#222222]">
                           {formatFileSize(file.fileSize)}
                         </td>
-                        <td className="border border-[#cccccc] px-3 py-2 tabular-nums whitespace-nowrap align-middle text-[#333333] text-[12px]">
+                        <td className="border border-[#D9DEDC] px-3 py-2 tabular-nums whitespace-nowrap align-middle text-[#333333] text-[12px]">
                           {formatJaDateTime(file.submittedAt ?? file.createdAt)}
                         </td>
-                        <td className="border border-[#cccccc] px-3 py-2 text-center whitespace-nowrap align-middle">
+                        <td className="border border-[#D9DEDC] px-3 py-2 text-center whitespace-nowrap align-middle">
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => void handleDownload(file)}
                               disabled={downloadingId === file.id}
-                              className="h-7 px-2.5 rounded-none border border-[#003366] bg-[#f0f3f7] text-[#003366] text-[12px] font-bold hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-50"
+                              className="h-7 px-2.5 rounded-[5px] border border-[#006B50] bg-[#EEF5F2] text-[#006B50] text-[12px] font-bold hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-50"
                             >
                               {downloadingId === file.id ? '取得中...' : 'ダウンロード'}
                             </button>
@@ -381,7 +381,7 @@ export function CollectedFilesModal({
                                 type="button"
                                 onClick={() => setConfirmDelete(file)}
                                 aria-label={`${file.fileName} を削除`}
-                                className="h-7 px-2.5 rounded-none border border-[#c00000] bg-white text-[#900000] text-[12px] font-bold hover:bg-[#fff5f5] cursor-pointer"
+                                className="h-7 px-2.5 rounded-[5px] border border-[#C83232] bg-white text-[#B42323] text-[12px] font-bold hover:bg-[#FDF2F2] cursor-pointer"
                               >
                                 削除
                               </button>
@@ -395,16 +395,16 @@ export function CollectedFilesModal({
               </div>
 
               {/* Mobile list */}
-              <div className="sm:hidden border border-[#888888] divide-y divide-[#cccccc]">
+              <div className="sm:hidden border border-[#A8B3AF] divide-y divide-[#D9DEDC]">
                 {filteredFiles.map((file) => (
                   <div key={file.id} className="p-3 bg-white space-y-2.5">
                     <div className="flex items-start gap-2.5 min-w-0">
                       <FileTypeThumb file={file} token={token} />
                       <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="text-[13px] font-bold text-[#111111] break-words [overflow-wrap:anywhere]">
+                        <div className="text-[13px] font-bold text-[#222222] break-words [overflow-wrap:anywhere]">
                           {file.fileName}
                         </div>
-                        <div className="text-[12px] text-[#444444] tabular-nums">
+                        <div className="text-[12px] text-[#4A5250] tabular-nums">
                           {formatFileSize(file.fileSize)} /{' '}
                           {formatJaDateTime(file.submittedAt ?? file.createdAt)}
                         </div>
@@ -415,7 +415,7 @@ export function CollectedFilesModal({
                               onClose();
                               onNavigate(`/admin/surveys/${file.surveyId}/results`);
                             }}
-                            className="text-[12px] font-bold text-[#003366] hover:underline cursor-pointer text-left break-words [overflow-wrap:anywhere]"
+                            className="text-[12px] font-bold text-[#006B50] hover:underline cursor-pointer text-left break-words [overflow-wrap:anywhere]"
                           >
                             {file.surveyTitle}
                           </button>
@@ -434,7 +434,7 @@ export function CollectedFilesModal({
                         type="button"
                         onClick={() => void handleDownload(file)}
                         disabled={downloadingId === file.id}
-                        className="h-8 px-3 rounded-none border border-[#003366] bg-[#f0f3f7] text-[#003366] text-[12px] font-bold hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-50"
+                        className="h-8 px-3 rounded-[5px] border border-[#006B50] bg-[#EEF5F2] text-[#006B50] text-[12px] font-bold hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-50"
                       >
                         {downloadingId === file.id ? '取得中...' : 'ダウンロード'}
                       </button>
@@ -443,7 +443,7 @@ export function CollectedFilesModal({
                           type="button"
                           onClick={() => setConfirmDelete(file)}
                           aria-label={`${file.fileName} を削除`}
-                          className="h-8 px-3 rounded-none border border-[#c00000] bg-white text-[#900000] text-[12px] font-bold hover:bg-[#fff5f5] cursor-pointer"
+                          className="h-8 px-3 rounded-[5px] border border-[#C83232] bg-white text-[#B42323] text-[12px] font-bold hover:bg-[#FDF2F2] cursor-pointer"
                         >
                           削除
                         </button>
@@ -464,11 +464,11 @@ export function CollectedFilesModal({
             aria-modal="true"
             aria-labelledby="confirm-file-delete-title"
           >
-            <div className="bg-white border border-[#666666] rounded-none max-w-md w-full shadow-none overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#f2f2f2] border-b border-[#999999]">
+            <div className="bg-white border border-[#D9DEDC] shadow-[0_8px_24px_rgba(0,0,0,0.12)] rounded-[5px] max-w-md w-full overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#F3F5F4] border-b border-[#BCC6C2]">
                 <h3
                   id="confirm-file-delete-title"
-                  className="text-[14px] font-bold text-[#111111]"
+                  className="text-[14px] font-bold text-[#222222]"
                 >
                   ファイル削除の確認
                 </h3>
@@ -483,7 +483,7 @@ export function CollectedFilesModal({
                     type="button"
                     onClick={() => setConfirmDelete(null)}
                     disabled={deleting}
-                    className="h-9 px-4 text-[13px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer disabled:opacity-50"
+                    className="h-9 px-4 text-[13px] font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] cursor-pointer disabled:opacity-50"
                   >
                     キャンセル
                   </button>
@@ -491,7 +491,7 @@ export function CollectedFilesModal({
                     type="button"
                     onClick={() => void handleConfirmDelete()}
                     disabled={deleting}
-                    className="h-9 px-4 text-[13px] font-bold text-white bg-[#a00000] rounded-none hover:bg-[#800000] cursor-pointer disabled:opacity-60"
+                    className="h-9 px-4 text-[13px] font-bold text-white bg-[#B42323] rounded-[5px] hover:bg-[#800000] cursor-pointer disabled:opacity-60"
                   >
                     {deleting ? '削除中...' : '完全に削除する'}
                   </button>

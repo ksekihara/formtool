@@ -146,12 +146,12 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       {notice && (
-        <div className="bg-emerald-50 border border-emerald-300 rounded-none px-4 py-3 text-sm font-semibold text-emerald-900">
+        <div className="bg-[#EEF8F4] border border-[#9FD4BE] rounded-[5px] px-4 py-3 text-sm font-semibold text-[#116446]">
           {notice}
         </div>
       )}
       {error && (
-        <div className="bg-rose-50 border border-rose-300 rounded-none px-4 py-3 text-sm font-semibold text-rose-800">
+        <div className="bg-rose-50 border border-rose-300 rounded-[5px] px-4 py-3 text-sm font-semibold text-rose-800">
           {error}
         </div>
       )}
@@ -180,7 +180,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={processingImage}
-              className="h-8 px-3 rounded-none border border-[#777777] bg-white hover:bg-[#eeeeee] text-[12px] font-bold text-[#222222] cursor-pointer disabled:opacity-50"
+              className="h-8 px-3 rounded-[5px] border border-[#8B9793] bg-white hover:bg-[#ECEFEE] text-[12px] font-bold text-[#222222] cursor-pointer disabled:opacity-50"
             >
               {processingImage ? '処理中...' : '画像をアップロード'}
             </button>
@@ -188,7 +188,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
               <button
                 type="button"
                 onClick={() => setAvatarUrl(null)}
-                className="h-8 px-3 rounded-none border border-[#777777] bg-white hover:bg-[#eeeeee] text-[12px] font-bold text-[#222222] cursor-pointer"
+                className="h-8 px-3 rounded-[5px] border border-[#8B9793] bg-white hover:bg-[#ECEFEE] text-[12px] font-bold text-[#222222] cursor-pointer"
               >
                 初期状態に戻す
               </button>
@@ -212,12 +212,12 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
                 onClick={() => setAvatarUrl(preset.value)}
                 title={preset.label}
                 aria-label={`${preset.label}を選択`}
-                className={`w-7 h-7 rounded-none inline-flex items-center justify-center cursor-pointer text-[11px] font-bold text-white border ${
-                  selected ? 'border-[#111111] outline-2 outline-[#003366] outline-offset-1' : 'border-[#888888]'
+                className={`w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer text-[12px] font-bold text-white border transition-transform ${
+                  selected ? 'border-[#006B50] ring-2 ring-[#006B50]/35 ring-offset-1 scale-105' : 'border-black/15 hover:scale-105'
                 }`}
                 style={{ backgroundColor: preset.hex }}
               >
-                {selected ? '済' : ''}
+                {selected ? '✓' : ''}
               </button>
             );
           })}
@@ -236,17 +236,17 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
           onChange={(e) => setDisplayName(e.target.value)}
           maxLength={80}
           required
-          className="w-full glass-input rounded-none px-3 py-2 text-sm text-black placeholder:text-gray-500"
+          className="w-full glass-input rounded-[5px] px-3 py-2 text-sm text-black placeholder:text-gray-500"
           placeholder="表示名を入力"
         />
       </div>
 
-      <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#cccccc]">
+      <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#D9DEDC]">
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            className="h-9 px-4 rounded-none border border-[#777777] bg-white hover:bg-[#eeeeee] text-[13px] font-bold text-[#222222] cursor-pointer"
+            className="h-9 px-4 rounded-[5px] border border-[#8B9793] bg-white hover:bg-[#ECEFEE] text-[13px] font-bold text-[#222222] cursor-pointer"
           >
             キャンセル
           </button>
@@ -254,7 +254,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
         <button
           type="submit"
           disabled={saving || processingImage}
-          className="h-9 px-5 rounded-none bg-[#003366] hover:bg-[#002244] disabled:opacity-60 text-white text-[13px] font-bold cursor-pointer"
+          className="h-9 px-5 rounded-[5px] bg-[#006B50] hover:bg-[#005540] disabled:opacity-60 text-white text-[13px] font-bold cursor-pointer"
         >
           {saving ? '保存中...' : '保存する'}
         </button>
@@ -287,20 +287,20 @@ export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
       aria-modal="true"
       aria-labelledby="account-profile-title"
     >
-      <div className="bg-white w-full max-w-md max-h-[92dvh] rounded-none border border-[#666666] shadow-none overflow-hidden flex flex-col">
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-[#999999] bg-[#f2f2f2] shrink-0">
+      <div className="bg-white w-full max-w-md max-h-[92dvh] rounded-[5px] border border-[#D9DEDC] shadow-[0_8px_24px_rgba(0,0,0,0.12)] overflow-hidden flex flex-col">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-[#BCC6C2] bg-[#F3F5F4] shrink-0">
           <div className="min-w-0 flex-1">
-            <h2 id="account-profile-title" className="text-[15px] font-bold text-[#111111]">
+            <h2 id="account-profile-title" className="text-[15px] font-bold text-[#222222]">
               アカウント・表示設定
             </h2>
-            <p className="text-[12px] text-[#444444] mt-0.5 font-notosans break-words [overflow-wrap:anywhere]">
+            <p className="text-[12px] text-[#4A5250] mt-0.5 font-notosans break-words [overflow-wrap:anywhere]">
               {userEmail}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="h-8 px-3 rounded-none border border-[#777777] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#eeeeee] shrink-0 cursor-pointer"
+            className="h-8 px-3 rounded-[5px] border border-[#8B9793] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#ECEFEE] shrink-0 cursor-pointer"
             aria-label="閉じる"
           >
             閉じる

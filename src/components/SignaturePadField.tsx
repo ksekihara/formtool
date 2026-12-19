@@ -438,17 +438,17 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
   const hasDrawValue = Boolean(strokes.length > 0 || (value?.mode === 'draw' && value.imageDataUrl));
 
   return (
-    <div className="rounded-none border border-gray-300 bg-white overflow-hidden">
+    <div className="rounded-[5px] border border-gray-300 bg-white overflow-hidden">
       {mode === 'both' && (
-        <div className="flex items-center border-b border-[#999999] bg-[#f2f2f2] px-2 pt-1.5 gap-1">
+        <div className="flex items-center border-b border-[#BCC6C2] bg-[#F3F5F4] px-2 pt-1.5 gap-1">
           <button
             type="button"
             disabled={disabled}
             onClick={() => handleSwitchTab('draw')}
-            className={`min-h-[36px] inline-flex items-center px-3 py-1.5 text-[12px] font-bold rounded-none border-t border-l border-r whitespace-nowrap cursor-pointer ${
+            className={`min-h-[36px] inline-flex items-center px-3 py-1.5 text-[12px] font-bold rounded-[5px] border-t border-l border-r whitespace-nowrap cursor-pointer ${
               activeTab === 'draw'
-                ? 'bg-white border-[#999999] text-[#003366] -mb-px'
-                : 'bg-[#e6e6e6] border-transparent text-[#333333] hover:text-[#003366]'
+                ? 'bg-white border-[#BCC6C2] text-[#006B50] -mb-px'
+                : 'bg-[#e6e6e6] border-transparent text-[#333333] hover:text-[#006B50]'
             }`}
           >
             手書き署名
@@ -457,10 +457,10 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
             type="button"
             disabled={disabled}
             onClick={() => handleSwitchTab('type')}
-            className={`min-h-[36px] inline-flex items-center px-3 py-1.5 text-[12px] font-bold rounded-none border-t border-l border-r whitespace-nowrap cursor-pointer ${
+            className={`min-h-[36px] inline-flex items-center px-3 py-1.5 text-[12px] font-bold rounded-[5px] border-t border-l border-r whitespace-nowrap cursor-pointer ${
               activeTab === 'type'
-                ? 'bg-white border-[#999999] text-[#003366] -mb-px'
-                : 'bg-[#e6e6e6] border-transparent text-[#333333] hover:text-[#003366]'
+                ? 'bg-white border-[#BCC6C2] text-[#006B50] -mb-px'
+                : 'bg-[#e6e6e6] border-transparent text-[#333333] hover:text-[#006B50]'
             }`}
           >
             文字入力署名
@@ -476,7 +476,7 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
               type="button"
               disabled={disabled}
               onClick={() => setExpandedOpen(true)}
-              className="w-full min-h-[124px] rounded-none border-2 border-dashed border-gray-300 hover:border-[#003366] bg-white p-3 flex flex-col items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+              className="w-full min-h-[124px] rounded-[5px] border-2 border-dashed border-gray-300 hover:border-[#006B50] bg-white p-3 flex flex-col items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
             >
               {value?.mode === 'draw' && value.imageDataUrl ? (
                 <>
@@ -485,12 +485,12 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
                     alt="手書き署名プレビュー"
                     className="max-h-[96px] w-auto max-w-full object-contain pointer-events-none"
                   />
-                  <span className="text-xs font-bold text-[#003366] underline">
+                  <span className="text-xs font-bold text-[#006B50] underline">
                     タップして大きく書き直す
                   </span>
                 </>
               ) : (
-                <span className="text-sm font-bold text-[#003366]">
+                <span className="text-sm font-bold text-[#006B50]">
                   タップして大きく署名する
                 </span>
               )}
@@ -500,7 +500,7 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
           {/* Desktop / Tablet inline canvas */}
           <div
             ref={inlineContainerRef}
-            className="hidden sm:block relative w-full rounded-none border border-gray-300 bg-white overflow-hidden"
+            className="hidden sm:block relative w-full rounded-[5px] border border-gray-300 bg-white overflow-hidden"
           >
             <canvas
               ref={inlineCanvasRef}
@@ -528,7 +528,7 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
                 type="button"
                 disabled={disabled}
                 onClick={() => setExpandedOpen(true)}
-                className="hidden sm:inline-flex items-center h-8 px-2.5 text-[12px] font-bold text-[#003366] bg-[#f0f3f7] hover:bg-[#e2e8f0] rounded-none border border-[#003366] whitespace-nowrap cursor-pointer"
+                className="hidden sm:inline-flex items-center h-8 px-2.5 text-[12px] font-bold text-[#006B50] bg-[#EEF5F2] hover:bg-[#e2e8f0] rounded-[5px] border border-[#006B50] whitespace-nowrap cursor-pointer"
               >
                 拡大
               </button>
@@ -536,7 +536,7 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
                 type="button"
                 disabled={disabled || strokes.length === 0}
                 onClick={() => handleUndo('inline')}
-                className="hidden sm:inline-flex items-center h-8 px-2.5 text-[12px] font-bold text-[#222222] bg-white hover:bg-[#eeeeee] disabled:opacity-40 rounded-none border border-[#777777] whitespace-nowrap cursor-pointer"
+                className="hidden sm:inline-flex items-center h-8 px-2.5 text-[12px] font-bold text-[#222222] bg-white hover:bg-[#ECEFEE] disabled:opacity-40 rounded-[5px] border border-[#8B9793] whitespace-nowrap cursor-pointer"
               >
                 1画戻す
               </button>
@@ -544,7 +544,7 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
                 type="button"
                 disabled={disabled || !hasDrawValue}
                 onClick={handleClearDraw}
-                className="inline-flex items-center min-h-[36px] sm:min-h-0 sm:h-8 px-3 sm:px-2.5 text-[12px] font-bold text-[#222222] bg-white hover:bg-[#eeeeee] disabled:opacity-40 rounded-none border border-[#777777] whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center min-h-[36px] sm:min-h-0 sm:h-8 px-3 sm:px-2.5 text-[12px] font-bold text-[#222222] bg-white hover:bg-[#ECEFEE] disabled:opacity-40 rounded-[5px] border border-[#8B9793] whitespace-nowrap cursor-pointer"
               >
                 消去
               </button>
@@ -564,7 +564,7 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
               onChange={(e) => handleTypedChange(e.target.value, fontStyle)}
               placeholder="例: 山田 太郎"
               maxLength={80}
-              className="w-full h-11 px-3.5 rounded-none border border-gray-300 bg-white text-black placeholder:text-gray-500 text-base focus:outline-none focus:ring-2 focus:ring-[#003366]/20 focus:border-[#003366]"
+              className="w-full h-11 px-3.5 rounded-[5px] border border-gray-300 bg-white text-black placeholder:text-gray-500 text-base focus:outline-none focus:ring-2 focus:ring-[#006B50]/20 focus:border-[#006B50]"
             />
           </div>
           <div>
@@ -576,10 +576,10 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
                   type="button"
                   disabled={disabled}
                   onClick={() => handleTypedChange(typedText, f.id)}
-                  className={`min-h-[44px] sm:min-h-[38px] px-1.5 sm:px-2.5 py-2 text-xs font-bold rounded-none border transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[38px] px-1.5 sm:px-2.5 py-2 text-xs font-bold rounded-[5px] border transition-colors whitespace-nowrap cursor-pointer ${
                     fontStyle === f.id
-                      ? 'bg-[#f0f3f7] border-[#003366] text-[#003366]'
-                      : 'bg-white border-gray-300 text-black hover:bg-slate-50'
+                      ? 'bg-[#EEF5F2] border-[#006B50] text-[#006B50]'
+                      : 'bg-white border-gray-300 text-black hover:bg-[#F5F6F6]'
                   }`}
                 >
                   {f.label}
@@ -587,7 +587,7 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
               ))}
             </div>
           </div>
-          <div className="rounded-none border border-gray-300 bg-slate-50 p-4 min-h-[100px] flex flex-col items-center justify-center">
+          <div className="rounded-[5px] border border-gray-300 bg-[#F5F6F6] p-4 min-h-[100px] flex flex-col items-center justify-center">
             {typedText.trim() ? (
               <span
                 style={{ fontFamily: selectedFontCss }}
@@ -613,27 +613,27 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
           aria-label="電子署名入力"
         >
           
-          <div className="px-4 py-2.5 border-b border-[#999999] flex items-center justify-between gap-3 shrink-0 bg-[#f2f2f2]">
-            <div className="text-[15px] font-bold text-[#111111]">電子署名のご入力</div>
+          <div className="px-4 py-2.5 border-b border-[#BCC6C2] flex items-center justify-between gap-3 shrink-0 bg-[#F3F5F4]">
+            <div className="text-[15px] font-bold text-[#222222]">電子署名のご入力</div>
             <button
               type="button"
               onClick={() => setExpandedOpen(false)}
-              className="h-9 px-3 inline-flex items-center justify-center rounded-none border border-[#777777] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#eeeeee] cursor-pointer shrink-0"
+              className="h-9 px-3 inline-flex items-center justify-center rounded-[5px] border border-[#8B9793] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#ECEFEE] cursor-pointer shrink-0"
             >
               閉じる
             </button>
           </div>
 
           {mode === 'both' && (
-            <div className="flex items-center border-b border-[#999999] bg-[#f4f4f4] px-4 pt-2 gap-1 shrink-0">
+            <div className="flex items-center border-b border-[#BCC6C2] bg-[#F5F6F6] px-4 pt-2 gap-1 shrink-0">
               <button
                 type="button"
                 disabled={disabled}
                 onClick={() => handleSwitchTab('draw')}
-                className={`min-h-[38px] inline-flex items-center px-4 py-1.5 text-[12px] font-bold rounded-none border-t border-l border-r whitespace-nowrap cursor-pointer ${
+                className={`min-h-[38px] inline-flex items-center px-4 py-1.5 text-[12px] font-bold rounded-[5px] border-t border-l border-r whitespace-nowrap cursor-pointer ${
                   activeTab === 'draw'
-                    ? 'bg-white border-[#999999] text-[#003366] -mb-px'
-                    : 'bg-[#e6e6e6] border-transparent text-[#333333] hover:text-[#003366]'
+                    ? 'bg-white border-[#BCC6C2] text-[#006B50] -mb-px'
+                    : 'bg-[#e6e6e6] border-transparent text-[#333333] hover:text-[#006B50]'
                 }`}
               >
                 手書き署名
@@ -642,10 +642,10 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
                 type="button"
                 disabled={disabled}
                 onClick={() => handleSwitchTab('type')}
-                className={`min-h-[38px] inline-flex items-center px-4 py-1.5 text-[12px] font-bold rounded-none border-t border-l border-r whitespace-nowrap cursor-pointer ${
+                className={`min-h-[38px] inline-flex items-center px-4 py-1.5 text-[12px] font-bold rounded-[5px] border-t border-l border-r whitespace-nowrap cursor-pointer ${
                   activeTab === 'type'
-                    ? 'bg-white border-[#999999] text-[#003366] -mb-px'
-                    : 'bg-[#e6e6e6] border-transparent text-[#333333] hover:text-[#003366]'
+                    ? 'bg-white border-[#BCC6C2] text-[#006B50] -mb-px'
+                    : 'bg-[#e6e6e6] border-transparent text-[#333333] hover:text-[#006B50]'
                 }`}
               >
                 文字入力署名
@@ -658,7 +658,7 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
               <div className="flex-1 min-h-0 p-3 sm:p-6 bg-[#f7f9fa] flex flex-col">
                 <div
                   ref={modalContainerRef}
-                  className="relative flex-1 min-h-[260px] w-full rounded-none border-2 border-gray-300 bg-white overflow-hidden shadow-none"
+                  className="relative flex-1 min-h-[260px] w-full rounded-[5px] border-2 border-gray-300 bg-white overflow-hidden shadow-none"
                 >
                   <canvas
                     ref={modalCanvasRef}
@@ -678,13 +678,13 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
                 </div>
               </div>
 
-              <div className="px-4 py-3 pb-safe border-t border-gray-200 bg-white flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="px-4 py-3 pb-safe border-t border-[#D9DEDC] bg-white flex flex-wrap items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     disabled={disabled || strokes.length === 0}
                     onClick={() => handleUndo('modal')}
-                    className="min-h-[40px] px-3.5 text-[12px] font-bold text-[#222222] bg-white hover:bg-[#eeeeee] disabled:opacity-40 rounded-none border border-[#777777] cursor-pointer whitespace-nowrap"
+                    className="min-h-[40px] px-3.5 text-[12px] font-bold text-[#222222] bg-white hover:bg-[#ECEFEE] disabled:opacity-40 rounded-[5px] border border-[#8B9793] cursor-pointer whitespace-nowrap"
                   >
                     1画戻す
                   </button>
@@ -692,7 +692,7 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
                     type="button"
                     disabled={disabled || !hasDrawValue}
                     onClick={handleClearDraw}
-                    className="min-h-[40px] px-3.5 text-[12px] font-bold text-[#222222] bg-white hover:bg-[#eeeeee] disabled:opacity-40 rounded-none border border-[#777777] cursor-pointer whitespace-nowrap"
+                    className="min-h-[40px] px-3.5 text-[12px] font-bold text-[#222222] bg-white hover:bg-[#ECEFEE] disabled:opacity-40 rounded-[5px] border border-[#8B9793] cursor-pointer whitespace-nowrap"
                   >
                     消去
                   </button>
@@ -701,7 +701,7 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
                 <button
                   type="button"
                   onClick={() => setExpandedOpen(false)}
-                  className="min-h-[44px] flex-1 sm:flex-none px-5 text-sm font-bold text-white bg-[#003366] hover:bg-[#002244] rounded-none cursor-pointer whitespace-nowrap"
+                  className="min-h-[44px] flex-1 sm:flex-none px-5 text-sm font-bold text-white bg-[#006B50] hover:bg-[#005540] rounded-[5px] cursor-pointer whitespace-nowrap"
                 >
                   この署名で確定する
                 </button>
@@ -720,7 +720,7 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
                   onChange={(e) => handleTypedChange(e.target.value, fontStyle)}
                   placeholder="例: 山田 太郎"
                   maxLength={80}
-                  className="w-full h-12 px-4 rounded-none border border-gray-300 bg-white text-black placeholder:text-gray-500 text-base focus:outline-none focus:ring-2 focus:ring-[#003366]/20 focus:border-[#003366]"
+                  className="w-full h-12 px-4 rounded-[5px] border border-gray-300 bg-white text-black placeholder:text-gray-500 text-base focus:outline-none focus:ring-2 focus:ring-[#006B50]/20 focus:border-[#006B50]"
                 />
               </div>
               <div>
@@ -732,10 +732,10 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
                       type="button"
                       disabled={disabled}
                       onClick={() => handleTypedChange(typedText, f.id)}
-                      className={`min-h-[44px] px-2 py-2 text-xs font-bold rounded-none border transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`min-h-[44px] px-2 py-2 text-xs font-bold rounded-[5px] border transition-colors whitespace-nowrap cursor-pointer ${
                         fontStyle === f.id
-                          ? 'bg-[#f0f3f7] border-[#003366] text-[#003366]'
-                          : 'bg-white border-gray-300 text-black hover:bg-slate-50'
+                          ? 'bg-[#EEF5F2] border-[#006B50] text-[#006B50]'
+                          : 'bg-white border-gray-300 text-black hover:bg-[#F5F6F6]'
                       }`}
                     >
                       {f.label}
@@ -743,7 +743,7 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
                   ))}
                 </div>
               </div>
-              <div className="rounded-none border border-gray-300 bg-slate-50 p-6 min-h-[140px] flex flex-col items-center justify-center">
+              <div className="rounded-[5px] border border-gray-300 bg-[#F5F6F6] p-6 min-h-[140px] flex flex-col items-center justify-center">
                 {typedText.trim() ? (
                   <span
                     style={{ fontFamily: selectedFontCss }}
@@ -758,7 +758,7 @@ export const SignaturePadField: React.FC<SignaturePadFieldProps> = ({
               <button
                 type="button"
                 onClick={() => setExpandedOpen(false)}
-                className="w-full min-h-[48px] text-sm font-bold text-white bg-[#003366] hover:bg-[#002244] rounded-none cursor-pointer"
+                className="w-full min-h-[48px] text-sm font-bold text-white bg-[#006B50] hover:bg-[#005540] rounded-[5px] cursor-pointer"
               >
                 この署名で確定する
               </button>

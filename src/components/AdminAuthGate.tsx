@@ -79,15 +79,15 @@ export function AdminAuthGate({
   };
 
   return (
-    <main className="max-w-md mx-auto px-0 sm:px-6 py-0 sm:py-14">
-      <div className="bg-white border-y sm:border border-[#999999]">
-        <div className="px-5 py-3 bg-[#f2f2f2] border-b border-[#cccccc]">
-          <h1 className="text-base font-bold text-[#222222]">
+    <main className="max-w-md mx-auto px-4 sm:px-6 py-10 sm:py-16">
+      <div className="bg-white rounded-[3px] border border-[#9FB0A8] overflow-hidden">
+        <div className="px-6 py-3.5 bg-[#004B34] text-white">
+          <h1 className="text-[18px] font-bold">
             {isSetup ? '初期管理者アカウント設定' : '管理画面ログイン'}
           </h1>
         </div>
-        <div className="p-5 sm:p-6">
-          <p className="text-xs text-[#444444] leading-relaxed">
+        <div className="p-6">
+          <p className="text-[13px] text-[#555555] leading-relaxed">
             {isSetup
               ? '最初にログインするオーナーアカウントのメールアドレスとパスワード（8文字以上）を設定してください。'
               : '登録済みのメールアドレスとパスワードを入力してください。'}
@@ -96,14 +96,14 @@ export function AdminAuthGate({
           {initError && (
             <div
               role="alert"
-              className="mt-4 border border-[#991b1b] bg-[#fef2f2] px-3 py-2.5 text-xs text-[#7f1d1d] space-y-2"
+              className="mt-4 rounded-[2px] border border-[#C83232] bg-white px-3.5 py-3 text-[13px] text-[#B02020] space-y-2"
             >
               <div className="font-bold leading-relaxed">{initError}</div>
               {onRetryInit && (
                 <button
                   type="button"
                   onClick={onRetryInit}
-                  className="px-2.5 py-1 text-xs font-semibold text-[#7f1d1d] bg-white border border-[#991b1b] hover:bg-[#fee2e2] cursor-pointer"
+                  className="px-3 py-1.5 rounded-[2px] text-[12px] font-bold text-[#B02020] bg-white border border-[#C83232] hover:bg-[#FDF2F2] cursor-pointer"
                 >
                   接続を再確認する
                 </button>
@@ -111,11 +111,11 @@ export function AdminAuthGate({
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
             <div>
               <label
                 htmlFor="admin-email"
-                className="block text-xs font-bold text-[#222222] mb-1"
+                className="block text-[13px] font-bold text-[#222222] mb-1.5"
               >
                 メールアドレス
               </label>
@@ -127,7 +127,7 @@ export function AdminAuthGate({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@example.com"
-                className="glass-input w-full h-9 px-2.5 text-sm text-[#222222] placeholder:text-[#888888]"
+                className="glass-input w-full h-10 px-3 text-[14px] text-[#222222] placeholder:text-[#99A5A0]"
               />
             </div>
 
@@ -135,7 +135,7 @@ export function AdminAuthGate({
               <div>
                 <label
                   htmlFor="admin-display-name"
-                  className="block text-xs font-bold text-[#222222] mb-1"
+                  className="block text-[13px] font-bold text-[#222222] mb-1.5"
                 >
                   表示名
                 </label>
@@ -146,23 +146,23 @@ export function AdminAuthGate({
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="関原 賢樹"
-                  className="glass-input w-full h-9 px-2.5 text-sm text-[#222222] placeholder:text-[#888888]"
+                  className="glass-input w-full h-10 px-3 text-[14px] text-[#222222] placeholder:text-[#99A5A0]"
                 />
               </div>
             )}
 
             <div>
-              <div className="flex items-center justify-between mb-1">
+              <div className="flex items-center justify-between mb-1.5">
                 <label
                   htmlFor="admin-password"
-                  className="text-xs font-bold text-[#222222]"
+                  className="text-[13px] font-bold text-[#222222]"
                 >
                   {isSetup ? 'パスワード（8文字以上）' : 'パスワード'}
                 </label>
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="text-[11px] font-semibold text-[#003366] hover:underline cursor-pointer"
+                  className="text-[12px] font-semibold text-[#005A3E] underline cursor-pointer"
                 >
                   {showPassword ? 'パスワードを隠す' : 'パスワードを表示'}
                 </button>
@@ -174,7 +174,7 @@ export function AdminAuthGate({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="パスワードを入力"
-                className="glass-input w-full h-9 px-2.5 text-sm text-[#222222] placeholder:text-[#888888]"
+                className="glass-input w-full h-10 px-3 text-[14px] text-[#222222] placeholder:text-[#99A5A0]"
               />
             </div>
 
@@ -182,7 +182,7 @@ export function AdminAuthGate({
               <div>
                 <label
                   htmlFor="admin-password-confirm"
-                  className="block text-xs font-bold text-[#222222] mb-1"
+                  className="block text-[13px] font-bold text-[#222222] mb-1.5"
                 >
                   パスワード（確認用）
                 </label>
@@ -193,7 +193,7 @@ export function AdminAuthGate({
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="同じパスワードを再入力"
-                  className="glass-input w-full h-9 px-2.5 text-sm text-[#222222] placeholder:text-[#888888]"
+                  className="glass-input w-full h-10 px-3 text-[14px] text-[#222222] placeholder:text-[#99A5A0]"
                 />
               </div>
             )}
@@ -201,7 +201,7 @@ export function AdminAuthGate({
             {error && (
               <p
                 role="alert"
-                className="text-xs font-bold text-[#7f1d1d] bg-[#fef2f2] border border-[#991b1b] px-3 py-2"
+                className="rounded-[2px] text-[13px] font-bold text-[#B02020] bg-white border border-[#C83232] px-3 py-2.5"
               >
                 {error}
               </p>
@@ -210,7 +210,7 @@ export function AdminAuthGate({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full h-9 text-sm font-bold text-white bg-[#003366] border border-[#003366] hover:bg-[#002244] disabled:opacity-60 cursor-pointer"
+              className="w-full h-11 rounded-[3px] text-[14px] font-bold text-white bg-[#004B34] hover:bg-[#003826] disabled:opacity-60 cursor-pointer transition-colors"
             >
               {submitting
                 ? '確認中...'

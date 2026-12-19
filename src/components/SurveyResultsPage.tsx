@@ -101,13 +101,13 @@ function CollectedFileThumb({
       <img
         src={thumbUrl}
         alt={file.fileName}
-        className="w-12 h-12 rounded-none object-cover border border-slate-200 shrink-0 bg-white"
+        className="w-12 h-12 rounded-[5px] object-cover border border-[#D9DEDC] shrink-0 bg-white"
       />
     );
   }
 
   return (
-    <div className="w-11 h-11 rounded-none border border-[#999999] bg-[#f4f4f4] flex items-center justify-center shrink-0 text-[11px] font-bold text-[#333333]">
+    <div className="w-11 h-11 rounded-[5px] border border-[#BCC6C2] bg-[#F5F6F6] flex items-center justify-center shrink-0 text-[11px] font-bold text-[#333333]">
       {isImage ? '画像' : '文書'}
     </div>
   );
@@ -168,7 +168,7 @@ function ResultUploadedFileChip({
           type="button"
           onClick={handleDownload}
           disabled={downloading}
-          className="max-w-full min-w-0 inline-flex items-center px-2.5 py-1 rounded-none bg-[#f0f3f7] border border-[#9fb3c8] text-[#003366] text-[12px] font-bold hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-60"
+          className="max-w-full min-w-0 inline-flex items-center px-2.5 py-1 rounded-[5px] bg-[#EEF5F2] border border-[#9fb3c8] text-[#006B50] text-[12px] font-bold hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-60"
         >
           <span className="truncate min-w-0">{downloading ? '取得中...' : file.name}</span>
         </button>
@@ -179,7 +179,7 @@ function ResultUploadedFileChip({
         <a
           href={previewSrc}
           download={file.name}
-          className="max-w-full min-w-0 inline-flex items-center px-2.5 py-1 rounded-none bg-[#f0f3f7] border border-[#9fb3c8] text-[#003366] text-[12px] font-bold hover:bg-[#e2e8f0]"
+          className="max-w-full min-w-0 inline-flex items-center px-2.5 py-1 rounded-[5px] bg-[#EEF5F2] border border-[#9fb3c8] text-[#006B50] text-[12px] font-bold hover:bg-[#e2e8f0]"
         >
           <span className="truncate min-w-0">{file.name}</span>
         </a>
@@ -189,12 +189,12 @@ function ResultUploadedFileChip({
   }
 
   return (
-    <div className="flex items-center gap-3 px-3.5 py-2.5 rounded-none bg-white border border-slate-300 max-w-full min-w-0">
+    <div className="flex items-center gap-3 px-3.5 py-2.5 rounded-[5px] bg-white border border-[#C5CECA] max-w-full min-w-0">
       {previewSrc && isImage && (
         <img
           src={previewSrc}
           alt={file.name}
-          className="w-10 h-10 rounded-none object-cover border border-slate-200 shrink-0"
+          className="w-10 h-10 rounded-[5px] object-cover border border-[#D9DEDC] shrink-0"
         />
       )}
       <div className="text-sm min-w-0 flex-1">
@@ -208,7 +208,7 @@ function ResultUploadedFileChip({
           type="button"
           onClick={handleDownload}
           disabled={downloading}
-          className="h-8 px-2.5 rounded-none border border-[#003366] bg-[#f0f3f7] text-[#003366] text-[12px] font-bold hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap"
+          className="h-8 px-2.5 rounded-[5px] border border-[#006B50] bg-[#EEF5F2] text-[#006B50] text-[12px] font-bold hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap"
           title="ファイルをダウンロード"
         >
           {downloading ? '取得中...' : '保存'}
@@ -217,7 +217,7 @@ function ResultUploadedFileChip({
         <a
           href={previewSrc}
           download={file.name}
-          className="h-8 px-2.5 inline-flex items-center rounded-none border border-[#003366] bg-[#f0f3f7] text-[#003366] text-[12px] font-bold hover:bg-[#e2e8f0] shrink-0 whitespace-nowrap"
+          className="h-8 px-2.5 inline-flex items-center rounded-[5px] border border-[#006B50] bg-[#EEF5F2] text-[#006B50] text-[12px] font-bold hover:bg-[#e2e8f0] shrink-0 whitespace-nowrap"
           title="ファイルをダウンロード"
         >
           保存
@@ -236,7 +236,7 @@ function DonutChartSvg({ items }: { items: ChoiceCount[] }) {
 
   if (total === 0) {
     return (
-      <div className="w-[180px] h-[180px] rounded-full border-4 border-slate-200 flex items-center justify-center text-sm text-black">
+      <div className="w-[180px] h-[180px] rounded-full border-4 border-[#D9DEDC] flex items-center justify-center text-sm text-black">
         データなし
       </div>
     );
@@ -298,12 +298,12 @@ function DailyTrendChart({ points }: { points: DailyTrendPoint[] }) {
   const recentPoints = points.slice(-14);
 
   return (
-    <section className="mt-5 bg-white border-y sm:border border-[#888888] rounded-none shadow-none p-4 sm:p-5">
-      <div className="flex items-center justify-between gap-2 mb-4 pb-2 border-b border-[#cccccc]">
-        <h2 className="text-[14px] font-bold text-[#111111] border-l-4 border-[#003366] pl-2">
+    <section className="mt-5 bg-white border-y sm:border border-[#A8B3AF] rounded-[5px] shadow-none p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-2 mb-4 pb-2 border-b border-[#D9DEDC]">
+        <h2 className="text-[14px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
           日別の回答件数推移
         </h2>
-        <span className="text-[12px] text-[#444444] tabular-nums">
+        <span className="text-[12px] text-[#4A5250] tabular-nums">
           直近 {recentPoints.length} 日分
         </span>
       </div>
@@ -323,7 +323,7 @@ function DailyTrendChart({ points }: { points: DailyTrendPoint[] }) {
                   animate={{ scaleY: 1 }}
                   transition={{ duration: 0.45, ease: EASE_OUT_EXPO }}
                   style={{ height: `${heightPct}%` }}
-                  className="w-full rounded-none bg-[#003366] origin-bottom"
+                  className="w-full rounded-[5px] bg-[#006B50] origin-bottom"
                 />
               </div>
               <span className="text-[13px] font-medium text-black tabular-nums">
@@ -702,7 +702,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
   if (error || !data) {
     return (
       <main className="max-w-4xl mx-auto px-0 sm:px-6 py-0 sm:py-12">
-        <div className="bg-white border-0 sm:border sm:border-gray-200 rounded-none  p-6 text-base font-semibold text-red-700">
+        <div className="bg-white border-0 sm:border sm:border-[#D9DEDC] rounded-[5px]  p-6 text-base font-semibold text-[#C83232]">
           {error || 'データが見つかりませんでした。'}
         </div>
       </main>
@@ -725,45 +725,45 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
   const formatPaymentStatusText = (p: ResponsePaymentSummary): { label: string; cls: string } => {
     switch (p.status) {
       case 'paid':
-        return { label: 'お支払い完了', cls: 'text-emerald-700' };
+        return { label: 'お支払い完了', cls: 'text-[#16835B]' };
       case 'pending':
-        return { label: '決済待ち', cls: 'text-amber-700' };
+        return { label: '決済待ち', cls: 'text-[#8A5A00]' };
       case 'cancelled':
-        return { label: 'キャンセル', cls: 'text-black' };
+        return { label: 'キャンセル', cls: 'text-[#666666]' };
       case 'refunded':
-        return { label: '返金済み', cls: 'text-black' };
+        return { label: '返金済み', cls: 'text-[#666666]' };
       default:
-        return { label: '未完了', cls: 'text-red-700' };
+        return { label: '未完了', cls: 'text-[#C83232]' };
     }
   };
 
   const isPaymentOnly = survey.formMode === 'payment_only';
 
   return (
-    <main className="max-w-6xl mx-auto px-0 sm:px-6 py-0 sm:py-8 bg-white sm:bg-transparent">
-      <div className="px-4 pt-4 sm:px-0 sm:pt-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#999999]">
+    <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 bg-white space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[#C4D0CA]">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-[13px] text-[#444444] min-w-0">
+          <div className="flex items-center gap-2 text-[12px] text-[#555555] min-w-0">
             <button
               type="button"
               onClick={() => onNavigate('/admin')}
-              className="h-8 px-2.5 border border-[#777777] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#eeeeee] cursor-pointer shrink-0"
+              className="h-7 px-2.5 rounded-[2px] border border-[#9FB0A8] bg-white text-[12px] font-semibold text-[#222222] hover:bg-[#F2F6F4] cursor-pointer shrink-0"
             >
               管理一覧へ戻る
             </button>
-            <span aria-hidden="true" className="text-[#888888] shrink-0">
+            <span aria-hidden="true" className="text-[#9FB0A8] shrink-0">
               /
             </span>
             <span className="font-notosans text-[12px] truncate min-w-0">
               /s/{survey.publishedSlug || survey.slug}
             </span>
           </div>
-          <h1 className="mt-2 text-lg sm:text-xl font-bold text-[#111111] break-words [overflow-wrap:anywhere]">
+          <h1 className="mt-2.5 text-[22px] sm:text-[24px] font-bold text-[#222222] tracking-tight border-l-4 border-[#004B34] pl-3 break-words [overflow-wrap:anywhere]">
             {survey.title}
           </h1>
           {survey.hasUnpublishedChanges && (
-            <p className="mt-1 text-[12px] font-bold text-[#7c5100]">
-              編集画面に未公開の下書き変更があります（現在は公開中のフォームの集計を表示しています）
+            <p className="mt-1.5 text-[12px] font-bold text-[#8A5A00]">
+              ※ 編集画面に未公開の下書き変更があります（現在は公開中のフォームの集計を表示しています）
             </p>
           )}
         </div>
@@ -772,14 +772,14 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
           <button
             type="button"
             onClick={() => onNavigate('/admin/verify')}
-            className="h-9 px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer whitespace-nowrap"
+            className="h-9 px-3 text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] rounded-[2px] hover:bg-[#F2F6F4] cursor-pointer whitespace-nowrap"
           >
             QR照合
           </button>
           <button
             type="button"
             onClick={() => onNavigate(`/s/${survey.publishedSlug || survey.slug}`)}
-            className="h-9 px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer whitespace-nowrap"
+            className="h-9 px-3 text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] rounded-[2px] hover:bg-[#F2F6F4] cursor-pointer whitespace-nowrap"
           >
             フォームを開く
           </button>
@@ -787,7 +787,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
             <button
               type="button"
               onClick={() => onNavigate(`/admin/surveys/${survey.id}/edit`)}
-              className="h-9 px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer whitespace-nowrap"
+              className="h-9 px-3 text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] rounded-[2px] hover:bg-[#F2F6F4] cursor-pointer whitespace-nowrap"
             >
               設定・質問を編集
             </button>
@@ -796,7 +796,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
             type="button"
             onClick={handleExportCsv}
             disabled={exportingCsv || totalResponses === 0}
-            className="h-9 px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            className="h-9 px-3 text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] rounded-[2px] hover:bg-[#F2F6F4] disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             {exportingCsv ? '出力中...' : 'CSV保存'}
           </button>
@@ -804,7 +804,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
             type="button"
             onClick={handleExportSummaryPdf}
             disabled={exportingPdf || totalResponses === 0}
-            className="h-9 px-3 text-[12px] font-bold text-white bg-[#003366] rounded-none hover:bg-[#002244] disabled:opacity-50 cursor-pointer whitespace-nowrap shadow-none"
+            className="h-9 px-3.5 text-[12px] font-bold text-white bg-[#004B34] rounded-[2px] hover:bg-[#003826] disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             {exportingPdf ? '生成中...' : '集計PDF'}
           </button>
@@ -812,7 +812,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
             type="button"
             onClick={handleExportXlsx}
             disabled={exportingXlsx || totalResponses === 0}
-            className="col-span-2 sm:col-span-1 h-9 px-3 text-[12px] font-bold text-white bg-[#1f5132] rounded-none hover:bg-[#173d25] disabled:opacity-50 cursor-pointer whitespace-nowrap shadow-none"
+            className="col-span-2 sm:col-span-1 h-9 px-3.5 text-[12px] font-bold text-white bg-[#006445] rounded-[2px] hover:bg-[#004B34] disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             {exportingXlsx ? '作成中...' : 'Excel (.xlsx)'}
           </button>
@@ -822,13 +822,13 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
       {actionError && (
         <div
           role="alert"
-          className="mx-4 sm:mx-0 mt-4 p-4 rounded-none border border-red-300 bg-red-50 text-sm font-bold text-red-800 flex items-center justify-between gap-3"
+          className="p-3.5 border border-[#C83232] bg-white text-[13px] font-bold text-[#B02020] flex items-center justify-between gap-3"
         >
           <span className="min-w-0 break-words [overflow-wrap:anywhere]">{actionError}</span>
           <button
             type="button"
             onClick={() => setActionError(null)}
-            className="text-xs font-semibold text-red-700 underline cursor-pointer shrink-0"
+            className="text-xs font-semibold text-[#C83232] underline cursor-pointer shrink-0"
           >
             閉じる
           </button>
@@ -838,103 +838,104 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
       {actionNotice && (
         <div
           role="status"
-          className="mx-4 sm:mx-0 mt-4 p-4 rounded-none border border-emerald-300 bg-emerald-50 text-sm font-bold text-emerald-900 flex items-center justify-between gap-3"
+          className="p-3.5 border border-[#004B34] bg-[#EBF5F0] text-[13px] font-bold text-[#004B34] flex items-center justify-between gap-3"
         >
           <span className="min-w-0 break-words [overflow-wrap:anywhere]">{actionNotice}</span>
           <button
             type="button"
             onClick={() => setActionNotice(null)}
-            className="text-xs font-semibold text-emerald-800 underline cursor-pointer shrink-0"
+            className="text-xs font-semibold text-[#004B34] underline cursor-pointer shrink-0"
           >
             閉じる
           </button>
         </div>
       )}
 
-      {/* 4-column KPI summary strip */}
-      <section className="px-4 sm:px-0 mt-4 sm:mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {[
-          {
-            label: isPaymentOnly ? '総決済受付数' : '総回答数',
-            value: (
-              <span className="text-xl sm:text-2xl font-bold text-black tabular-nums">
-                {totalResponses} 件
-              </span>
-            ),
-          },
-          {
-            label: '構成種別',
-            value: (
-              <span className="text-base sm:text-xl font-bold text-black tabular-nums">
-                {isPaymentOnly && survey.questions.length === 0
-                  ? '決済専用ページ'
-                  : `${survey.questions.length} 問${
-                      survey.sections && survey.sections.length > 1
-                        ? ` / ${survey.sections.length} セクション`
-                        : ''
-                    }`}
-              </span>
-            ),
-          },
-          {
-            label: '現在の状態',
-            value: (
-              <div className="mt-1">
-                <StatusLabel status={survey.status} closesAt={survey.closesAt} />
-              </div>
-            ),
-          },
-          {
-            label: isPaymentOnly ? '最新の受付日時' : '最新の回答日時',
-            value: (
-              <span className="text-sm sm:text-base font-bold text-black tabular-nums">
-                {lastSubmittedAt ? formatJaDateTime(lastSubmittedAt) : 'まだありません'}
-              </span>
-            ),
-          },
-        ].map((kpi, idx) => (
-          <motion.div
-            key={kpi.label}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.28, delay: idx * 0.04, ease: EASE_OUT_EXPO }}
-            className="bg-[#f8fafc] sm:bg-white border border-gray-200 rounded-none  p-3.5 sm:p-5"
-          >
-            <div className="text-xs sm:text-[13px] font-semibold text-black">{kpi.label}</div>
-            <div className="mt-1.5">{kpi.value}</div>
-          </motion.div>
-        ))}
+      {/* Statement-style Summary Table (inspired by megabank report Image 3) */}
+      <section className="space-y-2.5">
+        <h2 className="text-[15px] font-bold text-[#222222] flex items-center gap-2">
+          <span className="bank-section-marker" aria-hidden="true" />
+          <span>集計サマリー</span>
+        </h2>
+
+        <div className="border border-[#B8C6BF] border-t-2 border-t-[#004B34] overflow-x-auto bg-white">
+          <table className="w-full border-collapse text-[13px] min-w-[560px]">
+            <thead>
+              <tr className="bg-[#E5ECE8] border-b border-[#B8C6BF] text-[#222222] font-bold">
+                <th className="py-2 px-3.5 border-r border-[#C9D3CE] text-left">
+                  {isPaymentOnly ? '総決済受付数' : '総回答数'}
+                </th>
+                <th className="py-2 px-3.5 border-r border-[#C9D3CE] text-left">構成種別</th>
+                <th className="py-2 px-3.5 border-r border-[#C9D3CE] text-left">現在の状態</th>
+                <th className="py-2 px-3.5 text-left">
+                  {isPaymentOnly ? '最新の受付日時' : '最新の回答日時'}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="bg-white">
+                <td className="py-3 px-3.5 border-r border-[#D6DFDB] bg-[#F2F7F4]">
+                  <span className="text-[20px] font-bold text-[#004B34] tabular-nums">
+                    {totalResponses} 件
+                  </span>
+                </td>
+                <td className="py-3 px-3.5 border-r border-[#D6DFDB]">
+                  <span className="text-[15px] font-bold text-[#222222] tabular-nums">
+                    {isPaymentOnly && survey.questions.length === 0
+                      ? '決済専用ページ'
+                      : `${survey.questions.length} 問${
+                          survey.sections && survey.sections.length > 1
+                            ? ` / ${survey.sections.length} セクション`
+                            : ''
+                        }`}
+                  </span>
+                </td>
+                <td className="py-3 px-3.5 border-r border-[#D6DFDB]">
+                  <StatusLabel status={survey.status} closesAt={survey.closesAt} />
+                </td>
+                <td className="py-3 px-3.5">
+                  <span className="text-[14px] font-semibold text-[#222222] tabular-nums">
+                    {lastSubmittedAt ? formatJaDateTime(lastSubmittedAt) : 'まだありません'}
+                  </span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       {hasPayments && (
-        <section className="mx-4 sm:mx-0 mt-4 bg-[#f0f3f7] border border-[#bcc7d4] rounded-none  p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-          <div className="min-w-0">
-            <div className="text-xs font-bold text-[#003366]">オンライン決済集計</div>
-            <div className="text-base sm:text-lg font-bold text-black tabular-nums mt-0.5">
+        <section className="space-y-2">
+          <h2 className="text-[15px] font-bold text-[#222222] flex items-center gap-2">
+            <span className="bank-section-marker" aria-hidden="true" />
+            <span>オンライン決済集計</span>
+          </h2>
+          <div className="bg-[#F2F7F4] border border-[#B8C6BF] px-4 py-3.5 flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0 text-[15px] sm:text-[17px] font-bold text-[#222222] tabular-nums">
               決済完了 {paymentStats?.paidCount ?? 0} 件
               {paymentStats &&
                 Object.entries(paymentStats.totalPaidByCurrency)
                   .filter(([, amt]) => typeof amt === 'number' && amt > 0)
                   .map(([cur, amt]) => (
-                    <span key={cur} className="ml-3 text-emerald-700">
+                    <span key={cur} className="ml-3 text-[#004B34]">
                       {formatCurrencyAmount(amt as number, cur === 'usd' ? 'usd' : 'jpy')}
                     </span>
                   ))}
             </div>
+            {survey.payment?.enabled && (
+              <div className="text-[12px] sm:text-[13px] font-semibold text-[#444444] tabular-nums break-words [overflow-wrap:anywhere]">
+                設定単価: {formatCurrencyAmount(survey.payment.amount, survey.payment.currency)}（{survey.payment.itemName || '未設定'}）
+              </div>
+            )}
           </div>
-          {survey.payment?.enabled && (
-            <div className="text-xs sm:text-sm font-semibold text-black tabular-nums break-words [overflow-wrap:anywhere]">
-              設定単価: {formatCurrencyAmount(survey.payment.amount, survey.payment.currency)}（{survey.payment.itemName || '未設定'}）
-            </div>
-          )}
         </section>
       )}
 
       {totalResponses > 0 && <DailyTrendChart points={dailyTrend} />}
 
-      {/* Segmented tab control (2x2 clean grid on mobile, inline on sm+) */}
-      <div className="px-4 sm:px-0 mt-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="glass-segmented grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 rounded-none w-full sm:w-auto">
+      {/* Bold Rectangular Category Tabs (inspired by Image 3) */}
+      <div className="border-b-2 border-[#004B34]">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-1">
           {(
             [
               { key: 'summary', label: '質問別の集計' },
@@ -949,10 +950,10 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                 key={key}
                 type="button"
                 onClick={() => setTab(key)}
-                className={`min-h-[40px] px-3 sm:px-4 inline-flex items-center justify-center text-xs sm:text-sm font-semibold rounded-none transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[42px] px-4 sm:px-6 inline-flex items-center justify-center text-[13px] font-bold rounded-t-[2px] border border-b-0 transition-colors cursor-pointer whitespace-nowrap ${
                   active
-                    ? 'bg-[#003366] text-white'
-                    : 'text-[#222222] hover:bg-slate-200/70'
+                    ? 'bg-[#004B34] border-[#004B34] text-white'
+                    : 'bg-[#E5ECE8] border-[#C4D0CA] text-[#222222] hover:bg-[#D7E1DC]'
                 }`}
               >
                 <span className="tabular-nums truncate">{label}</span>
@@ -963,11 +964,11 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
       </div>
 
       {totalResponses === 0 && tab !== 'files' ? (
-        <section className="mt-5 bg-white border-y sm:border border-[#888888] rounded-none p-8 sm:p-10 text-center space-y-2">
-          <h2 className="text-[15px] font-bold text-[#111111]">まだ回答が届いていません</h2>
-          <p className="text-[13px] text-[#333333] break-words [overflow-wrap:anywhere]">
+        <section className="bg-white border border-[#C4D0CA] p-8 sm:p-10 text-center space-y-2">
+          <h2 className="text-[16px] font-bold text-[#222222]">まだ回答が届いていません</h2>
+          <p className="text-[13px] text-[#555555] break-words [overflow-wrap:anywhere]">
             パーマリンク{' '}
-            <code className="font-notosans text-[#111111]">
+            <code className="font-notosans text-[#222222]">
               /s/{survey.publishedSlug || survey.slug}
             </code>{' '}
             を回答者に共有してください。
@@ -982,10 +983,10 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
-              className="mt-5 space-y-4 sm:space-y-5"
+              className="space-y-4 sm:space-y-5"
             >
               {questions.length === 0 ? (
-                <div className="bg-white border-y sm:border border-gray-200 rounded-none  p-5 sm:p-6 text-sm text-black">
+                <div className="bg-white border border-[#C4D0CA] p-5 sm:p-6 text-sm text-[#444444]">
                   このフォームは決済専用ページのため、アンケート設問はありません。個別の決済状況や領収書メール送信は「回答一覧」タブから管理できます。
                 </div>
               ) : (
@@ -1001,11 +1002,11 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                         delay: Math.min(idx * 0.05, 0.25),
                         ease: EASE_OUT_EXPO,
                       }}
-                      className="bg-white border-y sm:border border-gray-200 rounded-none  shadow-none p-4 sm:p-6"
+                      className="bg-white border-y sm:border border-[#D9DEDC] rounded-[5px]  shadow-none p-4 sm:p-6"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
+                      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#D9DEDC]">
                         <div className="min-w-0 flex-1">
-                          <span className="text-[13px] font-bold text-[#003366]">
+                          <span className="text-[13px] font-bold text-[#006B50]">
                             質問 {idx + 1} · {QUESTION_TYPE_LABELS[q.type]}
                           </span>
                           <h2 className="text-base sm:text-lg font-bold text-black mt-1 break-words [overflow-wrap:anywhere]">
@@ -1017,16 +1018,16 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                         {(q.type === 'radio' ||
                           q.type === 'checkbox' ||
                           q.type === 'dropdown') && (
-                          <div className="glass-segmented inline-flex p-1 rounded-none">
+                          <div className="glass-segmented inline-flex p-1 rounded-[5px]">
                             <button
                               type="button"
                               onClick={() =>
                                 setChartModes((p) => ({ ...p, [q.questionId]: 'bar' }))
                               }
-                              className={`h-8 px-3 rounded-none text-[12px] font-bold cursor-pointer ${
+                              className={`h-8 px-3 rounded-[5px] text-[12px] font-bold cursor-pointer ${
                                 mode === 'bar'
-                                  ? 'bg-[#003366] text-white'
-                                  : 'text-[#222222] hover:bg-[#eeeeee]'
+                                  ? 'bg-[#006B50] text-white'
+                                  : 'text-[#222222] hover:bg-[#ECEFEE]'
                               }`}
                             >
                               棒グラフ
@@ -1036,10 +1037,10 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                               onClick={() =>
                                 setChartModes((p) => ({ ...p, [q.questionId]: 'donut' }))
                               }
-                              className={`h-8 px-3 rounded-none text-[12px] font-bold cursor-pointer ${
+                              className={`h-8 px-3 rounded-[5px] text-[12px] font-bold cursor-pointer ${
                                 mode === 'donut'
-                                  ? 'bg-[#003366] text-white'
-                                  : 'text-[#222222] hover:bg-[#eeeeee]'
+                                  ? 'bg-[#006B50] text-white'
+                                  : 'text-[#222222] hover:bg-[#ECEFEE]'
                               }`}
                             >
                               円グラフ
@@ -1068,9 +1069,9 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                       {item.count} 件 ({item.percentage.toFixed(1)}%)
                                     </span>
                                   </div>
-                                  <div className="w-full h-3 bg-slate-200 rounded-none overflow-hidden">
+                                  <div className="w-full h-3 bg-slate-200 rounded-[5px] overflow-hidden">
                                     <motion.div
-                                      className="h-full rounded-none origin-left"
+                                      className="h-full rounded-[5px] origin-left"
                                       style={{
                                         backgroundColor:
                                           CHART_PALETTE[cIdx % CHART_PALETTE.length],
@@ -1094,7 +1095,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                   >
                                     <div className="flex items-center gap-2.5 min-w-0">
                                       <span
-                                        className="w-3.5 h-3.5 rounded-none shrink-0"
+                                        className="w-3.5 h-3.5 rounded-[5px] shrink-0"
                                         style={{
                                           backgroundColor:
                                             CHART_PALETTE[cIdx % CHART_PALETTE.length],
@@ -1114,7 +1115,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                           )}
 
                           {q.otherTexts && q.otherTexts.length > 0 && (
-                            <div className="glass-subcard rounded-none p-4 space-y-2">
+                            <div className="glass-subcard rounded-[5px] p-4 space-y-2">
                               <div className="text-sm font-bold text-black">
                                 「その他」の自由記述（{q.otherTexts.length}件）
                               </div>
@@ -1138,7 +1139,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                       q.ratingDistribution && (
                         <div className="mt-4 space-y-5">
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                            <div className="glass-subcard rounded-none p-3.5">
+                            <div className="glass-subcard rounded-[5px] p-3.5">
                               <div className="text-[13px] font-semibold text-black">平均値</div>
                               <div className="mt-1 text-xl font-bold text-black tabular-nums">
                                 {q.ratingAverage !== null && q.ratingAverage !== undefined
@@ -1146,7 +1147,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                   : '—'}
                               </div>
                             </div>
-                            <div className="glass-subcard rounded-none p-3.5">
+                            <div className="glass-subcard rounded-[5px] p-3.5">
                               <div className="text-[13px] font-semibold text-black">中央値</div>
                               <div className="mt-1 text-xl font-bold text-black tabular-nums">
                                 {q.ratingMedian !== null && q.ratingMedian !== undefined
@@ -1154,7 +1155,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                   : '—'}
                               </div>
                             </div>
-                            <div className="glass-subcard rounded-none p-3.5">
+                            <div className="glass-subcard rounded-[5px] p-3.5">
                               <div className="text-[13px] font-semibold text-black">標準偏差</div>
                               <div className="mt-1 text-xl font-bold text-black tabular-nums">
                                 {q.ratingStdDev !== null && q.ratingStdDev !== undefined
@@ -1162,7 +1163,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                   : '—'}
                               </div>
                             </div>
-                            <div className="glass-subcard rounded-none p-3.5">
+                            <div className="glass-subcard rounded-[5px] p-3.5">
                               <div className="text-[13px] font-semibold text-black">
                                 上位2段階率
                               </div>
@@ -1180,9 +1181,9 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                 <span className="w-8 font-bold text-black tabular-nums">
                                   {item.value}
                                 </span>
-                                <div className="flex-1 h-3.5 bg-slate-200 rounded-none overflow-hidden">
+                                <div className="flex-1 h-3.5 bg-slate-200 rounded-[5px] overflow-hidden">
                                   <motion.div
-                                    className="h-full bg-slate-900 rounded-none origin-left"
+                                    className="h-full bg-slate-900 rounded-[5px] origin-left"
                                     initial={{ scaleX: 0 }}
                                     animate={{ scaleX: Math.min(1, item.percentage / 100) }}
                                     transition={{ duration: 0.5, ease: EASE_OUT_EXPO }}
@@ -1202,7 +1203,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                       <div className="mt-4 overflow-x-auto">
                         <table className="w-full text-sm border-collapse">
                           <thead>
-                            <tr className="border-b border-slate-300 text-black">
+                            <tr className="border-b border-[#C5CECA] text-black">
                               <th className="py-3 px-3 text-left font-bold">項目（行）</th>
                               {q.gridStats[0]?.cells.map((c) => (
                                 <th
@@ -1232,7 +1233,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                             ? `rgba(37, 99, 235, ${Math.max(0.08, alpha)})`
                                             : undefined,
                                       }}
-                                      className="py-3 px-3 text-center tabular-nums text-black rounded-none"
+                                      className="py-3 px-3 text-center tabular-nums text-black rounded-[5px]"
                                     >
                                       <span className="font-bold">{cell.count}</span>
                                       <span className="text-[13px] text-black block">
@@ -1262,7 +1263,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                           q.fileAnswers.map((item) => (
                             <div
                               key={item.responseId}
-                              className="glass-subcard rounded-none p-4 space-y-2.5"
+                              className="glass-subcard rounded-[5px] p-4 space-y-2.5"
                             >
                               <div className="text-[13px] font-medium text-black tabular-nums">
                                 送信日時: {formatJaDateTime(item.submittedAt)}
@@ -1294,9 +1295,9 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                             {q.signatureAnswers.map((item) => (
                               <div
                                 key={item.responseId}
-                                className="glass-subcard rounded-none p-3.5 space-y-2"
+                                className="glass-subcard rounded-[5px] p-3.5 space-y-2"
                               >
-                                <div className="bg-white border border-slate-200 rounded-none p-2 flex items-center justify-center min-h-[84px]">
+                                <div className="bg-white border border-[#D9DEDC] rounded-[5px] p-2 flex items-center justify-center min-h-[84px]">
                                   <img
                                     src={item.signature.imageDataUrl}
                                     alt={`${q.label} の署名`}
@@ -1359,10 +1360,10 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
-              className="mt-5 bg-white border-y sm:border border-gray-200 rounded-none  shadow-none p-4 sm:p-6 space-y-5"
+              className="mt-5 bg-white border-y sm:border border-[#D9DEDC] rounded-[5px]  shadow-none p-4 sm:p-6 space-y-5"
             >
-              <div className="border-b border-[#cccccc] pb-2">
-                <h2 className="text-[15px] font-bold text-[#111111] border-l-4 border-[#003366] pl-2">
+              <div className="border-b border-[#D9DEDC] pb-2">
+                <h2 className="text-[15px] font-bold text-[#222222] border-l-4 border-[#006B50] pl-2">
                   クロス集計（2つの質問の関連性を分析）
                 </h2>
               </div>
@@ -1381,7 +1382,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                       <select
                         value={crossRowId}
                         onChange={(e) => setCrossRowId(e.target.value)}
-                        className="glass-input w-full h-12 px-3.5 rounded-none text-sm font-medium text-black"
+                        className="glass-input w-full h-12 px-3.5 rounded-[5px] text-sm font-medium text-black"
                       >
                         {categoricalQuestions.map((q) => (
                           <option key={q.id} value={q.id}>
@@ -1397,7 +1398,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                       <select
                         value={crossColId}
                         onChange={(e) => setCrossColId(e.target.value)}
-                        className="glass-input w-full h-12 px-3.5 rounded-none text-sm font-medium text-black"
+                        className="glass-input w-full h-12 px-3.5 rounded-[5px] text-sm font-medium text-black"
                       >
                         {categoricalQuestions.map((q) => (
                           <option key={q.id} value={q.id}>
@@ -1412,7 +1413,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                     <div className="overflow-x-auto pt-2">
                       <table className="w-full text-sm border-collapse">
                         <thead>
-                          <tr className="border-b border-slate-300 bg-white/60 text-black">
+                          <tr className="border-b border-[#C5CECA] bg-white/60 text-black">
                             <th className="py-3.5 px-3 text-left font-bold min-w-[160px]">
                               {crossTabResult.rowQ.label} ＼ {crossTabResult.colQ.label}
                             </th>
@@ -1462,7 +1463,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                           })}
                         </tbody>
                         <tfoot>
-                          <tr className="border-t border-slate-300 bg-white/70 font-bold">
+                          <tr className="border-t border-[#C5CECA] bg-white/70 font-bold">
                             <td className="py-3.5 px-3 text-black">列合計</td>
                             {crossTabResult.colTotals.map((tot, cIdx) => (
                               <td
@@ -1505,7 +1506,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                     value={responseQuery}
                     onChange={(e) => setResponseQuery(e.target.value)}
                     placeholder="回答内容や送信日時で絞り込み"
-                    className="glass-input w-full h-9 px-3 rounded-none text-[13px] text-[#222222] placeholder:text-[#666666]"
+                    className="glass-input w-full h-9 px-3 rounded-[5px] text-[13px] text-[#222222] placeholder:text-[#666666]"
                   />
                 </div>
 
@@ -1514,7 +1515,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                     <button
                       type="button"
                       onClick={toggleSelectAllFiltered}
-                      className="md:hidden h-8 px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer"
+                      className="md:hidden h-8 px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] cursor-pointer"
                     >
                       {allFilteredSelected ? 'すべて解除' : '表示中をすべて選択'}
                     </button>
@@ -1531,14 +1532,14 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                               ids: Array.from(selectedResponseIds),
                             })
                           }
-                          className="h-8 px-3 text-[12px] font-bold text-white bg-[#a00000] rounded-none hover:bg-[#800000] cursor-pointer"
+                          className="h-8 px-3 text-[12px] font-bold text-white bg-[#B42323] rounded-[5px] hover:bg-[#800000] cursor-pointer"
                         >
                           選択した回答を削除
                         </button>
                         <button
                           type="button"
                           onClick={() => setSelectedResponseIds(new Set())}
-                          className="h-8 px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer"
+                          className="h-8 px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] cursor-pointer"
                         >
                           選択解除
                         </button>
@@ -1549,7 +1550,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
               </div>
 
               {/* Mobile clean edge-to-edge response list */}
-              <div className="md:hidden bg-white border-y border-gray-200 divide-y divide-gray-200">
+              <div className="md:hidden bg-white border-y border-[#D9DEDC] divide-y divide-gray-200">
                 {filteredResponses.map((res) => {
                   const selected = selectedResponseIds.has(res.id);
                   const copyBusy = generatingPdfKey === `copy:${res.id}`;
@@ -1557,7 +1558,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                   const payMeta = res.payment ? formatPaymentStatusText(res.payment) : null;
                   return (
                     <div key={res.id} className="p-4 space-y-3 bg-white">
-                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#D9DEDC]">
                         <div className="flex items-center gap-2.5 min-w-0">
                           {canDeleteResults && (
                             <input
@@ -1565,7 +1566,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                               aria-label={`${formatJaDateTime(res.submittedAt)} の回答を選択`}
                               checked={selected}
                               onChange={() => toggleResponseSelection(res.id)}
-                              className="w-4 h-4 rounded-none border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
+                              className="w-4 h-4 rounded-[5px] border-[#C5CECA] text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
                             />
                           )}
                           <span className="text-[13px] font-bold text-black tabular-nums truncate">
@@ -1583,14 +1584,14 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                               })
                             }
                             aria-label="この回答を削除"
-                            className="h-7 px-2.5 rounded-none border border-[#c00000] bg-white text-[12px] font-bold text-[#900000] hover:bg-[#fff5f5] cursor-pointer shrink-0"
+                            className="h-7 px-2.5 rounded-[5px] border border-[#C83232] bg-white text-[12px] font-bold text-[#B42323] hover:bg-[#FDF2F2] cursor-pointer shrink-0"
                           >
                             削除
                           </button>
                         )}
                       </div>
                       {res.payment && payMeta && (
-                        <div className="space-y-1.5 px-3 py-2.5 rounded-none bg-slate-50 border border-slate-200 text-xs">
+                        <div className="space-y-1.5 px-3 py-2.5 rounded-[5px] bg-[#F5F6F6] border border-[#D9DEDC] text-xs">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className={`font-bold ${payMeta.cls}`}>
                               {payMeta.label} ·{' '}
@@ -1642,7 +1643,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                 </div>
                               ) : cType === 'signature' && isSignatureValue(val) ? (
                                 <div className="mt-1.5 space-y-1">
-                                  <div className="inline-block bg-white border border-slate-300 rounded-none p-1.5">
+                                  <div className="inline-block bg-white border border-[#C5CECA] rounded-[5px] p-1.5">
                                     <img
                                       src={val.imageDataUrl}
                                       alt={`${q.label} の署名`}
@@ -1665,12 +1666,12 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                         })}
                       </div>
 
-                      <div className="pt-2.5 border-t border-[#cccccc] flex flex-wrap items-center gap-2">
+                      <div className="pt-2.5 border-t border-[#D9DEDC] flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => void handleDownloadResponseCopyPdf(res)}
                           disabled={copyBusy}
-                          className="h-9 min-w-[120px] flex-1 px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                          className="h-9 min-w-[120px] flex-1 px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] cursor-pointer disabled:opacity-60 whitespace-nowrap"
                         >
                           {copyBusy ? '作成中...' : '回答控えPDF'}
                         </button>
@@ -1683,7 +1684,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                               onClick={() => void handleOpenSignedPdf(res.id, doc.fileId)}
                               disabled={signedBusy}
                               title={`${doc.fileName}（署名済みPDF）を表示`}
-                              className="h-9 min-w-[130px] flex-1 max-w-full px-3 text-[12px] font-bold text-[#003366] bg-[#f0f3f7] border border-[#003366] rounded-none hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-60 truncate"
+                              className="h-9 min-w-[130px] flex-1 max-w-full px-3 text-[12px] font-bold text-[#006B50] bg-[#EEF5F2] border border-[#006B50] rounded-[5px] hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-60 truncate"
                             >
                               {signedBusy
                                 ? '取得中...'
@@ -1697,14 +1698,14 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                               type="button"
                               onClick={() => void handleDownloadReceiptPdf(res, res.payment!)}
                               disabled={receiptBusy}
-                              className="h-9 min-w-[120px] flex-1 px-3 text-[12px] font-bold text-[#1f5132] bg-[#f4faf6] border border-[#2b6b43] rounded-none hover:bg-[#e6f3ea] cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                              className="h-9 min-w-[120px] flex-1 px-3 text-[12px] font-bold text-[#16835B] bg-[#EEF8F4] border border-[#16835B] rounded-[5px] hover:bg-[#e6f3ea] cursor-pointer disabled:opacity-60 whitespace-nowrap"
                             >
                               {receiptBusy ? '作成中...' : '領収書PDF'}
                             </button>
                             <button
                               type="button"
                               onClick={() => openSendReceiptModal(res, res.payment!)}
-                              className="h-9 w-full px-3 text-[12px] font-bold text-[#003366] bg-[#f0f3f7] border border-[#003366] rounded-none hover:bg-[#e2e8f0] cursor-pointer whitespace-nowrap"
+                              className="h-9 w-full px-3 text-[12px] font-bold text-[#006B50] bg-[#EEF5F2] border border-[#006B50] rounded-[5px] hover:bg-[#e2e8f0] cursor-pointer whitespace-nowrap"
                             >
                               {res.payment.receiptEmailSentAt
                                 ? '領収書メール再送'
@@ -1719,31 +1720,31 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
               </div>
 
               {/* Desktop table */}
-              <div className="hidden md:block bg-white rounded-none shadow-none overflow-x-auto">
-                <table className="w-full text-left border-collapse border border-[#888888] text-[13px]">
+              <div className="hidden md:block bg-white rounded-[5px] shadow-none overflow-x-auto">
+                <table className="w-full text-left border-collapse border border-[#A8B3AF] text-[13px]">
                   <thead>
-                    <tr className="bg-[#e9ecef] text-[#111111]">
+                    <tr className="bg-[#F0F3F2] text-[#222222]">
                       {canDeleteResults && (
-                        <th className="py-2.5 px-2.5 w-10 border border-[#999999] text-center">
+                        <th className="py-2.5 px-2.5 w-10 border border-[#BCC6C2] text-center">
                           <input
                             type="checkbox"
                             aria-label="表示中の回答をすべて選択"
                             checked={allFilteredSelected}
                             onChange={toggleSelectAllFiltered}
-                            className="w-4 h-4 rounded-none border-[#777777] text-[#003366] focus:ring-[#003366] cursor-pointer"
+                            className="w-4 h-4 rounded-[5px] border-[#8B9793] text-[#006B50] focus:ring-[#006B50] cursor-pointer"
                           />
                         </th>
                       )}
-                      <th className="py-2.5 px-3 font-bold whitespace-nowrap border border-[#999999]">送信日時</th>
+                      <th className="py-2.5 px-3 font-bold whitespace-nowrap border border-[#BCC6C2]">送信日時</th>
                       {hasPayments && (
-                        <th className="py-2.5 px-3 font-bold whitespace-nowrap border border-[#999999]">決済状況・領収書通知</th>
+                        <th className="py-2.5 px-3 font-bold whitespace-nowrap border border-[#BCC6C2]">決済状況・領収書通知</th>
                       )}
                       {survey.questions.map((q, idx) => (
-                        <th key={q.id} className="py-2.5 px-3 font-bold min-w-[180px] border border-[#999999]">
+                        <th key={q.id} className="py-2.5 px-3 font-bold min-w-[180px] border border-[#BCC6C2]">
                           質問 {idx + 1}. {q.label}
                         </th>
                       ))}
-                      <th className="py-2.5 px-3 font-bold text-center whitespace-nowrap border border-[#999999]">操作 / PDF</th>
+                      <th className="py-2.5 px-3 font-bold text-center whitespace-nowrap border border-[#BCC6C2]">操作 / PDF</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1756,25 +1757,25 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                         <tr
                           key={res.id}
                           className={
-                            selected ? 'bg-[#f0f3f7]' : 'bg-white hover:bg-[#f7f9fc]'
+                            selected ? 'bg-[#EEF5F2]' : 'bg-white hover:bg-[#f7f9fc]'
                           }
                         >
                           {canDeleteResults && (
-                            <td className="py-3 px-2.5 align-top text-center border border-[#cccccc]">
+                            <td className="py-3 px-2.5 align-top text-center border border-[#D9DEDC]">
                               <input
                                 type="checkbox"
                                 aria-label={`${formatJaDateTime(res.submittedAt)} の回答を選択`}
                                 checked={selected}
                                 onChange={() => toggleResponseSelection(res.id)}
-                                className="w-4 h-4 rounded-none border-[#777777] text-[#003366] focus:ring-[#003366] cursor-pointer mt-0.5"
+                                className="w-4 h-4 rounded-[5px] border-[#8B9793] text-[#006B50] focus:ring-[#006B50] cursor-pointer mt-0.5"
                               />
                             </td>
                           )}
-                          <td className="py-3 px-3 text-[#222222] tabular-nums whitespace-nowrap align-top border border-[#cccccc]">
+                          <td className="py-3 px-3 text-[#222222] tabular-nums whitespace-nowrap align-top border border-[#D9DEDC]">
                             {formatJaDateTime(res.submittedAt)}
                           </td>
                           {hasPayments && (
-                            <td className="py-3 px-3 align-top whitespace-nowrap border border-[#cccccc]">
+                            <td className="py-3 px-3 align-top whitespace-nowrap border border-[#D9DEDC]">
                               {res.payment && payMeta ? (
                                 <div className="space-y-0.5">
                                   <div className={`text-xs font-bold ${payMeta.cls}`}>
@@ -1808,7 +1809,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                             const val = res.answers[q.id];
                             const formatted = formatAnswerDisplay(q, val) || '—';
                             return (
-                              <td key={q.id} className="py-3 px-3 text-[#222222] align-top border border-[#cccccc]">
+                              <td key={q.id} className="py-3 px-3 text-[#222222] align-top border border-[#D9DEDC]">
                                 {cType === 'file_upload' && Array.isArray(val) ? (
                                   <div className="flex flex-wrap gap-2">
                                     {(val as UploadedFileItem[]).map((f, fIdx) => (
@@ -1822,7 +1823,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                   </div>
                                 ) : cType === 'signature' && isSignatureValue(val) ? (
                                   <div className="space-y-1 min-w-[140px]">
-                                    <div className="inline-block bg-white border border-slate-300 rounded-none p-1">
+                                    <div className="inline-block bg-white border border-[#C5CECA] rounded-[5px] p-1">
                                       <img
                                         src={val.imageDataUrl}
                                         alt={`${q.label} の署名`}
@@ -1841,14 +1842,14 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                               </td>
                             );
                           })}
-                          <td className="py-3 px-3 text-right align-top whitespace-nowrap border border-[#cccccc]">
+                          <td className="py-3 px-3 text-right align-top whitespace-nowrap border border-[#D9DEDC]">
                             <div className="inline-flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => void handleDownloadResponseCopyPdf(res)}
                                 disabled={copyBusy}
                                 title="回答控えPDFを表示"
-                                className="h-7 px-2.5 rounded-none text-[12px] font-bold text-[#222222] bg-white border border-[#777777] hover:bg-[#eeeeee] cursor-pointer disabled:opacity-60"
+                                className="h-7 px-2.5 rounded-[5px] text-[12px] font-bold text-[#222222] bg-white border border-[#8B9793] hover:bg-[#ECEFEE] cursor-pointer disabled:opacity-60"
                               >
                                 {copyBusy ? '作成中...' : '控えPDF'}
                               </button>
@@ -1862,7 +1863,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                     onClick={() => void handleOpenSignedPdf(res.id, doc.fileId)}
                                     disabled={signedBusy}
                                     title={`${doc.fileName}（署名済みPDF）を表示`}
-                                    className="h-7 px-2.5 rounded-none text-[12px] font-bold text-[#003366] bg-[#f0f3f7] border border-[#003366] hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-60 truncate max-w-[200px]"
+                                    className="h-7 px-2.5 rounded-[5px] text-[12px] font-bold text-[#006B50] bg-[#EEF5F2] border border-[#006B50] hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-60 truncate max-w-[200px]"
                                   >
                                     {signedBusy
                                       ? '取得中...'
@@ -1878,7 +1879,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                       onClick={() => void handleDownloadReceiptPdf(res, res.payment!)}
                                       disabled={receiptBusy}
                                       title="領収書PDFを表示"
-                                      className="h-7 px-2.5 rounded-none text-[12px] font-bold text-[#1f5132] bg-[#f4faf6] border border-[#2b6b43] hover:bg-[#e6f3ea] cursor-pointer disabled:opacity-60"
+                                      className="h-7 px-2.5 rounded-[5px] text-[12px] font-bold text-[#16835B] bg-[#EEF8F4] border border-[#16835B] hover:bg-[#e6f3ea] cursor-pointer disabled:opacity-60"
                                     >
                                       {receiptBusy ? '作成中...' : '領収書PDF'}
                                     </button>
@@ -1890,7 +1891,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                           ? '領収書PDFメールを再送'
                                           : '領収書PDFをメールで送付'
                                       }
-                                      className="h-7 px-2.5 rounded-none text-[12px] font-bold text-[#003366] bg-white border border-[#003366] hover:bg-[#f0f3f7] cursor-pointer"
+                                      className="h-7 px-2.5 rounded-[5px] text-[12px] font-bold text-[#006B50] bg-white border border-[#006B50] hover:bg-[#EEF5F2] cursor-pointer"
                                     >
                                       {res.payment.receiptEmailSentAt ? '再送' : 'メール送付'}
                                     </button>
@@ -1907,7 +1908,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                     })
                                   }
                                   aria-label={`${formatJaDateTime(res.submittedAt)} の回答を削除`}
-                                  className="h-7 px-2.5 rounded-none border border-[#c00000] bg-white text-[12px] font-bold text-[#900000] hover:bg-[#fff5f5] cursor-pointer"
+                                  className="h-7 px-2.5 rounded-[5px] border border-[#C83232] bg-white text-[12px] font-bold text-[#B42323] hover:bg-[#FDF2F2] cursor-pointer"
                                 >
                                   削除
                                 </button>
@@ -1943,7 +1944,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                     value={fileQuery}
                     onChange={(e) => setFileQuery(e.target.value)}
                     placeholder="ファイル名・質問名で絞り込み"
-                    className="glass-input w-full h-9 px-3 rounded-none text-[13px] text-[#222222] placeholder:text-[#666666]"
+                    className="glass-input w-full h-9 px-3 rounded-[5px] text-[13px] text-[#222222] placeholder:text-[#666666]"
                   />
                 </div>
                 <span className="text-[13px] font-bold text-[#333333] tabular-nums">
@@ -1952,7 +1953,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
               </div>
 
               {filteredFiles.length === 0 ? (
-                <div className="bg-white border-y sm:border border-[#888888] rounded-none p-8 text-center">
+                <div className="bg-white border-y sm:border border-[#A8B3AF] rounded-[5px] p-8 text-center">
                   <p className="text-[13px] font-bold text-[#333333]">
                     {surveyFiles.length === 0
                       ? 'このアンケートに添付されたファイルはまだありません。'
@@ -1960,7 +1961,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                   </p>
                 </div>
               ) : (
-                <div className="bg-white border border-[#888888] divide-y divide-[#cccccc]">
+                <div className="bg-white border border-[#A8B3AF] divide-y divide-[#D9DEDC]">
                   {filteredFiles.map((file) => (
                     <div
                       key={file.id}
@@ -1970,10 +1971,10 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                         <CollectedFileThumb file={file} token={token} />
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[13px] font-bold text-[#111111] break-all">
+                            <span className="text-[13px] font-bold text-[#222222] break-all">
                               {file.fileName}
                             </span>
-                            <span className="text-[12px] text-[#444444] tabular-nums shrink-0">
+                            <span className="text-[12px] text-[#4A5250] tabular-nums shrink-0">
                               {formatFileSize(file.fileSize)}
                             </span>
                           </div>
@@ -1992,7 +1993,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                           type="button"
                           onClick={() => void handleDownloadSurveyFile(file)}
                           disabled={downloadingFileId === file.id}
-                          className="h-8 px-3 rounded-none border border-[#003366] bg-[#f0f3f7] text-[#003366] text-[12px] font-bold hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-50"
+                          className="h-8 px-3 rounded-[5px] border border-[#006B50] bg-[#EEF5F2] text-[#006B50] text-[12px] font-bold hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-50"
                         >
                           {downloadingFileId === file.id ? '取得中...' : 'ダウンロード'}
                         </button>
@@ -2001,7 +2002,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                             type="button"
                             onClick={() => setDeleteFileTarget(file)}
                             aria-label={`${file.fileName} を削除`}
-                            className="h-8 px-3 rounded-none border border-[#c00000] bg-white text-[#900000] text-[12px] font-bold hover:bg-[#fff5f5] cursor-pointer"
+                            className="h-8 px-3 rounded-[5px] border border-[#C83232] bg-white text-[#B42323] text-[12px] font-bold hover:bg-[#FDF2F2] cursor-pointer"
                           >
                             削除
                           </button>
@@ -2033,12 +2034,12 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.25, ease: EASE_OUT_EXPO }}
-              className="bg-white border border-gray-200 shadow-none rounded-none  max-w-md w-full p-6 space-y-4"
+              className="bg-white border border-[#D9DEDC] shadow-none rounded-[5px]  max-w-md w-full p-6 space-y-4"
             >
-              <div className="px-4 py-2.5 bg-[#f2f2f2] border-b border-[#999999]">
+              <div className="px-4 py-2.5 bg-[#F3F5F4] border-b border-[#BCC6C2]">
                 <h2
                   id="delete-response-modal-title"
-                  className="text-[14px] font-bold text-[#111111]"
+                  className="text-[14px] font-bold text-[#222222]"
                 >
                   {deleteResponseTarget.mode === 'single'
                     ? '回答削除の確認'
@@ -2056,7 +2057,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                     type="button"
                     onClick={() => setDeleteResponseTarget(null)}
                     disabled={deletingResponses}
-                    className="h-9 px-4 text-[13px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer disabled:opacity-50"
+                    className="h-9 px-4 text-[13px] font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] cursor-pointer disabled:opacity-50"
                   >
                     キャンセル
                   </button>
@@ -2064,7 +2065,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                     type="button"
                     onClick={() => void handleConfirmDeleteResponses()}
                     disabled={deletingResponses}
-                    className="h-9 px-4 text-[13px] font-bold text-white bg-[#a00000] rounded-none hover:bg-[#800000] cursor-pointer disabled:opacity-60"
+                    className="h-9 px-4 text-[13px] font-bold text-white bg-[#B42323] rounded-[5px] hover:bg-[#800000] cursor-pointer disabled:opacity-60"
                   >
                     {deletingResponses ? '削除中...' : '完全に削除する'}
                   </button>
@@ -2092,12 +2093,12 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.25, ease: EASE_OUT_EXPO }}
-              className="bg-white border border-[#666666] shadow-none rounded-none max-w-md w-full overflow-hidden"
+              className="bg-white border border-[#D9DEDC] shadow-[0_8px_24px_rgba(0,0,0,0.12)] rounded-[5px] max-w-md w-full overflow-hidden"
             >
-              <div className="px-4 py-2.5 bg-[#f2f2f2] border-b border-[#999999]">
+              <div className="px-4 py-2.5 bg-[#F3F5F4] border-b border-[#BCC6C2]">
                 <h2
                   id="delete-survey-file-modal-title"
-                  className="text-[14px] font-bold text-[#111111]"
+                  className="text-[14px] font-bold text-[#222222]"
                 >
                   ファイル削除の確認
                 </h2>
@@ -2112,7 +2113,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                     type="button"
                     onClick={() => setDeleteFileTarget(null)}
                     disabled={deletingFile}
-                    className="h-9 px-4 text-[13px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer disabled:opacity-50"
+                    className="h-9 px-4 text-[13px] font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] cursor-pointer disabled:opacity-50"
                   >
                     キャンセル
                   </button>
@@ -2120,7 +2121,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                     type="button"
                     onClick={() => void handleConfirmDeleteFile()}
                     disabled={deletingFile}
-                    className="h-9 px-4 text-[13px] font-bold text-white bg-[#a00000] rounded-none hover:bg-[#800000] cursor-pointer disabled:opacity-60"
+                    className="h-9 px-4 text-[13px] font-bold text-white bg-[#B42323] rounded-[5px] hover:bg-[#800000] cursor-pointer disabled:opacity-60"
                   >
                     {deletingFile ? '削除中...' : '完全に削除する'}
                   </button>
@@ -2148,18 +2149,18 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.25, ease: EASE_OUT_EXPO }}
-              className="bg-white border border-[#666666] shadow-none rounded-none max-w-md w-full overflow-hidden"
+              className="bg-white border border-[#D9DEDC] shadow-[0_8px_24px_rgba(0,0,0,0.12)] rounded-[5px] max-w-md w-full overflow-hidden"
             >
-              <div className="px-4 py-2.5 bg-[#f2f2f2] border-b border-[#999999]">
+              <div className="px-4 py-2.5 bg-[#F3F5F4] border-b border-[#BCC6C2]">
                 <h2
                   id="send-receipt-modal-title"
-                  className="text-[14px] font-bold text-[#111111]"
+                  className="text-[14px] font-bold text-[#222222]"
                 >
                   領収書PDFメール送信
                 </h2>
               </div>
               <div className="p-4 sm:p-5 space-y-4">
-                <div className="text-[12px] text-[#222222] bg-[#fafafa] border border-[#cccccc] rounded-none p-3 space-y-1">
+                <div className="text-[12px] text-[#222222] bg-[#F9FAFA] border border-[#D9DEDC] rounded-[5px] p-3 space-y-1">
                   <div className="font-bold">
                     領収書番号: <span className="font-notosans">{sendReceiptTarget.payment.receiptNumber}</span>
                   </div>
@@ -2167,7 +2168,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                     金額: {formatCurrencyAmount(sendReceiptTarget.payment.amount, sendReceiptTarget.payment.currency)}
                   </div>
                   {sendReceiptTarget.payment.receiptEmailSentAt && (
-                    <div className="text-[#1f5132] font-bold tabular-nums">
+                    <div className="text-[#16835B] font-bold tabular-nums">
                       前回送信日時: {formatJaDateTime(sendReceiptTarget.payment.receiptEmailSentAt)}
                     </div>
                   )}
@@ -2186,7 +2187,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                     value={sendReceiptEmailInput}
                     onChange={(e) => setSendReceiptEmailInput(e.target.value)}
                     placeholder="name@example.com"
-                    className="glass-input w-full h-9 px-3 rounded-none text-[13px] font-notosans text-[#222222] placeholder:text-[#666666]"
+                    className="glass-input w-full h-9 px-3 rounded-[5px] text-[13px] font-notosans text-[#222222] placeholder:text-[#666666]"
                   />
                 </div>
 
@@ -2195,7 +2196,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                     type="button"
                     onClick={() => setSendReceiptTarget(null)}
                     disabled={sendingReceipt}
-                    className="h-9 px-4 text-[13px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer disabled:opacity-50"
+                    className="h-9 px-4 text-[13px] font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] cursor-pointer disabled:opacity-50"
                   >
                     キャンセル
                   </button>
@@ -2203,7 +2204,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                     type="button"
                     onClick={() => void handleConfirmSendReceiptEmail()}
                     disabled={sendingReceipt || !sendReceiptEmailInput.trim()}
-                    className="h-9 px-4 text-[13px] font-bold text-white bg-[#003366] rounded-none hover:bg-[#002244] cursor-pointer disabled:opacity-60"
+                    className="h-9 px-4 text-[13px] font-bold text-white bg-[#006B50] rounded-[5px] hover:bg-[#005540] cursor-pointer disabled:opacity-60"
                   >
                     {sendingReceipt ? '送信中...' : '領収書PDFを送信'}
                   </button>
