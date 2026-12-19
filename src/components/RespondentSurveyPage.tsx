@@ -1306,7 +1306,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
     return (
       <main className="max-w-xl mx-auto px-0 sm:px-6 py-0 sm:py-10">
-        <div className="bg-white border-y sm:border border-[#D9DEDC] sm:rounded-[6px] sm:shadow-[0_2px_8px_rgba(0,0,0,0.04)] overflow-hidden">
+        <div className="bg-white border-b sm:border border-[#D9DEDC] sm:rounded-[6px] sm:shadow-[0_2px_8px_rgba(0,0,0,0.04)] overflow-hidden">
           
           <div className="bg-[#F5F6F6] border-b border-[#D9DEDC] px-4 sm:px-8 py-3 flex items-center justify-between gap-2 text-[12px] text-[#666666]">
             <span className="whitespace-nowrap">1. 内容入力</span>
@@ -1524,7 +1524,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     const payConf = data.survey.payment;
     return (
       <main className="max-w-xl mx-auto px-0 sm:px-6 py-0 sm:py-10">
-        <div className="bg-white border-y sm:border border-[#D9DEDC] sm:rounded-[6px] sm:shadow-[0_2px_8px_rgba(0,0,0,0.04)] overflow-hidden">
+        <div className="bg-white border-b sm:border border-[#D9DEDC] sm:rounded-[6px] sm:shadow-[0_2px_8px_rgba(0,0,0,0.04)] overflow-hidden">
           
           <div className="bg-[#F5F6F6] border-b border-[#D9DEDC] px-4 sm:px-8 py-3 flex items-center justify-between gap-2 text-[12px] text-[#666666]">
             <span className="whitespace-nowrap">1. 内容入力</span>
@@ -1632,7 +1632,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     return (
       <main className="max-w-lg mx-auto px-0 sm:px-6 py-0 sm:py-16">
         <div
-          className="bg-white border-y sm:border border-[#C5CECA] rounded-[5px]  overflow-hidden"
+          className="bg-white border-b sm:border border-[#C5CECA] sm:rounded-[5px] overflow-hidden"
         >
           
           <div className="p-6 sm:p-8">
@@ -1749,9 +1749,14 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
       (showPayerNameField || showPayerEmailField)
   );
 
+  const hasVisibleQuestions = visibleQuestions.length > 0;
+  const showCopySection = Boolean(isLastStep && survey.allowRespondentCopy && !isPaymentOnly);
+  const showPaymentNotice = Boolean(isLastStep && isPaidSurvey && survey.payment);
+  const showTurnstileSection = Boolean(isLastStep && turnstileSiteKey);
+
   return (
     <main className="max-w-3xl mx-auto px-0 sm:px-6 py-0 sm:py-8">
-      <div className="bg-white border-y sm:border border-[#D9DEDC] sm:rounded-[6px] sm:shadow-[0_2px_8px_rgba(0,0,0,0.04)] overflow-hidden">
+      <div className="bg-white border-b sm:border border-[#D9DEDC] sm:rounded-[6px] sm:shadow-[0_2px_8px_rgba(0,0,0,0.04)] overflow-hidden">
         
         {isPaidSurvey && (
           <div className="bg-[#F5F6F6] border-b border-[#D9DEDC] px-4 sm:px-8 py-3 flex items-center justify-between gap-2 text-[12px] text-[#666666]">
@@ -2788,7 +2793,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           {showPayerInfoInputs && (
             <div
               id="payer-info-card"
-              className="border-t border-[#C5CECA] py-6 space-y-4 bg-white"
+              className={`${hasVisibleQuestions ? 'border-t border-[#C5CECA] ' : ''}py-6 space-y-4 bg-white`}
             >
               <div className="text-[16px] font-bold text-[#222222]">
                 {showPayerNameField
@@ -2868,13 +2873,13 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             </div>
           )}
 
-          {isLastStep && survey.allowRespondentCopy && !isPaymentOnly && (
+          {showCopySection && (
             hasEmailQuestion ? (
-              <div className="border-t border-[#D9DEDC] py-4 text-[14px] text-[#333333]">
+              <div className={`${hasVisibleQuestions || showPayerInfoInputs ? 'border-t border-[#D9DEDC] ' : ''}py-4 text-[14px] text-[#333333]`}>
                 回答内容の控え・関連書類は、設問でご入力いただいたメールアドレス宛に自動送信されます。
               </div>
             ) : (
-              <div className="border-t border-[#C5CECA] py-5 space-y-3 bg-white">
+              <div className={`${hasVisibleQuestions || showPayerInfoInputs ? 'border-t border-[#C5CECA] ' : ''}py-5 space-y-3 bg-white`}>
                 <label className="flex items-start gap-2.5 text-[15px] text-[#222222] cursor-pointer select-none">
                   <input
                     id="respondent-want-copy"
@@ -2959,10 +2964,10 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             </div>
           )}
 
-          {isLastStep && turnstileSiteKey && (
+          {showTurnstileSection && (
             <div
               id="turnstile-widget-box"
-              className="border-t border-[#C5CECA] py-5 space-y-2.5 overflow-hidden bg-white"
+              className={`${hasVisibleQuestions || showPayerInfoInputs || showCopySection || showPaymentNotice ? 'border-t border-[#C5CECA] ' : ''}py-5 space-y-2.5 overflow-hidden bg-white`}
             >
               <div className="text-[14px] font-bold text-[#222222]">
                 セキュリティ認証（Cloudflare Turnstile）
@@ -2991,7 +2996,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           </AnimatePresence>
 
           {/* Unified responsive navigation / submit row */}
-          <div className="flex flex-col-reverse sm:flex-row mt-2 pt-6 border-t border-[#8B9793] items-stretch sm:items-center justify-between gap-3">
+          <div className={`flex flex-col-reverse sm:flex-row mt-2 pt-6 ${hasVisibleQuestions || showPayerInfoInputs || showCopySection || showPaymentNotice || showTurnstileSection ? 'border-t border-[#8B9793] ' : ''}items-stretch sm:items-center justify-between gap-3`}>
             <div>
               {sectionHistory.length > 1 && (
                 <button
