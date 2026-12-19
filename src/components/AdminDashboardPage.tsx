@@ -271,7 +271,7 @@ export function AdminDashboardPage({
           />
         </div>
 
-        <div className="glass-segmented grid grid-cols-4 sm:inline-flex items-center gap-1 p-1 rounded-md">
+        <div className="glass-segmented grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 rounded-md">
           {(
             [
               ['all', 'すべて'],
@@ -286,7 +286,7 @@ export function AdminDashboardPage({
                 key={val}
                 type="button"
                 onClick={() => setStatusFilter(val)}
-                className={`relative min-h-[40px] px-1.5 sm:px-3.5 text-xs sm:text-sm font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
+                className={`relative min-h-[42px] sm:min-h-[40px] px-2.5 sm:px-3.5 text-xs sm:text-sm font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
                   active ? 'text-[#005aa0] font-bold' : 'text-black hover:text-[#005aa0]'
                 }`}
               >
@@ -498,9 +498,9 @@ export function AdminDashboardPage({
                   </div>
 
                   {/* Mobile Actions */}
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {canEdit ? (
-                      <div className="relative">
+                      <div className="relative flex-1 min-w-[110px]">
                         <select
                           aria-label={`${s.title} のステータスを変更`}
                           value={s.publishedStatus ?? s.status}
@@ -517,7 +517,7 @@ export function AdminDashboardPage({
                         />
                       </div>
                     ) : (
-                      <div className="h-11 px-2 rounded-md border border-slate-200 bg-slate-50 flex items-center justify-center text-xs font-semibold text-black">
+                      <div className="flex-1 min-w-[96px] h-11 px-2.5 rounded-md border border-slate-200 bg-slate-50 flex items-center justify-center text-xs font-semibold text-black">
                         閲覧のみ
                       </div>
                     )}
@@ -525,7 +525,7 @@ export function AdminDashboardPage({
                       <button
                         type="button"
                         onClick={() => onNavigate(`/admin/surveys/${s.id}/results`)}
-                        className="min-h-[44px] inline-flex items-center justify-center text-[13px] font-bold text-[#005aa0] bg-blue-50/80 border border-blue-200/80 rounded-md hover:bg-blue-100/80 cursor-pointer"
+                        className="flex-1 min-w-[84px] min-h-[44px] inline-flex items-center justify-center text-[13px] font-bold text-[#005aa0] bg-blue-50/80 border border-blue-200/80 rounded-md hover:bg-blue-100/80 cursor-pointer"
                       >
                         <span>集計</span>
                       </button>
@@ -534,7 +534,7 @@ export function AdminDashboardPage({
                       <button
                         type="button"
                         onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
-                        className="min-h-[44px] inline-flex items-center justify-center text-[13px] font-bold text-black bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+                        className="flex-1 min-w-[84px] min-h-[44px] inline-flex items-center justify-center text-[13px] font-bold text-black bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
                       >
                         <span>編集</span>
                       </button>

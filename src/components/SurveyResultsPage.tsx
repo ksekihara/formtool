@@ -1168,8 +1168,8 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                               </div>
                               <ul className="space-y-1.5 text-sm text-black">
                                 {q.otherTexts.map((o) => (
-                                  <li key={o.responseId} className="flex justify-between gap-3">
-                                    <span>{o.value}</span>
+                                  <li key={o.responseId} className="flex flex-col sm:flex-row sm:justify-between gap-1 sm:gap-3">
+                                    <span className="min-w-0 break-words [overflow-wrap:anywhere]">{o.value}</span>
                                     <span className="text-[13px] text-black shrink-0 tabular-nums">
                                       {formatJaDateTime(o.submittedAt)}
                                     </span>
@@ -1382,7 +1382,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                           ) : (
                             q.textAnswers.map((ans) => (
                               <div key={ans.responseId} className="py-3.5 first:pt-0 last:pb-0">
-                                <p className="text-[15px] text-black whitespace-pre-line leading-relaxed">
+                                <p className="text-[15px] text-black whitespace-pre-line leading-relaxed break-words [overflow-wrap:anywhere]">
                                   {ans.value}
                                 </p>
                                 <div className="mt-1.5 text-[13px] text-black tabular-nums">
@@ -1721,12 +1721,12 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                           type="button"
                           onClick={() => void handleDownloadResponseCopyPdf(res)}
                           disabled={copyBusy}
-                          className="min-h-[44px] flex-1 px-3 inline-flex items-center justify-center gap-1.5 text-xs font-bold text-black bg-white border border-gray-300 rounded-md hover:bg-gray-50 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                          className="min-h-[44px] min-w-[130px] flex-1 px-3 inline-flex items-center justify-center gap-1.5 text-xs font-bold text-black bg-white border border-gray-300 rounded-md hover:bg-gray-50 cursor-pointer disabled:opacity-60 whitespace-nowrap"
                         >
                           {copyBusy ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
                           ) : (
-                            <FileDown className="w-3.5 h-3.5 text-[#005aa0]" aria-hidden="true" />
+                            <FileDown className="w-3.5 h-3.5 text-[#005aa0] shrink-0" aria-hidden="true" />
                           )}
                           <span>回答控えPDF</span>
                         </button>
@@ -1739,14 +1739,14 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                               onClick={() => void handleOpenSignedPdf(res.id, doc.fileId)}
                               disabled={signedBusy}
                               title={`${doc.fileName}（署名済みPDF）を表示`}
-                              className="min-h-[44px] flex-1 px-3 inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] rounded-md hover:bg-[#e1effd] cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                              className="min-h-[44px] min-w-[140px] flex-1 max-w-full px-3 inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] rounded-md hover:bg-[#e1effd] cursor-pointer disabled:opacity-60"
                             >
                               {signedBusy ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
                               ) : (
                                 <PenTool className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                               )}
-                              <span className="truncate max-w-[160px]">
+                              <span className="truncate">
                                 署名済みPDF
                                 {(res.signedDocuments?.length ?? 0) > 1 ? `: ${doc.fileName}` : ''}
                               </span>
@@ -1759,12 +1759,12 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                               type="button"
                               onClick={() => void handleDownloadReceiptPdf(res, res.payment!)}
                               disabled={receiptBusy}
-                              className="min-h-[44px] flex-1 px-3 inline-flex items-center justify-center gap-1.5 text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                              className="min-h-[44px] min-w-[130px] flex-1 px-3 inline-flex items-center justify-center gap-1.5 text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 cursor-pointer disabled:opacity-60 whitespace-nowrap"
                             >
                               {receiptBusy ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
                               ) : (
-                                <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
+                                <Receipt className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                               )}
                               <span>領収書PDF</span>
                             </button>
@@ -1944,7 +1944,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                                     ) : (
                                       <PenTool className="w-3.5 h-3.5" aria-hidden="true" />
                                     )}
-                                    <span>
+                                    <span className="truncate max-w-[200px]">
                                       署名済みPDF
                                       {(res.signedDocuments?.length ?? 0) > 1
                                         ? `: ${doc.fileName}`

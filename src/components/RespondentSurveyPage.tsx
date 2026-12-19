@@ -1541,9 +1541,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                         href={href}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="min-h-[42px] px-3.5 py-2 rounded-md border border-slate-300 bg-white hover:bg-[#f0f7ff] flex items-center justify-between gap-3 text-sm font-semibold text-black"
+                        className="min-h-[44px] px-3.5 py-2.5 rounded-md border border-slate-300 bg-white hover:bg-[#f0f7ff] flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 text-sm font-semibold text-black"
                       >
-                        <span className="min-w-0 truncate">
+                        <span className="min-w-0 break-words [overflow-wrap:anywhere] sm:truncate">
                           {rf.fileName}
                           {signedRec ? `（署名済み・${signedRec.signatures.length}箇所）` : ''}
                         </span>
@@ -1784,9 +1784,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                         href={href}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="min-h-[42px] px-3.5 py-2 rounded-md border border-slate-300 bg-white hover:bg-[#f0f7ff] flex items-center justify-between gap-3 text-sm font-semibold text-black"
+                        className="min-h-[44px] px-3.5 py-2.5 rounded-md border border-slate-300 bg-white hover:bg-[#f0f7ff] flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 text-sm font-semibold text-black"
                       >
-                        <span className="min-w-0 truncate">
+                        <span className="min-w-0 break-words [overflow-wrap:anywhere] sm:truncate">
                           {rf.fileName}
                           {signedRec ? `（署名済み・${signedRec.signatures.length}箇所）` : ''}
                         </span>
@@ -1947,10 +1947,12 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                       key={rf.id}
                       className="px-3.5 py-3 rounded-md border border-slate-300 bg-white space-y-2.5"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="min-w-0 flex-1">
-                          <div className="text-sm font-bold text-black truncate">{rf.fileName}</div>
-                          <div className="text-xs font-medium text-slate-700 tabular-nums mt-0.5">
+                          <div className="text-sm font-bold text-black break-words [overflow-wrap:anywhere] sm:truncate">
+                            {rf.fileName}
+                          </div>
+                          <div className="text-xs font-medium text-slate-700 tabular-nums mt-0.5 break-words">
                             {formatFileSize(rf.fileSize)}
                             {isPdf && rf.stampSeal && survey.hasElectronicSeal
                               ? ' · 電子印鑑・サイン押印済み'
@@ -1963,7 +1965,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto sm:shrink-0">
                           {canDirectSign && (
                             <button
                               type="button"
@@ -1971,7 +1973,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                 setSignedDocError(null);
                                 setSigningFileId(rf.id);
                               }}
-                              className={`min-h-[40px] px-3.5 inline-flex items-center gap-1.5 rounded-md text-xs font-bold whitespace-nowrap cursor-pointer ${
+                              className={`min-h-[42px] px-3.5 py-2 inline-flex items-center justify-center gap-1.5 rounded-md text-xs font-bold text-center leading-snug cursor-pointer ${
                                 signedRecord && remainingRequired === 0
                                   ? 'bg-emerald-50 border border-emerald-300 text-emerald-900 hover:bg-emerald-100'
                                   : 'bg-[#005aa0] hover:bg-[#004a80] text-white'
@@ -1999,7 +2001,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             href={api.getPublicReferenceFileUrl(survey.slug, rf.id)}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="min-h-[40px] px-3 inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white hover:bg-[#f0f7ff] text-xs font-bold text-[#005aa0] shrink-0 whitespace-nowrap"
+                            className="min-h-[42px] px-3 inline-flex items-center justify-center gap-1 rounded-md border border-slate-300 bg-white hover:bg-[#f0f7ff] text-xs font-bold text-[#005aa0] shrink-0 whitespace-nowrap"
                           >
                             <span>別タブで開く</span>
                             <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />

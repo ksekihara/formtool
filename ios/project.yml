@@ -1,0 +1,56 @@
+name: SekiharaSurveyApp
+options:
+  bundleIdPrefix: jp.sekihara
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: ja
+  xcodeVersion: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_LANGUAGE: ja
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  SekiharaSurveyApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: SekiharaSurveyApp
+        excludes:
+          - "**/*.md"
+    info:
+      path: SekiharaSurveyApp/Info.plist
+      properties:
+        CFBundleDisplayName: 関原賢樹　集計システム
+        CFBundleName: SekiharaSurveyApp
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: ja
+        UILaunchScreen:
+          UIColorName: ""
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSCameraUsageDescription: 書類や領収書、レポートのQRコードをカメラで読み取って照合するために使用します。
+        NSPhotoLibraryUsageDescription: QRコード画像やアンケート回答の添付ファイルを読み込むために使用します。
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.sekihara.survey
+        PRODUCT_NAME: SekiharaSurveyApp
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        SUPPORTS_MACCATALYST: NO

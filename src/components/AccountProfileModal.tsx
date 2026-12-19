@@ -300,13 +300,13 @@ export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
 }) => {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="account-profile-title"
     >
-      <div className="bg-white w-full max-w-md rounded-lg border border-gray-200 shadow-xl overflow-hidden">
-        <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-slate-200 bg-slate-50">
+      <div className="bg-white w-full max-w-md max-h-[92dvh] rounded-lg border border-gray-200 shadow-xl overflow-hidden flex flex-col">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50 shrink-0">
           <div className="min-w-0 flex-1">
             <h2 id="account-profile-title" className="text-base font-bold text-black">
               アカウント・アイコン設定
@@ -318,14 +318,14 @@ export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 inline-flex items-center justify-center rounded-md text-black hover:bg-slate-200 transition-colors shrink-0 cursor-pointer"
+            className="w-9 h-9 inline-flex items-center justify-center rounded-md text-black hover:bg-slate-200 transition-colors shrink-0 cursor-pointer"
             aria-label="閉じる"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-6">
+        <div className="p-4 sm:p-6 overflow-y-auto flex-1 min-h-0 pb-safe">
           <AccountProfilePanel
             token={token}
             initialDisplayName={initialDisplayName}

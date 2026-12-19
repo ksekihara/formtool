@@ -110,6 +110,7 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
   const [numPages, setNumPages] = useState(1);
   const [pageIndex, setPageIndex] = useState(0);
   const [zoom, setZoom] = useState(1);
+  const [mobilePane, setMobilePane] = useState<'canvas' | 'inspector'>('canvas');
   const [canvasDims, setCanvasDims] = useState<{ width: number; height: number }>({
     width: 680,
     height: 960,
@@ -140,6 +141,7 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
     setAllowFreeSign(initialAllowRespondentFreeSign);
     setSelectedSlotId(initialSlots[0]?.id ?? null);
     setArmedKind(null);
+    setMobilePane('canvas');
     setPageIndex(initialSlots[0]?.pageIndex ?? 0);
   }, [open, initialSlots, initialAllowRespondentDirectSign, initialAllowRespondentFreeSign]);
 
@@ -191,8 +193,8 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
     const doc = pdfDocRef.current;
     const canvas = canvasRef.current;
     const wrapper = stageWrapperRef.current;
-    if (!doc || !canvas || !wrapper) return;
-    const availW = Math.max(300, Math.min(820, wrapper.clientWidth - 24));
+    if (!doc || !canvas || !wrapper || wrapper.clientWidth <= 0) return;
+    const availW = Math.max(240, Math.min(820, wrapper.clientWidth - 20));
     const targetCssWidth = Math.round(availW * zoom);
     const result = await renderPdfPageToCanvas({
       pdfDoc: doc,
@@ -209,6 +211,22 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
   useEffect(() => {
     if (!open || loadingPdf || loadError) return;
     paintPage().catch(() => {});
+  }, [open, loadingPdf, loadError, mobilePane, paintPage]);
+
+  useEffect(() => {
+    if (!open || loadingPdf || loadError) return;
+    const wrapper = stageWrapperRef.current;
+    if (!wrapper || typeof ResizeObserver === 'undefined') return;
+    let lastW = wrapper.clientWidth;
+    const ro = new ResizeObserver(() => {
+      const nextW = wrapper.clientWidth;
+      if (nextW > 0 && Math.abs(nextW - lastW) > 4) {
+        lastW = nextW;
+        paintPage().catch(() => {});
+      }
+    });
+    ro.observe(wrapper);
+    return () => ro.disconnect();
   }, [open, loadingPdf, loadError, paintPage]);
 
   useEffect(() => {
@@ -255,6 +273,7 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
       setSlots((prev) => [...prev, nextSlot]);
       setSelectedSlotId(id);
       setArmedKind(null);
+      setMobilePane('canvas');
       if (kind === 'respondent_signature') {
         setAllowDirectSign(true);
       }
@@ -360,8 +379,8 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
       aria-modal="true"
       aria-label="PDFサイン・印鑑位置設定"
     >
-      <div className="bg-white border-b border-gray-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="min-w-0">
+      <div className="bg-white border-b border-gray-200 px-3 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <FileText className="w-4 h-4 text-[#005aa0] shrink-0" />
             <h2 className="text-sm sm:text-base font-bold text-black truncate">
@@ -371,7 +390,7 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
           <p className="text-xs text-slate-600 truncate mt-0.5">{fileName}</p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center justify-end gap-2 w-full sm:w-auto shrink-0">
           <button
             type="button"
             onClick={onClose}
@@ -388,7 +407,7 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
                 allowRespondentFreeSign: allowFreeSign,
               })
             }
-            className="min-h-[40px] px-4 rounded-md bg-[#005aa0] hover:bg-[#004a80] text-xs font-bold text-white whitespace-nowrap cursor-pointer"
+            className="min-h-[40px] px-3.5 sm:px-4 rounded-md bg-[#005aa0] hover:bg-[#004a80] text-xs font-bold text-white whitespace-nowrap cursor-pointer"
           >
             この配置で適用 ({slots.length}箇所)
           </button>
@@ -396,12 +415,12 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
       </div>
 
       {/* Toolbar */}
-      <div className="bg-slate-50 border-b border-gray-200 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="bg-slate-50 border-b border-gray-200 px-3 sm:px-6 py-2 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 sm:pb-0 sm:flex-wrap sm:overflow-visible">
           <button
             type="button"
             onClick={() => createSlot('respondent_signature')}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-md bg-[#005aa0] hover:bg-[#004a80] text-xs font-bold text-white whitespace-nowrap cursor-pointer"
+            className="min-h-[38px] sm:min-h-[40px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 rounded-md bg-[#005aa0] hover:bg-[#004a80] text-xs font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>回答者サイン欄を追加</span>
@@ -409,7 +428,7 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
           <button
             type="button"
             onClick={() => createSlot('issuer_signature')}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-md bg-white hover:bg-indigo-50 border border-indigo-300 text-xs font-bold text-indigo-800 whitespace-nowrap cursor-pointer"
+            className="min-h-[38px] sm:min-h-[40px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 rounded-md bg-white hover:bg-indigo-50 border border-indigo-300 text-xs font-bold text-indigo-800 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <PenTool className="w-3.5 h-3.5" />
             <span>発行者サイン位置</span>
@@ -417,7 +436,7 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
           <button
             type="button"
             onClick={() => createSlot('issuer_seal')}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-md bg-white hover:bg-rose-50 border border-rose-300 text-xs font-bold text-rose-800 whitespace-nowrap cursor-pointer"
+            className="min-h-[38px] sm:min-h-[40px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 rounded-md bg-white hover:bg-rose-50 border border-rose-300 text-xs font-bold text-rose-800 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Stamp className="w-3.5 h-3.5" />
             <span>発行者電子印鑑位置</span>
@@ -425,12 +444,13 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
 
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
+              setMobilePane('canvas');
               setArmedKind((prev) =>
                 prev === 'respondent_signature' ? null : 'respondent_signature'
-              )
-            }
-            className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-md border text-xs font-bold whitespace-nowrap cursor-pointer ${
+              );
+            }}
+            className={`min-h-[38px] sm:min-h-[40px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 rounded-md border text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
               armedKind === 'respondent_signature'
                 ? 'bg-amber-50 border-amber-500 text-amber-900'
                 : 'bg-white border-gray-300 text-slate-700 hover:bg-slate-100'
@@ -442,53 +462,83 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
         </div>
 
         {/* Page & Zoom Controls */}
-        <div className="flex items-center gap-1.5 tabular-nums">
-          <button
-            type="button"
-            disabled={pageIndex <= 0}
-            onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
-            aria-label="前のページ"
-            className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <span className="px-2 text-xs font-bold text-black">
-            {pageIndex + 1} / {numPages}
-          </span>
-          <button
-            type="button"
-            disabled={pageIndex >= numPages - 1}
-            onClick={() => setPageIndex((p) => Math.min(numPages - 1, p + 1))}
-            aria-label="次のページ"
-            className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
+        <div className="flex items-center justify-between lg:justify-end gap-1.5 tabular-nums">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={pageIndex <= 0}
+              onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
+              aria-label="前のページ"
+              className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="px-1.5 sm:px-2 text-xs font-bold text-black">
+              {pageIndex + 1} / {numPages}
+            </span>
+            <button
+              type="button"
+              disabled={pageIndex >= numPages - 1}
+              onClick={() => setPageIndex((p) => Math.min(numPages - 1, p + 1))}
+              aria-label="次のページ"
+              className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
 
-          <div className="w-px h-5 bg-gray-300 mx-1" />
+          <div className="hidden sm:block w-px h-5 bg-gray-300 mx-1" />
 
-          <button
-            type="button"
-            disabled={zoom <= 0.65}
-            onClick={() => setZoom((z) => Math.max(0.6, Math.round((z - 0.15) * 100) / 100))}
-            aria-label="縮小"
-            className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-          >
-            <ZoomOut className="w-4 h-4" />
-          </button>
-          <span className="px-1.5 text-xs font-bold text-slate-700 w-12 text-center">
-            {Math.round(zoom * 100)}%
-          </span>
-          <button
-            type="button"
-            disabled={zoom >= 1.75}
-            onClick={() => setZoom((z) => Math.min(1.8, Math.round((z + 0.15) * 100) / 100))}
-            aria-label="拡大"
-            className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-          >
-            <ZoomIn className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={zoom <= 0.65}
+              onClick={() => setZoom((z) => Math.max(0.6, Math.round((z - 0.15) * 100) / 100))}
+              aria-label="縮小"
+              className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+            >
+              <ZoomOut className="w-4 h-4" />
+            </button>
+            <span className="px-1 text-xs font-bold text-slate-700 w-11 text-center">
+              {Math.round(zoom * 100)}%
+            </span>
+            <button
+              type="button"
+              disabled={zoom >= 1.75}
+              onClick={() => setZoom((z) => Math.min(1.8, Math.round((z + 0.15) * 100) / 100))}
+              aria-label="拡大"
+              className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+            >
+              <ZoomIn className="w-4 h-4" />
+            </button>
+          </div>
         </div>
+      </div>
+
+      {/* Mobile View Switcher (< lg) */}
+      <div className="lg:hidden grid grid-cols-2 border-b border-gray-200 bg-white shrink-0">
+        <button
+          type="button"
+          onClick={() => setMobilePane('canvas')}
+          className={`min-h-[42px] px-3 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
+            mobilePane === 'canvas'
+              ? 'border-[#005aa0] text-[#005aa0] bg-[#f0f7ff]/60'
+              : 'border-transparent text-slate-600'
+          }`}
+        >
+          PDF配置プレビュー
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePane('inspector')}
+          className={`min-h-[42px] px-3 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
+            mobilePane === 'inspector'
+              ? 'border-[#005aa0] text-[#005aa0] bg-[#f0f7ff]/60'
+              : 'border-transparent text-slate-600'
+          }`}
+        >
+          設定・配置リスト ({slots.length})
+        </button>
       </div>
 
       {/* Main Content */}
@@ -496,15 +546,17 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
         {/* PDF Canvas Viewport */}
         <div
           ref={stageWrapperRef}
-          className="flex-1 min-h-0 overflow-auto p-3 sm:p-6 flex justify-center items-start"
+          className={`${
+            mobilePane === 'canvas' ? 'flex' : 'hidden lg:flex'
+          } flex-1 min-h-0 overflow-auto p-2.5 pt-6 pb-6 sm:p-6 justify-center items-start`}
         >
           {loadingPdf ? (
-            <div className="bg-white rounded-md border border-gray-300 p-10 flex flex-col items-center gap-3 my-8">
+            <div className="bg-white rounded-md border border-gray-300 p-8 sm:p-10 flex flex-col items-center gap-3 my-8">
               <Loader2 className="w-7 h-7 text-[#005aa0] animate-spin" />
               <p className="text-sm font-bold text-black">PDFページを読み込んでいます...</p>
             </div>
           ) : loadError ? (
-            <div className="bg-white rounded-md border border-rose-300 p-8 max-w-md my-8 text-center">
+            <div className="bg-white rounded-md border border-rose-300 p-6 sm:p-8 max-w-md my-8 text-center">
               <p className="text-sm font-bold text-rose-700">{loadError}</p>
             </div>
           ) : (
@@ -521,6 +573,7 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
               {currentPageSlots.map((slot) => {
                 const meta = SLOT_META[slot.kind];
                 const isSelected = slot.id === selectedSlotId;
+                const placeTagBelow = slot.yRatio < 0.04;
                 const previewImg =
                   slot.kind === 'issuer_signature'
                     ? issuerSignatureDataUrl
@@ -547,7 +600,9 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
                     } cursor-move flex items-center justify-center overflow-visible touch-none`}
                   >
                     <div
-                      className={`absolute -top-5 left-0 px-1.5 py-0.5 text-[10px] font-bold rounded-t whitespace-nowrap ${meta.tagBgClass}`}
+                      className={`absolute ${
+                        placeTagBelow ? '-bottom-5 rounded-b' : '-top-5 rounded-t'
+                      } left-0 px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap ${meta.tagBgClass}`}
                     >
                       {slot.label || meta.shortTitle}
                       {slot.kind === 'respondent_signature' && slot.required !== false ? ' *必須' : ''}
@@ -572,7 +627,7 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
                       type="button"
                       aria-label="枠のサイズ変更"
                       onPointerDown={(e) => handleSlotPointerDown(e, slot, 'resize')}
-                      className="absolute -right-2 -bottom-2 w-4 h-4 rounded-sm bg-white border-2 border-[#005aa0] cursor-nwse-resize touch-none"
+                      className="absolute -right-3 -bottom-3 w-6 h-6 sm:-right-2 sm:-bottom-2 sm:w-4 sm:h-4 rounded-sm bg-white border-2 border-[#005aa0] cursor-nwse-resize touch-none shadow-sm"
                     />
                   </div>
                 );
@@ -582,7 +637,11 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
         </div>
 
         {/* Right Inspector Panel */}
-        <aside className="w-full lg:w-80 shrink-0 bg-white border-t lg:border-t-0 lg:border-l border-gray-200 p-4 overflow-y-auto space-y-4">
+        <aside
+          className={`${
+            mobilePane === 'inspector' ? 'flex-1 min-h-0' : 'hidden lg:block'
+          } w-full lg:flex-none lg:w-80 shrink-0 bg-white border-t lg:border-t-0 lg:border-l border-gray-200 p-4 overflow-y-auto space-y-4`}
+        >
           <div className="space-y-2.5 pb-3 border-b border-gray-200">
             <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
               回答者の直接サイン設定
@@ -669,9 +728,21 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
                 </label>
               )}
 
-              <div className="text-[11px] text-slate-600 tabular-nums">
-                ページ {selectedSlot.pageIndex + 1} ・ 左上 ({Math.round(selectedSlot.xRatio * 100)}%,{' '}
-                {Math.round(selectedSlot.yRatio * 100)}%) ・ 幅 {Math.round(selectedSlot.widthRatio * 100)}%
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 tabular-nums">
+                <span>
+                  ページ {selectedSlot.pageIndex + 1} ・ 左上 ({Math.round(selectedSlot.xRatio * 100)}%,{' '}
+                  {Math.round(selectedSlot.yRatio * 100)}%) ・ 幅 {Math.round(selectedSlot.widthRatio * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPageIndex(Math.min(Math.max(0, numPages - 1), selectedSlot.pageIndex));
+                    setMobilePane('canvas');
+                  }}
+                  className="lg:hidden font-bold text-[#005aa0] hover:underline cursor-pointer"
+                >
+                  PDFで確認
+                </button>
               </div>
             </div>
           ) : (

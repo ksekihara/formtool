@@ -180,8 +180,8 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
     const doc = pdfDocRef.current;
     const canvas = pdfCanvasRef.current;
     const wrapper = stageWrapperRef.current;
-    if (!doc || !canvas || !wrapper) return;
-    const availW = Math.max(280, Math.min(820, wrapper.clientWidth - 20));
+    if (!doc || !canvas || !wrapper || wrapper.clientWidth <= 0) return;
+    const availW = Math.max(240, Math.min(820, wrapper.clientWidth - 16));
     const targetCssWidth = Math.round(availW * zoom);
     const res = await renderPdfPageToCanvas({
       pdfDoc: doc,
@@ -196,6 +196,22 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
   useEffect(() => {
     if (!open || loadingPdf || loadError) return;
     paintPdfPage().catch(() => {});
+  }, [open, loadingPdf, loadError, paintPdfPage]);
+
+  useEffect(() => {
+    if (!open || loadingPdf || loadError) return;
+    const wrapper = stageWrapperRef.current;
+    if (!wrapper || typeof ResizeObserver === 'undefined') return;
+    let lastW = wrapper.clientWidth;
+    const ro = new ResizeObserver(() => {
+      const nextW = wrapper.clientWidth;
+      if (nextW > 0 && Math.abs(nextW - lastW) > 4) {
+        lastW = nextW;
+        paintPdfPage().catch(() => {});
+      }
+    });
+    ro.observe(wrapper);
+    return () => ro.disconnect();
   }, [open, loadingPdf, loadError, paintPdfPage]);
 
   useEffect(() => {
@@ -269,8 +285,9 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
     const container = signContainerRef.current;
     if (!container) return;
     const updateSize = () => {
-      const w = Math.max(260, Math.floor(container.clientWidth));
-      signSizeRef.current = { width: w, height: 220 };
+      const w = Math.max(240, Math.floor(container.clientWidth));
+      const h = Math.max(150, Math.floor(container.clientHeight) || 200);
+      signSizeRef.current = { width: w, height: h };
       paintSignCanvas(strokes);
     };
     updateSize();
@@ -484,8 +501,8 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
       aria-modal="true"
       aria-label="PDF直接署名"
     >
-      <div className="bg-white border-b border-gray-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="min-w-0">
+      <div className="bg-white border-b border-gray-200 px-3 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <FileText className="w-4 h-4 text-[#005aa0] shrink-0" />
             <h2 className="text-sm sm:text-base font-bold text-black truncate">
@@ -495,7 +512,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
           <p className="text-xs text-slate-600 truncate mt-0.5">{fileName}</p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center justify-end gap-2 w-full sm:w-auto shrink-0">
           <button
             type="button"
             onClick={onClose}
@@ -518,7 +535,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                 });
               }
             }}
-            className="min-h-[40px] px-4 rounded-md bg-[#005aa0] hover:bg-[#004a80] disabled:opacity-45 text-xs font-bold text-white whitespace-nowrap cursor-pointer"
+            className="min-h-[40px] px-3.5 sm:px-4 rounded-md bg-[#005aa0] hover:bg-[#004a80] disabled:opacity-45 text-xs font-bold text-white whitespace-nowrap cursor-pointer"
           >
             {missingRequiredSlots.length > 0
               ? `必須サイン残り ${missingRequiredSlots.length}箇所`
@@ -528,10 +545,10 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
       </div>
 
       {/* Subbar */}
-      <div className="bg-slate-50 border-b border-gray-200 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="bg-slate-50 border-b border-gray-200 px-3 sm:px-6 py-2 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 sm:pb-0 sm:flex-wrap sm:overflow-visible">
           {respondentSlots.length > 0 && (
-            <span className="text-xs font-bold text-slate-700 tabular-nums">
+            <span className="text-xs font-bold text-slate-700 tabular-nums whitespace-nowrap shrink-0">
               指定サイン欄: {signedPresetCount} / {respondentSlots.length} 完了
             </span>
           )}
@@ -543,7 +560,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                 setPageIndex(target.pageIndex);
                 openSignPadForPresetSlot(target);
               }}
-              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-md bg-[#005aa0] hover:bg-[#004a80] text-xs font-bold text-white whitespace-nowrap cursor-pointer"
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 rounded-md bg-[#005aa0] hover:bg-[#004a80] text-xs font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
             >
               <PenTool className="w-3.5 h-3.5" />
               <span>未署名の必須枠へサイン</span>
@@ -554,7 +571,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
               <button
                 type="button"
                 onClick={() => setFreePlaceArmed((v) => !v)}
-                className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-md border text-xs font-bold whitespace-nowrap cursor-pointer ${
+                className={`min-h-[38px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 rounded-md border text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                   freePlaceArmed
                     ? 'bg-amber-50 border-amber-500 text-amber-900'
                     : 'bg-white border-gray-300 text-black hover:bg-slate-100'
@@ -566,7 +583,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
               <button
                 type="button"
                 onClick={() => openSignPadAtCenter(0.65, 0.78)}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-md border border-gray-300 bg-white hover:bg-slate-100 text-xs font-bold text-black whitespace-nowrap cursor-pointer"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 rounded-md border border-gray-300 bg-white hover:bg-slate-100 text-xs font-bold text-black whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>署名を追加</span>
@@ -575,50 +592,54 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 tabular-nums">
-          <button
-            type="button"
-            disabled={pageIndex <= 0}
-            onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
-            aria-label="前のページ"
-            className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <span className="px-2 text-xs font-bold text-black">
-            {pageIndex + 1} / {numPages}
-          </span>
-          <button
-            type="button"
-            disabled={pageIndex >= numPages - 1}
-            onClick={() => setPageIndex((p) => Math.min(numPages - 1, p + 1))}
-            aria-label="次のページ"
-            className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-          <div className="w-px h-5 bg-gray-300 mx-1" />
-          <button
-            type="button"
-            disabled={zoom <= 0.65}
-            onClick={() => setZoom((z) => Math.max(0.6, Math.round((z - 0.15) * 100) / 100))}
-            aria-label="縮小"
-            className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-          >
-            <ZoomOut className="w-4 h-4" />
-          </button>
-          <span className="px-1 text-xs font-bold text-slate-700 w-11 text-center">
-            {Math.round(zoom * 100)}%
-          </span>
-          <button
-            type="button"
-            disabled={zoom >= 1.75}
-            onClick={() => setZoom((z) => Math.min(1.8, Math.round((z + 0.15) * 100) / 100))}
-            aria-label="拡大"
-            className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-          >
-            <ZoomIn className="w-4 h-4" />
-          </button>
+        <div className="flex items-center justify-between lg:justify-end gap-1.5 tabular-nums">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={pageIndex <= 0}
+              onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
+              aria-label="前のページ"
+              className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="px-1.5 sm:px-2 text-xs font-bold text-black">
+              {pageIndex + 1} / {numPages}
+            </span>
+            <button
+              type="button"
+              disabled={pageIndex >= numPages - 1}
+              onClick={() => setPageIndex((p) => Math.min(numPages - 1, p + 1))}
+              aria-label="次のページ"
+              className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="hidden sm:block w-px h-5 bg-gray-300 mx-1" />
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={zoom <= 0.65}
+              onClick={() => setZoom((z) => Math.max(0.6, Math.round((z - 0.15) * 100) / 100))}
+              aria-label="縮小"
+              className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+            >
+              <ZoomOut className="w-4 h-4" />
+            </button>
+            <span className="px-1 text-xs font-bold text-slate-700 w-11 text-center">
+              {Math.round(zoom * 100)}%
+            </span>
+            <button
+              type="button"
+              disabled={zoom >= 1.75}
+              onClick={() => setZoom((z) => Math.min(1.8, Math.round((z + 0.15) * 100) / 100))}
+              aria-label="拡大"
+              className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+            >
+              <ZoomIn className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -683,18 +704,18 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                           e.stopPropagation();
                           setPlacements((prev) => prev.filter((p) => p.slotId !== slot.id));
                         }}
-                        className="absolute -top-2.5 -right-2.5 w-6 h-6 rounded-full bg-white border border-gray-300 shadow flex items-center justify-center text-rose-700 hover:bg-rose-50 cursor-pointer"
+                        className="absolute -top-3 -right-3 w-7 h-7 sm:-top-2.5 sm:-right-2.5 sm:w-6 sm:h-6 rounded-full bg-white border border-gray-300 shadow flex items-center justify-center text-rose-700 hover:bg-rose-50 cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
                     </>
                   ) : (
-                    <div className="px-1.5 text-center pointer-events-none">
-                      <div className="text-[11px] font-bold text-[#005aa0] leading-tight">
+                    <div className="px-1 text-center pointer-events-none">
+                      <div className="text-[10px] sm:text-[11px] font-bold text-[#005aa0] leading-tight">
                         {slot.label || 'タップしてサイン'}
                         {slot.required !== false ? ' *' : ''}
                       </div>
-                      <div className="text-[10px] text-slate-600">ここをクリックして署名</div>
+                      <div className="hidden sm:block text-[10px] text-slate-600">ここをクリックして署名</div>
                     </div>
                   )}
                 </div>
@@ -728,7 +749,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                     e.stopPropagation();
                     setPlacements((prev) => prev.filter((item) => item.slotId !== p.slotId));
                   }}
-                  className="absolute -top-2.5 -right-2.5 w-6 h-6 rounded-full bg-white border border-gray-300 shadow flex items-center justify-center text-rose-700 hover:bg-rose-50 cursor-pointer"
+                  className="absolute -top-3 -right-3 w-7 h-7 sm:-top-2.5 sm:-right-2.5 sm:w-6 sm:h-6 rounded-full bg-white border border-gray-300 shadow flex items-center justify-center text-rose-700 hover:bg-rose-50 cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" />
                 </button>
@@ -736,7 +757,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                   type="button"
                   aria-label="サイズ変更"
                   onPointerDown={(e) => handleFreeDragStart(e, p, 'resize')}
-                  className="absolute -right-2 -bottom-2 w-4 h-4 rounded-sm bg-white border-2 border-[#005aa0] cursor-nwse-resize touch-none"
+                  className="absolute -right-3 -bottom-3 w-6 h-6 sm:-right-2 sm:-bottom-2 sm:w-4 sm:h-4 rounded-sm bg-white border-2 border-[#005aa0] cursor-nwse-resize touch-none shadow-sm"
                 />
               </div>
             ))}
@@ -747,13 +768,13 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
       {/* Signature Drawing / Typing Sheet */}
       {signingTarget && (
         <div
-          className="fixed inset-0 z-[60] bg-slate-900/55 flex items-center justify-center p-3 sm:p-6"
+          className="fixed inset-0 z-[60] bg-slate-900/55 flex items-center justify-center p-2.5 sm:p-6"
           role="dialog"
           aria-modal="true"
           aria-label="署名入力"
         >
-          <div className="bg-white rounded-lg border border-gray-200 shadow-xl w-full max-w-xl overflow-hidden flex flex-col">
-            <div className="px-4 py-3 border-b border-gray-200 flex items-center justify-between gap-2">
+          <div className="bg-white rounded-lg border border-gray-200 shadow-xl w-full max-w-xl max-h-[92dvh] overflow-hidden flex flex-col">
+            <div className="px-4 py-2.5 sm:py-3 border-b border-gray-200 flex items-center justify-between gap-2 shrink-0">
               <div className="text-sm font-bold text-black truncate">
                 {signingTarget.label ? `「${signingTarget.label}」に署名` : 'PDFに署名'}
               </div>
@@ -761,13 +782,13 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
                 type="button"
                 onClick={() => setSigningTarget(null)}
                 aria-label="閉じる"
-                className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-200 text-black hover:bg-slate-100 cursor-pointer"
+                className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-md border border-gray-200 text-black hover:bg-slate-100 shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex items-center border-b border-gray-200 bg-slate-50 px-4 pt-2 gap-2">
+            <div className="flex items-center border-b border-gray-200 bg-slate-50 px-4 pt-2 gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setPadTab('draw')}
@@ -794,145 +815,147 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
               </button>
             </div>
 
-            {padTab === 'draw' ? (
-              <div className="p-4 space-y-3">
-                <div
-                  ref={signContainerRef}
-                  className="relative w-full rounded-md border border-gray-300 bg-white overflow-hidden"
-                >
-                  <canvas
-                    ref={signCanvasRef}
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      isDrawingRef.current = true;
-                      activeStrokeRef.current = [
-                        {
+            <div className="flex-1 min-h-0 overflow-y-auto">
+              {padTab === 'draw' ? (
+                <div className="p-3.5 sm:p-4 space-y-3">
+                  <div
+                    ref={signContainerRef}
+                    className="relative w-full h-[175px] sm:h-[220px] rounded-md border border-gray-300 bg-white overflow-hidden"
+                  >
+                    <canvas
+                      ref={signCanvasRef}
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        isDrawingRef.current = true;
+                        activeStrokeRef.current = [
+                          {
+                            x: clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1),
+                            y: clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1),
+                          },
+                        ];
+                        paintSignCanvas(strokes);
+                      }}
+                      onPointerMove={(e) => {
+                        if (!isDrawingRef.current || !activeStrokeRef.current) return;
+                        e.preventDefault();
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        activeStrokeRef.current.push({
                           x: clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1),
                           y: clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1),
-                        },
-                      ];
-                      paintSignCanvas(strokes);
-                    }}
-                    onPointerMove={(e) => {
-                      if (!isDrawingRef.current || !activeStrokeRef.current) return;
-                      e.preventDefault();
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      activeStrokeRef.current.push({
-                        x: clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1),
-                        y: clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1),
-                      });
-                      paintSignCanvas(strokes);
-                    }}
-                    onPointerUp={() => {
-                      if (!isDrawingRef.current || !activeStrokeRef.current) return;
-                      isDrawingRef.current = false;
-                      const next = [...strokes, activeStrokeRef.current];
-                      activeStrokeRef.current = null;
-                      setStrokes(next);
-                      paintSignCanvas(next);
-                    }}
-                    onPointerCancel={() => {
-                      isDrawingRef.current = false;
-                      activeStrokeRef.current = null;
-                    }}
-                    className="block w-full h-[220px] touch-none cursor-crosshair"
-                  />
-                  {strokes.length === 0 && (
-                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                      <span className="text-xs text-slate-500">枠内にサインをご記入ください</span>
-                    </div>
-                  )}
-                </div>
+                        });
+                        paintSignCanvas(strokes);
+                      }}
+                      onPointerUp={() => {
+                        if (!isDrawingRef.current || !activeStrokeRef.current) return;
+                        isDrawingRef.current = false;
+                        const next = [...strokes, activeStrokeRef.current];
+                        activeStrokeRef.current = null;
+                        setStrokes(next);
+                        paintSignCanvas(next);
+                      }}
+                      onPointerCancel={() => {
+                        isDrawingRef.current = false;
+                        activeStrokeRef.current = null;
+                      }}
+                      className="block w-full h-full touch-none cursor-crosshair"
+                    />
+                    {strokes.length === 0 && (
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-3 text-center">
+                        <span className="text-xs text-slate-500">枠内にサインをご記入ください</span>
+                      </div>
+                    )}
+                  </div>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={strokes.length === 0}
-                    onClick={() => {
-                      const next = strokes.slice(0, -1);
-                      setStrokes(next);
-                      paintSignCanvas(next);
-                    }}
-                    className="min-h-[38px] inline-flex items-center gap-1 px-3 text-xs font-bold text-black bg-slate-100 hover:bg-slate-200 disabled:opacity-40 rounded-md border border-gray-300 cursor-pointer whitespace-nowrap"
-                  >
-                    <Undo2 className="w-3.5 h-3.5" />
-                    <span>1画戻す</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={strokes.length === 0}
-                    onClick={() => {
-                      setStrokes([]);
-                      paintSignCanvas([]);
-                    }}
-                    className="min-h-[38px] inline-flex items-center gap-1 px-3 text-xs font-bold text-black bg-slate-100 hover:bg-slate-200 disabled:opacity-40 rounded-md border border-gray-300 cursor-pointer whitespace-nowrap"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>消去</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="p-4 space-y-3">
-                <div>
-                  <label className="block text-xs font-bold text-black mb-1">署名氏名</label>
-                  <input
-                    type="text"
-                    maxLength={80}
-                    value={typedText}
-                    onChange={(e) => setTypedText(e.target.value)}
-                    placeholder="例: 山田 太郎"
-                    className="w-full h-11 px-3 rounded-md border border-gray-300 text-base text-black focus:outline-none focus:border-[#005aa0]"
-                  />
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {FONT_STYLE_LABELS.map((f) => (
+                  <div className="flex items-center gap-2">
                     <button
-                      key={f.id}
                       type="button"
-                      onClick={() => setFontStyle(f.id)}
-                      className={`min-h-[38px] px-2 text-xs font-bold rounded-md border cursor-pointer whitespace-nowrap ${
-                        fontStyle === f.id
-                          ? 'bg-[#f0f7ff] border-[#005aa0] text-[#005aa0]'
-                          : 'bg-white border-gray-300 text-black hover:bg-slate-50'
-                      }`}
+                      disabled={strokes.length === 0}
+                      onClick={() => {
+                        const next = strokes.slice(0, -1);
+                        setStrokes(next);
+                        paintSignCanvas(next);
+                      }}
+                      className="min-h-[38px] inline-flex items-center gap-1 px-3 text-xs font-bold text-black bg-slate-100 hover:bg-slate-200 disabled:opacity-40 rounded-md border border-gray-300 cursor-pointer whitespace-nowrap"
                     >
-                      {f.label}
+                      <Undo2 className="w-3.5 h-3.5" />
+                      <span>1画戻す</span>
                     </button>
-                  ))}
-                </div>
-                <div className="rounded-md border border-gray-300 bg-slate-50 p-4 min-h-[90px] flex items-center justify-center">
-                  {typedText.trim() ? (
-                    <span
-                      style={{ fontFamily: selectedFontCss }}
-                      className="text-2xl font-semibold text-black"
+                    <button
+                      type="button"
+                      disabled={strokes.length === 0}
+                      onClick={() => {
+                        setStrokes([]);
+                        paintSignCanvas([]);
+                      }}
+                      className="min-h-[38px] inline-flex items-center gap-1 px-3 text-xs font-bold text-black bg-slate-100 hover:bg-slate-200 disabled:opacity-40 rounded-md border border-gray-300 cursor-pointer whitespace-nowrap"
                     >
-                      {typedText.trim()}
-                    </span>
-                  ) : (
-                    <span className="text-xs text-slate-500">プレビューが表示されます</span>
-                  )}
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>消去</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
+              ) : (
+                <div className="p-3.5 sm:p-4 space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-black mb-1">署名氏名</label>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={typedText}
+                      onChange={(e) => setTypedText(e.target.value)}
+                      placeholder="例: 山田 太郎"
+                      className="w-full h-11 px-3 rounded-md border border-gray-300 text-base text-black focus:outline-none focus:border-[#005aa0]"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+                    {FONT_STYLE_LABELS.map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setFontStyle(f.id)}
+                        className={`min-h-[38px] px-1.5 sm:px-2 text-xs font-bold rounded-md border cursor-pointer truncate ${
+                          fontStyle === f.id
+                            ? 'bg-[#f0f7ff] border-[#005aa0] text-[#005aa0]'
+                            : 'bg-white border-gray-300 text-black hover:bg-slate-50'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="rounded-md border border-gray-300 bg-slate-50 p-3 sm:p-4 min-h-[82px] sm:min-h-[90px] flex items-center justify-center">
+                    {typedText.trim() ? (
+                      <span
+                        style={{ fontFamily: selectedFontCss }}
+                        className="text-xl sm:text-2xl font-semibold text-black text-center break-words [overflow-wrap:anywhere] max-w-full"
+                      >
+                        {typedText.trim()}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-slate-500">プレビューが表示されます</span>
+                    )}
+                  </div>
+                </div>
+              )}
 
-            {respondentSlots.length > 1 && signingTarget.isPresetSlot && (
-              <div className="px-4 pb-2">
-                <label className="flex items-center gap-2 text-xs text-black cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={applyToAllRemaining}
-                    onChange={(e) => setApplyToAllRemaining(e.target.checked)}
-                    className="w-4 h-4 accent-[#005aa0]"
-                  />
-                  <span>他の未署名サイン欄にも同じ署名をまとめて適用する</span>
-                </label>
-              </div>
-            )}
+              {respondentSlots.length > 1 && signingTarget.isPresetSlot && (
+                <div className="px-3.5 sm:px-4 pb-3">
+                  <label className="flex items-start gap-2 text-xs text-black cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={applyToAllRemaining}
+                      onChange={(e) => setApplyToAllRemaining(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 accent-[#005aa0] shrink-0"
+                    />
+                    <span>他の未署名サイン欄にも同じ署名をまとめて適用する</span>
+                  </label>
+                </div>
+              )}
+            </div>
 
-            <div className="px-4 py-3 border-t border-gray-200 bg-slate-50 flex items-center justify-end gap-2">
+            <div className="px-3.5 sm:px-4 py-3 pb-safe border-t border-gray-200 bg-slate-50 flex flex-wrap items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setSigningTarget(null)}

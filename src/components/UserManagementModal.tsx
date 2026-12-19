@@ -341,7 +341,7 @@ export function UserManagementPanel({
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
+                          <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
                             {callerIsOwner && !lockedOwnerForNonOwner && (
                               <select
                                 aria-label={`${user.email} の権限`}
@@ -370,7 +370,7 @@ export function UserManagementPanel({
                                   setShowResetPassword(false);
                                 }
                               }}
-                              className="min-h-[40px] sm:min-h-[36px] px-2 sm:px-3 inline-flex items-center justify-center gap-1 rounded-md text-[11px] sm:text-xs font-semibold text-black bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                              className="min-h-[40px] sm:min-h-[36px] px-2.5 sm:px-3 inline-flex items-center justify-center gap-1 rounded-md text-xs font-semibold text-black bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                             >
                               <KeyRound className="w-3.5 h-3.5 text-[#005aa0] shrink-0" aria-hidden="true" />
                               <span>パスワード変更</span>
@@ -380,7 +380,7 @@ export function UserManagementPanel({
                               type="button"
                               disabled={rowBusy || self || isLastActiveOwner || lockedOwnerForNonOwner}
                               onClick={() => handleToggleActive(user)}
-                              className="min-h-[40px] sm:min-h-[36px] px-3 rounded-md text-xs font-semibold text-black bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+                              className="min-h-[40px] sm:min-h-[36px] px-3 rounded-md text-xs font-semibold text-black bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                             >
                               {user.isActive ? '停止する' : '有効化する'}
                             </button>
@@ -390,7 +390,7 @@ export function UserManagementPanel({
                               disabled={rowBusy || self || isLastActiveOwner || lockedOwnerForNonOwner}
                               onClick={() => setConfirmDeleteUser(user)}
                               aria-label={`${user.email} を削除`}
-                              className="min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center rounded-md text-black hover:text-red-700 hover:bg-red-50 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer justify-self-end"
+                              className="min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] ml-auto sm:ml-0 flex items-center justify-center rounded-md text-black hover:text-red-700 hover:bg-red-50 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>

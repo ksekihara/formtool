@@ -1297,7 +1297,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto lg:shrink-0">
                         {copyBlobUrl ? (
                           <a
                             href={copyBlobUrl}
@@ -1339,14 +1339,14 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                                 )
                               }
                               disabled={signedBusy}
-                              className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] rounded-md hover:bg-[#e1effd] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                              className="min-h-[44px] max-w-full min-w-0 px-4 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#005aa0] bg-[#f0f7ff] border border-[#cce3f8] rounded-md hover:bg-[#e1effd] disabled:opacity-60 cursor-pointer"
                             >
                               {signedBusy ? (
                                 <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
                               ) : (
                                 <PenTool className="w-4 h-4 shrink-0" aria-hidden="true" />
                               )}
-                              <span>署名済みPDF: {doc.fileName}</span>
+                              <span className="truncate">署名済みPDF: {doc.fileName}</span>
                             </button>
                           );
                         })}
@@ -1590,7 +1590,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto lg:shrink-0">
                         {reportBlobUrl ? (
                           <a
                             href={reportBlobUrl}
@@ -1840,7 +1840,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto lg:shrink-0">
                         {documentBlobUrl ? (
                           <a
                             href={documentBlobUrl}

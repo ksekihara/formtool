@@ -464,7 +464,7 @@ export function SealSettingsPanel({
                 <h3 className="text-sm font-bold text-black">電子印鑑（角印・社印・認印）</h3>
               </div>
 
-              <div className="glass-segmented inline-flex p-1 rounded-md gap-1">
+              <div className="glass-segmented w-full sm:w-auto grid grid-cols-2 sm:inline-flex p-1 rounded-md gap-1">
                 {(
                   [
                     { key: 'bottom-right', label: '標準位置: 右下' },
@@ -475,7 +475,7 @@ export function SealSettingsPanel({
                     key={opt.key}
                     type="button"
                     onClick={() => setSealPosition(opt.key)}
-                    className={`min-h-[34px] px-3 text-xs font-bold rounded transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`min-h-[36px] sm:min-h-[34px] px-2.5 sm:px-3 text-xs font-bold rounded transition-colors cursor-pointer truncate ${
                       sealPosition === opt.key
                         ? 'bg-white text-black shadow-xs'
                         : 'text-black hover:bg-white/60'
@@ -555,11 +555,11 @@ export function SealSettingsPanel({
                 <h3 className="text-sm font-bold text-black">電子サイン（発行者署名・ロゴ署名）</h3>
               </div>
 
-              <div className="glass-segmented inline-flex p-1 rounded-md gap-1">
+              <div className="glass-segmented w-full sm:w-auto grid grid-cols-2 sm:inline-flex p-1 rounded-md gap-1">
                 <button
                   type="button"
                   onClick={() => setSignatureInputTab('draw')}
-                  className={`min-h-[34px] px-3 text-xs font-bold rounded transition-colors cursor-pointer ${
+                  className={`min-h-[36px] sm:min-h-[34px] px-2.5 sm:px-3 text-xs font-bold rounded transition-colors cursor-pointer ${
                     signatureInputTab === 'draw' ? 'bg-white text-black shadow-xs' : 'text-black hover:bg-white/60'
                   }`}
                 >
@@ -568,7 +568,7 @@ export function SealSettingsPanel({
                 <button
                   type="button"
                   onClick={() => setSignatureInputTab('upload')}
-                  className={`min-h-[34px] px-3 text-xs font-bold rounded transition-colors cursor-pointer ${
+                  className={`min-h-[36px] sm:min-h-[34px] px-2.5 sm:px-3 text-xs font-bold rounded transition-colors cursor-pointer ${
                     signatureInputTab === 'upload' ? 'bg-white text-black shadow-xs' : 'text-black hover:bg-white/60'
                   }`}
                 >
@@ -634,15 +634,15 @@ export function SealSettingsPanel({
               </div>
             )}
 
-            <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
+            <div className="pt-2 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0 flex-1">
                 <span className="text-xs font-bold text-black shrink-0">登録中サイン:</span>
-                <div className="h-20 min-w-[180px] max-w-[300px] px-4 rounded-md border border-slate-300 bg-white flex items-center justify-center">
+                <div className="h-20 w-full sm:min-w-[180px] sm:max-w-[300px] px-4 rounded-md border border-slate-300 bg-white flex items-center justify-center">
                   {signatureImageDataUrl && !clearSignatureImage ? (
                     <img
                       src={signatureImageDataUrl}
                       alt="登録中の電子サイン"
-                      className="max-h-16 w-auto object-contain"
+                      className="max-h-16 w-auto max-w-full object-contain"
                     />
                   ) : (
                     <span className="text-xs font-semibold text-black">サイン未設定</span>
@@ -680,14 +680,14 @@ export function SealSettingsPanel({
                 )}
               </div>
 
-              <div className="flex items-end gap-4 self-end sm:self-center">
+              <div className="flex flex-wrap items-end justify-end gap-3 sm:gap-4 self-end sm:self-center max-w-full">
                 {signatureImageDataUrl && !clearSignatureImage && (
-                  <div className="flex flex-col items-center">
-                    <div className="px-2 pb-1 border-b border-slate-400">
+                  <div className="flex flex-col items-center max-w-full">
+                    <div className="px-2 pb-1 border-b border-slate-400 max-w-full">
                       <img
                         src={signatureImageDataUrl}
                         alt="電子サイン表示"
-                        className="h-16 sm:h-20 w-auto max-w-[240px] object-contain"
+                        className="h-14 sm:h-20 w-auto max-w-full sm:max-w-[240px] object-contain"
                       />
                     </div>
                     <span className="text-[10px] font-medium text-slate-600 mt-0.5">署名</span>
