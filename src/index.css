@@ -4,6 +4,7 @@
   :root {
     --font-sans: "Noto Sans JP", "Yu Gothic", "Yu Gothic UI", "Meiryo", "メイリオ", "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif;
     --font-notosans: "Noto Sans JP", "Yu Gothic", "Yu Gothic UI", "Meiryo", "メイリオ", "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif;
+    --font-form: "BIZ UDPGothic", "BIZ UDPゴシック", "Noto Sans JP", "Yu Gothic", "Yu Gothic UI", "Meiryo", "メイリオ", "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     --brand: #004B34;
     --brand-dark: #003C2A;
@@ -46,6 +47,17 @@
   input[type="email"],
   input[type="url"] {
     font-family: var(--font-notosans);
+  }
+
+  .font-form,
+  .font-form .font-notosans,
+  .font-form input,
+  .font-form input[type="email"],
+  .font-form input[type="url"],
+  .font-form select,
+  .font-form textarea,
+  .font-form button {
+    font-family: var(--font-form);
   }
 
   code,

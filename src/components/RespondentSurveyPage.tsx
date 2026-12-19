@@ -344,9 +344,15 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
         const elements = stripe.elements({
           clientSecret: paymentSession.clientSecret,
           locale: 'ja',
+          fonts: [
+            {
+              cssSrc: 'https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&display=swap',
+            },
+          ],
           appearance: {
             theme: 'stripe',
             variables: {
+              fontFamily: '"BIZ UDPGothic", "BIZ UDPゴシック", "Noto Sans JP", sans-serif',
               colorPrimary: /^#[0-9A-Fa-f]{6}$/.test(computedBrand) ? computedBrand : '#004B34',
               colorBackground: '#ffffff',
               colorText: '#000000',

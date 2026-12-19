@@ -12,6 +12,7 @@ export interface StripeJsInstance {
   elements(options: {
     clientSecret: string;
     locale?: string;
+    fonts?: Array<{ cssSrc: string }>;
     appearance?: Record<string, unknown>;
   }): StripeElementsInstance;
   confirmPayment(options: {

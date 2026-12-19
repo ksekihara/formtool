@@ -455,7 +455,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="always">
-      <div className={`min-h-dvh flex flex-col text-[#222222] ${isAdminRoute && isAdminAuthenticated ? 'bg-white' : 'bg-[#F4F6F5]'}`}>
+      <div className={`min-h-dvh flex flex-col text-[#222222] ${route.view === 'public_survey' ? 'font-form ' : ''}${isAdminRoute && isAdminAuthenticated ? 'bg-white' : 'bg-[#F4F6F5]'}`}>
         {isAdminRoute ? (
           <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 flex items-center">
             {/* Left Brand Column aligned with Sidebar (no icon next to title) */}
