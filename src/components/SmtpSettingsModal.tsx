@@ -1,17 +1,4 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import {
-  AlertCircle,
-  CheckCircle2,
-  Eye,
-  EyeOff,
-  KeyRound,
-  Loader2,
-  Mail,
-  Send,
-  ShieldCheck,
-  X,
-} from 'lucide-react';
 import { api } from '../lib/api';
 import type { EmailFormat, SmtpSecurityMode, SmtpSettingsView } from '../types/survey';
 
@@ -171,393 +158,336 @@ export function SmtpSettingsPanel({
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200">
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="w-10 h-10 rounded bg-blue-50 border border-blue-200 flex items-center justify-center text-[#003f73] shrink-0">
-            <Mail className="w-5 h-5" aria-hidden="true" />
-          </span>
-          <h2 id="smtp-modal-title" className="text-lg font-bold text-black">
-            メール通知設定（SMTP）
-          </h2>
-        </div>
+      <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#999999]">
+        <h2 id="smtp-modal-title" className="text-[16px] font-bold text-[#111111]">
+          メール通知設定（SMTP）
+        </h2>
         {onClose && (
           <button
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded text-black hover:bg-slate-100 cursor-pointer shrink-0"
+            className="h-8 px-3 rounded-none border border-[#777777] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#eeeeee] cursor-pointer shrink-0"
           >
-            <X className="w-5 h-5" />
+            閉じる
           </button>
         )}
       </div>
 
-            {loading ? (
-              <div className="py-12 flex items-center justify-center gap-2 text-sm font-semibold text-black">
-                <Loader2 className="w-5 h-5 animate-spin text-[#003f73]" aria-hidden="true" />
-                <span>読み込み中...</span>
-              </div>
-            ) : (
-              <form onSubmit={handleSave} className="space-y-4">
-                {(passwordUnreadable || lastDeliveryError) && (
-                  <div
-                    role="alert"
-                    className="p-3.5 rounded border border-amber-300 bg-amber-50 text-sm font-semibold text-amber-950 flex items-start gap-2.5"
-                  >
-                    <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
-                    <div className="space-y-1">
-                      {passwordUnreadable && (
-                        <p>
-                          保存済みSMTPパスワードを復号できませんでした。セキュリティ維持のため、SMTPパスワードを再入力して保存してください。
-                        </p>
-                      )}
-                      {lastDeliveryError && (
-                        <p>
-                          前回の回答メール通知でエラーが発生しました: {lastDeliveryError.message}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                )}
+      {loading ? (
+        <div className="py-12 text-center text-[13px] text-[#444444]">
+          読み込み中...
+        </div>
+      ) : (
+        <form onSubmit={handleSave} className="space-y-4">
+          {(passwordUnreadable || lastDeliveryError) && (
+            <div
+              role="alert"
+              className="px-3.5 py-2.5 rounded-none border border-[#d6b66f] bg-[#fffaf0] text-[13px] font-bold text-[#7c5100] space-y-1"
+            >
+              {passwordUnreadable && (
+                <p>
+                  保存済みSMTPパスワードを復号できませんでした。セキュリティ維持のため、SMTPパスワードを再入力して保存してください。
+                </p>
+              )}
+              {lastDeliveryError && (
+                <p>
+                  前回の回答メール通知でエラーが発生しました: {lastDeliveryError.message}
+                </p>
+              )}
+            </div>
+          )}
 
-                <label className="glass-subcard rounded p-4 flex items-center justify-between gap-3 cursor-pointer">
-                  <div className="text-[15px] font-bold text-black">
-                    SMTP自動メール送信を有効にする
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={enabled}
-                    onChange={(e) => setEnabled(e.target.checked)}
-                    className="w-5 h-5 rounded text-blue-600 shrink-0"
-                  />
+          <label className="border border-[#888888] bg-[#fafafa] rounded-none px-4 py-3 flex items-center justify-between gap-3 cursor-pointer">
+            <span className="text-[13px] font-bold text-[#111111]">
+              SMTP自動メール送信を有効にする
+            </span>
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+              className="w-4 h-4 accent-[#003366] rounded-none shrink-0"
+            />
+          </label>
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className="sm:col-span-6">
+              <label htmlFor="smtp-host" className="block text-[12px] font-bold text-[#222222] mb-1">
+                SMTPサーバー（ホスト名）
+              </label>
+              <input
+                id="smtp-host"
+                type="text"
+                value={host}
+                onChange={(e) => setHost(e.target.value)}
+                placeholder="例: smtp.gmail.com"
+                className="glass-input w-full h-9 px-3 rounded-none text-[13px] font-notosans text-[#222222] placeholder:text-[#666666]"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label htmlFor="smtp-security" className="block text-[12px] font-bold text-[#222222] mb-1">
+                通信暗号化
+              </label>
+              <select
+                id="smtp-security"
+                value={security}
+                onChange={(e) => {
+                  const mode = e.target.value as SmtpSecurityMode;
+                  setSecurity(mode);
+                  if (mode === 'tls' && (port === '587' || port === '2525' || port === '25')) {
+                    setPort('465');
+                  } else if (mode === 'starttls' && port === '465') {
+                    setPort('587');
+                  } else if (mode === 'none' && port === '465') {
+                    setPort('25');
+                  }
+                }}
+                className="glass-input w-full h-9 px-2.5 rounded-none text-[13px] text-[#222222]"
+              >
+                <option value="starttls">STARTTLS (TLS 1.2+)</option>
+                <option value="tls">SSL / TLS (TLS 1.2+)</option>
+                <option value="none">暗号化なし</option>
+              </select>
+            </div>
+            <div className="sm:col-span-3">
+              <label htmlFor="smtp-port" className="block text-[12px] font-bold text-[#222222] mb-1">
+                ポート
+              </label>
+              <input
+                id="smtp-port"
+                type="number"
+                min={1}
+                max={65535}
+                value={port}
+                onChange={(e) => {
+                  const nextPort = e.target.value;
+                  setPort(nextPort);
+                  const trimmed = nextPort.trim();
+                  if (trimmed === '465') {
+                    setSecurity('tls');
+                  } else if (
+                    (trimmed === '587' || trimmed === '2525') &&
+                    security !== 'starttls'
+                  ) {
+                    setSecurity('starttls');
+                  }
+                }}
+                className="glass-input w-full h-9 px-3 rounded-none text-[13px] font-notosans tabular-nums text-[#222222]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="smtp-user" className="block text-[12px] font-bold text-[#222222] mb-1">
+                SMTPユーザー名
+              </label>
+              <input
+                id="smtp-user"
+                type="text"
+                autoComplete="off"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="name@example.com"
+                className="glass-input w-full h-9 px-3 rounded-none text-[13px] font-notosans text-[#222222] placeholder:text-[#666666]"
+              />
+            </div>
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label htmlFor="smtp-password" className="text-[12px] font-bold text-[#222222]">
+                  SMTPパスワード
                 </label>
-
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                  <div className="sm:col-span-6">
-                    <label
-                      htmlFor="smtp-host"
-                      className="block text-sm font-semibold text-black mb-1"
-                    >
-                      SMTPサーバー（ホスト名）
-                    </label>
-                    <input
-                      id="smtp-host"
-                      type="text"
-                      value={host}
-                      onChange={(e) => setHost(e.target.value)}
-                      placeholder="例: smtp.gmail.com"
-                      className="glass-input w-full h-11 px-3.5 rounded text-sm font-notosans text-black placeholder:text-gray-500"
-                    />
-                  </div>
-                  <div className="sm:col-span-3">
-                    <label
-                      htmlFor="smtp-security"
-                      className="block text-sm font-semibold text-black mb-1"
-                    >
-                      通信暗号化
-                    </label>
-                    <select
-                      id="smtp-security"
-                      value={security}
-                      onChange={(e) => {
-                        const mode = e.target.value as SmtpSecurityMode;
-                        setSecurity(mode);
-                        if (mode === 'tls' && (port === '587' || port === '2525' || port === '25')) {
-                          setPort('465');
-                        } else if (mode === 'starttls' && port === '465') {
-                          setPort('587');
-                        } else if (mode === 'none' && port === '465') {
-                          setPort('25');
-                        }
-                      }}
-                      className="glass-input w-full h-11 px-3 rounded text-sm font-semibold text-black"
-                    >
-                      <option value="starttls">STARTTLS (TLS 1.2+)</option>
-                      <option value="tls">SSL / TLS (TLS 1.2+)</option>
-                      <option value="none">暗号化なし</option>
-                    </select>
-                  </div>
-                  <div className="sm:col-span-3">
-                    <label
-                      htmlFor="smtp-port"
-                      className="block text-sm font-semibold text-black mb-1"
-                    >
-                      ポート
-                    </label>
-                    <input
-                      id="smtp-port"
-                      type="number"
-                      min={1}
-                      max={65535}
-                      value={port}
-                      onChange={(e) => {
-                        const nextPort = e.target.value;
-                        setPort(nextPort);
-                        const trimmed = nextPort.trim();
-                        if (trimmed === '465') {
-                          setSecurity('tls');
-                        } else if (
-                          (trimmed === '587' || trimmed === '2525') &&
-                          security !== 'starttls'
-                        ) {
-                          setSecurity('starttls');
-                        }
-                      }}
-                      className="glass-input w-full h-11 px-3 rounded text-sm font-notosans tabular-nums text-black"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="smtp-user"
-                      className="block text-sm font-semibold text-black mb-1"
-                    >
-                      SMTPユーザー名
-                    </label>
-                    <input
-                      id="smtp-user"
-                      type="text"
-                      autoComplete="off"
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder="name@example.com"
-                      className="glass-input w-full h-11 px-3.5 rounded text-sm font-notosans text-black placeholder:text-gray-500"
-                    />
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label
-                        htmlFor="smtp-password"
-                        className="text-sm font-semibold text-black flex items-center gap-1"
-                      >
-                        <KeyRound className="w-3.5 h-3.5 text-black" aria-hidden="true" />
-                        <span>SMTPパスワード</span>
-                      </label>
-                      {hasPassword && !clearPassword && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setClearPassword(true);
-                            setPassword('');
-                          }}
-                          className="text-[12px] font-semibold text-red-700 hover:underline cursor-pointer"
-                        >
-                          保存済みパスワードを削除
-                        </button>
-                      )}
-                    </div>
-                    <div className="relative">
-                      <input
-                        id="smtp-password"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        value={password}
-                        onChange={(e) => {
-                          setPassword(e.target.value);
-                          if (e.target.value) setClearPassword(false);
-                        }}
-                        placeholder={
-                          clearPassword
-                            ? 'パスワードは削除されます'
-                            : passwordUnreadable
-                              ? '再入力が必要です'
-                              : hasPassword
-                                ? '暗号化保存済み（変更時のみ入力）'
-                                : 'SMTPパスワードを入力'
-                        }
-                        className="glass-input w-full h-11 pl-3.5 pr-11 rounded text-sm text-black placeholder:text-gray-500"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        aria-label={showPassword ? 'パスワードを隠す' : 'パスワードを表示'}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded text-black hover:bg-slate-100 cursor-pointer"
-                      >
-                        {showPassword ? (
-                          <EyeOff className="w-4 h-4" aria-hidden="true" />
-                        ) : (
-                          <Eye className="w-4 h-4" aria-hidden="true" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="smtp-from-email"
-                      className="block text-sm font-semibold text-black mb-1"
-                    >
-                      送信元メールアドレス
-                    </label>
-                    <input
-                      id="smtp-from-email"
-                      type="email"
-                      value={fromEmail}
-                      onChange={(e) => setFromEmail(e.target.value)}
-                      placeholder="name@example.com"
-                      className="glass-input w-full h-11 px-3.5 rounded text-sm text-black placeholder:text-gray-500"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="smtp-from-name"
-                      className="block text-sm font-semibold text-black mb-1"
-                    >
-                      送信元表示名
-                    </label>
-                    <input
-                      id="smtp-from-name"
-                      type="text"
-                      value={fromName}
-                      onChange={(e) => setFromName(e.target.value)}
-                      placeholder="関原賢樹　集計システム"
-                      className="glass-input w-full h-11 px-3.5 rounded text-sm text-black placeholder:text-gray-500"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="smtp-recipients"
-                    className="block text-sm font-semibold text-black mb-1"
+                {hasPassword && !clearPassword && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClearPassword(true);
+                      setPassword('');
+                    }}
+                    className="text-[12px] font-bold text-[#900000] hover:underline cursor-pointer"
                   >
-                    通知先メールアドレス（複数指定時はカンマ区切り）
-                  </label>
-                  <input
-                    id="smtp-recipients"
-                    type="text"
-                    value={recipientsText}
-                    onChange={(e) => setRecipientsText(e.target.value)}
-                    placeholder="name@example.com"
-                    className="glass-input w-full h-11 px-3.5 rounded text-sm font-notosans text-black placeholder:text-gray-500"
-                  />
-                </div>
-
-                <div>
-                  <span className="block text-sm font-semibold text-black mb-1.5">
-                    送信メール形式
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {(
-                      [
-                        {
-                          value: 'html' as const,
-                          title: 'HTMLメール（デザイン付き）',
-                        },
-                        {
-                          value: 'plain' as const,
-                          title: 'プレーンテキスト',
-                        },
-                      ]
-                    ).map((opt) => {
-                      const active = emailFormat === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => setEmailFormat(opt.value)}
-                          className={`p-3 rounded border text-left transition-all cursor-pointer ${
-                            active
-                              ? 'border-[#003f73] bg-[#eef3f8] ring-1 ring-[#003f73]/30'
-                              : 'border-gray-200 bg-white hover:border-gray-300'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
-                                active ? 'border-[#003f73] bg-[#003f73]' : 'border-gray-300 bg-white'
-                              }`}
-                            >
-                              {active && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
-                            </span>
-                            <span
-                              className={`text-sm font-bold ${
-                                active ? 'text-[#003f73]' : 'text-black'
-                              }`}
-                            >
-                              {opt.title}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="glass-subcard rounded p-4 space-y-2.5">
-                  <div className="flex items-center gap-1.5 text-sm font-bold text-black">
-                    <ShieldCheck className="w-4 h-4 text-emerald-700" aria-hidden="true" />
-                    <span>暗号化保護 ＆ テスト送信</span>
-                  </div>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      type="email"
-                      value={testRecipient}
-                      onChange={(e) => setTestRecipient(e.target.value)}
-                      placeholder="name@example.com"
-                      aria-label="テスト送信先メールアドレス"
-                      className="glass-input flex-1 h-11 px-3.5 rounded text-sm text-black placeholder:text-gray-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleTestSend}
-                      disabled={testing || saving}
-                      className="min-h-[44px] px-4 rounded text-sm font-bold text-black glass-subcard bg-white hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-                    >
-                      {testing ? (
-                        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Send className="w-4 h-4 text-[#003f73]" aria-hidden="true" />
-                      )}
-                      <span>{testing ? '送信中...' : 'テストメール送信'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {error && (
-                  <div
-                    role="alert"
-                    className="p-3.5 rounded border border-red-300 bg-red-50 text-sm font-semibold text-red-800 flex items-center gap-2"
-                  >
-                    <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>{error}</span>
-                  </div>
+                    保存済みパスワードを削除
+                  </button>
                 )}
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  id="smtp-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (e.target.value) setClearPassword(false);
+                  }}
+                  placeholder={
+                    clearPassword
+                      ? 'パスワードは削除されます'
+                      : passwordUnreadable
+                        ? '再入力が必要です'
+                        : hasPassword
+                          ? '暗号化保存済み（変更時のみ入力）'
+                          : 'SMTPパスワードを入力'
+                  }
+                  className="glass-input flex-1 h-9 px-3 rounded-none text-[13px] text-[#222222] placeholder:text-[#666666]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="h-9 px-3 rounded-none border border-[#777777] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#eeeeee] cursor-pointer whitespace-nowrap"
+                >
+                  {showPassword ? '隠す' : '表示'}
+                </button>
+              </div>
+            </div>
+          </div>
 
-                {notice && (
-                  <div
-                    role="status"
-                    className="p-3.5 rounded border border-emerald-300 bg-emerald-50 text-sm font-semibold text-emerald-900 flex items-center gap-2"
-                  >
-                    <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>{notice}</span>
-                  </div>
-                )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="smtp-from-email" className="block text-[12px] font-bold text-[#222222] mb-1">
+                送信元メールアドレス
+              </label>
+              <input
+                id="smtp-from-email"
+                type="email"
+                value={fromEmail}
+                onChange={(e) => setFromEmail(e.target.value)}
+                placeholder="name@example.com"
+                className="glass-input w-full h-9 px-3 rounded-none text-[13px] text-[#222222] placeholder:text-[#666666]"
+              />
+            </div>
+            <div>
+              <label htmlFor="smtp-from-name" className="block text-[12px] font-bold text-[#222222] mb-1">
+                送信元表示名
+              </label>
+              <input
+                id="smtp-from-name"
+                type="text"
+                value={fromName}
+                onChange={(e) => setFromName(e.target.value)}
+                placeholder="関原賢樹　集計システム"
+                className="glass-input w-full h-9 px-3 rounded-none text-[13px] text-[#222222] placeholder:text-[#666666]"
+              />
+            </div>
+          </div>
 
-                <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200">
-                  {onClose && (
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      className="min-h-[44px] px-4 text-sm font-semibold text-black glass-subcard rounded hover:bg-white cursor-pointer"
-                    >
-                      閉じる
-                    </button>
-                  )}
-                  <motion.button
-                    type="submit"
-                    disabled={saving}
-                    className="min-h-[44px] px-5 text-sm font-bold text-white bg-[#003f73] rounded hover:bg-[#002d54] disabled:opacity-60 cursor-pointer"
+          <div>
+            <label htmlFor="smtp-recipients" className="block text-[12px] font-bold text-[#222222] mb-1">
+              通知先メールアドレス（複数指定時はカンマ区切り）
+            </label>
+            <input
+              id="smtp-recipients"
+              type="text"
+              value={recipientsText}
+              onChange={(e) => setRecipientsText(e.target.value)}
+              placeholder="name@example.com"
+              className="glass-input w-full h-9 px-3 rounded-none text-[13px] font-notosans text-[#222222] placeholder:text-[#666666]"
+            />
+          </div>
+
+          <div>
+            <span className="block text-[12px] font-bold text-[#222222] mb-1.5">
+              送信メール形式
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {(
+                [
+                  { value: 'html' as const, title: 'HTMLメール（デザイン付き）' },
+                  { value: 'plain' as const, title: 'プレーンテキスト' },
+                ]
+              ).map((opt) => {
+                const active = emailFormat === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setEmailFormat(opt.value)}
+                    className={`p-3 rounded-none border text-left cursor-pointer ${
+                      active
+                        ? 'border-[#003366] bg-[#f0f3f7]'
+                        : 'border-[#999999] bg-white hover:bg-[#fafafa]'
+                    }`}
                   >
-                    {saving ? '暗号化して保存中...' : 'SMTP設定を保存する'}
-                  </motion.button>
-                </div>
-              </form>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                          active ? 'border-[#003366] bg-[#003366]' : 'border-[#777777] bg-white'
+                        }`}
+                      >
+                        {active && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                      </span>
+                      <span className={`text-[13px] font-bold ${active ? 'text-[#003366]' : 'text-[#222222]'}`}>
+                        {opt.title}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="border border-[#888888] bg-[#fafafa] rounded-none p-4 space-y-2.5">
+            <div className="text-[13px] font-bold text-[#111111] border-l-4 border-[#003366] pl-2">
+              暗号化保護・テスト送信
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="email"
+                value={testRecipient}
+                onChange={(e) => setTestRecipient(e.target.value)}
+                placeholder="name@example.com"
+                aria-label="テスト送信先メールアドレス"
+                className="glass-input flex-1 h-9 px-3 rounded-none text-[13px] text-[#222222] placeholder:text-[#666666]"
+              />
+              <button
+                type="button"
+                onClick={handleTestSend}
+                disabled={testing || saving}
+                className="h-9 px-4 rounded-none text-[12px] font-bold text-[#222222] bg-white border border-[#777777] hover:bg-[#eeeeee] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                {testing ? '送信中...' : 'テストメール送信'}
+              </button>
+            </div>
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="px-3.5 py-2.5 rounded-none border border-[#c00000] bg-[#fff5f5] text-[13px] font-bold text-[#900000]"
+            >
+              {error}
+            </div>
+          )}
+
+          {notice && (
+            <div
+              role="status"
+              className="px-3.5 py-2.5 rounded-none border border-[#2b6b43] bg-[#f4faf6] text-[13px] font-bold text-[#1f5132]"
+            >
+              {notice}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#cccccc]">
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="h-9 px-4 text-[13px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer"
+              >
+                閉じる
+              </button>
             )}
+            <button
+              type="submit"
+              disabled={saving}
+              className="h-9 px-5 text-[13px] font-bold text-white bg-[#003366] rounded-none hover:bg-[#002244] disabled:opacity-60 cursor-pointer"
+            >
+              {saving ? '暗号化して保存中...' : 'SMTP設定を保存する'}
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }
@@ -569,43 +499,28 @@ interface SmtpSettingsModalProps {
   onStatusUpdated?: () => void;
 }
 
-const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
-
 export function SmtpSettingsModal({
   open,
   token,
   onClose,
   onStatusUpdated,
 }: SmtpSettingsModalProps) {
+  if (!open) return null;
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="smtp-modal-title"
-        >
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-            className="bg-white border border-gray-200 shadow-sm rounded-t sm:rounded max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
-          >
-            <SmtpSettingsPanel
-              active={open}
-              token={token}
-              onClose={onClose}
-              onStatusUpdated={onStatusUpdated}
-            />
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <div
+      className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="smtp-modal-title"
+    >
+      <div className="bg-white border border-[#666666] shadow-none rounded-none max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 pb-safe">
+        <SmtpSettingsPanel
+          active={open}
+          token={token}
+          onClose={onClose}
+          onStatusUpdated={onStatusUpdated}
+        />
+      </div>
+    </div>
   );
 }

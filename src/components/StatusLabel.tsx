@@ -11,7 +11,7 @@ export function StatusLabel({ status, closesAt }: StatusLabelProps) {
 
   if (expired) {
     return (
-      <span className="inline-block px-2 py-0.5 text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-300 rounded-sm whitespace-nowrap">
+      <span className="inline-block px-1.5 py-0.5 text-[11px] font-bold text-[#6b4400] bg-[#fbf5e6] border border-[#c9a959] whitespace-nowrap">
         期限終了
       </span>
     );
@@ -19,7 +19,7 @@ export function StatusLabel({ status, closesAt }: StatusLabelProps) {
 
   if (status === 'published') {
     return (
-      <span className="inline-block px-2 py-0.5 text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-300 rounded-sm whitespace-nowrap">
+      <span className="inline-block px-1.5 py-0.5 text-[11px] font-bold text-[#0b4f32] bg-[#edf6f1] border border-[#8fbca4] whitespace-nowrap">
         公開中
       </span>
     );
@@ -27,14 +27,14 @@ export function StatusLabel({ status, closesAt }: StatusLabelProps) {
 
   if (status === 'draft') {
     return (
-      <span className="inline-block px-2 py-0.5 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-300 rounded-sm whitespace-nowrap">
+      <span className="inline-block px-1.5 py-0.5 text-[11px] font-bold text-[#444444] bg-[#f4f4f4] border border-[#aaaaaa] whitespace-nowrap">
         下書き
       </span>
     );
   }
 
   return (
-    <span className="inline-block px-2 py-0.5 text-xs font-semibold text-slate-800 bg-slate-200 border border-slate-400 rounded-sm whitespace-nowrap">
+    <span className="inline-block px-1.5 py-0.5 text-[11px] font-bold text-[#222222] bg-[#e5e5e5] border border-[#888888] whitespace-nowrap">
       受付終了
     </span>
   );

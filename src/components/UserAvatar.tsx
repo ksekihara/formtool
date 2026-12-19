@@ -1,29 +1,19 @@
 import React from 'react';
 
 const AVATAR_COLOR_POOL = [
-  '#2563eb',
-  '#059669',
-  '#d97706',
-  '#7c3aed',
-  '#db2777',
-  '#0284c7',
-  '#0f172a',
-  '#4f46e5',
-  '#be123c',
-  '#0d9488',
+  '#003366',
+  '#334155',
+  '#475569',
+  '#1e3a5f',
+  '#4b5563',
 ];
 
 export const AVATAR_PRESET_COLORS = [
-  { label: 'ブルー', value: 'preset:#2563eb', hex: '#2563eb' },
-  { label: 'インディゴ', value: 'preset:#4f46e5', hex: '#4f46e5' },
-  { label: 'スカイ', value: 'preset:#0284c7', hex: '#0284c7' },
-  { label: 'ティール', value: 'preset:#0d9488', hex: '#0d9488' },
-  { label: 'エメラルド', value: 'preset:#059669', hex: '#059669' },
-  { label: 'アンバー', value: 'preset:#d97706', hex: '#d97706' },
-  { label: 'パープル', value: 'preset:#7c3aed', hex: '#7c3aed' },
-  { label: 'ピンク', value: 'preset:#db2777', hex: '#db2777' },
-  { label: 'ローズ', value: 'preset:#be123c', hex: '#be123c' },
-  { label: 'スレート', value: 'preset:#0f172a', hex: '#0f172a' },
+  { label: '濃紺', value: 'preset:#003366', hex: '#003366' },
+  { label: '紺', value: 'preset:#1e3a5f', hex: '#1e3a5f' },
+  { label: '濃灰', value: 'preset:#334155', hex: '#334155' },
+  { label: '灰', value: 'preset:#4b5563', hex: '#4b5563' },
+  { label: '黒', value: 'preset:#1f2937', hex: '#1f2937' },
 ];
 
 export function pickAvatarColor(seed: string): string {
@@ -53,10 +43,10 @@ interface UserAvatarProps {
 
 const SIZE_CLASSES: Record<NonNullable<UserAvatarProps['size']>, string> = {
   xs: 'w-6 h-6 text-[11px]',
-  sm: 'w-8 h-8 text-xs',
-  md: 'w-9 h-9 text-sm',
-  lg: 'w-11 h-11 text-base',
-  xl: 'w-16 h-16 text-xl',
+  sm: 'w-7 h-7 text-xs',
+  md: 'w-8 h-8 text-xs',
+  lg: 'w-10 h-10 text-sm',
+  xl: 'w-14 h-14 text-lg',
 };
 
 export const UserAvatar: React.FC<UserAvatarProps> = ({
@@ -80,10 +70,10 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   return (
     <span
       title={title}
-      className={`inline-flex align-middle shrink-0 aspect-square leading-none items-center justify-center rounded-full overflow-hidden font-bold text-white select-none ${SIZE_CLASSES[size]} ${className}`}
+      className={`inline-flex align-middle shrink-0 aspect-square leading-none items-center justify-center rounded-none border overflow-hidden font-bold text-white select-none ${SIZE_CLASSES[size]} ${className}`}
       style={{
-        backgroundColor: isImageData ? '#e2e8f0' : bgColor,
-        boxShadow: ringColor ? `0 0 0 2px #ffffff, 0 0 0 4px ${ringColor}` : undefined,
+        backgroundColor: isImageData ? '#e5e5e5' : bgColor,
+        borderColor: ringColor || '#888888',
       }}
     >
       {isImageData ? (

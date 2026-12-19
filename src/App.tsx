@@ -1,6 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { MotionConfig } from 'motion/react';
-import { LogOut, QrCode, Settings, UserCog } from 'lucide-react';
 import { AccountProfileModal } from './components/AccountProfileModal';
 import { AdminAuthGate } from './components/AdminAuthGate';
 import type { AdminSettingsTab } from './components/AdminSettingsPage';
@@ -11,7 +10,6 @@ import {
   SurveyEditorSkeleton,
   SurveyResultsSkeleton,
 } from './components/Skeletons';
-import { UserAvatar } from './components/UserAvatar';
 import { api } from './lib/api';
 import type { AuthStatus, SurveyFormMode } from './types/survey';
 
@@ -246,27 +244,26 @@ export default function App() {
   const isAdminAuthenticated = Boolean(authStatus?.authenticated);
 
   return (
-    <MotionConfig reducedMotion="user">
-      <div className="min-h-dvh flex flex-col text-[#1a1f26]">
+    <MotionConfig reducedMotion="always">
+      <div className="min-h-dvh flex flex-col text-[#222222]">
         {isAdminRoute ? (
           <header className="glass-header sticky top-0 z-30">
-            <div className="h-[3px] bg-[#003f73]" aria-hidden="true" />
-            <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4 sm:gap-8">
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 h-12 flex items-center justify-between gap-4 sm:gap-8">
               <a
                 href="/admin"
                 onClick={(e) => {
                   e.preventDefault();
                   navigate('/admin');
                 }}
-                className="min-w-0 text-[15px] sm:text-[17px] font-bold tracking-normal text-[#003f73] hover:text-[#002d54] whitespace-nowrap truncate shrink-0"
+                className="min-w-0 text-[15px] sm:text-base font-bold text-[#003366] hover:text-[#002244] whitespace-nowrap truncate shrink-0"
               >
-                <span className="truncate">{SYSTEM_TITLE}</span>
+                {SYSTEM_TITLE}
               </a>
 
               {isAdminAuthenticated && (
                 <nav
                   aria-label="管理メニュー"
-                  className="hidden md:flex items-center gap-6 text-sm h-full"
+                  className="hidden md:flex items-center gap-6 text-[13px] h-full"
                 >
                   {(
                     [
@@ -282,10 +279,10 @@ export default function App() {
                         e.preventDefault();
                         navigate(path);
                       }}
-                      className={`h-full inline-flex items-center border-b-2 text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                      className={`h-full inline-flex items-center border-b-2 font-bold whitespace-nowrap shrink-0 ${
                         active
-                          ? 'border-[#003f73] text-[#003f73]'
-                          : 'border-transparent text-[#334155] hover:text-[#003f73] hover:border-slate-300'
+                          ? 'border-[#003366] text-[#003366]'
+                          : 'border-transparent text-[#333333] hover:text-[#003366]'
                       }`}
                     >
                       {label}
@@ -300,52 +297,38 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setAccountMenuOpen((prev) => !prev)}
-                      aria-label="ログイン中のアカウントメニュー"
                       aria-expanded={accountMenuOpen}
-                      className="flex items-center gap-2 shrink-0 h-9 px-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-[#1a1f26] cursor-pointer"
-                      title={authStatus?.displayName || authStatus?.userEmail || 'アカウント'}
+                      className="h-8 px-2.5 border border-[#999999] bg-white hover:bg-[#f0f0f0] text-xs font-semibold text-[#222222] whitespace-nowrap cursor-pointer"
                     >
-                      <UserAvatar
-                        displayName={authStatus?.displayName}
-                        email={authStatus?.userEmail}
-                        avatarUrl={authStatus?.avatarUrl}
-                        size="sm"
-                      />
-                      <span className="hidden lg:inline text-xs font-semibold max-w-[120px] truncate">
-                        {authStatus?.displayName || authStatus?.userEmail}
+                      <span className="inline-block max-w-[140px] truncate align-middle">
+                        {authStatus?.displayName || authStatus?.userEmail || 'アカウント'}
+                      </span>
+                      <span className="ml-1.5 text-[10px] text-[#555555]" aria-hidden="true">
+                        ▼
                       </span>
                     </button>
 
                     {accountMenuOpen && (
-                      <div className="absolute right-0 top-full mt-1 w-64 max-w-[calc(100vw-2rem)] bg-white border border-slate-300 shadow-sm rounded z-50 overflow-hidden text-[#1a1f26]">
-                        <div className="px-4 py-3 border-b border-slate-200 bg-[#f4f6f8] flex items-center gap-3 min-w-0">
-                          <UserAvatar
-                            displayName={authStatus?.displayName}
-                            email={authStatus?.userEmail}
-                            avatarUrl={authStatus?.avatarUrl}
-                            size="md"
-                          />
-                          <div className="min-w-0">
-                            <div className="text-sm font-bold text-[#1a1f26] truncate">
-                              {authStatus?.displayName || authStatus?.userEmail}
-                            </div>
-                            <div className="text-xs text-[#4b5563] font-notosans truncate">
-                              {authStatus?.userEmail}
-                            </div>
+                      <div className="absolute right-0 top-full mt-px w-60 max-w-[calc(100vw-2rem)] bg-white border border-[#888888] z-50 text-[#222222]">
+                        <div className="px-3 py-2.5 border-b border-[#cccccc] bg-[#f4f4f4]">
+                          <div className="text-xs font-bold text-[#222222] truncate">
+                            {authStatus?.displayName || authStatus?.userEmail}
+                          </div>
+                          <div className="text-[11px] text-[#555555] font-notosans truncate mt-0.5">
+                            {authStatus?.userEmail}
                           </div>
                         </div>
 
-                        <div className="py-1">
+                        <div className="divide-y divide-[#e5e5e5]">
                           <button
                             type="button"
                             onClick={() => {
                               setAccountMenuOpen(false);
                               navigate('/admin/verify');
                             }}
-                            className="w-full px-4 py-2 text-left text-sm font-medium text-[#1a1f26] hover:bg-[#f4f6f8] inline-flex items-center gap-2.5 cursor-pointer"
+                            className="w-full px-3 py-2 text-left text-xs font-medium text-[#222222] hover:bg-[#f0f3f7] cursor-pointer"
                           >
-                            <QrCode className="w-4 h-4 text-[#003f73] shrink-0" aria-hidden="true" />
-                            <span>QRコード照合</span>
+                            QRコード照合
                           </button>
                           <button
                             type="button"
@@ -353,10 +336,9 @@ export default function App() {
                               setAccountMenuOpen(false);
                               navigate('/admin/settings');
                             }}
-                            className="w-full px-4 py-2 text-left text-sm font-medium text-[#1a1f26] hover:bg-[#f4f6f8] inline-flex items-center gap-2.5 cursor-pointer"
+                            className="w-full px-3 py-2 text-left text-xs font-medium text-[#222222] hover:bg-[#f0f3f7] cursor-pointer"
                           >
-                            <Settings className="w-4 h-4 text-[#003f73] shrink-0" aria-hidden="true" />
-                            <span>システム設定</span>
+                            システム設定
                           </button>
                           <button
                             type="button"
@@ -364,10 +346,9 @@ export default function App() {
                               setAccountMenuOpen(false);
                               setProfileModalOpen(true);
                             }}
-                            className="w-full px-4 py-2 text-left text-sm font-medium text-[#1a1f26] hover:bg-[#f4f6f8] inline-flex items-center gap-2.5 cursor-pointer"
+                            className="w-full px-3 py-2 text-left text-xs font-medium text-[#222222] hover:bg-[#f0f3f7] cursor-pointer"
                           >
-                            <UserCog className="w-4 h-4 text-[#003f73] shrink-0" aria-hidden="true" />
-                            <span>アカウント・アイコン設定</span>
+                            アカウント設定
                           </button>
                           <button
                             type="button"
@@ -375,10 +356,9 @@ export default function App() {
                               setAccountMenuOpen(false);
                               handleLogout();
                             }}
-                            className="w-full px-4 py-2 text-left text-sm font-medium text-red-700 hover:bg-red-50 inline-flex items-center gap-2.5 cursor-pointer border-t border-slate-200"
+                            className="w-full px-3 py-2 text-left text-xs font-semibold text-[#991b1b] hover:bg-[#fef2f2] cursor-pointer"
                           >
-                            <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
-                            <span>ログアウト</span>
+                            ログアウト
                           </button>
                         </div>
                       </div>
@@ -390,9 +370,8 @@ export default function App() {
           </header>
         ) : (
           <header className="glass-header sticky top-0 z-30">
-            <div className="h-[3px] bg-[#003f73]" aria-hidden="true" />
-            <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-              <span className="min-w-0 flex-1 text-[15px] sm:text-[17px] font-bold tracking-normal text-[#003f73] whitespace-nowrap truncate">
+            <div className="max-w-3xl mx-auto px-4 sm:px-6 h-12 flex items-center justify-between gap-4">
+              <span className="min-w-0 flex-1 text-[15px] sm:text-base font-bold text-[#003366] whitespace-nowrap truncate">
                 {SYSTEM_TITLE}
               </span>
             </div>
@@ -401,17 +380,14 @@ export default function App() {
 
         <div className="flex-1 min-w-0 w-full">
           {(route.view === 'permalink_required' || route.view === 'not_found') && (
-            <main className="max-w-lg mx-auto px-0 sm:px-6 py-0 sm:py-20">
-              <div className="bg-white border-y sm:border border-slate-300 rounded-none sm:rounded overflow-hidden">
-                <div className="h-[3px] bg-[#003f73]" aria-hidden="true" />
-                <div className="p-6 sm:p-8 space-y-3">
-                  <h1 className="text-lg font-bold text-[#1a1f26]">
-                    専用の回答・お手続きURLからアクセスしてください
-                  </h1>
-                  <p className="text-sm text-[#334155] leading-relaxed">
-                    ご回答またはお支払い手続きを行うには、案内された専用リンクを直接開いてください。
-                  </p>
-                </div>
+            <main className="max-w-lg mx-auto px-0 sm:px-6 py-0 sm:py-16">
+              <div className="bg-white border-y sm:border border-[#bbbbbb] p-6 sm:p-8 space-y-3">
+                <h1 className="text-base font-bold text-[#222222] pb-2 border-b border-[#cccccc]">
+                  専用の回答・お手続きURLからアクセスしてください
+                </h1>
+                <p className="text-sm text-[#444444] leading-relaxed">
+                  ご回答またはお支払い手続きを行うには、案内された専用リンクを直接開いてください。
+                </p>
               </div>
             </main>
           )}
@@ -521,7 +497,7 @@ export default function App() {
           )}
         </div>
 
-        <footer className="bg-[#1f2933] border-t border-slate-700 text-slate-200 py-4 px-4 sm:px-6 text-center text-xs">
+        <footer className="bg-[#333333] border-t border-[#222222] text-[#e5e5e5] py-3.5 px-4 sm:px-6 text-center text-xs">
           ©Kenki Sekihara All Rights Reserved
         </footer>
 

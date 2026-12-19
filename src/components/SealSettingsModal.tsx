@@ -6,18 +6,6 @@ import {
   type FormEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import {
-  AlertCircle,
-  Building2,
-  CheckCircle2,
-  Eraser,
-  ImageUp,
-  Loader2,
-  PenTool,
-  Stamp,
-  Trash2,
-} from 'lucide-react';
-import { motion } from 'motion/react';
 import { api } from '../lib/api';
 import type {
   DocumentSealSettingsView,
@@ -373,34 +361,27 @@ export function SealSettingsPanel({
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-3 pb-4 border-b border-slate-200">
-        <span className="w-10 h-10 rounded bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-700 shrink-0">
-          <Stamp className="w-5 h-5" aria-hidden="true" />
-        </span>
-        <div className="min-w-0">
-          <h2 className="text-lg font-bold text-black">
-            発行元・電子印鑑・サイン設定
-          </h2>
-        </div>
+      <div className="pb-3 border-b border-[#999999]">
+        <h2 className="text-[16px] font-bold text-[#111111]">
+          発行元・電子印鑑・サイン設定
+        </h2>
       </div>
 
       {loading ? (
-        <div className="py-12 flex items-center justify-center gap-2 text-sm font-semibold text-black">
-          <Loader2 className="w-5 h-5 animate-spin text-blue-700" aria-hidden="true" />
-          <span>読み込み中...</span>
+        <div className="py-12 text-center text-[13px] text-[#444444]">
+          読み込み中...
         </div>
       ) : (
         <form onSubmit={handleSave} className="space-y-5">
           {/* Issuer Details */}
-          <div className="glass-subcard rounded p-4 sm:p-5 space-y-3.5">
-            <div className="flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-[#003f73]" aria-hidden="true" />
-              <h3 className="text-sm font-bold text-black">書類発行元情報（領収書・回答控え共通）</h3>
-            </div>
+          <div className="border border-[#888888] bg-white rounded-none p-4 space-y-3.5">
+            <h3 className="text-[14px] font-bold text-[#111111] border-l-4 border-[#003366] pl-2">
+              書類発行元情報（領収書・回答控え共通）
+            </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="sm:col-span-2">
-                <label htmlFor="seal-issuer-name" className="block text-xs font-bold text-black mb-1">
+                <label htmlFor="seal-issuer-name" className="block text-[12px] font-bold text-[#222222] mb-1">
                   発行事業者名 / 屋号
                 </label>
                 <input
@@ -409,11 +390,11 @@ export function SealSettingsPanel({
                   value={issuer.name}
                   onChange={(e) => setIssuer((p) => ({ ...p, name: e.target.value }))}
                   placeholder="例: 関原賢樹　集計システム"
-                  className="glass-input w-full h-11 px-3.5 rounded text-sm text-black placeholder:text-gray-500"
+                  className="glass-input w-full h-9 px-3 rounded-none text-[13px] text-[#222222] placeholder:text-[#666666]"
                 />
               </div>
               <div className="sm:col-span-2">
-                <label htmlFor="seal-issuer-addr" className="block text-xs font-bold text-black mb-1">
+                <label htmlFor="seal-issuer-addr" className="block text-[12px] font-bold text-[#222222] mb-1">
                   所在地・住所（任意）
                 </label>
                 <input
@@ -422,11 +403,11 @@ export function SealSettingsPanel({
                   value={issuer.address}
                   onChange={(e) => setIssuer((p) => ({ ...p, address: e.target.value }))}
                   placeholder="例: 東京都千代田区..."
-                  className="glass-input w-full h-11 px-3.5 rounded text-sm text-black placeholder:text-gray-500"
+                  className="glass-input w-full h-9 px-3 rounded-none text-[13px] text-[#222222] placeholder:text-[#666666]"
                 />
               </div>
               <div>
-                <label htmlFor="seal-issuer-phone" className="block text-xs font-bold text-black mb-1">
+                <label htmlFor="seal-issuer-phone" className="block text-[12px] font-bold text-[#222222] mb-1">
                   電話番号（任意）
                 </label>
                 <input
@@ -435,11 +416,11 @@ export function SealSettingsPanel({
                   value={issuer.phone || ''}
                   onChange={(e) => setIssuer((p) => ({ ...p, phone: e.target.value }))}
                   placeholder="03-0000-0000"
-                  className="glass-input w-full h-11 px-3.5 rounded text-sm text-black placeholder:text-gray-500 font-notosans"
+                  className="glass-input w-full h-9 px-3 rounded-none text-[13px] text-[#222222] placeholder:text-[#666666] font-notosans"
                 />
               </div>
               <div>
-                <label htmlFor="seal-issuer-reg" className="block text-xs font-bold text-black mb-1">
+                <label htmlFor="seal-issuer-reg" className="block text-[12px] font-bold text-[#222222] mb-1">
                   インボイス登録番号（任意）
                 </label>
                 <input
@@ -450,21 +431,20 @@ export function SealSettingsPanel({
                     setIssuer((p) => ({ ...p, registrationNumber: e.target.value }))
                   }
                   placeholder="T1234567890123"
-                  className="glass-input w-full h-11 px-3.5 rounded text-sm text-black placeholder:text-gray-500 font-notosans"
+                  className="glass-input w-full h-9 px-3 rounded-none text-[13px] text-[#222222] placeholder:text-[#666666] font-notosans"
                 />
               </div>
             </div>
           </div>
 
           {/* Electronic Seal Upload */}
-          <div className="glass-subcard rounded p-4 sm:p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Stamp className="w-4 h-4 text-rose-700" aria-hidden="true" />
-                <h3 className="text-sm font-bold text-black">電子印鑑（角印・社印・認印）</h3>
-              </div>
+          <div className="border border-[#888888] bg-white rounded-none p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#cccccc]">
+              <h3 className="text-[14px] font-bold text-[#111111] border-l-4 border-[#003366] pl-2">
+                電子印鑑（角印・社印・認印）
+              </h3>
 
-              <div className="glass-segmented w-full sm:w-auto grid grid-cols-2 sm:inline-flex p-1 rounded gap-1">
+              <div className="glass-segmented w-full sm:w-auto grid grid-cols-2 sm:inline-flex p-1 rounded-none gap-1">
                 {(
                   [
                     { key: 'bottom-right', label: '標準位置: 右下' },
@@ -475,10 +455,10 @@ export function SealSettingsPanel({
                     key={opt.key}
                     type="button"
                     onClick={() => setSealPosition(opt.key)}
-                    className={`min-h-[36px] sm:min-h-[34px] px-2.5 sm:px-3 text-xs font-bold rounded transition-colors cursor-pointer truncate ${
+                    className={`h-8 px-2.5 text-[12px] font-bold rounded-none cursor-pointer truncate ${
                       sealPosition === opt.key
-                        ? 'bg-white text-black shadow-xs'
-                        : 'text-black hover:bg-white/60'
+                        ? 'bg-[#003366] text-white'
+                        : 'text-[#222222] hover:bg-[#eeeeee]'
                     }`}
                   >
                     {opt.label}
@@ -488,7 +468,7 @@ export function SealSettingsPanel({
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-              <div className="w-28 h-28 rounded border border-slate-300 bg-white flex items-center justify-center p-2 shrink-0">
+              <div className="w-28 h-28 rounded-none border border-[#999999] bg-white flex items-center justify-center p-2 shrink-0">
                 {sealImageDataUrl && !clearSealImage ? (
                   <img
                     src={sealImageDataUrl}
@@ -496,7 +476,7 @@ export function SealSettingsPanel({
                     className="max-w-full max-h-full object-contain"
                   />
                 ) : (
-                  <span className="text-xs font-semibold text-black text-center">印鑑未設定</span>
+                  <span className="text-[12px] text-[#555555] text-center">印鑑未設定</span>
                 )}
               </div>
 
@@ -509,12 +489,12 @@ export function SealSettingsPanel({
                   className="hidden"
                 />
 
-                <label className="flex items-center gap-2 text-xs font-semibold text-black cursor-pointer select-none">
+                <label className="flex items-center gap-2 text-[12px] font-bold text-[#222222] cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={transparentBgForSeal}
                     onChange={(e) => setTransparentBgForSeal(e.target.checked)}
-                    className="w-4 h-4 accent-[#003f73] rounded cursor-pointer shrink-0"
+                    className="w-4 h-4 accent-[#003366] rounded-none cursor-pointer shrink-0"
                   />
                   <span>白い背景を自動で透過する（スキャン・写真印影向け）</span>
                 </label>
@@ -523,10 +503,9 @@ export function SealSettingsPanel({
                   <button
                     type="button"
                     onClick={() => sealInputRef.current?.click()}
-                    className="min-h-[40px] px-4 inline-flex items-center gap-1.5 text-xs font-bold text-[#003f73] bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 cursor-pointer whitespace-nowrap"
+                    className="h-9 px-3.5 text-[12px] font-bold text-[#003366] bg-[#f0f3f7] border border-[#003366] rounded-none hover:bg-[#e2e8f0] cursor-pointer whitespace-nowrap"
                   >
-                    <ImageUp className="w-4 h-4" aria-hidden="true" />
-                    <span>{sealImageDataUrl && !clearSealImage ? '印鑑画像を変更' : '印鑑画像をアップロード'}</span>
+                    {sealImageDataUrl && !clearSealImage ? '印鑑画像を変更' : '印鑑画像をアップロード'}
                   </button>
 
                   {sealImageDataUrl && !clearSealImage && (
@@ -536,10 +515,9 @@ export function SealSettingsPanel({
                         setClearSealImage(true);
                         setSealImageDataUrl(null);
                       }}
-                      className="min-h-[40px] px-3.5 inline-flex items-center gap-1.5 text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded hover:bg-red-100 cursor-pointer whitespace-nowrap"
+                      className="h-9 px-3.5 text-[12px] font-bold text-[#900000] bg-white border border-[#c00000] rounded-none hover:bg-[#fff5f5] cursor-pointer whitespace-nowrap"
                     >
-                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>印鑑を削除</span>
+                      印鑑を削除
                     </button>
                   )}
                 </div>
@@ -548,19 +526,18 @@ export function SealSettingsPanel({
           </div>
 
           {/* Electronic Signature Upload / Draw */}
-          <div className="glass-subcard rounded p-4 sm:p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <PenTool className="w-4 h-4 text-[#003f73]" aria-hidden="true" />
-                <h3 className="text-sm font-bold text-black">電子サイン（発行者署名・ロゴ署名）</h3>
-              </div>
+          <div className="border border-[#888888] bg-white rounded-none p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#cccccc]">
+              <h3 className="text-[14px] font-bold text-[#111111] border-l-4 border-[#003366] pl-2">
+                電子サイン（発行者署名・ロゴ署名）
+              </h3>
 
-              <div className="glass-segmented w-full sm:w-auto grid grid-cols-2 sm:inline-flex p-1 rounded gap-1">
+              <div className="glass-segmented w-full sm:w-auto grid grid-cols-2 sm:inline-flex p-1 rounded-none gap-1">
                 <button
                   type="button"
                   onClick={() => setSignatureInputTab('draw')}
-                  className={`min-h-[36px] sm:min-h-[34px] px-2.5 sm:px-3 text-xs font-bold rounded transition-colors cursor-pointer ${
-                    signatureInputTab === 'draw' ? 'bg-white text-black shadow-xs' : 'text-black hover:bg-white/60'
+                  className={`h-8 px-2.5 text-[12px] font-bold rounded-none cursor-pointer ${
+                    signatureInputTab === 'draw' ? 'bg-[#003366] text-white' : 'text-[#222222] hover:bg-[#eeeeee]'
                   }`}
                 >
                   手書きで作成
@@ -568,8 +545,8 @@ export function SealSettingsPanel({
                 <button
                   type="button"
                   onClick={() => setSignatureInputTab('upload')}
-                  className={`min-h-[36px] sm:min-h-[34px] px-2.5 sm:px-3 text-xs font-bold rounded transition-colors cursor-pointer ${
-                    signatureInputTab === 'upload' ? 'bg-white text-black shadow-xs' : 'text-black hover:bg-white/60'
+                  className={`h-8 px-2.5 text-[12px] font-bold rounded-none cursor-pointer ${
+                    signatureInputTab === 'upload' ? 'bg-[#003366] text-white' : 'text-[#222222] hover:bg-[#eeeeee]'
                   }`}
                 >
                   画像アップロード
@@ -579,7 +556,7 @@ export function SealSettingsPanel({
 
             {signatureInputTab === 'draw' ? (
               <div className="space-y-2.5">
-                <div className="border border-slate-300 rounded bg-white overflow-hidden">
+                <div className="border border-[#888888] rounded-none bg-white overflow-hidden">
                   <canvas
                     ref={sigCanvasRef}
                     width={720}
@@ -592,16 +569,15 @@ export function SealSettingsPanel({
                   />
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-black">
+                  <span className="text-[12px] text-[#444444]">
                     枠内に署名を描くと下の設定プレビューに自動反映されます
                   </span>
                   <button
                     type="button"
                     onClick={clearSignatureCanvas}
-                    className="min-h-[36px] px-3 inline-flex items-center gap-1.5 text-xs font-bold text-black bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer"
+                    className="h-8 px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer"
                   >
-                    <Eraser className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>キャンバスをクリア</span>
+                    キャンバスをクリア
                   </button>
                 </div>
               </div>
@@ -614,30 +590,29 @@ export function SealSettingsPanel({
                   onChange={(e) => void handleSignatureFileChange(e)}
                   className="hidden"
                 />
-                <label className="flex items-center gap-2 text-xs font-semibold text-black cursor-pointer select-none">
+                <label className="flex items-center gap-2 text-[12px] font-bold text-[#222222] cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={transparentBgForSig}
                     onChange={(e) => setTransparentBgForSig(e.target.checked)}
-                    className="w-4 h-4 accent-[#003f73] rounded cursor-pointer shrink-0"
+                    className="w-4 h-4 accent-[#003366] rounded-none cursor-pointer shrink-0"
                   />
                   <span>白い背景を自動で透過する</span>
                 </label>
                 <button
                   type="button"
                   onClick={() => sigUploadInputRef.current?.click()}
-                  className="min-h-[40px] px-4 inline-flex items-center gap-1.5 text-xs font-bold text-[#003f73] bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 cursor-pointer"
+                  className="h-9 px-3.5 text-[12px] font-bold text-[#003366] bg-[#f0f3f7] border border-[#003366] rounded-none hover:bg-[#e2e8f0] cursor-pointer"
                 >
-                  <ImageUp className="w-4 h-4" aria-hidden="true" />
-                  <span>サイン画像をアップロード</span>
+                  サイン画像をアップロード
                 </button>
               </div>
             )}
 
-            <div className="pt-2 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="pt-2 border-t border-[#cccccc] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0 flex-1">
-                <span className="text-xs font-bold text-black shrink-0">登録中サイン:</span>
-                <div className="h-20 w-full sm:min-w-[180px] sm:max-w-[300px] px-4 rounded border border-slate-300 bg-white flex items-center justify-center">
+                <span className="text-[12px] font-bold text-[#222222] shrink-0">登録中サイン:</span>
+                <div className="h-20 w-full sm:min-w-[180px] sm:max-w-[300px] px-4 rounded-none border border-[#999999] bg-white flex items-center justify-center">
                   {signatureImageDataUrl && !clearSignatureImage ? (
                     <img
                       src={signatureImageDataUrl}
@@ -645,7 +620,7 @@ export function SealSettingsPanel({
                       className="max-h-16 w-auto max-w-full object-contain"
                     />
                   ) : (
-                    <span className="text-xs font-semibold text-black">サイン未設定</span>
+                    <span className="text-[12px] text-[#555555]">サイン未設定</span>
                   )}
                 </div>
               </div>
@@ -658,21 +633,22 @@ export function SealSettingsPanel({
                     setSignatureImageDataUrl(null);
                     clearSignatureCanvas();
                   }}
-                  className="min-h-[38px] px-3.5 inline-flex items-center gap-1.5 text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded hover:bg-red-100 cursor-pointer"
+                  className="h-8 px-3 text-[12px] font-bold text-[#900000] bg-white border border-[#c00000] rounded-none hover:bg-[#fff5f5] cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>サインを削除</span>
+                  サインを削除
                 </button>
               )}
             </div>
           </div>
 
           {/* Live Document Stamp Preview */}
-          <div className="glass-subcard rounded p-4 sm:p-5 space-y-3">
-            <h3 className="text-sm font-bold text-black">書類押印イメージ（プレビュー）</h3>
-            <div className="bg-white border border-slate-300 rounded p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div className="min-w-0 space-y-1 text-xs text-black">
-                <div className="font-bold text-sm">{issuer.name || '関原賢樹　集計システム'}</div>
+          <div className="border border-[#888888] bg-[#fafafa] rounded-none p-4 space-y-3">
+            <h3 className="text-[14px] font-bold text-[#111111] border-l-4 border-[#003366] pl-2">
+              書類押印イメージ（プレビュー）
+            </h3>
+            <div className="bg-white border border-[#999999] rounded-none p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="min-w-0 space-y-1 text-[12px] text-[#222222]">
+                <div className="font-bold text-[14px]">{issuer.name || '関原賢樹　集計システム'}</div>
                 {issuer.address && <div>{issuer.address}</div>}
                 {issuer.phone && <div className="font-notosans">TEL: {issuer.phone}</div>}
                 {issuer.registrationNumber && (
@@ -683,14 +659,14 @@ export function SealSettingsPanel({
               <div className="flex flex-wrap items-end justify-end gap-3 sm:gap-4 self-end sm:self-center max-w-full">
                 {signatureImageDataUrl && !clearSignatureImage && (
                   <div className="flex flex-col items-center max-w-full">
-                    <div className="px-2 pb-1 border-b border-slate-400 max-w-full">
+                    <div className="px-2 pb-1 border-b border-[#666666] max-w-full">
                       <img
                         src={signatureImageDataUrl}
                         alt="電子サイン表示"
                         className="h-14 sm:h-20 w-auto max-w-full sm:max-w-[240px] object-contain"
                       />
                     </div>
-                    <span className="text-[10px] font-medium text-slate-600 mt-0.5">署名</span>
+                    <span className="text-[10px] font-bold text-[#555555] mt-0.5">署名</span>
                   </div>
                 )}
                 {sealImageDataUrl && !clearSealImage && (
@@ -702,7 +678,7 @@ export function SealSettingsPanel({
                 )}
                 {(!sealImageDataUrl || clearSealImage) &&
                   (!signatureImageDataUrl || clearSignatureImage) && (
-                    <div className="px-3 py-2 border border-dashed border-slate-300 rounded text-xs font-semibold text-black">
+                    <div className="px-3 py-2 border border-dashed border-[#888888] rounded-none text-[12px] text-[#555555]">
                       印鑑・サイン未設定
                     </div>
                   )}
@@ -713,32 +689,29 @@ export function SealSettingsPanel({
           {error && (
             <div
               role="alert"
-              className="p-3.5 rounded border border-red-300 bg-red-50 text-sm font-semibold text-red-800 flex items-start gap-2"
+              className="px-3.5 py-2.5 rounded-none border border-[#c00000] bg-[#fff5f5] text-[13px] font-bold text-[#900000]"
             >
-              <AlertCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
-              <span>{error}</span>
+              {error}
             </div>
           )}
 
           {notice && (
             <div
               role="status"
-              className="p-3.5 rounded border border-emerald-300 bg-emerald-50 text-sm font-semibold text-emerald-900 flex items-start gap-2"
+              className="px-3.5 py-2.5 rounded-none border border-[#2b6b43] bg-[#f4faf6] text-[13px] font-bold text-[#1f5132]"
             >
-              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-              <span>{notice}</span>
+              {notice}
             </div>
           )}
 
-          <div className="flex justify-end pt-2">
-            <motion.button
+          <div className="flex justify-end pt-1">
+            <button
               type="submit"
               disabled={saving}
-              className="min-h-[44px] px-6 text-sm font-bold text-white bg-[#003f73] rounded hover:bg-[#002d54] disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+              className="h-9 px-6 text-[13px] font-bold text-white bg-[#003366] rounded-none hover:bg-[#002244] disabled:opacity-60 cursor-pointer shadow-none"
             >
-              {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>{saving ? '保存中...' : '電子印鑑・サイン設定を保存'}</span>
-            </motion.button>
+              {saving ? '保存中...' : '電子印鑑・サイン設定を保存'}
+            </button>
           </div>
         </form>
       )}

@@ -1,20 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import {
-  AlertTriangle,
-  ExternalLink,
-  File as FileIcon,
-  FileDown,
-  FileSpreadsheet,
-  FileText,
-  FolderOpen,
-  Image as ImageIcon,
-  Loader2,
-  RefreshCw,
-  Search,
-  Trash2,
-  X,
-} from 'lucide-react';
 import { api } from '../lib/api';
 import type { CollectedFileRecord } from '../types/survey';
 import { formatJaDateTime } from './StatusLabel';
@@ -28,8 +12,6 @@ interface CollectedFilesModalProps {
   onFileDeleted?: (deletedFile: CollectedFileRecord) => void;
 }
 
-const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
-
 function formatFileSize(bytes: number): string {
   if (bytes >= 1024 * 1024 * 1024) {
     return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
@@ -41,6 +23,26 @@ function formatFileSize(bytes: number): string {
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   }
   return `${bytes} B`;
+}
+
+function getFileTypeLabel(file: CollectedFileRecord): string {
+  const lower = file.mimeType.toLowerCase();
+  const name = file.fileName.toLowerCase();
+  if (lower.startsWith('image/')) return '画像';
+  if (
+    lower.includes('spreadsheet') ||
+    lower.includes('excel') ||
+    lower.includes('csv') ||
+    name.endsWith('.xlsx') ||
+    name.endsWith('.csv')
+  ) {
+    return '表計算';
+  }
+  if (lower.includes('pdf') || name.endsWith('.pdf')) return 'PDF';
+  if (lower.includes('word') || lower.includes('document') || lower.startsWith('text/')) {
+    return '文書';
+  }
+  return 'ファイル';
 }
 
 function FileTypeThumb({
@@ -85,35 +87,14 @@ function FileTypeThumb({
       <img
         src={thumbUrl}
         alt={file.fileName}
-        className="w-12 h-12 rounded object-cover border border-slate-200 shrink-0 bg-white"
+        className="w-11 h-11 rounded-none object-cover border border-[#999999] shrink-0 bg-white"
       />
     );
   }
 
-  const lower = file.mimeType.toLowerCase();
-  const isSpreadsheet =
-    lower.includes('spreadsheet') ||
-    lower.includes('excel') ||
-    lower.includes('csv') ||
-    file.fileName.toLowerCase().endsWith('.xlsx') ||
-    file.fileName.toLowerCase().endsWith('.csv');
-  const isPdfOrDoc =
-    lower.includes('pdf') ||
-    lower.includes('word') ||
-    lower.includes('document') ||
-    lower.startsWith('text/');
-
   return (
-    <div className="w-12 h-12 rounded border border-slate-200 bg-slate-50 flex items-center justify-center shrink-0">
-      {isImage ? (
-        <ImageIcon className="w-5 h-5 text-blue-600" aria-hidden="true" />
-      ) : isSpreadsheet ? (
-        <FileSpreadsheet className="w-5 h-5 text-emerald-700" aria-hidden="true" />
-      ) : isPdfOrDoc ? (
-        <FileText className="w-5 h-5 text-blue-700" aria-hidden="true" />
-      ) : (
-        <FileIcon className="w-5 h-5 text-black" aria-hidden="true" />
-      )}
+    <div className="w-11 h-11 rounded-none border border-[#999999] bg-[#f4f4f4] flex items-center justify-center shrink-0 text-[11px] font-bold text-[#333333]">
+      {getFileTypeLabel(file)}
     </div>
   );
 }
@@ -217,264 +198,309 @@ export function CollectedFilesModal({
     }
   };
 
+  if (!open) return null;
+
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="collected-files-modal-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !deleting) onClose();
-          }}
-        >
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.25, ease: EASE_OUT_EXPO }}
-            className="bg-white border border-gray-200 shadow-sm rounded-t sm:rounded max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden"
-          >
-            {/* Header */}
-            <div className="px-5 sm:px-6 py-4 border-b border-slate-200/80 flex items-center justify-between gap-3 shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded bg-blue-50 flex items-center justify-center shrink-0">
-                  <FolderOpen className="w-5 h-5 text-blue-700" aria-hidden="true" />
-                </div>
-                <div className="min-w-0">
-                  <h2
-                    id="collected-files-modal-title"
-                    className="text-base sm:text-lg font-bold text-black truncate"
-                  >
-                    収集ファイル一覧
-                  </h2>
-                  <p className="text-xs text-black tabular-nums">
-                    {filteredFiles.length === files.length
-                      ? `全 ${files.length} 件 · 合計 ${formatFileSize(totalBytes)}`
-                      : `${filteredFiles.length} / ${files.length} 件表示 · ${formatFileSize(filteredBytes)}`}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void loadFiles()}
-                  disabled={loading}
-                  title="再読み込み"
-                  aria-label="ファイル一覧を再読み込み"
-                  className="w-10 h-10 inline-flex items-center justify-center rounded text-black hover:bg-slate-100 cursor-pointer disabled:opacity-50"
-                >
-                  <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="閉じる"
-                  className="w-10 h-10 inline-flex items-center justify-center rounded text-black hover:bg-slate-100 cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
+    <div
+      className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="collected-files-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !deleting) onClose();
+      }}
+    >
+      <div className="bg-white border border-[#666666] rounded-none shadow-none max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+        {/* Header */}
+        <div className="px-4 sm:px-5 py-3 bg-[#f2f2f2] border-b border-[#999999] flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0">
+            <h2
+              id="collected-files-modal-title"
+              className="text-[15px] font-bold text-[#111111] truncate"
+            >
+              収集ファイル一覧
+            </h2>
+            <p className="text-[12px] text-[#444444] tabular-nums">
+              {filteredFiles.length === files.length
+                ? `全 ${files.length} 件 / 合計 ${formatFileSize(totalBytes)}`
+                : `${filteredFiles.length} / ${files.length} 件表示 / ${formatFileSize(filteredBytes)}`}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void loadFiles()}
+              disabled={loading}
+              aria-label="ファイル一覧を再読み込み"
+              className="h-8 px-3 rounded-none border border-[#777777] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#eeeeee] cursor-pointer disabled:opacity-50"
+            >
+              {loading ? '読込中...' : '再読み込み'}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="閉じる"
+              className="h-8 px-3 rounded-none border border-[#777777] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#eeeeee] cursor-pointer"
+            >
+              閉じる
+            </button>
+          </div>
+        </div>
+
+        {/* Filter Toolbar */}
+        <div className="px-4 sm:px-5 py-3 border-b border-[#cccccc] bg-[#fafafa] flex flex-col sm:flex-row gap-2.5 shrink-0">
+          <div className="flex-1">
+            <label htmlFor="collected-files-search" className="sr-only">
+              検索
+            </label>
+            <input
+              id="collected-files-search"
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="ファイル名・アンケート名・質問名で絞り込み"
+              className="glass-input w-full h-9 px-3 rounded-none text-[13px] text-[#222222] placeholder:text-[#666666]"
+            />
+          </div>
+          {!initialSurveyId && surveyOptions.length > 1 && (
+            <select
+              aria-label="アンケートで絞り込む"
+              value={surveyFilter}
+              onChange={(e) => setSurveyFilter(e.target.value)}
+              className="glass-input h-9 px-3 rounded-none text-[13px] text-[#222222] sm:max-w-[240px]"
+            >
+              <option value="all">すべてのアンケート</option>
+              {surveyOptions.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.title}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-3">
+          {error && (
+            <div
+              role="alert"
+              className="px-3.5 py-2.5 rounded-none border border-[#c00000] bg-[#fff5f5] text-[13px] font-bold text-[#900000]"
+            >
+              {error}
             </div>
+          )}
 
-            {/* Filter Toolbar */}
-            <div className="px-5 sm:px-6 py-3.5 border-b border-slate-200/70 bg-white/40 flex flex-col sm:flex-row gap-2.5 shrink-0">
-              <div className="relative flex-1">
-                <Search
-                  className="w-4 h-4 text-black absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="ファイル名・アンケート名・質問名で検索..."
-                  className="glass-input w-full h-11 pl-10 pr-3.5 rounded text-sm text-black placeholder:text-gray-500"
-                />
-              </div>
-              {!initialSurveyId && surveyOptions.length > 1 && (
-                <select
-                  aria-label="アンケートで絞り込む"
-                  value={surveyFilter}
-                  onChange={(e) => setSurveyFilter(e.target.value)}
-                  className="glass-input h-11 px-3.5 rounded text-sm font-medium text-black sm:max-w-[230px]"
-                >
-                  <option value="all">すべてのアンケート</option>
-                  {surveyOptions.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.title}
-                    </option>
-                  ))}
-                </select>
-              )}
+          {loading && files.length === 0 ? (
+            <div className="py-12 text-center text-[13px] text-[#444444]">
+              ファイル一覧を読み込み中...
             </div>
-
-            {/* Body */}
-            <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-3">
-              {error && (
-                <div
-                  role="alert"
-                  className="p-3.5 rounded border border-red-300 bg-red-50 text-sm font-semibold text-red-800 flex items-center gap-2"
-                >
-                  <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              {loading && files.length === 0 ? (
-                <div className="py-12 flex flex-col items-center justify-center gap-2.5 text-black">
-                  <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
-                  <span className="text-sm font-medium">ファイル一覧を読み込み中...</span>
-                </div>
-              ) : filteredFiles.length === 0 ? (
-                <div className="py-12 text-center space-y-2">
-                  <FolderOpen className="w-9 h-9 text-black mx-auto" aria-hidden="true" />
-                  <p className="text-sm font-bold text-black">
-                    {files.length === 0
-                      ? 'アップロードされたファイルはまだありません'
-                      : '条件に一致するファイルが見つかりません'}
-                  </p>
-                </div>
-              ) : (
-                filteredFiles.map((file) => (
-                  <div
-                    key={file.id}
-                    className="glass-subcard rounded p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div className="flex items-start gap-3 min-w-0 flex-1">
-                      <FileTypeThumb file={file} token={token} />
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-bold text-black break-words [overflow-wrap:anywhere] min-w-0">
-                            {file.fileName}
-                          </span>
-                          <span className="text-xs font-semibold text-black tabular-nums shrink-0">
-                            {formatFileSize(file.fileSize)}
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-black min-w-0">
-                          {onNavigate ? (
+          ) : filteredFiles.length === 0 ? (
+            <div className="py-12 text-center border border-[#cccccc] bg-[#fafafa]">
+              <p className="text-[13px] font-bold text-[#333333]">
+                {files.length === 0
+                  ? 'アップロードされたファイルはまだありません。'
+                  : '条件に一致するファイルが見つかりません。'}
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Desktop table */}
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full border-collapse border border-[#888888] text-[13px]">
+                  <thead>
+                    <tr className="bg-[#e9ecef] text-[#111111]">
+                      <th className="border border-[#999999] px-3 py-2 text-left font-bold">
+                        ファイル名
+                      </th>
+                      <th className="border border-[#999999] px-3 py-2 text-left font-bold">
+                        アンケート / 質問
+                      </th>
+                      <th className="border border-[#999999] px-3 py-2 text-right font-bold whitespace-nowrap">
+                        サイズ
+                      </th>
+                      <th className="border border-[#999999] px-3 py-2 text-left font-bold whitespace-nowrap">
+                        登録日時
+                      </th>
+                      <th className="border border-[#999999] px-3 py-2 text-center font-bold whitespace-nowrap">
+                        操作
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredFiles.map((file) => (
+                      <tr key={file.id} className="bg-white hover:bg-[#f7f9fc]">
+                        <td className="border border-[#cccccc] px-3 py-2 align-middle">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <FileTypeThumb file={file} token={token} />
+                            <span className="font-bold text-[#111111] break-words [overflow-wrap:anywhere] min-w-0">
+                              {file.fileName}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="border border-[#cccccc] px-3 py-2 align-middle">
+                          <div className="space-y-0.5 min-w-0">
+                            {onNavigate ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onClose();
+                                  onNavigate(`/admin/surveys/${file.surveyId}/results`);
+                                }}
+                                className="font-bold text-[#003366] hover:underline cursor-pointer text-left break-words [overflow-wrap:anywhere]"
+                              >
+                                {file.surveyTitle}
+                              </button>
+                            ) : (
+                              <div className="font-bold text-[#222222] break-words [overflow-wrap:anywhere]">
+                                {file.surveyTitle}
+                              </div>
+                            )}
+                            <div className="text-[12px] text-[#555555] break-words [overflow-wrap:anywhere]">
+                              {file.questionLabel}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="border border-[#cccccc] px-3 py-2 text-right tabular-nums whitespace-nowrap align-middle text-[#222222]">
+                          {formatFileSize(file.fileSize)}
+                        </td>
+                        <td className="border border-[#cccccc] px-3 py-2 tabular-nums whitespace-nowrap align-middle text-[#333333] text-[12px]">
+                          {formatJaDateTime(file.submittedAt ?? file.createdAt)}
+                        </td>
+                        <td className="border border-[#cccccc] px-3 py-2 text-center whitespace-nowrap align-middle">
+                          <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => {
-                                onClose();
-                                onNavigate(`/admin/surveys/${file.surveyId}/results`);
-                              }}
-                              className="inline-flex items-center gap-1 max-w-full font-semibold text-blue-700 hover:underline cursor-pointer text-left"
+                              onClick={() => void handleDownload(file)}
+                              disabled={downloadingId === file.id}
+                              className="h-7 px-2.5 rounded-none border border-[#003366] bg-[#f0f3f7] text-[#003366] text-[12px] font-bold hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-50"
                             >
-                              <span className="break-words [overflow-wrap:anywhere]">
-                                {file.surveyTitle}
-                              </span>
-                              <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              {downloadingId === file.id ? '取得中...' : 'ダウンロード'}
                             </button>
-                          ) : (
-                            <span className="font-semibold text-black break-words [overflow-wrap:anywhere]">
-                              {file.surveyTitle}
-                            </span>
-                          )}
-                          <span aria-hidden="true">·</span>
-                          <span className="break-words [overflow-wrap:anywhere]">
-                            {file.questionLabel}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span className="tabular-nums">
-                            {formatJaDateTime(file.submittedAt ?? file.createdAt)}
-                          </span>
+                            {file.canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDelete(file)}
+                                aria-label={`${file.fileName} を削除`}
+                                className="h-7 px-2.5 rounded-none border border-[#c00000] bg-white text-[#900000] text-[12px] font-bold hover:bg-[#fff5f5] cursor-pointer"
+                              >
+                                削除
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile list */}
+              <div className="sm:hidden border border-[#888888] divide-y divide-[#cccccc]">
+                {filteredFiles.map((file) => (
+                  <div key={file.id} className="p-3 bg-white space-y-2.5">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <FileTypeThumb file={file} token={token} />
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="text-[13px] font-bold text-[#111111] break-words [overflow-wrap:anywhere]">
+                          {file.fileName}
+                        </div>
+                        <div className="text-[12px] text-[#444444] tabular-nums">
+                          {formatFileSize(file.fileSize)} /{' '}
+                          {formatJaDateTime(file.submittedAt ?? file.createdAt)}
+                        </div>
+                        {onNavigate ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onNavigate(`/admin/surveys/${file.surveyId}/results`);
+                            }}
+                            className="text-[12px] font-bold text-[#003366] hover:underline cursor-pointer text-left break-words [overflow-wrap:anywhere]"
+                          >
+                            {file.surveyTitle}
+                          </button>
+                        ) : (
+                          <div className="text-[12px] font-bold text-[#222222] break-words [overflow-wrap:anywhere]">
+                            {file.surveyTitle}
+                          </div>
+                        )}
+                        <div className="text-[12px] text-[#555555] break-words [overflow-wrap:anywhere]">
+                          {file.questionLabel}
                         </div>
                       </div>
                     </div>
-
-                    <div className="flex items-center justify-end gap-2 shrink-0">
+                    <div className="flex items-center justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => void handleDownload(file)}
                         disabled={downloadingId === file.id}
-                        className="min-h-[38px] px-3 inline-flex items-center gap-1.5 rounded bg-blue-50 text-blue-800 text-xs font-bold hover:bg-blue-100 cursor-pointer disabled:opacity-50"
+                        className="h-8 px-3 rounded-none border border-[#003366] bg-[#f0f3f7] text-[#003366] text-[12px] font-bold hover:bg-[#e2e8f0] cursor-pointer disabled:opacity-50"
                       >
-                        {downloadingId === file.id ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <FileDown className="w-3.5 h-3.5" />
-                        )}
-                        <span>ダウンロード</span>
+                        {downloadingId === file.id ? '取得中...' : 'ダウンロード'}
                       </button>
-
                       {file.canDelete && (
                         <button
                           type="button"
                           onClick={() => setConfirmDelete(file)}
-                          title="ファイルを削除"
                           aria-label={`${file.fileName} を削除`}
-                          className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded text-black hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                          className="h-8 px-3 rounded-none border border-[#c00000] bg-white text-[#900000] text-[12px] font-bold hover:bg-[#fff5f5] cursor-pointer"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          削除
                         </button>
                       )}
                     </div>
                   </div>
-                ))
-              )}
-            </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
 
-            {/* Nested Delete Confirmation Overlay */}
-            <AnimatePresence>
-              {confirmDelete && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="fixed inset-0 z-10 bg-slate-900/50 flex items-center justify-center p-4"
-                  role="alertdialog"
-                  aria-modal="true"
-                  aria-labelledby="confirm-file-delete-title"
+        {/* Nested Delete Confirmation Overlay */}
+        {confirmDelete && (
+          <div
+            className="fixed inset-0 z-10 bg-black/45 flex items-center justify-center p-4"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="confirm-file-delete-title"
+          >
+            <div className="bg-white border border-[#666666] rounded-none max-w-md w-full shadow-none overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#f2f2f2] border-b border-[#999999]">
+                <h3
+                  id="confirm-file-delete-title"
+                  className="text-[14px] font-bold text-[#111111]"
                 >
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    className="bg-white border border-gray-200 rounded max-w-md w-full p-5 sm:p-6 space-y-4 shadow-sm"
+                  ファイル削除の確認
+                </h3>
+              </div>
+              <div className="p-4 sm:p-5 space-y-4">
+                <p className="text-[13px] text-[#222222] leading-relaxed">
+                  「<span className="font-bold break-all">{confirmDelete.fileName}</span>
+                  」をサーバーから完全に削除し、該当回答からのファイル参照も解除します。この操作は取り消せません。
+                </p>
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(null)}
+                    disabled={deleting}
+                    className="h-9 px-4 text-[13px] font-bold text-[#222222] bg-white border border-[#777777] rounded-none hover:bg-[#eeeeee] cursor-pointer disabled:opacity-50"
                   >
-                    <h3
-                      id="confirm-file-delete-title"
-                      className="text-base sm:text-lg font-bold text-black"
-                    >
-                      ファイルを削除しますか？
-                    </h3>
-                    <p className="text-sm text-black leading-relaxed">
-                      「<span className="font-semibold text-black break-all">{confirmDelete.fileName}</span>
-                      」をサーバーから完全に削除し、該当回答からのファイル参照も解除します。この操作は取り消せません。
-                    </p>
-                    <div className="flex items-center justify-end gap-2.5 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDelete(null)}
-                        disabled={deleting}
-                        className="min-h-[42px] px-4 text-sm font-semibold text-black glass-subcard rounded hover:bg-white cursor-pointer disabled:opacity-50"
-                      >
-                        キャンセル
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleConfirmDelete()}
-                        disabled={deleting}
-                        className="min-h-[42px] px-4 text-sm font-bold text-white bg-red-600 rounded hover:bg-red-700 cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5"
-                      >
-                        {deleting && <Loader2 className="w-4 h-4 animate-spin" />}
-                        <span>{deleting ? '削除中...' : '完全に削除する'}</span>
-                      </button>
-                    </div>
-                  </motion.div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+                    キャンセル
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmDelete()}
+                    disabled={deleting}
+                    className="h-9 px-4 text-[13px] font-bold text-white bg-[#a00000] rounded-none hover:bg-[#800000] cursor-pointer disabled:opacity-60"
+                  >
+                    {deleting ? '削除中...' : '完全に削除する'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

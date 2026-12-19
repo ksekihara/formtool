@@ -1,5 +1,4 @@
 import React, { useRef, useState } from 'react';
-import { Camera, Check, Loader2, RotateCcw, Upload, X } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { AVATAR_PRESET_COLORS, UserAvatar } from './UserAvatar';
 
@@ -147,42 +146,28 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       {notice && (
-        <div className="bg-emerald-50 border border-emerald-300 rounded px-4 py-3 text-sm font-semibold text-emerald-900">
+        <div className="bg-emerald-50 border border-emerald-300 rounded-none px-4 py-3 text-sm font-semibold text-emerald-900">
           {notice}
         </div>
       )}
       {error && (
-        <div className="bg-rose-50 border border-rose-300 rounded px-4 py-3 text-sm font-semibold text-rose-800">
+        <div className="bg-rose-50 border border-rose-300 rounded-none px-4 py-3 text-sm font-semibold text-rose-800">
           {error}
         </div>
       )}
 
       {/* Avatar preview & upload */}
       <div className="flex items-center gap-4">
-        <div className="relative flex items-center justify-center shrink-0 aspect-square w-16 h-16">
+        <div className="relative flex items-center justify-center shrink-0 aspect-square w-14 h-14">
           <UserAvatar
             displayName={displayName}
             email={userEmail}
             avatarUrl={avatarUrl}
             size="xl"
           />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={processingImage}
-            className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-[#003f73] hover:bg-[#002d54] text-white border-2 border-white inline-flex items-center justify-center shadow-xs transition-colors cursor-pointer"
-            title="画像をアップロード"
-            aria-label="プロフィール画像をアップロード"
-          >
-            {processingImage ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Camera className="w-3.5 h-3.5" />
-            )}
-          </button>
         </div>
         <div className="flex-1 min-w-0 space-y-2">
-          <div className="text-xs font-semibold text-black">プロフィールアイコン</div>
+          <div className="text-[12px] font-bold text-[#222222]">表示アイコン</div>
           <div className="flex flex-wrap gap-2">
             <input
               ref={fileInputRef}
@@ -195,18 +180,16 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={processingImage}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-black transition-colors cursor-pointer"
+              className="h-8 px-3 rounded-none border border-[#777777] bg-white hover:bg-[#eeeeee] text-[12px] font-bold text-[#222222] cursor-pointer disabled:opacity-50"
             >
-              <Upload className="w-3.5 h-3.5 text-[#003f73]" />
-              画像をアップロード
+              {processingImage ? '処理中...' : '画像をアップロード'}
             </button>
             {avatarUrl && (
               <button
                 type="button"
                 onClick={() => setAvatarUrl(null)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-black transition-colors cursor-pointer"
+                className="h-8 px-3 rounded-none border border-[#777777] bg-white hover:bg-[#eeeeee] text-[12px] font-bold text-[#222222] cursor-pointer"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
                 初期状態に戻す
               </button>
             )}
@@ -216,8 +199,8 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
 
       {/* Color preset picker */}
       <div>
-        <div className="text-xs font-semibold text-black mb-2">
-          カラーアイコンから選択
+        <div className="text-[12px] font-bold text-[#222222] mb-2">
+          背景色から選択
         </div>
         <div className="flex flex-wrap gap-2">
           {AVATAR_PRESET_COLORS.map((preset) => {
@@ -229,12 +212,12 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
                 onClick={() => setAvatarUrl(preset.value)}
                 title={preset.label}
                 aria-label={`${preset.label}を選択`}
-                className={`w-7 h-7 rounded-full inline-flex items-center justify-center transition-transform cursor-pointer ${
-                  selected ? 'ring-2 ring-offset-2 ring-blue-600 scale-110' : 'hover:scale-105'
+                className={`w-7 h-7 rounded-none inline-flex items-center justify-center cursor-pointer text-[11px] font-bold text-white border ${
+                  selected ? 'border-[#111111] outline-2 outline-[#003366] outline-offset-1' : 'border-[#888888]'
                 }`}
                 style={{ backgroundColor: preset.hex }}
               >
-                {selected && <Check className="w-3.5 h-3.5 text-white" />}
+                {selected ? '済' : ''}
               </button>
             );
           })}
@@ -253,17 +236,17 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
           onChange={(e) => setDisplayName(e.target.value)}
           maxLength={80}
           required
-          className="w-full glass-input rounded px-3 py-2 text-sm text-black placeholder:text-gray-500"
+          className="w-full glass-input rounded-none px-3 py-2 text-sm text-black placeholder:text-gray-500"
           placeholder="表示名を入力"
         />
       </div>
 
-      <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+      <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#cccccc]">
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[42px] px-4 py-2 rounded border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-black transition-colors cursor-pointer"
+            className="h-9 px-4 rounded-none border border-[#777777] bg-white hover:bg-[#eeeeee] text-[13px] font-bold text-[#222222] cursor-pointer"
           >
             キャンセル
           </button>
@@ -271,10 +254,9 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
         <button
           type="submit"
           disabled={saving || processingImage}
-          className="min-h-[42px] inline-flex items-center gap-1.5 px-5 py-2 rounded bg-[#003f73] hover:bg-[#002d54] disabled:bg-slate-400 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+          className="h-9 px-5 rounded-none bg-[#003366] hover:bg-[#002244] disabled:opacity-60 text-white text-[13px] font-bold cursor-pointer"
         >
-          {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-          保存する
+          {saving ? '保存中...' : '保存する'}
         </button>
       </div>
     </form>
@@ -305,27 +287,27 @@ export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
       aria-modal="true"
       aria-labelledby="account-profile-title"
     >
-      <div className="bg-white w-full max-w-md max-h-[92dvh] rounded border border-gray-200 shadow-sm overflow-hidden flex flex-col">
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50 shrink-0">
+      <div className="bg-white w-full max-w-md max-h-[92dvh] rounded-none border border-[#666666] shadow-none overflow-hidden flex flex-col">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-[#999999] bg-[#f2f2f2] shrink-0">
           <div className="min-w-0 flex-1">
-            <h2 id="account-profile-title" className="text-base font-bold text-black">
-              アカウント・アイコン設定
+            <h2 id="account-profile-title" className="text-[15px] font-bold text-[#111111]">
+              アカウント・表示設定
             </h2>
-            <p className="text-xs text-black mt-0.5 font-notosans break-words [overflow-wrap:anywhere]">
+            <p className="text-[12px] text-[#444444] mt-0.5 font-notosans break-words [overflow-wrap:anywhere]">
               {userEmail}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 inline-flex items-center justify-center rounded text-black hover:bg-slate-200 transition-colors shrink-0 cursor-pointer"
+            className="h-8 px-3 rounded-none border border-[#777777] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#eeeeee] shrink-0 cursor-pointer"
             aria-label="閉じる"
           >
-            <X className="w-4 h-4" />
+            閉じる
           </button>
         </div>
 
-        <div className="p-4 sm:p-6 overflow-y-auto flex-1 min-h-0 pb-safe">
+        <div className="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 pb-safe">
           <AccountProfilePanel
             token={token}
             initialDisplayName={initialDisplayName}
