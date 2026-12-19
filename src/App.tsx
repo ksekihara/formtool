@@ -752,7 +752,6 @@ export default function App() {
                 <main className="max-w-lg mx-auto px-4 sm:px-6 py-10 sm:py-16">
                   <div className="bg-white rounded-[3px] border border-[#C4D0CA] p-6 sm:p-8 space-y-3">
                     <h1 className="text-[17px] font-bold text-[#222222] pb-3 border-b border-[#DCE3DF] flex items-center gap-2">
-                      <span className="bank-section-marker" aria-hidden="true" />
                       <span>専用の回答・お手続きURLからアクセスしてください</span>
                     </h1>
                     <p className="text-[14px] text-[#555555] leading-relaxed">
