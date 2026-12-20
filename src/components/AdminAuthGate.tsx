@@ -237,7 +237,7 @@ export function AdminAuthGate({
 
           {!isSetup && mode === 'reset_request' ? (
             <form onSubmit={handleRequestResetCode} className="space-y-4">
-              <p className="text-[13px] text-[#555555] leading-relaxed">
+              <p className="text-[13px] text-[#222222] leading-relaxed">
                 ご登録のメールアドレスを入力してください。パスワード再設定用の6桁の確認コードを送信します。
               </p>
 
@@ -293,7 +293,7 @@ export function AdminAuthGate({
             </form>
           ) : !isSetup && mode === 'reset_confirm' ? (
             <form onSubmit={handleConfirmReset} className="space-y-4">
-              <p className="text-[13px] text-[#555555] leading-relaxed">
+              <p className="text-[13px] text-[#222222] leading-relaxed">
                 メールで届いた6桁の確認コードと、新しいパスワード（8文字以上）を入力してください。
               </p>
 
@@ -414,7 +414,7 @@ export function AdminAuthGate({
                     setNotice(null);
                     setMode('login');
                   }}
-                  className="font-semibold text-[#555555] underline cursor-pointer"
+                  className="font-semibold text-[#222222] underline cursor-pointer"
                 >
                   ログイン画面に戻る
                 </button>
@@ -422,7 +422,7 @@ export function AdminAuthGate({
             </form>
           ) : (
             <>
-              <p className="text-[13px] text-[#555555] leading-relaxed">
+              <p className="text-[13px] text-[#222222] leading-relaxed">
                 {isSetup
                   ? '最初にログインするオーナーアカウントのメールアドレスとパスワード（8文字以上）を設定してください。'
                   : '登録済みのメールアドレスとパスワード、またはパスキーでログインしてください。'}

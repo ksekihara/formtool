@@ -147,7 +147,7 @@ export function SurveyQrModal({
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="h-8 w-8 inline-flex items-center justify-center text-[18px] text-[#555555] hover:text-[#222222] hover:bg-white rounded-[3px] cursor-pointer"
+            className="h-8 w-8 inline-flex items-center justify-center text-[18px] text-[#222222] hover:text-black hover:bg-white rounded-[3px] cursor-pointer"
           >
             ×
           </button>
@@ -205,7 +205,7 @@ export function SurveyQrModal({
           </div>
 
           <div className="space-y-1.5">
-            <div className="text-[12px] font-bold text-[#555555]">読み取り先URL</div>
+            <div className="text-[12px] font-bold text-[#222222]">読み取り先URL</div>
             <div className="flex items-stretch gap-2">
               <div className="flex-1 min-w-0 px-2.5 py-2 bg-[#F4F6F5] border border-[#C4D0CA] rounded-[3px] font-notosans text-[12px] text-[#222222] break-all">
                 {surveyUrl}

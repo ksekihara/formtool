@@ -743,7 +743,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
     <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 bg-white space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[#C4D0CA]">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-[12px] text-[#555555] min-w-0">
+          <div className="flex items-center gap-2 text-[12px] text-[#222222] min-w-0">
             <button
               type="button"
               onClick={() => onNavigate('/admin')}
@@ -968,7 +968,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
       {totalResponses === 0 && tab !== 'files' ? (
         <section className="bg-white border border-[#C4D0CA] p-8 sm:p-10 text-center space-y-2 rounded-[3px]">
           <h2 className="text-[16px] font-bold text-[#222222]">まだ回答が届いていません</h2>
-          <p className="text-[13px] text-[#555555] break-words [overflow-wrap:anywhere]">
+          <p className="text-[13px] text-[#222222] break-words [overflow-wrap:anywhere]">
             パーマリンク{' '}
             <code className="font-notosans text-[#222222]">
               /s/{survey.publishedSlug || survey.slug}
@@ -1980,7 +1980,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                               {formatFileSize(file.fileSize)}
                             </span>
                           </div>
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[#555555]">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[#222222]">
                             <span>{file.questionLabel}</span>
                             <span aria-hidden="true">/</span>
                             <span className="tabular-nums">

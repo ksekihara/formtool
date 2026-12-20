@@ -121,7 +121,7 @@ export function PasskeyManagerPanel({ token }: PasskeyManagerPanelProps) {
         <h3 className="text-[14px] font-bold text-[#222222]">
           <span>パスキー設定（生体認証・セキュリティキー）</span>
         </h3>
-        <p className="mt-1 text-[12px] text-[#555555] leading-relaxed">
+        <p className="mt-1 text-[12px] text-[#222222] leading-relaxed">
           Touch ID、Face ID、Windows Hello、またはセキュリティキーを登録すると、パスワードなしで安全にログインできます。
         </p>
       </div>

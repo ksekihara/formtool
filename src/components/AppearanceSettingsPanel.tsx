@@ -231,7 +231,7 @@ export function AppearanceSettingsPanel({
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <label
             htmlFor="appearance-color-picker"
-            className="text-[12px] font-semibold text-[#555555]"
+            className="text-[12px] font-semibold text-[#222222]"
           >
             カスタムカラー指定:
           </label>

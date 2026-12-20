@@ -489,7 +489,7 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
           <h2 className="text-[14px] sm:text-[15px] font-bold text-[#222222] truncate">
             書類内容の確認と直接署名
           </h2>
-          <p className="text-[12px] text-[#555555] truncate mt-0.5">{fileName}</p>
+          <p className="text-[12px] text-[#222222] truncate mt-0.5">{fileName}</p>
         </div>
 
         <div className="flex items-center justify-end gap-2 w-full sm:w-auto shrink-0">

@@ -414,7 +414,7 @@ export function SurveyShareModal({
                     type="button"
                     disabled={!query.trim()}
                     onClick={stageFromSearchInput}
-                    className="h-9 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:bg-[#D9DEDC] disabled:text-[#555555] text-white text-[12px] font-bold inline-flex items-center justify-center cursor-pointer shrink-0"
+                    className="h-9 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:bg-[#D9DEDC] disabled:text-[#222222] text-white text-[12px] font-bold inline-flex items-center justify-center cursor-pointer shrink-0"
                   >
                     追加
                   </button>
@@ -846,7 +846,7 @@ export function SurveyShareModal({
                           : '制限付き（下書き・招待された共同編集者のみ）'}
                     </div>
                     {surveySlug && (
-                      <div className="text-[12px] text-[#555555] break-words [overflow-wrap:anywhere] mt-0.5">
+                      <div className="text-[12px] text-[#222222] break-words [overflow-wrap:anywhere] mt-0.5">
                         回答URL: /s/{surveySlug}
                       </div>
                     )}

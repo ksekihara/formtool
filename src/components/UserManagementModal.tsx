@@ -302,7 +302,7 @@ export function UserManagementPanel({
                         <div className="text-[13px] text-[#222222] break-words [overflow-wrap:anywhere]">
                           {user.email}
                         </div>
-                        <div className="text-[12px] text-[#555555] tabular-nums">
+                        <div className="text-[12px] text-[#222222] tabular-nums">
                           最終ログイン:{' '}
                           {user.lastLoginAt ? formatJaDateTime(user.lastLoginAt) : '未ログイン'}
                         </div>

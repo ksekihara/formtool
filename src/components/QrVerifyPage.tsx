@@ -267,7 +267,7 @@ function VerifiedUploadedFileChip({
         )}
         <div className="min-w-0 flex-1">
           <div className="text-[13px] font-bold text-[#222222] truncate">{file.name}</div>
-          <div className="text-[12px] text-[#555555] tabular-nums">{formatFileSize(file.size)}</div>
+          <div className="text-[12px] text-[#222222] tabular-nums">{formatFileSize(file.size)}</div>
         </div>
         <button
           type="button"

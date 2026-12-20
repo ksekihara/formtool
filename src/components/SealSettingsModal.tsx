@@ -476,7 +476,7 @@ export function SealSettingsPanel({
                     className="max-w-full max-h-full object-contain"
                   />
                 ) : (
-                  <span className="text-[12px] text-[#555555] text-center">印鑑未設定</span>
+                  <span className="text-[12px] text-[#222222] text-center">印鑑未設定</span>
                 )}
               </div>
 
@@ -620,7 +620,7 @@ export function SealSettingsPanel({
                       className="max-h-16 w-auto max-w-full object-contain"
                     />
                   ) : (
-                    <span className="text-[12px] text-[#555555]">サイン未設定</span>
+                    <span className="text-[12px] text-[#222222]">サイン未設定</span>
                   )}
                 </div>
               </div>
@@ -666,7 +666,7 @@ export function SealSettingsPanel({
                         className="h-14 sm:h-20 w-auto max-w-full sm:max-w-[240px] object-contain"
                       />
                     </div>
-                    <span className="text-[10px] font-bold text-[#555555] mt-0.5">署名</span>
+                    <span className="text-[10px] font-bold text-[#222222] mt-0.5">署名</span>
                   </div>
                 )}
                 {sealImageDataUrl && !clearSealImage && (
@@ -678,7 +678,7 @@ export function SealSettingsPanel({
                 )}
                 {(!sealImageDataUrl || clearSealImage) &&
                   (!signatureImageDataUrl || clearSignatureImage) && (
-                    <div className="px-3 py-2 border border-dashed border-[#A8B3AF] rounded-[3px] text-[12px] text-[#555555]">
+                    <div className="px-3 py-2 border border-dashed border-[#A8B3AF] rounded-[3px] text-[12px] text-[#222222]">
                       印鑑・サイン未設定
                     </div>
                   )}

@@ -2250,7 +2250,7 @@ export function createApiApp(): express.Express {
         <h2 style="margin:0 0 12px;font-size:17px;color:#222222;">パスワード再設定の確認コード</h2>
         <p style="margin:0 0 12px;font-size:14px;line-height:1.7;">${escapeEmailHtml(displayName)} 様<br/>${escapeEmailHtml(sysTitle)} のパスワード再設定リクエストを受け付けました。以下の6桁の確認コードを画面に入力してください。</p>
         <div style="margin:18px 0;padding:16px;background:#f2f6f5;border:1px solid #9fb9b1;text-align:center;font-size:28px;font-weight:bold;letter-spacing:0.25em;color:#222222;">${escapeEmailHtml(code)}</div>
-        <p style="margin:0 0 8px;font-size:13px;color:#555555;">有効期限：10分間（1回のみ利用可能）</p>
+        <p style="margin:0 0 8px;font-size:13px;color:#222222;">有効期限：10分間（1回のみ利用可能）</p>
         <p style="margin:16px 0 0;font-size:12px;color:#666666;border-top:1px solid #dce3df;padding-top:12px;">※ このメールに心当たりがない場合は破棄してください。現在のパスワードは変更されません。</p>
       </div>
     </body></html>`;

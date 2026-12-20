@@ -463,7 +463,7 @@ export function AdminSettingsPage({
                     >
                       <div className="min-w-0">
                         <div className="text-[13px] font-bold text-[#222222]">{ep.label}</div>
-                        <code className="block mt-1 text-[12px] font-notosans text-[#555555] break-all">
+                        <code className="block mt-1 text-[12px] font-notosans text-[#222222] break-all">
                           {ep.url}
                         </code>
                       </div>
@@ -507,7 +507,7 @@ export function AdminSettingsPage({
             <div className="space-y-4">
               <div className="pb-2 border-b border-[#D9DEDC]">
                 <h2 className="text-sm font-bold text-[#222222]">マイアカウント設定</h2>
-                <p className="text-xs text-[#555555] mt-0.5 font-notosans break-words [overflow-wrap:anywhere]">
+                <p className="text-xs text-[#222222] mt-0.5 font-notosans break-words [overflow-wrap:anywhere]">
                   {authStatus.userEmail}
                 </p>
               </div>

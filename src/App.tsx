@@ -498,7 +498,7 @@ export default function App() {
                     </span>
                   </>
                 ) : (
-                  <span className="text-[12px] font-medium text-[#555555] truncate">
+                  <span className="text-[12px] font-medium text-[#222222] truncate">
                     管理者ログイン
                   </span>
                 )}
@@ -530,7 +530,7 @@ export default function App() {
                       <span className="hidden sm:inline-block max-w-[128px] truncate align-middle">
                         {authStatus?.displayName || authStatus?.userEmail || 'アカウント'}
                       </span>
-                      <span className="text-[10px] text-[#555555]" aria-hidden="true">
+                      <span className="text-[10px] text-[#222222]" aria-hidden="true">
                         ▼
                       </span>
                     </button>
@@ -548,7 +548,7 @@ export default function App() {
                             <div className="text-[13px] font-bold text-[#222222] truncate">
                               {authStatus?.displayName || authStatus?.userEmail}
                             </div>
-                            <div className="text-[11px] text-[#555555] font-notosans truncate mt-0.5">
+                            <div className="text-[11px] text-[#222222] font-notosans truncate mt-0.5">
                               {authStatus?.userEmail}
                             </div>
                           </div>
@@ -754,7 +754,7 @@ export default function App() {
                     <h1 className="text-[17px] font-bold text-[#222222] pb-3 border-b border-[#DCE3DF] flex items-center gap-2">
                       <span>お手続きURLからアクセスしてください</span>
                     </h1>
-                    <p className="text-[14px] text-[#555555] leading-relaxed">
+                    <p className="text-[14px] text-[#222222] leading-relaxed">
                       ご回答またはお支払い手続きを行うには、案内された専用リンクを直接開いてください。
                     </p>
                   </div>
@@ -784,7 +784,7 @@ export default function App() {
               )}
             </div>
 
-            <footer className="bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#555555] py-3.5 px-4 sm:px-6 text-center text-[12px]">
+            <footer className="bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#222222] py-3.5 px-4 sm:px-6 text-center text-[12px]">
               ©Kenki Sekihara All Rights Reserved
             </footer>
           </>

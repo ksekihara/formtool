@@ -3397,7 +3397,7 @@ export function SurveyEditorPage({
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <div className="min-w-0">
                             <div className="text-[13px] font-bold text-[#222222] truncate">{rf.fileName}</div>
-                            <div className="text-[12px] text-[#555555] tabular-nums">
+                            <div className="text-[12px] text-[#222222] tabular-nums">
                               {isPdf ? 'PDF書類' : '資料ファイル'} · {sizeLabel}
                             </div>
                           </div>
@@ -4041,7 +4041,7 @@ export function SurveyEditorPage({
                                 {(cType === 'radio' || cType === 'dropdown') &&
                                   sections.length > 1 && (
                                     <div className="flex items-center gap-1.5">
-                                      <span className="text-[11px] font-bold text-[#555555] shrink-0 whitespace-nowrap">
+                                      <span className="text-[11px] font-bold text-[#222222] shrink-0 whitespace-nowrap">
                                         分岐:
                                       </span>
                                       <div className="relative">
@@ -4704,7 +4704,7 @@ export function SurveyEditorPage({
           <section className="bg-white border-y sm:border border-[#D9DEDC] rounded-[3px] shadow-none p-4 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-bold text-black">フォーム別テーマカラー</h2>
-              <span className="text-[12px] font-medium text-[#555555]">
+              <span className="text-[12px] font-medium text-[#222222]">
                 {themeColor ? `個別設定: ${themeColor}` : 'システム共通色を使用'}
               </span>
             </div>
@@ -4720,7 +4720,7 @@ export function SurveyEditorPage({
                 className={`h-9 px-3 rounded-[3px] border text-[12px] font-bold cursor-pointer disabled:opacity-60 transition-colors ${
                   themeColor === null
                     ? 'border-[#222222] bg-[#F4F6F5] text-[#222222]'
-                    : 'border-[#C4D0CA] bg-white text-[#555555] hover:bg-[#F8FAF9]'
+                    : 'border-[#C4D0CA] bg-white text-[#222222] hover:bg-[#F8FAF9]'
                 }`}
               >
                 {themeColor === null ? '✓ ' : ''}システム共通色を使用
@@ -4762,7 +4762,7 @@ export function SurveyEditorPage({
             <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
               <label
                 htmlFor="survey-theme-color-picker"
-                className="text-[12px] font-semibold text-[#555555]"
+                className="text-[12px] font-semibold text-[#222222]"
               >
                 カスタム色:
               </label>

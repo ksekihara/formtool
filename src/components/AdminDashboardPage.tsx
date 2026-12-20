@@ -294,7 +294,7 @@ export function AdminDashboardPage({
                     ['all', surveys.length, 'text-[var(--brand)]'],
                     ['published', publishedCount, 'text-[#16835B]'],
                     ['draft', draftCount, unpublishedChangesCount > 0 ? 'text-[#8A5A00]' : 'text-[#222222]'],
-                    ['closed', closedCount, 'text-[#555555]'],
+                    ['closed', closedCount, 'text-[#222222]'],
                   ] as const
                 ).map(([val, count, colorCls]) => (
                   <td
@@ -457,7 +457,7 @@ export function AdminDashboardPage({
                         {s.title}
                       </button>
 
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[#555555]">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[#222222]">
                         <span className="font-semibold text-[#333333]">
                           {isPaymentOnly ? '決済専用' : 'アンケート'}
                         </span>
@@ -467,7 +467,7 @@ export function AdminDashboardPage({
                         )}
                       </div>
 
-                      <div className="mt-1 text-[12px] text-[#555555] tabular-nums">
+                      <div className="mt-1 text-[12px] text-[#222222] tabular-nums">
                         {isPaymentOnly ? (
                           <>
                             金額{' '}
@@ -484,7 +484,7 @@ export function AdminDashboardPage({
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2E9E5] text-[12px]">
-                      <code className="font-notosans text-[#555555] break-all">/s/{liveSlug}</code>
+                      <code className="font-notosans text-[#222222] break-all">/s/{liveSlug}</code>
                       <div className="flex items-center gap-2.5 shrink-0">
                         {canEdit && (
                           <button
@@ -639,7 +639,7 @@ export function AdminDashboardPage({
                               )}
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-x-2.5 text-[11px] text-[#555555]">
+                            <div className="flex flex-wrap items-center gap-x-2.5 text-[11px] text-[#222222]">
                               <code className="font-notosans text-[#4A5550] break-all">
                                 /s/{liveSlug}
                               </code>
@@ -709,7 +709,7 @@ export function AdminDashboardPage({
                           {s.responseCount ?? 0}件
                         </td>
 
-                        <td className="py-2.5 px-3 border-r border-[#DCE3DF] whitespace-nowrap text-[#555555] tabular-nums">
+                        <td className="py-2.5 px-3 border-r border-[#DCE3DF] whitespace-nowrap text-[#222222] tabular-nums">
                           <div>{formatJaDateTime(s.updatedAt)}</div>
                           {(s.collaboratorCount ?? 0) > 1 && (
                             <div className="text-[11px] text-[var(--brand-link)] font-semibold">
@@ -814,7 +814,7 @@ export function AdminDashboardPage({
                   新しいスラッグ（半角英小文字・数字・ハイフン）
                 </label>
                 <div className="glass-input flex items-center overflow-hidden">
-                  <span className="px-2.5 text-[13px] font-notosans text-[#555555] bg-[var(--brand-tint)] border-r border-[#C4D0CA] h-9 inline-flex items-center select-none">
+                  <span className="px-2.5 text-[13px] font-notosans text-[#222222] bg-[var(--brand-tint)] border-r border-[#C4D0CA] h-9 inline-flex items-center select-none">
                     /s/
                   </span>
                   <input

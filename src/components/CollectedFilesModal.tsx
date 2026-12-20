@@ -355,7 +355,7 @@ export function CollectedFilesModal({
                                 {file.surveyTitle}
                               </div>
                             )}
-                            <div className="text-[12px] text-[#555555] break-words [overflow-wrap:anywhere]">
+                            <div className="text-[12px] text-[#222222] break-words [overflow-wrap:anywhere]">
                               {file.questionLabel}
                             </div>
                           </div>
@@ -424,7 +424,7 @@ export function CollectedFilesModal({
                             {file.surveyTitle}
                           </div>
                         )}
-                        <div className="text-[12px] text-[#555555] break-words [overflow-wrap:anywhere]">
+                        <div className="text-[12px] text-[#222222] break-words [overflow-wrap:anywhere]">
                           {file.questionLabel}
                         </div>
                       </div>

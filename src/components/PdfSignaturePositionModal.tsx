@@ -370,7 +370,7 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
           <h2 className="text-[14px] sm:text-[15px] font-bold text-[#222222] truncate">
             PDFサイン・印鑑位置の直接設定
           </h2>
-          <p className="text-[12px] text-[#555555] truncate mt-0.5">{fileName}</p>
+          <p className="text-[12px] text-[#222222] truncate mt-0.5">{fileName}</p>
         </div>
 
         <div className="flex items-center justify-end gap-2 w-full sm:w-auto shrink-0">
@@ -502,7 +502,7 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
           className={`min-h-[40px] px-3 text-[12px] font-bold border-b-2 cursor-pointer ${
             mobilePane === 'canvas'
               ? 'border-[var(--brand)] text-[var(--brand)] bg-[var(--brand-tint)]'
-              : 'border-transparent text-[#555555]'
+              : 'border-transparent text-[#222222]'
           }`}
         >
           PDF配置プレビュー
@@ -513,7 +513,7 @@ export const PdfSignaturePositionModal: React.FC<PdfSignaturePositionModalProps>
           className={`min-h-[40px] px-3 text-[12px] font-bold border-b-2 cursor-pointer ${
             mobilePane === 'inspector'
               ? 'border-[var(--brand)] text-[var(--brand)] bg-[var(--brand-tint)]'
-              : 'border-transparent text-[#555555]'
+              : 'border-transparent text-[#222222]'
           }`}
         >
           設定・配置リスト ({slots.length})

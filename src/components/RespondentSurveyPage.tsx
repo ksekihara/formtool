@@ -1461,7 +1461,7 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
               <h1 className="text-[22px] sm:text-[24px] font-bold text-[#222222] tracking-tight">
                 {isPaid ? 'お支払いが完了しました' : '決済確認中です'}
               </h1>
-              <p className="text-[14px] sm:text-[15px] text-[#555555] leading-relaxed break-words [overflow-wrap:anywhere]">
+              <p className="text-[14px] sm:text-[15px] text-[#222222] leading-relaxed break-words [overflow-wrap:anywhere]">
                 {isPaid
                   ? `「${data.survey.title}」のお手続きと決済が完了しました。必要に応じて領収書PDFや受付控えPDFを保存してください。`
                   : '決済の反映を確認中です。数秒後に「最新の状態を再確認」を押してください。'}
@@ -1663,7 +1663,7 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
               <h1 className="text-[20px] sm:text-[22px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-3 leading-snug">
                 お支払い情報の入力
               </h1>
-              <p className="mt-2 text-[13px] text-[#555555]">
+              <p className="mt-2 text-[13px] text-[#222222]">
                 内容と金額をご確認のうえ、カード情報をご入力ください。
               </p>
             </div>
@@ -1675,7 +1675,7 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
                   <div className="font-bold text-[#222222] break-words [overflow-wrap:anywhere]">
                     {payConf.itemName || data.survey.title}
                   </div>
-                  <div className="text-[12px] text-[#555555] mt-0.5 break-words [overflow-wrap:anywhere]">
+                  <div className="text-[12px] text-[#222222] mt-0.5 break-words [overflow-wrap:anywhere]">
                     消費税（{payConf.taxRatePercent}%）込
                     {paymentSession.customerName ? ` ／ 宛名: ${paymentSession.customerName}` : ''}
                   </div>
@@ -1924,7 +1924,7 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
                   <span>{currentSection.title}</span>
                 </div>
                 {currentSection.description && (
-                  <p className="mt-1.5 text-[14px] text-[#555555] leading-[1.6] break-words [overflow-wrap:anywhere]">
+                  <p className="mt-1.5 text-[14px] text-[#222222] leading-[1.6] break-words [overflow-wrap:anywhere]">
                     {currentSection.description}
                   </p>
                 )}
@@ -1988,7 +1988,7 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
                           <div className="text-[14px] font-semibold text-[#222222] break-words [overflow-wrap:anywhere] sm:truncate">
                             {rf.fileName}
                           </div>
-                          <div className="text-[13px] text-[#555555] tabular-nums mt-0.5 break-words">
+                          <div className="text-[13px] text-[#222222] tabular-nums mt-0.5 break-words">
                             {formatFileSize(rf.fileSize)}
                             {isPdf && rf.stampSeal && survey.hasElectronicSeal
                               ? ' · 電子印鑑・サイン押印済み'
@@ -2044,7 +2044,7 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
           {survey.questions.length === 0 && !isPaymentOnly && !isPaidSurvey ? (
             <div className="mt-6 rounded-[3px] border border-[#D9DEDC] bg-white p-6 text-center space-y-1.5">
               <p className="text-[15px] font-bold text-[#222222]">このアンケートにはまだ設問がありません</p>
-              <p className="text-[14px] text-[#555555]">設問が登録されるまでしばらくお待ちください。</p>
+              <p className="text-[14px] text-[#222222]">設問が登録されるまでしばらくお待ちください。</p>
             </div>
           ) : (
           <form
@@ -2105,7 +2105,7 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
                     </legend>
 
                     {q.description && (
-                      <p className="text-[14px] text-[#555555] leading-[1.6] break-words [overflow-wrap:anywhere]">
+                      <p className="text-[14px] text-[#222222] leading-[1.6] break-words [overflow-wrap:anywhere]">
                         {q.description}
                       </p>
                     )}
@@ -2168,7 +2168,7 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
                           }`}
                         />
                         {(q.minLength || q.maxLength || (q.textFormat && q.textFormat !== 'any')) && (
-                          <div className="text-[13px] text-[#555555] tabular-nums">
+                          <div className="text-[13px] text-[#222222] tabular-nums">
                             {q.textFormat === 'email' && '入力形式: メールアドレス '}
                             {q.textFormat === 'number' && '入力形式: 半角数値 '}
                             {q.textFormat === 'url' && '入力形式: URL（http/https） '}
@@ -2191,7 +2191,7 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
                             error ? 'border-[#C83232]' : ''
                           }`}
                         />
-                        <div className="flex justify-between text-[13px] text-[#555555] tabular-nums">
+                        <div className="flex justify-between text-[13px] text-[#222222] tabular-nums">
                           <span>
                             {q.minLength ? `${q.minLength}文字以上` : ''}
                             {q.minLength && q.maxLength ? ' · ' : ''}
@@ -2307,7 +2307,7 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
 
                       return (
                         <div className="pt-0.5 space-y-1">
-                          <div className="text-[13px] text-[#555555] pb-1 tabular-nums">
+                          <div className="text-[13px] text-[#222222] pb-1 tabular-nums">
                             複数選択できます
                             {q.minSelect ? ` · ${q.minSelect}個以上` : ''}
                             {q.maxSelect ? ` · 最大${q.maxSelect}個まで` : ''}
@@ -2425,7 +2425,7 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
                           })}
                         </div>
                         {(q.minLabel || q.maxLabel) && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[#555555]">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[#222222]">
                             <span className="break-words [overflow-wrap:anywhere]">
                               {min}: {q.minLabel || ''}
                             </span>
@@ -2855,7 +2855,7 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
                                         <div className="font-semibold text-[#222222] break-words [overflow-wrap:anywhere]">
                                           {f.name}
                                         </div>
-                                        <div className="text-[12px] text-[#555555] tabular-nums">
+                                        <div className="text-[12px] text-[#222222] tabular-nums">
                                           {formatFileSize(f.size)}
                                         </div>
                                       </div>

@@ -349,7 +349,7 @@ export function StripeSettingsPanel({
               <h3 className="text-[14px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-2">
                 領収書（PDF）発行元情報
               </h3>
-              <span className="text-[11px] text-[#555555]">
+              <span className="text-[11px] text-[#222222]">
                 電子印鑑・電子サインは「発行元・電子印鑑」タブから設定できます
               </span>
             </div>
