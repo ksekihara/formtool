@@ -4442,7 +4442,7 @@ export function SurveyEditorPage({
                       borderColor: previewPalette.borderSoft,
                     }}
                   >
-                    案内文や決済案内ボックスの背景色
+                    案内文ボックスの背景色
                   </div>
                   <div className="flex items-center justify-between gap-2 pt-0.5">
                     <span className="text-[13px] font-bold text-[#C83232] tabular-nums">

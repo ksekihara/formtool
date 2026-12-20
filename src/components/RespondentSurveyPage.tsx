@@ -3030,8 +3030,8 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           )}
 
           {isLastStep && isPaidSurvey && survey.payment && (
-            <div className="my-4 p-4 space-y-2 border border-[var(--brand-border-soft)] bg-[var(--brand-tint-soft)] rounded-[2px]">
-              <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-[var(--brand-border-soft)] pb-2">
+            <div className="my-4 p-4 space-y-2 border border-[#C4D0CA] bg-white rounded-[2px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-[#DCE3DF] pb-2">
                 <div className="text-[15px] font-bold text-[#222222]">
                   <span>オンライン決済のご案内</span>
                 </div>
