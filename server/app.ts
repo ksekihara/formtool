@@ -3,6 +3,15 @@ import zlib from 'node:zlib';
 import express from 'express';
 import nodemailer from 'nodemailer';
 import QRCode from 'qrcode';
+import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+  type AuthenticationResponseJSON,
+  type AuthenticatorTransport,
+  type RegistrationResponseJSON,
+} from '@simplewebauthn/server';
 import { stampContractPdfBytes } from '../src/lib/pdfCore.js';
 import {
   generateReceiptPdfBytes,
@@ -2054,6 +2063,650 @@ export function createApiApp(): express.Express {
     }
 
     res.status(401).json({ error: 'メールアドレスまたはパスワードが正しくありません。' });
+  });
+
+  // Helper utilities for password reset codes and WebAuthn passkeys
+  const RESET_CODE_TTL_MS = 10 * 60 * 1000;
+  const RESET_CODE_COOLDOWN_MS = 60 * 1000;
+  const RESET_CODE_MAX_ATTEMPTS = 5;
+  const WEBAUTHN_CHALLENGE_TTL_MS = 5 * 60 * 1000;
+
+  const escapeEmailHtml = (raw: string): string =>
+    raw
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const hashPasswordResetCode = (sessionSecret: string, email: string, code: string): string =>
+    crypto
+      .createHmac('sha256', sessionSecret)
+      .update(`pwdreset:${email.trim().toLowerCase()}:${code.trim()}`)
+      .digest('hex');
+
+  const resolveWebAuthnRpInfo = (
+    req: express.Request
+  ): { rpID: string; expectedOrigin: string } => {
+    const forwardedHost = req.header('x-forwarded-host')?.split(',')[0]?.trim();
+    const rawHost = forwardedHost || req.header('host') || 'localhost:3000';
+    const hostNoPort = rawHost.split(':')[0]?.trim().toLowerCase() || 'localhost';
+    const originHeader = req.header('origin')?.trim();
+    if (originHeader) {
+      try {
+        const parsed = new URL(originHeader);
+        const originHost = parsed.hostname.toLowerCase();
+        if (originHost === hostNoPort) {
+          return { rpID: originHost, expectedOrigin: parsed.origin };
+        }
+      } catch {
+        // ignore invalid origin header
+      }
+    }
+    const xfProto = req.header('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+    const proto = xfProto === 'https' || req.secure ? 'https' : 'http';
+    return { rpID: hostNoPort, expectedOrigin: `${proto}://${rawHost}` };
+  };
+
+  interface PasskeyRow {
+    id: string;
+    user_id: string;
+    credential_id: string;
+    public_key: string;
+    counter: number | string;
+    transports_json: string | null;
+    device_name: string;
+    created_at: string;
+    last_used_at: string | null;
+  }
+
+  interface WebAuthnChallengeRow {
+    id: string;
+    purpose: 'register' | 'authenticate';
+    user_id: string | null;
+    challenge: string;
+    rp_id: string;
+    origin: string;
+    expires_at: string;
+  }
+
+  const parsePasskeyTransports = (
+    raw: string | null | undefined
+  ): AuthenticatorTransport[] | undefined => {
+    if (!raw) return undefined;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return undefined;
+      return parsed.filter((t): t is AuthenticatorTransport => typeof t === 'string');
+    } catch {
+      return undefined;
+    }
+  };
+
+  // Password Reset: Step 1 — Request 6-digit code by email
+  app.post('/api/auth/password-reset/request', async (req, res) => {
+    const db = await getDb();
+    const sessionSecret = await resolveSessionSecret(db);
+    const email =
+      typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (!email || !STRICT_EMAIL_RE.test(email)) {
+      res.status(400).json({ error: '有効なメールアドレスを入力してください。' });
+      return;
+    }
+
+    const smtpCfg = await loadStoredSmtpConfig(db);
+    if (!smtpCfg.enabled || !smtpCfg.host || !smtpCfg.fromEmail) {
+      res.status(400).json({
+        error:
+          'メール送信（SMTP）が設定されていないため、確認コードを送信できません。管理画面の「メール通知（SMTP）」設定を有効化してください。',
+      });
+      return;
+    }
+
+    const neutralResponse = {
+      ok: true,
+      message:
+        'ご登録のメールアドレスである場合、6桁の確認コードを送信しました（有効期限10分）。迷惑メールフォルダもご確認ください。',
+    };
+
+    const userRow = await db.queryOne<AdminUserRow>(
+      'SELECT * FROM admin_users WHERE email = ? AND is_active = 1',
+      [email]
+    );
+    if (!userRow) {
+      res.json(neutralResponse);
+      return;
+    }
+
+    const latest = await db.queryOne<{ created_at: string }>(
+      'SELECT created_at FROM password_reset_codes WHERE email = ? ORDER BY created_at DESC LIMIT 1',
+      [email]
+    );
+    if (latest?.created_at) {
+      const elapsed = Date.now() - Date.parse(latest.created_at);
+      if (Number.isFinite(elapsed) && elapsed < RESET_CODE_COOLDOWN_MS) {
+        const waitSec = Math.max(1, Math.ceil((RESET_CODE_COOLDOWN_MS - elapsed) / 1000));
+        res.status(429).json({
+          error: `確認コードは連続送信できません。${waitSec}秒ほど待ってから再度お試しください。`,
+        });
+        return;
+      }
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const codeHash = hashPasswordResetCode(sessionSecret, email, code);
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const expiresIso = new Date(nowMs + RESET_CODE_TTL_MS).toISOString();
+
+    await db.execute(
+      'UPDATE password_reset_codes SET used_at = ? WHERE user_id = ? AND used_at IS NULL',
+      [nowIso, userRow.id]
+    );
+    await db.execute(
+      `INSERT INTO password_reset_codes (id, user_id, email, code_hash, expires_at, attempts, used_at, created_at)
+       VALUES (?, ?, ?, ?, ?, 0, NULL, ?)`,
+      [crypto.randomUUID(), userRow.id, email, codeHash, expiresIso, nowIso]
+    );
+
+    const appearance = await loadAppearanceConfig(db);
+    const sysTitle = appearance.pageTitle || '関原賢樹　集計システム';
+    const displayName = userRow.display_name || userRow.email;
+    const transporter = buildNodemailerTransport(sessionSecret, smtpCfg);
+    const fromHeader = smtpCfg.fromName
+      ? `"${sanitizeHeaderLine(smtpCfg.fromName).replace(/"/g, '')}" <${smtpCfg.fromEmail}>`
+      : smtpCfg.fromEmail;
+
+    const textBody = [
+      `${displayName} 様`,
+      '',
+      `${sysTitle} のパスワード再設定リクエストを受け付けました。`,
+      '以下の6桁の確認コードを画面に入力し、新しいパスワードを設定してください。',
+      '',
+      `確認コード: ${code}`,
+      '有効期限: 10分間',
+      '',
+      '※ このメールに心当たりがない場合は、第三者が誤って入力した可能性があります。このまま破棄してください（現在のパスワードは変更されません）。',
+    ].join('\n');
+
+    const safeThemeColor = /^#[0-9a-fA-F]{3,8}$/.test(appearance.themeColor || '')
+      ? appearance.themeColor
+      : '#004B34';
+    const htmlBody = `<!doctype html><html lang="ja"><body style="font-family:'BIZ UDPGothic','Noto Sans JP',sans-serif;color:#222222;background:#f4f6f5;padding:24px;margin:0;">
+      <div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #c4d0ca;border-top:3px solid ${safeThemeColor};padding:24px;">
+        <h2 style="margin:0 0 12px;font-size:17px;color:#222222;">パスワード再設定の確認コード</h2>
+        <p style="margin:0 0 12px;font-size:14px;line-height:1.7;">${escapeEmailHtml(displayName)} 様<br/>${escapeEmailHtml(sysTitle)} のパスワード再設定リクエストを受け付けました。以下の6桁の確認コードを画面に入力してください。</p>
+        <div style="margin:18px 0;padding:16px;background:#f2f6f5;border:1px solid #9fb9b1;text-align:center;font-size:28px;font-weight:bold;letter-spacing:0.25em;color:#222222;">${escapeEmailHtml(code)}</div>
+        <p style="margin:0 0 8px;font-size:13px;color:#555555;">有効期限：10分間（1回のみ利用可能）</p>
+        <p style="margin:16px 0 0;font-size:12px;color:#666666;border-top:1px solid #dce3df;padding-top:12px;">※ このメールに心当たりがない場合は破棄してください。現在のパスワードは変更されません。</p>
+      </div>
+    </body></html>`;
+
+    try {
+      await transporter.sendMail({
+        from: fromHeader,
+        to: email,
+        subject: sanitizeHeaderLine(`【${sysTitle}】パスワード再設定の確認コード`),
+        text: textBody,
+        html: htmlBody,
+      });
+    } catch (err) {
+      await db.execute('DELETE FROM password_reset_codes WHERE email = ? AND code_hash = ?', [
+        email,
+        codeHash,
+      ]);
+      res.status(500).json({
+        error: `確認コードメールの送信に失敗しました: ${formatSmtpErrorMessage(err)}`,
+      });
+      return;
+    }
+
+    res.json(neutralResponse);
+  });
+
+  // Password Reset: Step 2 — Verify 6-digit code and set new password
+  app.post('/api/auth/password-reset/confirm', async (req, res) => {
+    const db = await getDb();
+    const sessionSecret = await resolveSessionSecret(db);
+    const email =
+      typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+
+    if (!email || !STRICT_EMAIL_RE.test(email)) {
+      res.status(400).json({ error: '有効なメールアドレスを入力してください。' });
+      return;
+    }
+    if (!/^\d{6}$/.test(code)) {
+      res.status(400).json({ error: '6桁の確認コードを入力してください。' });
+      return;
+    }
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      res.status(400).json({ error: '新しいパスワードは8〜128文字で入力してください。' });
+      return;
+    }
+
+    const row = await db.queryOne<{
+      id: string;
+      user_id: string;
+      email: string;
+      code_hash: string;
+      expires_at: string;
+      attempts: number | string;
+    }>(
+      `SELECT id, user_id, email, code_hash, expires_at, attempts
+       FROM password_reset_codes
+       WHERE email = ? AND used_at IS NULL
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [email]
+    );
+
+    if (!row) {
+      res.status(400).json({
+        error: '有効な確認コードが見つかりません。コードを再送信してください。',
+      });
+      return;
+    }
+
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    if (Date.parse(row.expires_at) <= nowMs) {
+      await db.execute('UPDATE password_reset_codes SET used_at = ? WHERE id = ?', [nowIso, row.id]);
+      res.status(400).json({
+        error: '確認コードの有効期限が切れています。コードを再送信してください。',
+      });
+      return;
+    }
+
+    const attempts = Number(row.attempts ?? 0);
+    if (attempts >= RESET_CODE_MAX_ATTEMPTS) {
+      await db.execute('UPDATE password_reset_codes SET used_at = ? WHERE id = ?', [nowIso, row.id]);
+      res.status(400).json({
+        error: '試行回数の上限を超えました。新しい確認コードを再送信してください。',
+      });
+      return;
+    }
+
+    const expectedHash = hashPasswordResetCode(sessionSecret, email, code);
+    const a = Buffer.from(expectedHash, 'hex');
+    const b = Buffer.from(String(row.code_hash), 'hex');
+    const matched = a.length === b.length && crypto.timingSafeEqual(a, b);
+    if (!matched) {
+      const nextAttempts = attempts + 1;
+      if (nextAttempts >= RESET_CODE_MAX_ATTEMPTS) {
+        await db.execute(
+          'UPDATE password_reset_codes SET attempts = ?, used_at = ? WHERE id = ?',
+          [nextAttempts, nowIso, row.id]
+        );
+        res.status(400).json({
+          error: '確認コードが一致せず、上限回数に達しました。新しいコードを再送信してください。',
+        });
+      } else {
+        await db.execute('UPDATE password_reset_codes SET attempts = ? WHERE id = ?', [
+          nextAttempts,
+          row.id,
+        ]);
+        res.status(400).json({
+          error: `確認コードが正しくありません（残り${RESET_CODE_MAX_ATTEMPTS - nextAttempts}回）。`,
+        });
+      }
+      return;
+    }
+
+    const newHash = hashPasswordScrypt(newPassword);
+    await db.execute('UPDATE admin_users SET password_hash = ?, updated_at = ? WHERE id = ?', [
+      newHash,
+      nowIso,
+      row.user_id,
+    ]);
+    await db.execute('UPDATE password_reset_codes SET used_at = ? WHERE user_id = ? AND used_at IS NULL', [
+      nowIso,
+      row.user_id,
+    ]);
+    if (email === INITIAL_ADMIN_EMAIL) {
+      await db.execute(
+        `INSERT INTO admin_config (key, value, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        ['initial_admin_password_overridden', '1', nowIso]
+      );
+    }
+
+    res.json({
+      ok: true,
+      message: 'パスワードを再設定しました。新しいパスワードでログインしてください。',
+    });
+  });
+
+  // Passkey (WebAuthn) Management — Authenticated
+  app.get('/api/auth/passkeys', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const rows = await db.queryAll<PasskeyRow>(
+      `SELECT id, user_id, credential_id, public_key, counter, transports_json, device_name, created_at, last_used_at
+       FROM admin_passkeys
+       WHERE user_id = ?
+       ORDER BY created_at DESC`,
+      [caller.id]
+    );
+    res.json({
+      passkeys: rows.map((r) => ({
+        id: r.id,
+        deviceName: r.device_name || '登録済みパスキー',
+        createdAt: r.created_at,
+        lastUsedAt: r.last_used_at ?? null,
+      })),
+    });
+  });
+
+  app.post('/api/auth/passkeys/register/options', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    if (!caller.id || caller.id === 'legacy-env' || caller.id === 'cf-access') {
+      res.status(400).json({ error: 'このアカウント形式ではパスキーを登録できません。' });
+      return;
+    }
+
+    const { rpID, expectedOrigin } = resolveWebAuthnRpInfo(req);
+    const appearance = await loadAppearanceConfig(db);
+    const existingRows = await db.queryAll<PasskeyRow>(
+      'SELECT * FROM admin_passkeys WHERE user_id = ?',
+      [caller.id]
+    );
+
+    const options = await generateRegistrationOptions({
+      rpName: appearance.pageTitle || '関原賢樹　集計システム',
+      rpID,
+      userID: new Uint8Array(Buffer.from(caller.id, 'utf-8')),
+      userName: caller.email,
+      userDisplayName: caller.displayName || caller.email,
+      attestationType: 'none',
+      excludeCredentials: existingRows.map((p) => ({
+        id: p.credential_id,
+        transports: parsePasskeyTransports(p.transports_json),
+      })),
+      authenticatorSelection: {
+        residentKey: 'preferred',
+        userVerification: 'preferred',
+      },
+    });
+
+    const nowMs = Date.now();
+    const challengeId = crypto.randomUUID();
+    await db.execute('DELETE FROM webauthn_challenges WHERE expires_at < ?', [
+      new Date(nowMs).toISOString(),
+    ]);
+    await db.execute(
+      `INSERT INTO webauthn_challenges (id, purpose, user_id, challenge, rp_id, origin, expires_at, created_at)
+       VALUES (?, 'register', ?, ?, ?, ?, ?, ?)`,
+      [
+        challengeId,
+        caller.id,
+        options.challenge,
+        rpID,
+        expectedOrigin,
+        new Date(nowMs + WEBAUTHN_CHALLENGE_TTL_MS).toISOString(),
+        new Date(nowMs).toISOString(),
+      ]
+    );
+
+    res.json({ challengeId, options });
+  });
+
+  app.post('/api/auth/passkeys/register/verify', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const challengeId = typeof req.body?.challengeId === 'string' ? req.body.challengeId.trim() : '';
+    const response = req.body?.response as RegistrationResponseJSON | undefined;
+    const deviceNameRaw =
+      typeof req.body?.deviceName === 'string' ? sanitizeHeaderLine(req.body.deviceName).slice(0, 80) : '';
+
+    if (!challengeId || !response || typeof response !== 'object') {
+      res.status(400).json({ error: 'パスキー登録データが不正です。' });
+      return;
+    }
+
+    const challengeRow = await db.queryOne<WebAuthnChallengeRow>(
+      `SELECT id, purpose, user_id, challenge, rp_id, origin, expires_at
+       FROM webauthn_challenges
+       WHERE id = ? AND purpose = 'register' AND user_id = ?`,
+      [challengeId, caller.id]
+    );
+    if (!challengeRow) {
+      res.status(400).json({ error: '登録セッションが見つかりません。もう一度お試しください。' });
+      return;
+    }
+
+    await db.execute('DELETE FROM webauthn_challenges WHERE id = ?', [challengeId]);
+    if (Date.parse(challengeRow.expires_at) <= Date.now()) {
+      res.status(400).json({ error: '登録セッションの有効期限が切れました。もう一度お試しください。' });
+      return;
+    }
+
+    let verification;
+    try {
+      verification = await verifyRegistrationResponse({
+        response,
+        expectedChallenge: challengeRow.challenge,
+        expectedOrigin: challengeRow.origin,
+        expectedRPID: challengeRow.rp_id,
+        requireUserVerification: false,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? `パスキーの検証に失敗しました: ${err.message}`
+            : 'パスキーの検証に失敗しました。',
+      });
+      return;
+    }
+
+    if (!verification.verified || !verification.registrationInfo) {
+      res.status(400).json({ error: 'パスキーの検証に失敗しました。' });
+      return;
+    }
+
+    const { credential } = verification.registrationInfo;
+    const passkeyId = crypto.randomUUID();
+    const nowIso = new Date().toISOString();
+    const publicKeyB64 = Buffer.from(credential.publicKey).toString('base64url');
+    const transportsJson = JSON.stringify(credential.transports ?? []);
+    const finalDeviceName = deviceNameRaw || '登録済みパスキー';
+
+    await db.execute(
+      `INSERT INTO admin_passkeys (id, user_id, credential_id, public_key, counter, transports_json, device_name, created_at, last_used_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+      [
+        passkeyId,
+        caller.id,
+        credential.id,
+        publicKeyB64,
+        credential.counter,
+        transportsJson,
+        finalDeviceName,
+        nowIso,
+      ]
+    );
+
+    res.status(201).json({
+      passkey: {
+        id: passkeyId,
+        deviceName: finalDeviceName,
+        createdAt: nowIso,
+        lastUsedAt: null,
+      },
+    });
+  });
+
+  app.delete('/api/auth/passkeys/:id', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = (req as express.Request & { adminUser: AuthenticatedAdmin }).adminUser;
+    const passkeyId = String(req.params.id ?? '').trim();
+    if (!passkeyId) {
+      res.status(400).json({ error: 'パスキーIDが不正です。' });
+      return;
+    }
+    const result = await db.execute(
+      'DELETE FROM admin_passkeys WHERE id = ? AND user_id = ?',
+      [passkeyId, caller.id]
+    );
+    if (!result.changes) {
+      res.status(404).json({ error: '対象のパスキーが見つかりません。' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  // Passkey (WebAuthn) Sign-In — Public
+  app.post('/api/auth/passkeys/login/options', async (req, res) => {
+    const db = await getDb();
+    const { rpID, expectedOrigin } = resolveWebAuthnRpInfo(req);
+    const emailRaw =
+      typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+
+    let allowCredentials: Array<{ id: string; transports?: AuthenticatorTransport[] }> = [];
+    if (emailRaw && STRICT_EMAIL_RE.test(emailRaw)) {
+      const userRow = await db.queryOne<AdminUserRow>(
+        'SELECT * FROM admin_users WHERE email = ? AND is_active = 1',
+        [emailRaw]
+      );
+      if (userRow) {
+        const passkeys = await db.queryAll<PasskeyRow>(
+          'SELECT * FROM admin_passkeys WHERE user_id = ?',
+          [userRow.id]
+        );
+        allowCredentials = passkeys.map((p) => ({
+          id: p.credential_id,
+          transports: parsePasskeyTransports(p.transports_json),
+        }));
+      }
+    }
+
+    const options = await generateAuthenticationOptions({
+      rpID,
+      userVerification: 'preferred',
+      allowCredentials: allowCredentials.length > 0 ? allowCredentials : undefined,
+    });
+
+    const nowMs = Date.now();
+    const challengeId = crypto.randomUUID();
+    await db.execute('DELETE FROM webauthn_challenges WHERE expires_at < ?', [
+      new Date(nowMs).toISOString(),
+    ]);
+    await db.execute(
+      `INSERT INTO webauthn_challenges (id, purpose, user_id, challenge, rp_id, origin, expires_at, created_at)
+       VALUES (?, 'authenticate', NULL, ?, ?, ?, ?, ?)`,
+      [
+        challengeId,
+        options.challenge,
+        rpID,
+        expectedOrigin,
+        new Date(nowMs + WEBAUTHN_CHALLENGE_TTL_MS).toISOString(),
+        new Date(nowMs).toISOString(),
+      ]
+    );
+
+    res.json({ challengeId, options });
+  });
+
+  app.post('/api/auth/passkeys/login/verify', async (req, res) => {
+    const db = await getDb();
+    const auth = await getAuthState(db, req);
+    const challengeId = typeof req.body?.challengeId === 'string' ? req.body.challengeId.trim() : '';
+    const response = req.body?.response as AuthenticationResponseJSON | undefined;
+
+    if (!challengeId || !response || typeof response !== 'object' || typeof response.id !== 'string') {
+      res.status(400).json({ error: 'パスキー認証データが不正です。' });
+      return;
+    }
+
+    const challengeRow = await db.queryOne<WebAuthnChallengeRow>(
+      `SELECT id, purpose, user_id, challenge, rp_id, origin, expires_at
+       FROM webauthn_challenges
+       WHERE id = ? AND purpose = 'authenticate'`,
+      [challengeId]
+    );
+    if (!challengeRow) {
+      res.status(400).json({ error: '認証セッションが見つかりません。もう一度お試しください。' });
+      return;
+    }
+    await db.execute('DELETE FROM webauthn_challenges WHERE id = ?', [challengeId]);
+    if (Date.parse(challengeRow.expires_at) <= Date.now()) {
+      res.status(400).json({ error: '認証セッションの有効期限が切れました。もう一度お試しください。' });
+      return;
+    }
+
+    const passkeyRow = await db.queryOne<PasskeyRow>(
+      'SELECT * FROM admin_passkeys WHERE credential_id = ?',
+      [response.id]
+    );
+    if (!passkeyRow) {
+      res.status(401).json({ error: 'このパスキーは登録されていません。' });
+      return;
+    }
+
+    const userRow = await db.queryOne<AdminUserRow>('SELECT * FROM admin_users WHERE id = ?', [
+      passkeyRow.user_id,
+    ]);
+    if (!userRow || !(Number(userRow.is_active) === 1 || userRow.is_active === true)) {
+      res.status(403).json({ error: 'このアカウントは現在無効化されています。' });
+      return;
+    }
+
+    let verification;
+    try {
+      verification = await verifyAuthenticationResponse({
+        response,
+        expectedChallenge: challengeRow.challenge,
+        expectedOrigin: challengeRow.origin,
+        expectedRPID: challengeRow.rp_id,
+        credential: {
+          id: passkeyRow.credential_id,
+          publicKey: new Uint8Array(Buffer.from(passkeyRow.public_key, 'base64url')),
+          counter: Number(passkeyRow.counter ?? 0),
+          transports: parsePasskeyTransports(passkeyRow.transports_json),
+        },
+        requireUserVerification: false,
+      });
+    } catch (err) {
+      res.status(401).json({
+        error:
+          err instanceof Error
+            ? `パスキー認証に失敗しました: ${err.message}`
+            : 'パスキー認証に失敗しました。',
+      });
+      return;
+    }
+
+    if (!verification.verified) {
+      res.status(401).json({ error: 'パスキー認証に失敗しました。' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    await db.execute(
+      'UPDATE admin_passkeys SET counter = ?, last_used_at = ? WHERE id = ?',
+      [verification.authenticationInfo.newCounter, nowIso, passkeyRow.id]
+    );
+    await db.execute('UPDATE admin_users SET last_login_at = ? WHERE id = ?', [
+      nowIso,
+      userRow.id,
+    ]);
+
+    const token = signAdminToken(auth.sessionSecret, {
+      id: userRow.id,
+      email: userRow.email,
+      role: userRow.role === 'owner' ? 'owner' : 'admin',
+    });
+    res.setHeader('Set-Cookie', buildAdminSessionCookieHeader(token, req));
+    res.json({
+      token,
+      authMode: auth.authMode,
+      userEmail: userRow.email,
+      userRole: userRow.role,
+    });
   });
 
   // Public Respondent Routes (strictly permalink-only)

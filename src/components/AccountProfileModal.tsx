@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { api, ApiError } from '../lib/api';
+import { PasskeyManagerPanel } from './PasskeyManagerPanel';
 import { AVATAR_PRESET_COLORS, UserAvatar } from './UserAvatar';
 
 async function compressImageToAvatarDataUrl(file: File): Promise<string> {
@@ -307,7 +308,7 @@ export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
           </button>
         </div>
 
-        <div className="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 pb-safe">
+        <div className="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 pb-safe space-y-5">
           <AccountProfilePanel
             token={token}
             initialDisplayName={initialDisplayName}
@@ -316,6 +317,7 @@ export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
             onClose={onClose}
             onSaved={onSaved}
           />
+          <PasskeyManagerPanel token={token} />
         </div>
       </div>
     </div>

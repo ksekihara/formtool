@@ -1,4 +1,5 @@
 import type {
+  AdminPasskeyView,
   AdminUserRole,
   AdminUserView,
   AnswerValue,
@@ -193,6 +194,77 @@ export const api = {
       { method: 'PATCH', body: JSON.stringify(payload) },
       token
     );
+  },
+
+  requestPasswordResetCode(email: string) {
+    return requestJson<{ ok: boolean; message: string }>('/api/auth/password-reset/request', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  confirmPasswordReset(payload: { email: string; code: string; newPassword: string }) {
+    return requestJson<{ ok: boolean; message: string }>('/api/auth/password-reset/confirm', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  listMyPasskeys(token: string | null) {
+    return requestJson<{ passkeys: AdminPasskeyView[] }>(
+      '/api/auth/passkeys',
+      { method: 'GET' },
+      token
+    );
+  },
+
+  getPasskeyRegisterOptions(token: string | null) {
+    return requestJson<{ challengeId: string; options: Record<string, unknown> }>(
+      '/api/auth/passkeys/register/options',
+      { method: 'POST', body: JSON.stringify({}) },
+      token
+    );
+  },
+
+  verifyPasskeyRegistration(
+    token: string | null,
+    payload: { challengeId: string; response: unknown; deviceName?: string }
+  ) {
+    return requestJson<{ passkey: AdminPasskeyView }>(
+      '/api/auth/passkeys/register/verify',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  deleteMyPasskey(token: string | null, id: string) {
+    return requestJson<{ ok: boolean }>(
+      `/api/auth/passkeys/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      token
+    );
+  },
+
+  getPasskeyLoginOptions(email?: string) {
+    return requestJson<{ challengeId: string; options: Record<string, unknown> }>(
+      '/api/auth/passkeys/login/options',
+      {
+        method: 'POST',
+        body: JSON.stringify(email && email.trim() ? { email: email.trim() } : {}),
+      }
+    );
+  },
+
+  verifyPasskeyLogin(payload: { challengeId: string; response: unknown }) {
+    return requestJson<{
+      token: string;
+      authMode: string;
+      userEmail: string;
+      userRole: AdminUserRole;
+    }>('/api/auth/passkeys/login/verify', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 
   listAdminUsers(token: string | null) {

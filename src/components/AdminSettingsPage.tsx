@@ -10,6 +10,7 @@ import type {
 } from '../types/survey';
 import { AccountProfilePanel } from './AccountProfileModal';
 import { AppearanceSettingsPanel } from './AppearanceSettingsPanel';
+import { PasskeyManagerPanel } from './PasskeyManagerPanel';
 import { CloudflareSettingsPanel } from './CloudflareSettingsModal';
 import { SealSettingsPanel } from './SealSettingsModal';
 import { SmtpSettingsPanel } from './SmtpSettingsModal';
@@ -212,7 +213,7 @@ export function AdminSettingsPage({
     {
       id: 'profile',
       label: 'マイアカウント',
-      meta: '表示名・アイコン',
+      meta: '表示名・アイコン・パスキー',
     },
   ];
 
@@ -522,6 +523,8 @@ export function AdminSettingsPage({
                   onProfileSaved?.(updated);
                 }}
               />
+
+              <PasskeyManagerPanel token={token} />
             </div>
           )}
         </section>

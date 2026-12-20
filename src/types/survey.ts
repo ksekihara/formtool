@@ -656,3 +656,10 @@ export interface AppearanceSettingsUpdatePayload {
   pageTitle: string;
   themeColor: string;
 }
+
+export interface AdminPasskeyView {
+  id: string;
+  deviceName: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
