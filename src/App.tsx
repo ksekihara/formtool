@@ -605,7 +605,7 @@ export default function App() {
             </div>
           </header>
         ) : (
-          <header className="glass-header sticky top-0 z-30">
+          <header className="glass-header sticky top-0 z-30 border-b-2 border-b-[var(--brand)]">
             <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
               <span className="min-w-0 flex-1 text-[15px] sm:text-[16px] font-bold text-[#1A2B24] whitespace-nowrap truncate tracking-tight">
                 {systemTitle}
@@ -784,7 +784,7 @@ export default function App() {
               )}
             </div>
 
-            <footer className="bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#666666] py-3.5 px-4 sm:px-6 text-center text-[12px]">
+            <footer className="bg-[#FFFFFF] border-t-2 border-[var(--brand-border-soft)] text-[#555555] py-3.5 px-4 sm:px-6 text-center text-[12px]">
               ©Kenki Sekihara All Rights Reserved
             </footer>
           </>

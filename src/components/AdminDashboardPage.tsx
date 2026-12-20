@@ -501,13 +501,14 @@ export function AdminDashboardPage({
                         >
                           {copiedId === s.id ? 'コピー済' : 'コピー'}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate(`/s/${liveSlug}`)}
-                          className="text-[#333333] underline cursor-pointer"
+                        <a
+                          href={`/s/${liveSlug}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[#333333] underline hover:text-[var(--brand)] cursor-pointer"
                         >
                           表示
-                        </button>
+                        </a>
                       </div>
                     </div>
                     {slugDiffers && (
@@ -660,13 +661,14 @@ export function AdminDashboardPage({
                               >
                                 {copiedId === s.id ? 'コピー済' : 'コピー'}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => onNavigate(`/s/${liveSlug}`)}
+                              <a
+                                href={`/s/${liveSlug}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
                                 className="text-[#333333] underline hover:text-[var(--brand)] cursor-pointer"
                               >
                                 表示
-                              </button>
+                              </a>
                             </div>
                           </div>
                         </td>

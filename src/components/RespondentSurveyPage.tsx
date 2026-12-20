@@ -1200,6 +1200,36 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const renderPaidStepBar = (activeStep: 1 | 2 | 3) => {
+    const steps: Array<{ step: 1 | 2 | 3; label: string }> = [
+      { step: 1, label: '1. 内容入力' },
+      { step: 2, label: '2. お支払い' },
+      { step: 3, label: '3. 手続き完了' },
+    ];
+    return (
+      <div
+        role="navigation"
+        aria-label="手続きステップ"
+        className="flex h-9 bg-[#A2ABA7] border-b border-[#87918C] overflow-hidden select-none"
+      >
+        {steps.map((item) => {
+          const isActive = item.step === activeStep;
+          return (
+            <div
+              key={item.step}
+              aria-current={isActive ? 'step' : undefined}
+              className={`bank-step-item bank-step-item-fill bank-step-item-end text-[11px] sm:text-[12px] ${
+                isActive ? 'bg-[var(--brand)] z-10' : 'bg-[#8F9995]'
+              }`}
+            >
+              <span className="truncate">{item.label}</span>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
   if (loading) {
     return <RespondentSurveySkeleton />;
   }
@@ -1312,15 +1342,8 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
     return (
       <main className="max-w-xl mx-auto px-0 sm:px-6 py-0 sm:py-10">
-        <div className="bg-white border-b sm:border border-[#D9DEDC] sm:rounded-[6px] sm:shadow-[0_2px_8px_rgba(0,0,0,0.04)] overflow-hidden">
-          
-          <div className="bg-[#F5F6F6] border-b border-[#D9DEDC] px-4 sm:px-8 py-3 flex items-center justify-between gap-2 text-[12px] text-[#666666]">
-            <span className="whitespace-nowrap">1. 内容入力</span>
-            <span className="text-[#A8B3AF]">→</span>
-            <span className="whitespace-nowrap">2. お支払い</span>
-            <span className="text-[#A8B3AF]">→</span>
-            <span className="text-[var(--brand)] font-semibold whitespace-nowrap">3. 手続き完了</span>
-          </div>
+        <div className="bg-white border-b sm:border border-[#C4D0CA] sm:rounded-[3px] overflow-hidden">
+          {renderPaidStepBar(3)}
 
           <div className="p-4 sm:p-8 space-y-6">
             <div className="text-center space-y-3">
@@ -1530,22 +1553,15 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     const payConf = data.survey.payment;
     return (
       <main className="max-w-xl mx-auto px-0 sm:px-6 py-0 sm:py-10">
-        <div className="bg-white border-b sm:border border-[#D9DEDC] sm:rounded-[6px] sm:shadow-[0_2px_8px_rgba(0,0,0,0.04)] overflow-hidden">
-          
-          <div className="bg-[#F5F6F6] border-b border-[#D9DEDC] px-4 sm:px-8 py-3 flex items-center justify-between gap-2 text-[12px] text-[#666666]">
-            <span className="whitespace-nowrap">1. 内容入力</span>
-            <span className="text-[#A8B3AF]">→</span>
-            <span className="text-[var(--brand)] font-semibold whitespace-nowrap">2. お支払い</span>
-            <span className="text-[#A8B3AF]">→</span>
-            <span className="whitespace-nowrap">3. 手続き完了</span>
-          </div>
+        <div className="bg-white border-b sm:border border-[#C4D0CA] sm:rounded-[3px] overflow-hidden">
+          {renderPaidStepBar(2)}
 
           <form onSubmit={handleConfirmInDomainPayment} className="p-5 sm:p-8 space-y-5">
-            <div className="pb-3 border-b border-[#D9DEDC]">
-              <h1 className="text-[20px] sm:text-[22px] font-bold text-[#222222]">
+            <div className="pb-3.5 border-b-2 border-[var(--brand)]">
+              <h1 className="text-[20px] sm:text-[22px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-3 leading-snug">
                 お支払い情報の入力
               </h1>
-              <p className="mt-1 text-[13px] text-[#666666]">
+              <p className="mt-2 text-[13px] text-[#555555]">
                 内容と金額をご確認のうえ、カード情報をご入力ください。
               </p>
             </div>
@@ -1638,15 +1654,14 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     return (
       <main className="max-w-lg mx-auto px-0 sm:px-6 py-0 sm:py-16">
         <div
-          className="bg-white border-b sm:border border-[#C5CECA] sm:rounded-[5px] overflow-hidden"
+          className="bg-white border-b sm:border border-[#C4D0CA] sm:border-t-[3px] sm:border-t-[var(--brand)] sm:rounded-[3px] overflow-hidden"
         >
-          
           <div className="p-6 sm:p-8">
-            <div className="pb-4 border-b border-[#D9DEDC]">
-              <div className="inline-block px-2 py-0.5 text-xs font-semibold text-[#116446] bg-[#EEF8F4] border border-[#9FD4BE] rounded-[5px]">
+            <div className="pb-4 border-b-2 border-[var(--brand)]">
+              <div className="inline-block px-2 py-0.5 text-xs font-semibold text-[#116446] bg-[#EEF8F4] border border-[#9FD4BE] rounded-[3px]">
                 受付完了
               </div>
-              <h1 className="mt-2 text-xl font-bold text-[#222222]">回答を送信しました</h1>
+              <h1 className="mt-2.5 text-xl font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-3 leading-snug">回答を送信しました</h1>
             </div>
             <p className="mt-4 text-sm text-[#334155] leading-relaxed break-words [overflow-wrap:anywhere]">
               「{data.survey.title}」へのご協力ありがとうございました。このままブラウザを閉じて問題ありません。
@@ -1762,59 +1777,57 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
   return (
     <main className="max-w-3xl mx-auto px-0 sm:px-6 py-0 sm:py-8">
-      <div className="bg-white border-b sm:border border-[#D9DEDC] sm:rounded-[6px] sm:shadow-[0_2px_8px_rgba(0,0,0,0.04)] overflow-hidden">
-        
-        {isPaidSurvey && (
-          <div className="bg-[#F5F6F6] border-b border-[#D9DEDC] px-4 sm:px-8 py-3 flex items-center justify-between gap-2 text-[12px] text-[#666666]">
-            <span className="text-[var(--brand)] font-semibold whitespace-nowrap">1. 内容入力</span>
-            <span className="text-[#A8B3AF]">→</span>
-            <span className="whitespace-nowrap">2. お支払い</span>
-            <span className="text-[#A8B3AF]">→</span>
-            <span className="whitespace-nowrap">3. 手続き完了</span>
-          </div>
-        )}
+      <div
+        className={`bg-white border-b sm:border border-[#C4D0CA] ${
+          isPaidSurvey ? '' : 'sm:border-t-[3px] sm:border-t-[var(--brand)] '
+        }sm:rounded-[3px] overflow-hidden`}
+      >
+        {isPaidSurvey && renderPaidStepBar(1)}
 
         <div className="px-4 py-6 sm:px-10 sm:py-9">
           {paymentCancelledBanner && (
             <div
               role="status"
-              className="mb-5 px-3.5 py-2.5 rounded-[5px] border border-[#E5C98B] bg-[#FFF9EE] text-[13px] font-medium text-[#8A5A00]"
+              className="mb-5 px-3.5 py-2.5 rounded-[3px] border border-[#E5C98B] bg-[#FFF9EE] text-[13px] font-medium text-[#8A5A00]"
             >
               決済が中断されました。内容をご確認のうえ、再度お支払いへお進みいただけます。
             </div>
           )}
 
-          <header className="pb-5 border-b border-[#D9DEDC]">
+          <header className="pb-5 border-b-2 border-[var(--brand)]">
             {(sections.length > 1 || survey.closesAt) && (
-              <div className="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-[#555555] tabular-nums">
+              <div className="mb-2.5 flex flex-wrap items-center gap-2 text-[13px] font-medium text-[var(--brand)] tabular-nums">
                 {sections.length > 1 && (
                   <span>
                     ページ {currentSectionIdx + 1} / {sections.length}
                   </span>
                 )}
-                {sections.length > 1 && survey.closesAt && <span aria-hidden="true">|</span>}
+                {sections.length > 1 && survey.closesAt && (
+                  <span aria-hidden="true" className="text-[var(--brand-border-soft)]">|</span>
+                )}
                 {survey.closesAt && (
                   <span>受付期限: {formatJaDateTime(survey.closesAt)}</span>
                 )}
               </div>
             )}
 
-            <h1 className="text-[22px] sm:text-[26px] font-bold tracking-normal text-[#222222] leading-[1.35] [text-wrap:balance] break-words [overflow-wrap:anywhere]">
+            <h1 className="text-[22px] sm:text-[26px] font-bold tracking-normal text-[#222222] leading-[1.35] border-l-4 border-[var(--brand)] pl-3.5 [text-wrap:balance] break-words [overflow-wrap:anywhere]">
               {survey.title}
             </h1>
             {survey.description && (
-              <p className="mt-3 pl-3.5 border-l-2 border-[#D9DEDC] text-[14px] sm:text-[15px] text-[#333333] leading-[1.75] whitespace-pre-line break-words [overflow-wrap:anywhere]">
+              <p className="mt-3.5 px-3.5 py-2.5 border-l-2 border-[var(--brand-border-soft)] bg-[var(--brand-tint-soft)] text-[14px] sm:text-[15px] text-[#333333] leading-[1.75] whitespace-pre-line break-words [overflow-wrap:anywhere]">
                 {survey.description}
               </p>
             )}
 
             {sections.length > 1 && currentSection && (
-              <div className="mt-5 pt-4 border-t border-[#D9DEDC]">
-                <div className="text-[16px] sm:text-[17px] font-bold text-[var(--brand)] break-words [overflow-wrap:anywhere]">
-                  {currentSection.title}
+              <div className="mt-5 pt-4 border-t border-[var(--brand-border-soft)]">
+                <div className="flex items-center gap-2 text-[16px] sm:text-[17px] font-bold text-[var(--brand)] break-words [overflow-wrap:anywhere]">
+                  <span className="bank-section-marker" aria-hidden="true" />
+                  <span>{currentSection.title}</span>
                 </div>
                 {currentSection.description && (
-                  <p className="mt-1 text-[14px] text-[#555555] leading-[1.6] break-words [overflow-wrap:anywhere]">
+                  <p className="mt-1.5 text-[14px] text-[#555555] leading-[1.6] break-words [overflow-wrap:anywhere]">
                     {currentSection.description}
                   </p>
                 )}
@@ -1826,11 +1839,12 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             <section
               id="reference-docs-section"
               aria-label="参照用書類・契約書"
-              className="mt-6 rounded-[5px] border border-[#C5CECA] bg-white p-4 space-y-3"
+              className="mt-6 rounded-[3px] border border-[var(--brand-border-soft)] border-t-2 border-t-[var(--brand)] bg-white overflow-hidden"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#D9DEDC]">
-                <div className="text-[14px] font-bold text-[#222222]">
-                  ご参照書類・契約書
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-[var(--brand-tint)] border-b border-[var(--brand-border-soft)]">
+                <div className="flex items-center gap-2 text-[14px] font-bold text-[#222222]">
+                  <span className="bank-section-marker" aria-hidden="true" />
+                  <span>ご参照書類・契約書</span>
                 </div>
                 {survey.hasElectronicSeal && (
                   <span className="text-[12px] font-medium text-[#B42323]">
@@ -1838,6 +1852,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                   </span>
                 )}
               </div>
+              <div className="p-4 space-y-3">
 
               {signedDocError && (
                 <div
@@ -1925,6 +1940,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                     </div>
                   );
                 })}
+              </div>
               </div>
             </section>
           )}
@@ -2801,10 +2817,13 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               id="payer-info-card"
               className={`${hasVisibleQuestions ? 'border-t border-[#C5CECA] ' : ''}py-6 space-y-4 bg-white`}
             >
-              <div className="text-[16px] font-bold text-[#222222]">
-                {showPayerNameField
-                  ? 'お支払い者情報（領収書宛名・送付先）'
-                  : 'お支払い者情報（領収書送付先）'}
+              <div className="flex items-center gap-2 pb-2 border-b border-[var(--brand-border-soft)] text-[16px] font-bold text-[#222222]">
+                <span className="bank-section-marker" aria-hidden="true" />
+                <span>
+                  {showPayerNameField
+                    ? 'お支払い者情報（領収書宛名・送付先）'
+                    : 'お支払い者情報（領収書送付先）'}
+                </span>
               </div>
 
               <div
@@ -2943,10 +2962,11 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           )}
 
           {isLastStep && isPaidSurvey && survey.payment && (
-            <div className="my-4 p-4 space-y-2 border border-[#C5CECA] bg-[#F9FAFA]">
-              <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-[#D9DEDC] pb-2">
-                <div className="text-[15px] font-bold text-[#222222]">
-                  オンライン決済のご案内
+            <div className="my-4 p-4 space-y-2 border border-[var(--brand-border-soft)] border-l-4 border-l-[var(--brand)] bg-[var(--brand-tint-soft)] rounded-[2px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-[var(--brand-border-soft)] pb-2">
+                <div className="flex items-center gap-2 text-[15px] font-bold text-[#222222]">
+                  <span className="bank-section-marker" aria-hidden="true" />
+                  <span>オンライン決済のご案内</span>
                 </div>
                 <span className="text-[20px] font-bold text-[var(--brand)] tabular-nums shrink-0">
                   {formatCurrencyAmount(survey.payment.amount, survey.payment.currency)}
@@ -3002,7 +3022,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           </AnimatePresence>
 
           {/* Unified responsive navigation / submit row */}
-          <div className={`flex flex-col-reverse sm:flex-row mt-2 pt-6 ${hasVisibleQuestions || showPayerInfoInputs || showCopySection || showPaymentNotice || showTurnstileSection ? 'border-t border-[#8B9793] ' : ''}items-stretch sm:items-center justify-between gap-3`}>
+          <div className={`flex flex-col-reverse sm:flex-row mt-2 pt-6 ${hasVisibleQuestions || showPayerInfoInputs || showCopySection || showPaymentNotice || showTurnstileSection ? 'border-t-2 border-[var(--brand)] ' : ''}items-stretch sm:items-center justify-between gap-3`}>
             <div>
               {sectionHistory.length > 1 && (
                 <button

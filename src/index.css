@@ -150,6 +150,16 @@
   clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%);
 }
 
+.bank-step-item-fill {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
+.bank-step-item-end:last-child {
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 12px 50%);
+  padding-right: 16px;
+}
+
 /* Section square accent bullet (inspired by megabank report statements) */
 .bank-section-marker {
   display: inline-block;

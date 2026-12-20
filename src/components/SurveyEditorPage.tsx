@@ -2563,6 +2563,17 @@ export function SurveyEditorPage({
               </div>
             )}
 
+            {internalId && (publishedSlug || slug) && (
+              <a
+                href={`/s/${publishedSlug || slug}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-9 inline-flex items-center px-3.5 text-[12px] font-bold text-[#222222] bg-white border border-[#9FB0A8] rounded-[2px] hover:bg-[var(--brand-tint-soft)] hover:border-[var(--brand)] hover:text-[var(--brand)] whitespace-nowrap"
+              >
+                別タブで表示
+              </a>
+            )}
+
             <button
               type="button"
               disabled={sharePromptPending}
