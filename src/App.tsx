@@ -741,7 +741,7 @@ export default function App() {
               </div>
 
               <footer className="bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#666666] py-3.5 px-4 sm:px-6 text-center text-[11px]">
-                ©Kenki Sekihara All Rights Reserved
+                ©Kenki Sekihara All Rights Reserved.
               </footer>
             </div>
           </div>
@@ -785,7 +785,7 @@ export default function App() {
             </div>
 
             <footer className="bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#222222] py-3.5 px-4 sm:px-6 text-center text-[12px]">
-              ©Kenki Sekihara All Rights Reserved
+              ©Kenki Sekihara All Rights Reserved.
             </footer>
           </>
         )}

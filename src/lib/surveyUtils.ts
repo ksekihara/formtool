@@ -2516,7 +2516,7 @@ function renderHtmlEmailShell(options: {
           <tr>
             <td style="padding:16px 24px;background-color:#f8fafc;border-top:1px solid #e2e8f0;text-align:center;font-size:12px;color:#64748b;">
               <div style="font-weight:700;color:#334155;margin-bottom:2px;">関原賢樹　集計システム</div>
-              <div>©Kenki Sekihara All Rights Reserved</div>
+              <div>©Kenki Sekihara All Rights Reserved.</div>
             </td>
           </tr>
         </table>

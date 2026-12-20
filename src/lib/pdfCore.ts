@@ -390,7 +390,7 @@ export class MonochromeVectorComposer {
 
     this.pages.forEach((p, idx) => {
       drawLineTop(p, MARGIN_X, footerLineY, A4_WIDTH - MARGIN_X, footerLineY, 0.5, COLOR_BORDER);
-      drawTextTop(p, '©Kenki Sekihara All Rights Reserved', MARGIN_X, footerTextY, {
+      drawTextTop(p, '©Kenki Sekihara All Rights Reserved.', MARGIN_X, footerTextY, {
         font: this.fonts.regular,
         size: 8,
         color: COLOR_MUTED,
