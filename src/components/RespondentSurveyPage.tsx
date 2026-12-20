@@ -1642,7 +1642,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             </div>
 
             {payConf && (
-              <div className="rounded-[3px] border border-[var(--brand-border-soft)] bg-[var(--brand-tint)] px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="rounded-[3px] border border-[#C4D0CA] bg-white px-4 py-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="text-[14px] min-w-0">
                   <div className="text-[12px] text-[#4A5250] mb-0.5">お支払い対象</div>
                   <div className="font-bold text-[#222222] break-words [overflow-wrap:anywhere]">
