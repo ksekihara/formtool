@@ -129,7 +129,7 @@ export function PasskeyManagerPanel({ token }: PasskeyManagerPanelProps) {
       {notice && (
         <div
           role="status"
-          className="px-3.5 py-2.5 rounded-[2px] border border-[#9FD4BE] bg-[#EEF8F4] text-[12px] font-bold text-[#116446]"
+          className="px-3.5 py-2.5 rounded-[3px] border border-[#9FD4BE] bg-[#EEF8F4] text-[12px] font-bold text-[#116446]"
         >
           {notice}
         </div>
@@ -138,7 +138,7 @@ export function PasskeyManagerPanel({ token }: PasskeyManagerPanelProps) {
       {error && (
         <div
           role="alert"
-          className="px-3.5 py-2.5 rounded-[2px] border border-[#C83232] bg-[#FDF2F2] text-[12px] font-bold text-[#B02020]"
+          className="px-3.5 py-2.5 rounded-[3px] border border-[#C83232] bg-[#FDF2F2] text-[12px] font-bold text-[#B02020]"
         >
           {error}
         </div>
@@ -166,7 +166,7 @@ export function PasskeyManagerPanel({ token }: PasskeyManagerPanelProps) {
           type="button"
           disabled={registering || !supported}
           onClick={() => void handleRegister()}
-          className="h-9 px-4 rounded-[2px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+          className="h-9 px-4 rounded-[3px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
         >
           {registering ? '登録中...' : 'パスキーを追加'}
         </button>
@@ -178,7 +178,7 @@ export function PasskeyManagerPanel({ token }: PasskeyManagerPanelProps) {
         </p>
       )}
 
-      <div className="border border-[#C4D0CA] bg-white rounded-[2px] overflow-hidden">
+      <div className="border border-[#C4D0CA] bg-white rounded-[3px] overflow-hidden">
         <div className="px-3 py-2 bg-[var(--brand-tint)] border-b border-[#C4D0CA] text-[12px] font-bold text-[#222222]">
           登録済みパスキー（{passkeys.length}件）
         </div>
@@ -207,14 +207,14 @@ export function PasskeyManagerPanel({ token }: PasskeyManagerPanelProps) {
                       type="button"
                       disabled={deletingId === pk.id}
                       onClick={() => void handleDelete(pk.id)}
-                      className="h-7 px-2.5 rounded-[2px] text-[11px] font-bold text-white bg-[#C83232] hover:bg-[#A62626] cursor-pointer disabled:opacity-50"
+                      className="h-8 px-2.5 rounded-[3px] text-[11px] font-bold text-white bg-[#C83232] hover:bg-[#A62626] cursor-pointer disabled:opacity-50"
                     >
                       {deletingId === pk.id ? '削除中...' : '削除する'}
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteId(null)}
-                      className="h-7 px-2.5 rounded-[2px] text-[11px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[#F4F6F5] cursor-pointer"
+                      className="h-8 px-2.5 rounded-[3px] text-[11px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[#F4F6F5] cursor-pointer"
                     >
                       取消
                     </button>
@@ -223,7 +223,7 @@ export function PasskeyManagerPanel({ token }: PasskeyManagerPanelProps) {
                   <button
                     type="button"
                     onClick={() => setConfirmDeleteId(pk.id)}
-                    className="h-7 px-2.5 rounded-[2px] text-[11px] font-semibold text-[#C83232] bg-white border border-[#D8A3A3] hover:bg-[#FDF2F2] cursor-pointer shrink-0"
+                    className="h-8 px-2.5 rounded-[3px] text-[11px] font-semibold text-[#C83232] bg-white border border-[#D8A3A3] hover:bg-[#FDF2F2] cursor-pointer shrink-0"
                   >
                     削除
                   </button>

@@ -249,7 +249,7 @@ export function AdminSettingsPage({
               key={item.id}
               type="button"
               onClick={() => handleSelectTab(item.id)}
-              className={`h-8 px-3 rounded-[2px] text-[12px] font-bold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+              className={`h-8 px-3 rounded-[3px] text-[12px] font-bold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
                 isSelected
                   ? 'bg-[var(--brand)] text-white border-[var(--brand)]'
                   : 'bg-[var(--brand-tint)] text-[#222222] border-[#C4D0CA] hover:bg-[var(--brand-tint-hover)]'
@@ -267,7 +267,7 @@ export function AdminSettingsPage({
         <aside className="hidden lg:block w-56 shrink-0 sticky top-[6.5rem]">
           <nav
             aria-label="設定カテゴリ"
-            className="bg-white border border-[#B8C6BF] divide-y divide-[#DCE3DF] overflow-hidden"
+            className="bg-white border border-[#B8C6BF] divide-y divide-[#DCE3DF] overflow-hidden rounded-[3px]"
           >
             {navItems.map((item) => {
               const isSelected = activeTab === item.id;
@@ -303,7 +303,7 @@ export function AdminSettingsPage({
           </nav>
         </aside>
 
-        <section className="flex-1 min-w-0 bg-white border border-[#C4D0CA] p-4 sm:p-6">
+        <section className="flex-1 min-w-0 bg-white border border-[#C4D0CA] p-4 sm:p-6 rounded-[3px]">
           {activeTab === 'appearance' && (
             <AppearanceSettingsPanel
               active={activeTab === 'appearance'}
@@ -363,7 +363,7 @@ export function AdminSettingsPage({
                 </h2>
               </div>
 
-              <div className="border border-[#B8C6BF] overflow-x-auto">
+              <div className="border border-[#B8C6BF] overflow-x-auto rounded-[3px]">
                 <table className="w-full border-collapse text-[13px] text-left">
                   <thead>
                     <tr className="bg-[var(--brand-tint-header)] border-b border-[#B8C6BF] font-bold text-[#222222]">
@@ -439,7 +439,7 @@ export function AdminSettingsPage({
                 <h3 className="text-[13px] font-bold text-[#222222]">
                   <span>外部サービス登録用URL</span>
                 </h3>
-                <div className="border border-[#B8C6BF] divide-y divide-[#DCE3DF]">
+                <div className="border border-[#B8C6BF] divide-y divide-[#DCE3DF] rounded-[3px]">
                   {[
                     {
                       id: 'webhook',
@@ -471,7 +471,7 @@ export function AdminSettingsPage({
                         <button
                           type="button"
                           onClick={() => handleCopy(ep.id, ep.url)}
-                          className="h-8 px-3 rounded-[2px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] cursor-pointer"
+                          className="h-8 px-3 rounded-[3px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] cursor-pointer"
                         >
                           {copiedId === ep.id ? 'コピー済' : 'コピー'}
                         </button>
@@ -480,7 +480,7 @@ export function AdminSettingsPage({
                             href="/api/health"
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="h-8 px-3 rounded-[2px] text-[12px] font-bold text-[var(--brand)] bg-white border border-[var(--brand)] hover:bg-[var(--brand-tint)] inline-flex items-center"
+                            className="h-8 px-3 rounded-[3px] text-[12px] font-bold text-[var(--brand)] bg-white border border-[var(--brand)] hover:bg-[var(--brand-tint)] inline-flex items-center"
                           >
                             開く
                           </a>

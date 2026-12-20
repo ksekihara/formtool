@@ -148,7 +148,7 @@ export function AppearanceSettingsPanel({
         <button
           type="button"
           onClick={handleResetDefaults}
-          className="h-7 px-2.5 rounded-[2px] text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[#F2F6F4] cursor-pointer"
+          className="h-8 px-2.5 rounded-[3px] text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[#F2F6F4] cursor-pointer"
         >
           初期値に戻す
         </button>
@@ -157,7 +157,7 @@ export function AppearanceSettingsPanel({
       {error && (
         <div
           role="alert"
-          className="px-3.5 py-2.5 border border-[#C83232] bg-white text-[13px] font-bold text-[#B02020]"
+          className="px-3.5 py-2.5 border border-[#C83232] bg-white text-[13px] font-bold text-[#B02020] rounded-[3px]"
         >
           {error}
         </div>
@@ -166,7 +166,7 @@ export function AppearanceSettingsPanel({
       {notice && (
         <div
           role="status"
-          className="px-3.5 py-2.5 border border-[var(--brand)] bg-[var(--brand-tint)] text-[13px] font-bold text-[var(--brand)]"
+          className="px-3.5 py-2.5 border border-[var(--brand)] bg-[var(--brand-tint)] text-[13px] font-bold text-[var(--brand)] rounded-[3px]"
         >
           {notice}
         </div>
@@ -209,7 +209,7 @@ export function AppearanceSettingsPanel({
                 key={preset.color}
                 type="button"
                 onClick={() => handleSelectColor(preset.color)}
-                className={`h-10 px-3 rounded-[2px] border text-left flex items-center gap-2.5 text-[12px] font-semibold cursor-pointer transition-colors ${
+                className={`h-10 px-3 rounded-[3px] border text-left flex items-center gap-2.5 text-[12px] font-semibold cursor-pointer transition-colors ${
                   selected
                     ? 'border-[#222222] bg-[#F4F6F5] text-[#222222]'
                     : 'border-[#C4D0CA] bg-white text-[#444444] hover:bg-[#F8FAF9]'
@@ -217,7 +217,7 @@ export function AppearanceSettingsPanel({
               >
                 <span
                   aria-hidden="true"
-                  className="w-5 h-5 rounded-[2px] border border-black/15 shrink-0 inline-flex items-center justify-center text-[11px] font-bold text-white"
+                  className="w-5 h-5 rounded-[3px] border border-black/15 shrink-0 inline-flex items-center justify-center text-[11px] font-bold text-white"
                   style={{ backgroundColor: preset.color }}
                 >
                   {selected ? '✓' : ''}
@@ -240,7 +240,7 @@ export function AppearanceSettingsPanel({
             type="color"
             value={isValidHexColor(themeColor) ? themeColor : DEFAULT_THEME_COLOR}
             onChange={(e) => handleSelectColor(e.target.value)}
-            className="h-9 w-12 p-0.5 rounded-[2px] border border-[#9FB0A8] bg-white cursor-pointer"
+            className="h-9 w-12 p-0.5 rounded-[3px] border border-[#9FB0A8] bg-white cursor-pointer"
           />
           <input
             aria-label="テーマカラーのカラーコード"
@@ -257,13 +257,13 @@ export function AppearanceSettingsPanel({
       {/* Live Preview */}
       <div className="space-y-2">
         <div className="text-[13px] font-bold text-[#222222]">表示プレビュー</div>
-        <div className="border border-[#B8C6BF] rounded-[2px] overflow-hidden bg-white">
+        <div className="border border-[#B8C6BF] rounded-[3px] overflow-hidden bg-white">
           <div className="h-11 px-4 border-b border-[#C4D0CA] bg-white flex items-center justify-between gap-3">
             <span className="text-[14px] font-bold text-[#1A2B24] truncate">
               {pageTitle.trim() || DEFAULT_PAGE_TITLE}
             </span>
             <span
-              className="h-7 px-3 rounded-[2px] text-[11px] font-bold text-white inline-flex items-center shrink-0"
+              className="h-8 px-3 rounded-[3px] text-[11px] font-bold text-white inline-flex items-center shrink-0"
               style={{ backgroundColor: previewPalette.brand }}
             >
               システム設定
@@ -292,7 +292,7 @@ export function AppearanceSettingsPanel({
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span
-                  className="h-8 px-3 rounded-[2px] text-[11px] font-bold text-white inline-flex items-center"
+                  className="h-8 px-3 rounded-[3px] text-[11px] font-bold text-white inline-flex items-center"
                   style={{ backgroundColor: previewPalette.brand }}
                 >
                   新規アンケート作成
@@ -305,7 +305,7 @@ export function AppearanceSettingsPanel({
                 </span>
               </div>
               <div
-                className="px-2.5 py-1.5 text-[11px] font-bold text-[#222222] border border-[#C4D0CA]"
+                className="px-2.5 py-1.5 text-[11px] font-bold text-[#222222] border border-[#C4D0CA] rounded-[3px]"
                 style={{ backgroundColor: previewPalette.tintHeader }}
               >
                 テーブル見出しサンプル
@@ -319,7 +319,7 @@ export function AppearanceSettingsPanel({
         <button
           type="submit"
           disabled={saving}
-          className="h-10 px-6 rounded-[2px] text-[13px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:opacity-60 cursor-pointer transition-colors"
+          className="h-10 px-6 rounded-[3px] text-[13px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:opacity-60 cursor-pointer transition-colors"
         >
           {saving ? '保存中...' : '設定を保存して反映'}
         </button>

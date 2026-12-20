@@ -1316,11 +1316,11 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.35, ease: EASE_OUT_EXPO }}
-          className="bg-white border-0 sm:border sm:border-[#D9DEDC] rounded-[5px]  shadow-none overflow-hidden"
+          className="bg-white border-0 sm:border sm:border-[#D9DEDC] rounded-[3px]  shadow-none overflow-hidden"
         >
           
           <div className="p-6 sm:p-9 text-center space-y-3">
-            <div className="inline-block px-2.5 py-0.5 rounded-[5px] border border-[#BCC6C2] bg-[#F5F6F6] text-[11px] font-bold text-[#333333]">
+            <div className="inline-block px-2.5 py-0.5 rounded-[3px] border border-[#BCC6C2] bg-[#F5F6F6] text-[11px] font-bold text-[#333333]">
               エラー
             </div>
             <h1 className="text-xl font-bold text-[#222222]">アンケートが見つかりません</h1>
@@ -1357,10 +1357,10 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.35, ease: EASE_OUT_EXPO }}
-          className="bg-white border-0 sm:border sm:border-[#A8B3AF] rounded-[5px] shadow-none overflow-hidden"
+          className="bg-white border-0 sm:border sm:border-[#A8B3AF] rounded-[3px] shadow-none overflow-hidden"
         >
           <div className="p-6 sm:p-9 text-center space-y-3">
-            <div className="inline-block px-2.5 py-0.5 rounded-[5px] border border-[#BCC6C2] bg-[#F5F6F6] text-[11px] font-bold text-[#333333]">
+            <div className="inline-block px-2.5 py-0.5 rounded-[3px] border border-[#BCC6C2] bg-[#F5F6F6] text-[11px] font-bold text-[#333333]">
               {statusLabel}
             </div>
             <h1 className="text-xl font-bold text-[#222222] break-words [overflow-wrap:anywhere]">
@@ -1379,7 +1379,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
   if (verifyingPayment) {
     return (
       <main className="max-w-lg mx-auto px-0 sm:px-6 py-0 sm:py-16">
-        <div className="bg-white border-0 sm:border sm:border-[#D9DEDC] rounded-[5px]  shadow-none overflow-hidden">
+        <div className="bg-white border-0 sm:border sm:border-[#D9DEDC] rounded-[3px]  shadow-none overflow-hidden">
           
           <div className="p-6 sm:p-8 text-center space-y-3">
             <h1 className="text-lg font-bold text-[#222222]">決済状況を確認しています...</h1>
@@ -1395,9 +1395,9 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
   if (paymentVerificationError) {
     return (
       <main className="max-w-lg mx-auto px-0 sm:px-6 py-0 sm:py-16">
-        <div className="bg-white border-0 sm:border sm:border-[#C83232] rounded-[5px] shadow-none overflow-hidden">
+        <div className="bg-white border-0 sm:border sm:border-[#C83232] rounded-[3px] shadow-none overflow-hidden">
           <div className="p-6 sm:p-9 text-center space-y-3">
-            <div className="inline-block px-2.5 py-0.5 border border-[#C83232] bg-[#FDF2F2] text-[11px] font-bold text-[#B42323]">
+            <div className="inline-block px-2.5 py-0.5 border border-[#C83232] bg-[#FDF2F2] text-[11px] font-bold text-[#B42323] rounded-[3px]">
               エラー
             </div>
             <h1 className="text-xl font-bold text-[#222222]">決済状況の確認に失敗しました</h1>
@@ -1423,7 +1423,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           <div className="px-4 py-6 sm:px-10 sm:py-9 space-y-6">
             <div className="text-center space-y-3">
               <div
-                className={`inline-block px-3 py-1 rounded-[5px] border text-[12px] font-bold ${
+                className={`inline-block px-3 py-1 rounded-[3px] border text-[12px] font-bold ${
                   isPaid
                     ? 'bg-[#EEF8F4] border-[#16835B] text-[#16835B]'
                     : 'bg-[#FFF9EE] border-[#E5C98B] text-[#8A5A00]'
@@ -1442,7 +1442,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             </div>
 
             {pay && (
-              <div className="rounded-[6px] border border-[#D9DEDC] bg-white divide-y divide-[#E7ECEA] text-[14px]">
+              <div className="rounded-[3px] border border-[#D9DEDC] bg-white divide-y divide-[#E7ECEA] text-[14px]">
                 <div className="px-4 py-3 flex items-center justify-between gap-3">
                   <span className="text-[#666666] font-medium shrink-0">お支払い金額</span>
                   <span className="text-[18px] font-bold text-[#C83232] tabular-nums text-right">
@@ -1471,7 +1471,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             )}
 
             {isPaid && pay?.receiptEmailSentAt && (
-              <div className="rounded-[6px] border border-[#9FD4BE] bg-[#EEF8F4] px-4 py-3 text-[13px] font-semibold text-[#116446]">
+              <div className="rounded-[3px] border border-[#9FD4BE] bg-[#EEF8F4] px-4 py-3 text-[13px] font-semibold text-[#116446]">
                 領収書PDF（<span className="font-notosans">{pay.customerEmail || 'ご登録メールアドレス'}</span>宛）をメールで自動送付しました。
               </div>
             )}
@@ -1490,13 +1490,13 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                   value={receiptAddressee}
                   onChange={(e) => setReceiptAddressee(e.target.value)}
                   placeholder="例: 株式会社〇〇 / 山田 太郎"
-                  className="glass-input w-full h-11 px-3.5 rounded-[5px] text-sm text-[#222222] placeholder:text-[#888888]"
+                  className="glass-input w-full h-11 px-3.5 rounded-[3px] text-sm text-[#222222] placeholder:text-[#888888]"
                 />
               </div>
             )}
 
             {pdfError && (
-              <p className="text-xs font-semibold text-[#C83232] bg-[#FDF2F2] border border-[#E8B4B4] rounded-[5px] px-3.5 py-2.5">
+              <p className="text-xs font-semibold text-[#C83232] bg-[#FDF2F2] border border-[#E8B4B4] rounded-[3px] px-3.5 py-2.5">
                 {pdfError}
               </p>
             )}
@@ -1515,7 +1515,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                       }
                     )
                   }
-                  className="w-full min-h-[44px] inline-flex items-center justify-center text-sm font-bold text-white bg-[var(--brand)] rounded-[5px] hover:bg-[var(--brand-dark)] cursor-pointer"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center text-sm font-bold text-white bg-[var(--brand)] rounded-[3px] hover:bg-[var(--brand-dark)] cursor-pointer"
                 >
                   最新の状態を再確認
                 </button>
@@ -1527,7 +1527,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                     href={completionReceiptPdfUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full min-h-[44px] inline-flex items-center justify-center text-sm font-bold text-white bg-[#16835B] rounded-[5px] hover:bg-[#173f26]"
+                    className="w-full min-h-[44px] inline-flex items-center justify-center text-sm font-bold text-white bg-[#16835B] rounded-[3px] hover:bg-[#173f26]"
                   >
                     領収書PDFを表示
                   </a>
@@ -1542,7 +1542,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                         pay
                       )
                     }
-                    className="w-full min-h-[44px] inline-flex items-center justify-center text-sm font-bold text-white bg-[#16835B] rounded-[5px] hover:bg-[#173f26] cursor-pointer disabled:opacity-60"
+                    className="w-full min-h-[44px] inline-flex items-center justify-center text-sm font-bold text-white bg-[#16835B] rounded-[3px] hover:bg-[#173f26] cursor-pointer disabled:opacity-60"
                   >
                     {downloadingPdfType === 'receipt' ? '領収書PDFを準備中...' : '領収書PDFを表示'}
                   </button>
@@ -1553,7 +1553,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                   href={completionCopyPdfUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full min-h-[44px] inline-flex items-center justify-center text-sm font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE]"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center text-sm font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[3px] hover:bg-[#ECEFEE]"
                 >
                   受付控えPDFを表示
                 </a>
@@ -1569,7 +1569,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                       pay
                     )
                   }
-                  className="w-full min-h-[44px] inline-flex items-center justify-center text-sm font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] cursor-pointer disabled:opacity-60"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center text-sm font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[3px] hover:bg-[#ECEFEE] cursor-pointer disabled:opacity-60"
                 >
                   受付控えPDFを表示
                 </button>
@@ -1599,7 +1599,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                         href={href}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="min-h-[44px] px-3.5 py-2.5 rounded-[5px] border border-[#C5CECA] bg-white hover:bg-[var(--brand-tint)] flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 text-sm font-semibold text-black"
+                        className="min-h-[44px] px-3.5 py-2.5 rounded-[3px] border border-[#C5CECA] bg-white hover:bg-[var(--brand-tint)] flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 text-sm font-semibold text-black"
                       >
                         <span className="min-w-0 break-words [overflow-wrap:anywhere] sm:truncate">
                           {rf.fileName}
@@ -1642,7 +1642,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             </div>
 
             {payConf && (
-              <div className="rounded-[6px] border border-[var(--brand-border-soft)] bg-[var(--brand-tint)] px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="rounded-[3px] border border-[var(--brand-border-soft)] bg-[var(--brand-tint)] px-4 py-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="text-[14px] min-w-0">
                   <div className="text-[12px] text-[#4A5250] mb-0.5">お支払い対象</div>
                   <div className="font-bold text-[#222222] break-words [overflow-wrap:anywhere]">
@@ -1662,14 +1662,14 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               </div>
             )}
 
-            <div className="rounded-[6px] border border-[#D9DEDC] bg-white p-4 min-h-[180px] space-y-3">
+            <div className="rounded-[3px] border border-[#D9DEDC] bg-white p-4 min-h-[180px] space-y-3">
               {!stripeReady && !stripeMountError && (
                 <div className="py-8 text-center text-[13px] text-[#666666]">
                   決済フォームを読み込んでいます...
                 </div>
               )}
               {stripeMountError && (
-                <div className="p-3 rounded-[5px] bg-[#FDF2F2] border border-[#E8B4B4] text-[13px] font-medium text-[#C83232] break-words [overflow-wrap:anywhere]">
+                <div className="p-3 rounded-[3px] bg-[#FDF2F2] border border-[#E8B4B4] text-[13px] font-medium text-[#C83232] break-words [overflow-wrap:anywhere]">
                   {stripeMountError}
                 </div>
               )}
@@ -1679,14 +1679,14 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             {paymentCardError && (
               <div
                 role="alert"
-                className="p-3 rounded-[5px] border border-[#E8B4B4] bg-[#FDF2F2] text-[13px] font-medium text-[#C83232] break-words [overflow-wrap:anywhere]"
+                className="p-3 rounded-[3px] border border-[#E8B4B4] bg-[#FDF2F2] text-[13px] font-medium text-[#C83232] break-words [overflow-wrap:anywhere]"
               >
                 {paymentCardError}
               </div>
             )}
 
             {pdfError && (
-              <p className="text-[13px] font-medium text-[#C83232] bg-[#FDF2F2] border border-[#E8B4B4] rounded-[5px] px-3.5 py-2.5">
+              <p className="text-[13px] font-medium text-[#C83232] bg-[#FDF2F2] border border-[#E8B4B4] rounded-[3px] px-3.5 py-2.5">
                 {pdfError}
               </p>
             )}
@@ -1695,7 +1695,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               <button
                 type="submit"
                 disabled={!stripeReady || confirmingPayment}
-                className="w-full min-h-[48px] px-4 inline-flex items-center justify-center text-[15px] font-bold text-white bg-[var(--brand)] rounded-[5px] hover:bg-[var(--brand-dark)] disabled:opacity-60 cursor-pointer text-center leading-snug transition-colors"
+                className="w-full min-h-[44px] px-4 inline-flex items-center justify-center text-[15px] font-bold text-white bg-[var(--brand)] rounded-[3px] hover:bg-[var(--brand-dark)] disabled:opacity-60 cursor-pointer text-center leading-snug transition-colors"
               >
                 {confirmingPayment
                   ? '決済を処理しています...'
@@ -1714,7 +1714,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                     paymentSession.answersSnapshot
                   )
                 }
-                className="w-full min-h-[42px] inline-flex items-center justify-center text-sm font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] cursor-pointer disabled:opacity-60"
+                className="w-full min-h-[40px] inline-flex items-center justify-center text-sm font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[3px] hover:bg-[#ECEFEE] cursor-pointer disabled:opacity-60"
               >
                 受付控えPDFを事前保存
               </button>
@@ -1742,12 +1742,12 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               「{data.survey.title}」へのご協力ありがとうございました。このままブラウザを閉じて問題ありません。
             </p>
             {submittedInfo.copyRequested && submittedInfo.copyEmail && (
-              <p className="mt-3 text-sm font-semibold text-[#16835B] bg-[#EEF8F4] border border-[#9FD4BE] rounded-[5px] px-4 py-2.5 break-all">
+              <p className="mt-3 text-sm font-semibold text-[#16835B] bg-[#EEF8F4] border border-[#9FD4BE] rounded-[3px] px-4 py-2.5 break-all">
                 回答内容のコピーを <span className="font-notosans">{submittedInfo.copyEmail}</span> 宛に送信しました。
               </p>
             )}
             {pdfError && (
-              <p className="mt-3 text-xs font-bold text-[#C83232] bg-[#FDF2F2] border border-[#E8B4B4] rounded-[5px] px-3.5 py-2.5">
+              <p className="mt-3 text-xs font-bold text-[#C83232] bg-[#FDF2F2] border border-[#E8B4B4] rounded-[3px] px-3.5 py-2.5">
                 {pdfError}
               </p>
             )}
@@ -1757,7 +1757,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                   href={completionCopyPdfUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full min-h-[44px] inline-flex items-center justify-center text-sm font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE]"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center text-sm font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[3px] hover:bg-[#ECEFEE]"
                 >
                   回答控えPDFを表示
                 </a>
@@ -1772,7 +1772,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                       submittedInfo.answersSnapshot
                     )
                   }
-                  className="w-full min-h-[44px] inline-flex items-center justify-center text-sm font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#ECEFEE] cursor-pointer disabled:opacity-60"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center text-sm font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[3px] hover:bg-[#ECEFEE] cursor-pointer disabled:opacity-60"
                 >
                   {downloadingPdfType === 'copy' ? '回答控えPDFを準備中...' : '回答控えPDFを表示'}
                 </button>
@@ -1801,7 +1801,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                         href={href}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="min-h-[44px] px-3.5 py-2.5 rounded-[5px] border border-[#C5CECA] bg-white hover:bg-[var(--brand-tint)] flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 text-sm font-semibold text-black"
+                        className="min-h-[44px] px-3.5 py-2.5 rounded-[3px] border border-[#C5CECA] bg-white hover:bg-[var(--brand-tint)] flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 text-sm font-semibold text-black"
                       >
                         <span className="min-w-0 break-words [overflow-wrap:anywhere] sm:truncate">
                           {rf.fileName}
@@ -1886,7 +1886,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               {survey.title}
             </h1>
             {survey.description && (
-              <p className="mt-3.5 px-3.5 py-2.5 border border-[var(--brand-border-soft)] bg-[var(--brand-tint-soft)] text-[14px] sm:text-[15px] text-[#333333] leading-[1.75] whitespace-pre-line break-words [overflow-wrap:anywhere]">
+              <p className="mt-3.5 px-3.5 py-2.5 border border-[var(--brand-border-soft)] bg-[var(--brand-tint-soft)] text-[14px] sm:text-[15px] text-[#333333] leading-[1.75] whitespace-pre-line break-words [overflow-wrap:anywhere] rounded-[3px]">
                 {survey.description}
               </p>
             )}
@@ -1926,7 +1926,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               {signedDocError && (
                 <div
                   role="alert"
-                  className="p-2.5 rounded-[5px] border border-[#C83232] bg-[#FDF2F2] text-[13px] font-medium text-[#B42323]"
+                  className="p-2.5 rounded-[3px] border border-[#C83232] bg-[#FDF2F2] text-[13px] font-medium text-[#B42323]"
                 >
                   {signedDocError}
                 </div>
@@ -1982,7 +1982,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                 setSignedDocError(null);
                                 setSigningFileId(rf.id);
                               }}
-                              className={`min-h-[42px] px-3.5 py-2 inline-flex items-center justify-center gap-1.5 rounded-[5px] text-xs font-bold text-center leading-snug cursor-pointer ${
+                              className={`min-h-[40px] px-3.5 py-2 inline-flex items-center justify-center gap-1.5 rounded-[3px] text-xs font-bold text-center leading-snug cursor-pointer ${
                                 signedRecord && remainingRequired === 0
                                   ? 'bg-[#EEF8F4] border border-[#9FD4BE] text-[#116446] hover:bg-emerald-100'
                                   : 'bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white'
@@ -2000,7 +2000,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             href={api.getPublicReferenceFileUrl(survey.slug, rf.id)}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="min-h-[40px] px-3 inline-flex items-center justify-center rounded-[5px] border border-[#8B9793] bg-white hover:bg-[#ECEFEE] text-[12px] font-bold text-[var(--brand)] shrink-0 whitespace-nowrap"
+                            className="min-h-[40px] px-3 inline-flex items-center justify-center rounded-[3px] border border-[#8B9793] bg-white hover:bg-[#ECEFEE] text-[12px] font-bold text-[var(--brand)] shrink-0 whitespace-nowrap"
                           >
                             別タブで開く
                           </a>
@@ -2015,7 +2015,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           )}
 
           {survey.questions.length === 0 && !isPaymentOnly && !isPaidSurvey ? (
-            <div className="mt-6 rounded-[5px] border border-[#D9DEDC] bg-white p-6 text-center space-y-1.5">
+            <div className="mt-6 rounded-[3px] border border-[#D9DEDC] bg-white p-6 text-center space-y-1.5">
               <p className="text-[15px] font-bold text-[#222222]">このアンケートにはまだ設問がありません</p>
               <p className="text-[14px] text-[#555555]">設問が登録されるまでしばらくお待ちください。</p>
             </div>
@@ -2092,7 +2092,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                           onChange={(e) => setAnswer(q.id, e.target.value)}
                           placeholder={q.placeholder || '例: 山田 太郎'}
-                          className={`glass-input w-full sm:max-w-md h-10 sm:h-11 px-3 rounded-[5px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF] ${
+                          className={`glass-input w-full sm:max-w-md h-10 sm:h-11 px-3 rounded-[3px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF] ${
                             error ? 'border-[#C83232]' : ''
                           }`}
                         />
@@ -2108,7 +2108,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                           onChange={(e) => setAnswer(q.id, e.target.value)}
                           placeholder={q.placeholder || 'name@example.com'}
-                          className={`glass-input w-full sm:max-w-md h-10 sm:h-11 px-3 rounded-[5px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF] ${
+                          className={`glass-input w-full sm:max-w-md h-10 sm:h-11 px-3 rounded-[3px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF] ${
                             error ? 'border-[#C83232]' : ''
                           }`}
                         />
@@ -2136,7 +2136,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                               ? 'name@example.com'
                               : 'ここに入力してください')
                           }
-                          className={`glass-input w-full h-10 sm:h-11 px-3 rounded-[5px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF] ${
+                          className={`glass-input w-full h-10 sm:h-11 px-3 rounded-[3px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF] ${
                             error ? 'border-[#C83232]' : ''
                           }`}
                         />
@@ -2160,7 +2160,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                           onChange={(e) => setAnswer(q.id, e.target.value)}
                           placeholder={q.placeholder || '自由にご記入ください'}
-                          className={`glass-input w-full rounded-[5px] px-3 py-2.5 text-[15px] text-[#222222] placeholder:text-[#A8B3AF] leading-[1.6] ${
+                          className={`glass-input w-full rounded-[3px] px-3 py-2.5 text-[15px] text-[#222222] placeholder:text-[#A8B3AF] leading-[1.6] ${
                             error ? 'border-[#C83232]' : ''
                           }`}
                         />
@@ -2256,7 +2256,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                     handleRadioOther(q.id, OTHER_OPTION_TOKEN, e.target.value)
                                   }
                                   placeholder="具体的な内容をご入力ください"
-                                  className="glass-input mt-2 ml-6 w-[calc(100%-1.5rem)] sm:max-w-md h-10 px-3 rounded-[5px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF]"
+                                  className="glass-input mt-2 ml-6 w-[calc(100%-1.5rem)] sm:max-w-md h-10 px-3 rounded-[3px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF]"
                                 />
                               )}
                             </div>
@@ -2340,7 +2340,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                       value={otherText}
                                       onChange={(e) => setCheckboxOtherText(q.id, e.target.value)}
                                       placeholder="具体的な内容をご入力ください"
-                                      className="glass-input mt-2 ml-6 w-[calc(100%-1.5rem)] sm:max-w-md h-10 px-3 rounded-[5px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF]"
+                                      className="glass-input mt-2 ml-6 w-[calc(100%-1.5rem)] sm:max-w-md h-10 px-3 rounded-[3px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF]"
                                     />
                                   )}
                                 </div>
@@ -2359,7 +2359,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           <select
                             value={currentVal}
                             onChange={(e) => setAnswer(q.id, e.target.value)}
-                            className={`glass-input w-full sm:max-w-md min-w-0 h-10 sm:h-11 px-3 rounded-[5px] text-[15px] text-[#222222] bg-white cursor-pointer ${
+                            className={`glass-input w-full sm:max-w-md min-w-0 h-10 sm:h-11 px-3 rounded-[3px] text-[15px] text-[#222222] bg-white cursor-pointer ${
                               error ? 'border-[#C83232]' : ''
                             }`}
                           >
@@ -2386,7 +2386,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                 type="button"
                                 onClick={() => setAnswer(q.id, val)}
                                 aria-pressed={selected}
-                                className={`min-w-[40px] h-9 px-2.5 rounded-[5px] border text-[14px] tabular-nums cursor-pointer ${
+                                className={`min-w-[40px] h-9 px-2.5 rounded-[3px] border text-[14px] tabular-nums cursor-pointer ${
                                   selected
                                     ? 'border-[var(--brand)] bg-[var(--brand)] text-white font-semibold'
                                     : 'border-[#BCC6C2] bg-white text-[#222222] hover:border-[var(--brand)]'
@@ -2427,7 +2427,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                   onClick={() => setAnswer(q.id, val)}
                                   aria-label={`${val}点`}
                                   aria-pressed={currentScore === val}
-                                  className={`min-w-[40px] h-11 px-2.5 rounded-[5px] border flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                                  className={`min-w-[40px] h-11 px-2.5 rounded-[3px] border flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
                                     filled
                                       ? 'text-[var(--brand)] border-[var(--brand)] bg-[var(--brand-tint)]'
                                       : 'border-[#BCC6C2] bg-white text-[#222222] hover:border-[var(--brand)]'
@@ -2523,7 +2523,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           </div>
 
                           {/* Desktop matrix table */}
-                          <div className="hidden sm:block overflow-x-auto rounded-[5px] border border-[#BCC6C2] bg-white">
+                          <div className="hidden sm:block overflow-x-auto rounded-[3px] border border-[#BCC6C2] bg-white">
                             <table className="w-full text-[14px] border-collapse">
                               <thead>
                                 <tr className="border-b border-[#BCC6C2] bg-[#F3F5F4]">
@@ -2623,7 +2623,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             })}
                           </div>
 
-                          <div className="hidden sm:block overflow-x-auto rounded-[5px] border border-[#BCC6C2] bg-white">
+                          <div className="hidden sm:block overflow-x-auto rounded-[3px] border border-[#BCC6C2] bg-white">
                             <table className="w-full text-[14px] border-collapse">
                               <thead>
                                 <tr className="border-b border-[#BCC6C2] bg-[#F3F5F4]">
@@ -2690,7 +2690,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                             onChange={(e) => setAnswer(q.id, e.target.value)}
                             placeholder={q.includeTime ? '04-15 14:30' : '04-15（月-日）'}
-                            className={`glass-input w-full sm:w-64 h-10 sm:h-11 px-3 rounded-[5px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF] ${
+                            className={`glass-input w-full sm:w-64 h-10 sm:h-11 px-3 rounded-[3px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF] ${
                               error ? 'border-[#C83232]' : ''
                             }`}
                           />
@@ -2699,7 +2699,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             type={q.includeTime ? 'datetime-local' : 'date'}
                             value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                             onChange={(e) => setAnswer(q.id, e.target.value)}
-                            className={`glass-input w-full sm:w-64 h-10 sm:h-11 px-3 rounded-[5px] text-[15px] text-[#222222] ${
+                            className={`glass-input w-full sm:w-64 h-10 sm:h-11 px-3 rounded-[3px] text-[15px] text-[#222222] ${
                               error ? 'border-[#C83232]' : ''
                             }`}
                           />
@@ -2716,7 +2716,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                             onChange={(e) => setAnswer(q.id, e.target.value)}
                             placeholder="00:15:30（時間:分:秒）"
-                            className={`glass-input w-full sm:w-64 h-10 sm:h-11 px-3 rounded-[5px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF] ${
+                            className={`glass-input w-full sm:w-64 h-10 sm:h-11 px-3 rounded-[3px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF] ${
                               error ? 'border-[#C83232]' : ''
                             }`}
                           />
@@ -2725,7 +2725,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                             type="time"
                             value={typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''}
                             onChange={(e) => setAnswer(q.id, e.target.value)}
-                            className={`glass-input w-full sm:w-48 h-10 sm:h-11 px-3 rounded-[5px] text-[15px] text-[#222222] ${
+                            className={`glass-input w-full sm:w-48 h-10 sm:h-11 px-3 rounded-[3px] text-[15px] text-[#222222] ${
                               error ? 'border-[#C83232]' : ''
                             }`}
                           />
@@ -2759,7 +2759,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                               }
                               void handleFileDrop(q, e);
                             }}
-                            className={`flex flex-col items-center justify-center min-h-[112px] px-4 py-5 rounded-[6px] border border-dashed text-center transition-colors ${
+                            className={`flex flex-col items-center justify-center min-h-[112px] px-4 py-5 rounded-[3px] border border-dashed text-center transition-colors ${
                               reachedLimit
                                 ? 'border-[#D9DEDC] bg-[#F5F6F6] opacity-80 cursor-not-allowed'
                                 : isDragOver
@@ -2767,7 +2767,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                   : 'border-[#BCC6C2] bg-[#F9FAFA] hover:border-[var(--brand)] hover:bg-[#F5F6F6] cursor-pointer'
                             }`}
                           >
-                            <span className="inline-flex items-center h-9 px-4 rounded-[5px] bg-white border border-[#BCC6C2] text-[13px] font-semibold text-[#222222]">
+                            <span className="inline-flex items-center h-9 px-4 rounded-[3px] bg-white border border-[#BCC6C2] text-[13px] font-semibold text-[#222222]">
                               {uploadStatus
                                 ? 'アップロード中...'
                                 : reachedLimit
@@ -2792,12 +2792,12 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           </label>
 
                           {uploadStatus && (
-                            <div className="rounded-[5px] border border-[#BCC6C2] bg-[var(--brand-tint)] px-4 py-3 space-y-1.5 min-w-0">
+                            <div className="rounded-[3px] border border-[#BCC6C2] bg-[var(--brand-tint)] px-4 py-3 space-y-1.5 min-w-0">
                               <div className="flex items-center justify-between text-xs font-bold text-[var(--brand)] gap-2 min-w-0">
                                 <span className="truncate min-w-0 flex-1">{uploadStatus.fileName}</span>
                                 <span className="tabular-nums shrink-0">{uploadStatus.progress}%</span>
                               </div>
-                              <div className="w-full h-2 bg-[#D9DEDC] overflow-hidden rounded-[5px]">
+                              <div className="w-full h-2 bg-[#D9DEDC] overflow-hidden rounded-[3px]">
                                 <div
                                   className="h-full bg-[var(--brand)]"
                                   style={{ width: `${uploadStatus.progress}%` }}
@@ -2814,14 +2814,14 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                 return (
                                   <div
                                     key={`${f.name}-${fIdx}`}
-                                    className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[5px] bg-white border border-[#BCC6C2] text-sm min-w-0"
+                                    className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[3px] bg-white border border-[#BCC6C2] text-sm min-w-0"
                                   >
                                     <div className="flex items-center gap-3 min-w-0 flex-1">
                                       {thumbSrc && f.type.startsWith('image/') && (
                                         <img
                                           src={thumbSrc}
                                           alt={f.name}
-                                          className="w-10 h-10 rounded-[5px] object-cover shrink-0 border border-[#D9DEDC]"
+                                          className="w-10 h-10 rounded-[3px] object-cover shrink-0 border border-[#D9DEDC]"
                                         />
                                       )}
                                       <div className="min-w-0 flex-1">
@@ -2836,7 +2836,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                                     <button
                                       type="button"
                                       onClick={() => removeUploadedFile(q.id, fIdx)}
-                                      className="h-8 px-2.5 border border-[#C83232] bg-white text-[#B42323] hover:bg-[#FDF2F2] text-xs font-bold rounded-[5px] cursor-pointer shrink-0 whitespace-nowrap"
+                                      className="h-8 px-2.5 border border-[#C83232] bg-white text-[#B42323] hover:bg-[#FDF2F2] text-xs font-bold rounded-[3px] cursor-pointer shrink-0 whitespace-nowrap"
                                       title="ファイルを削除"
                                     >
                                       削除
@@ -2919,7 +2919,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                         clearError('payerName');
                       }}
                       placeholder="例: 山田 太郎 / 株式会社〇〇"
-                      className={`glass-input w-full h-10 sm:h-11 px-3 rounded-[5px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF] ${
+                      className={`glass-input w-full h-10 sm:h-11 px-3 rounded-[3px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF] ${
                         fieldErrors.payerName ? 'border-[#C83232]' : ''
                       }`}
                     />
@@ -2953,7 +2953,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                         clearError('payerEmail');
                       }}
                       placeholder="name@example.com"
-                      className={`glass-input w-full h-10 sm:h-11 px-3 rounded-[5px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF] ${
+                      className={`glass-input w-full h-10 sm:h-11 px-3 rounded-[3px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF] ${
                         fieldErrors.payerEmail ? 'border-[#C83232]' : ''
                       }`}
                     />
@@ -3013,7 +3013,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                           clearError('copyEmail');
                         }}
                         placeholder="name@example.com"
-                        className={`glass-input w-full sm:max-w-md h-10 sm:h-11 px-3 rounded-[5px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF] ${
+                        className={`glass-input w-full sm:max-w-md h-10 sm:h-11 px-3 rounded-[3px] text-[15px] text-[#222222] placeholder:text-[#A8B3AF] ${
                           fieldErrors.copyEmail ? 'border-[#C83232]' : ''
                         }`}
                       />
@@ -3030,7 +3030,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           )}
 
           {isLastStep && isPaidSurvey && survey.payment && (
-            <div className="my-4 p-4 space-y-2 border border-[#C4D0CA] bg-white rounded-[2px]">
+            <div className="my-4 p-4 space-y-2 border border-[#C4D0CA] bg-white rounded-[3px]">
               <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-[#DCE3DF] pb-2">
                 <div className="text-[15px] font-bold text-[#222222]">
                   <span>オンライン決済のご案内</span>
@@ -3050,7 +3050,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                 </div>
               </div>
               {!survey.payment.stripeConfigured && (
-                <p className="text-[13px] font-medium text-[#8A5A00] bg-[#FFF9EE] border border-[#E5C98B] px-3 py-2">
+                <p className="text-[13px] font-medium text-[#8A5A00] bg-[#FFF9EE] border border-[#E5C98B] px-3 py-2 rounded-[3px]">
                   ※ 現在、管理者によるオンライン決済の設定が完了していないため、お支払い手続きに進めない場合があります。
                 </p>
               )}
@@ -3081,7 +3081,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.12 }}
-                className="my-4 p-3 rounded-[5px] border border-[#C83232] bg-[#FDF2F2] text-[14px] font-medium text-[#B42323]"
+                className="my-4 p-3 rounded-[3px] border border-[#C83232] bg-[#FDF2F2] text-[14px] font-medium text-[#B42323]"
               >
                 <span className="break-words [overflow-wrap:anywhere]">{submitError}</span>
               </motion.div>
@@ -3095,7 +3095,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                 <button
                   type="button"
                   onClick={handleBackSection}
-                  className="w-full sm:w-auto h-11 px-5 inline-flex items-center justify-center text-[14px] font-semibold text-[#222222] bg-white border border-[#8B9793] rounded-[5px] hover:bg-[#F5F6F6] cursor-pointer"
+                  className="w-full sm:w-auto h-11 px-5 inline-flex items-center justify-center text-[14px] font-semibold text-[#222222] bg-white border border-[#8B9793] rounded-[3px] hover:bg-[#F5F6F6] cursor-pointer"
                 >
                   前のページへ戻る
                 </button>
@@ -3104,7 +3104,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             <button
               type="submit"
               disabled={submitting || hasActiveUploads}
-              className="w-full sm:w-auto h-11 px-6 sm:px-8 inline-flex items-center justify-center text-[14px] font-bold text-white bg-[var(--brand)] border border-[var(--brand)] rounded-[5px] hover:bg-[var(--brand-dark)] disabled:opacity-60 cursor-pointer whitespace-normal sm:whitespace-nowrap text-center leading-snug shrink-0 shadow-none"
+              className="w-full sm:w-auto h-11 px-6 sm:px-8 inline-flex items-center justify-center text-[14px] font-bold text-white bg-[var(--brand)] border border-[var(--brand)] rounded-[3px] hover:bg-[var(--brand-dark)] disabled:opacity-60 cursor-pointer whitespace-normal sm:whitespace-nowrap text-center leading-snug shrink-0 shadow-none"
             >
               {hasActiveUploads
                 ? 'アップロード中...'

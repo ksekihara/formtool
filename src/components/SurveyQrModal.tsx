@@ -147,7 +147,7 @@ export function SurveyQrModal({
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="h-8 w-8 inline-flex items-center justify-center text-[18px] text-[#555555] hover:text-[#222222] hover:bg-white rounded-[2px] cursor-pointer"
+            className="h-8 w-8 inline-flex items-center justify-center text-[18px] text-[#555555] hover:text-[#222222] hover:bg-white rounded-[3px] cursor-pointer"
           >
             ×
           </button>
@@ -159,20 +159,20 @@ export function SurveyQrModal({
               {surveyTitle || '（無題のフォーム）'}
             </div>
             {surveyStatus !== 'published' && (
-              <p className="text-[12px] font-medium text-[#8A5A00] bg-[#FFF9EE] border border-[#E5C98B] px-2.5 py-1.5 rounded-[2px]">
+              <p className="text-[12px] font-medium text-[#8A5A00] bg-[#FFF9EE] border border-[#E5C98B] px-2.5 py-1.5 rounded-[3px]">
                 ※ 現在の公開状態は「{surveyStatus === 'draft' ? '下書き' : '受付終了'}」です。公開すると回答できるようになります。
               </p>
             )}
           </div>
 
-          <div className="flex flex-col items-center justify-center p-4 border border-[#C4D0CA] bg-[#FAFAFA] rounded-[2px]">
+          <div className="flex flex-col items-center justify-center p-4 border border-[#C4D0CA] bg-[#FAFAFA] rounded-[3px]">
             {error ? (
               <p className="text-[13px] font-medium text-[#C83232] py-10">{error}</p>
             ) : qrDataUrl ? (
               <img
                 src={qrDataUrl}
                 alt={`${surveyTitle || surveySlug} のQRコード`}
-                className="w-56 h-56 bg-white border border-[#DCE3DF] p-2"
+                className="w-56 h-56 bg-white border border-[#DCE3DF] p-2 rounded-[3px]"
               />
             ) : (
               <div className="w-56 h-56 flex items-center justify-center text-[13px] text-[#666666]">
@@ -207,13 +207,13 @@ export function SurveyQrModal({
           <div className="space-y-1.5">
             <div className="text-[12px] font-bold text-[#555555]">読み取り先URL</div>
             <div className="flex items-stretch gap-2">
-              <div className="flex-1 min-w-0 px-2.5 py-2 bg-[#F4F6F5] border border-[#C4D0CA] rounded-[2px] font-notosans text-[12px] text-[#222222] break-all">
+              <div className="flex-1 min-w-0 px-2.5 py-2 bg-[#F4F6F5] border border-[#C4D0CA] rounded-[3px] font-notosans text-[12px] text-[#222222] break-all">
                 {surveyUrl}
               </div>
               <button
                 type="button"
                 onClick={() => void handleCopyUrl()}
-                className="px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#9FB0A8] rounded-[2px] hover:bg-[var(--brand-tint-soft)] hover:border-[var(--brand)] hover:text-[var(--brand)] cursor-pointer whitespace-nowrap shrink-0"
+                className="px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#9FB0A8] rounded-[3px] hover:bg-[var(--brand-tint-soft)] hover:border-[var(--brand)] hover:text-[var(--brand)] cursor-pointer whitespace-nowrap shrink-0"
               >
                 {copied ? 'コピー済' : 'コピー'}
               </button>
@@ -225,7 +225,7 @@ export function SurveyQrModal({
               type="button"
               disabled={!qrDataUrl}
               onClick={handleDownloadPng}
-              className="h-10 px-3 text-[13px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] rounded-[2px] disabled:opacity-50 cursor-pointer"
+              className="h-10 px-3 text-[13px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] rounded-[3px] disabled:opacity-50 cursor-pointer"
             >
               PNG保存
             </button>
@@ -233,7 +233,7 @@ export function SurveyQrModal({
               type="button"
               disabled={!qrSvg}
               onClick={handleDownloadSvg}
-              className="h-10 px-3 text-[13px] font-bold text-[var(--brand)] bg-white border border-[var(--brand)] hover:bg-[var(--brand-tint)] rounded-[2px] disabled:opacity-50 cursor-pointer"
+              className="h-10 px-3 text-[13px] font-bold text-[var(--brand)] bg-white border border-[var(--brand)] hover:bg-[var(--brand-tint)] rounded-[3px] disabled:opacity-50 cursor-pointer"
             >
               SVG保存
             </button>

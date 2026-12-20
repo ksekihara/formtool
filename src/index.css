@@ -163,7 +163,7 @@
 /* Flat static loading block */
 .skeleton-glass {
   background-color: var(--brand-tint-header);
-  border-radius: 2px;
+  border-radius: 3px;
 }
 
 .pb-safe {

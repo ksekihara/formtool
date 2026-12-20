@@ -211,14 +211,14 @@ export function AdminAuthGate({
           {initError && (
             <div
               role="alert"
-              className="mb-4 rounded-[2px] border border-[#C83232] bg-white px-3.5 py-3 text-[13px] text-[#B02020] space-y-2"
+              className="mb-4 rounded-[3px] border border-[#C83232] bg-white px-3.5 py-3 text-[13px] text-[#B02020] space-y-2"
             >
               <div className="font-bold leading-relaxed">{initError}</div>
               {onRetryInit && (
                 <button
                   type="button"
                   onClick={onRetryInit}
-                  className="px-3 py-1.5 rounded-[2px] text-[12px] font-bold text-[#B02020] bg-white border border-[#C83232] hover:bg-[#FDF2F2] cursor-pointer"
+                  className="px-3 py-1.5 rounded-[3px] text-[12px] font-bold text-[#B02020] bg-white border border-[#C83232] hover:bg-[#FDF2F2] cursor-pointer"
                 >
                   接続を再確認する
                 </button>
@@ -229,7 +229,7 @@ export function AdminAuthGate({
           {notice && (
             <p
               role="status"
-              className="mb-4 rounded-[2px] text-[13px] font-semibold text-[#116446] bg-[#EEF8F4] border border-[#9FD4BE] px-3 py-2.5 leading-relaxed"
+              className="mb-4 rounded-[3px] text-[13px] font-semibold text-[#116446] bg-[#EEF8F4] border border-[#9FD4BE] px-3 py-2.5 leading-relaxed"
             >
               {notice}
             </p>
@@ -263,7 +263,7 @@ export function AdminAuthGate({
               {error && (
                 <p
                   role="alert"
-                  className="rounded-[2px] text-[13px] font-bold text-[#B02020] bg-white border border-[#C83232] px-3 py-2.5"
+                  className="rounded-[3px] text-[13px] font-bold text-[#B02020] bg-white border border-[#C83232] px-3 py-2.5"
                 >
                   {error}
                 </p>
@@ -384,7 +384,7 @@ export function AdminAuthGate({
               {error && (
                 <p
                   role="alert"
-                  className="rounded-[2px] text-[13px] font-bold text-[#B02020] bg-white border border-[#C83232] px-3 py-2.5"
+                  className="rounded-[3px] text-[13px] font-bold text-[#B02020] bg-white border border-[#C83232] px-3 py-2.5"
                 >
                   {error}
                 </p>
@@ -518,7 +518,7 @@ export function AdminAuthGate({
                 {error && (
                   <p
                     role="alert"
-                    className="rounded-[2px] text-[13px] font-bold text-[#B02020] bg-white border border-[#C83232] px-3 py-2.5"
+                    className="rounded-[3px] text-[13px] font-bold text-[#B02020] bg-white border border-[#C83232] px-3 py-2.5"
                   >
                     {error}
                   </p>

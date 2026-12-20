@@ -410,7 +410,7 @@ export default function App() {
         <button
           type="button"
           onClick={handleLogout}
-          className="w-full h-9 rounded-[2px] border border-white/30 bg-transparent hover:bg-[var(--brand-hover-item)] text-[12px] font-bold text-white cursor-pointer transition-colors"
+          className="w-full h-9 rounded-[3px] border border-white/30 bg-transparent hover:bg-[var(--brand-hover-item)] text-[12px] font-bold text-white cursor-pointer transition-colors"
         >
           ログアウト
         </button>
@@ -509,7 +509,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => navigate('/admin/settings')}
-                    className="hidden md:inline-flex h-8 px-3 rounded-[2px] border border-[var(--brand)] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-[12px] font-bold text-white items-center whitespace-nowrap cursor-pointer transition-colors"
+                    className="hidden md:inline-flex h-8 px-3 rounded-[3px] border border-[var(--brand)] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-[12px] font-bold text-white items-center whitespace-nowrap cursor-pointer transition-colors"
                   >
                     システム設定
                   </button>

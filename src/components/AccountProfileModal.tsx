@@ -147,12 +147,12 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       {notice && (
-        <div className="bg-[#EEF8F4] border border-[#9FD4BE] rounded-[5px] px-4 py-3 text-sm font-semibold text-[#116446]">
+        <div className="bg-[#EEF8F4] border border-[#9FD4BE] rounded-[3px] px-4 py-3 text-sm font-semibold text-[#116446]">
           {notice}
         </div>
       )}
       {error && (
-        <div className="bg-rose-50 border border-rose-300 rounded-[5px] px-4 py-3 text-sm font-semibold text-rose-800">
+        <div className="bg-rose-50 border border-rose-300 rounded-[3px] px-4 py-3 text-sm font-semibold text-rose-800">
           {error}
         </div>
       )}
@@ -181,7 +181,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={processingImage}
-              className="h-8 px-3 rounded-[5px] border border-[#8B9793] bg-white hover:bg-[#ECEFEE] text-[12px] font-bold text-[#222222] cursor-pointer disabled:opacity-50"
+              className="h-8 px-3 rounded-[3px] border border-[#8B9793] bg-white hover:bg-[#ECEFEE] text-[12px] font-bold text-[#222222] cursor-pointer disabled:opacity-50"
             >
               {processingImage ? '処理中...' : '画像をアップロード'}
             </button>
@@ -189,7 +189,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
               <button
                 type="button"
                 onClick={() => setAvatarUrl(null)}
-                className="h-8 px-3 rounded-[5px] border border-[#8B9793] bg-white hover:bg-[#ECEFEE] text-[12px] font-bold text-[#222222] cursor-pointer"
+                className="h-8 px-3 rounded-[3px] border border-[#8B9793] bg-white hover:bg-[#ECEFEE] text-[12px] font-bold text-[#222222] cursor-pointer"
               >
                 初期状態に戻す
               </button>
@@ -237,7 +237,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
           onChange={(e) => setDisplayName(e.target.value)}
           maxLength={80}
           required
-          className="w-full glass-input rounded-[5px] px-3 py-2 text-sm text-black placeholder:text-gray-500"
+          className="w-full glass-input rounded-[3px] px-3 py-2 text-sm text-black placeholder:text-gray-500"
           placeholder="表示名を入力"
         />
       </div>
@@ -247,7 +247,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="h-9 px-4 rounded-[5px] border border-[#8B9793] bg-white hover:bg-[#ECEFEE] text-[13px] font-bold text-[#222222] cursor-pointer"
+            className="h-9 px-4 rounded-[3px] border border-[#8B9793] bg-white hover:bg-[#ECEFEE] text-[13px] font-bold text-[#222222] cursor-pointer"
           >
             キャンセル
           </button>
@@ -255,7 +255,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
         <button
           type="submit"
           disabled={saving || processingImage}
-          className="h-9 px-5 rounded-[5px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:opacity-60 text-white text-[13px] font-bold cursor-pointer"
+          className="h-9 px-5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:opacity-60 text-white text-[13px] font-bold cursor-pointer"
         >
           {saving ? '保存中...' : '保存する'}
         </button>
@@ -288,7 +288,7 @@ export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
       aria-modal="true"
       aria-labelledby="account-profile-title"
     >
-      <div className="bg-white w-full max-w-md max-h-[92dvh] rounded-[5px] border border-[#D9DEDC] shadow-[0_8px_24px_rgba(0,0,0,0.12)] overflow-hidden flex flex-col">
+      <div className="bg-white w-full max-w-md max-h-[92dvh] rounded-[3px] border border-[#D9DEDC] shadow-[0_8px_24px_rgba(0,0,0,0.12)] overflow-hidden flex flex-col">
         <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-[#BCC6C2] bg-[#F3F5F4] shrink-0">
           <div className="min-w-0 flex-1">
             <h2 id="account-profile-title" className="text-[15px] font-bold text-[#222222]">
@@ -301,7 +301,7 @@ export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="h-8 px-3 rounded-[5px] border border-[#8B9793] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#ECEFEE] shrink-0 cursor-pointer"
+            className="h-8 px-3 rounded-[3px] border border-[#8B9793] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#ECEFEE] shrink-0 cursor-pointer"
             aria-label="閉じる"
           >
             閉じる
