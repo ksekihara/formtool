@@ -35,6 +35,7 @@ import type {
   CollaboratorPresence,
   DocumentSealSettingsView,
   PdfSignatureSlot,
+  PublicSurveyAvailability,
   Question,
   RatingIconType,
   ReferenceSealPosition,
@@ -56,6 +57,7 @@ import type {
 } from '../types/survey';
 import { PdfSignaturePositionModal } from './PdfSignaturePositionModal';
 import { SurveyEditorSkeleton } from './Skeletons';
+import { SurveyPreviewModal } from './SurveyPreviewModal';
 import { SurveyQrModal } from './SurveyQrModal';
 import { SurveyShareModal } from './SurveyShareModal';
 import { UserAvatar } from './UserAvatar';
@@ -580,6 +582,7 @@ export function SurveyEditorPage({
   const [discarding, setDiscarding] = useState(false);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [mobileSection, setMobileSection] = useState<'questions' | 'settings'>('questions');
 
   const [slugCheck, setSlugCheck] = useState<SlugCheckResult | null>(null);
@@ -647,12 +650,39 @@ export function SurveyEditorPage({
   const wsRef = useRef<WebSocket | null>(null);
   const mountedRef = useRef<boolean>(true);
 
+  // Undo / Redo (戻る・進む) history stack
+  type EditorHistorySnapshot = {
+    key: string;
+    title: string;
+    description: string;
+    slug: string;
+    formMode: SurveyFormMode;
+    themeColor: string | null;
+    status: SurveyStatus;
+    closesAtLocal: string;
+    sections: SurveySection[];
+    questions: Question[];
+    notifyEnabled: boolean;
+    notifyRecipientsText: string;
+    sendRespondentCopy: boolean;
+    notifyEmailFormat: SurveyNotificationEmailFormat;
+    payment: SurveyPaymentConfig;
+    security: SurveySecurityConfig;
+  };
+  const historyPastRef = useRef<EditorHistorySnapshot[]>([]);
+  const historyFutureRef = useRef<EditorHistorySnapshot[]>([]);
+  const lastCommittedHistoryRef = useRef<EditorHistorySnapshot | null>(null);
+  const historyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressHistoryRef = useRef<boolean>(false);
+  const [historyCounts, setHistoryCounts] = useState({ canUndo: false, canRedo: false });
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
       if (wsPatchTimerRef.current) clearTimeout(wsPatchTimerRef.current);
+      if (historyTimerRef.current) clearTimeout(historyTimerRef.current);
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
@@ -1912,6 +1942,306 @@ export function SurveyEditorPage({
     return () => window.removeEventListener('pagehide', handlePageHide);
   }, [performSave]);
 
+  // Record undo/redo snapshots (debounced so typing groups naturally)
+  useEffect(() => {
+    if (loading || !canEditSurvey) return;
+    const rawSnapshot = {
+      title,
+      description,
+      slug,
+      formMode,
+      themeColor,
+      status,
+      closesAtLocal,
+      sections,
+      questions,
+      notifyEnabled,
+      notifyRecipientsText,
+      sendRespondentCopy,
+      notifyEmailFormat,
+      payment,
+      security,
+    };
+    const key = JSON.stringify(rawSnapshot);
+    const snapshot: EditorHistorySnapshot = JSON.parse(key) as EditorHistorySnapshot;
+    snapshot.key = key;
+
+    if (suppressHistoryRef.current) {
+      suppressHistoryRef.current = false;
+      lastCommittedHistoryRef.current = snapshot;
+      return;
+    }
+
+    if (!lastCommittedHistoryRef.current) {
+      lastCommittedHistoryRef.current = snapshot;
+      return;
+    }
+
+    if (lastCommittedHistoryRef.current.key === key) return;
+
+    if (historyTimerRef.current) {
+      clearTimeout(historyTimerRef.current);
+    }
+    historyTimerRef.current = setTimeout(() => {
+      historyTimerRef.current = null;
+      const prev = lastCommittedHistoryRef.current;
+      if (!prev || prev.key === snapshot.key) return;
+      historyPastRef.current.push(prev);
+      if (historyPastRef.current.length > 50) {
+        historyPastRef.current.shift();
+      }
+      historyFutureRef.current = [];
+      lastCommittedHistoryRef.current = snapshot;
+      setHistoryCounts({
+        canUndo: historyPastRef.current.length > 0,
+        canRedo: false,
+      });
+    }, 350);
+
+    return () => {
+      if (historyTimerRef.current) {
+        clearTimeout(historyTimerRef.current);
+        historyTimerRef.current = null;
+      }
+    };
+  }, [
+    loading,
+    canEditSurvey,
+    title,
+    description,
+    slug,
+    formMode,
+    themeColor,
+    status,
+    closesAtLocal,
+    sections,
+    questions,
+    notifyEnabled,
+    notifyRecipientsText,
+    sendRespondentCopy,
+    notifyEmailFormat,
+    payment,
+    security,
+  ]);
+
+  const applyHistorySnapshot = useCallback((snap: EditorHistorySnapshot) => {
+    suppressHistoryRef.current = true;
+    lastCommittedHistoryRef.current = snap;
+    setTitle(snap.title);
+    setDescription(snap.description);
+    setSlug(snap.slug);
+    setFormMode(snap.formMode);
+    setThemeColor(snap.themeColor);
+    setThemeColorHexInput(snap.themeColor ?? DEFAULT_THEME_COLOR);
+    setStatus(snap.status);
+    setClosesAtLocal(snap.closesAtLocal);
+    setSections(snap.sections);
+    setQuestions(snap.questions);
+    setNotifyEnabled(snap.notifyEnabled);
+    setNotifyRecipientsText(snap.notifyRecipientsText);
+    setSendRespondentCopy(snap.sendRespondentCopy);
+    setNotifyEmailFormat(snap.notifyEmailFormat);
+    setPayment(snap.payment);
+    setSecurity(snap.security);
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    if (!canEditSurvey || historyPastRef.current.length === 0) return;
+    if (historyTimerRef.current) {
+      clearTimeout(historyTimerRef.current);
+      historyTimerRef.current = null;
+    }
+    const prev = historyPastRef.current.pop()!;
+    const currentObj = {
+      title,
+      description,
+      slug,
+      formMode,
+      themeColor,
+      status,
+      closesAtLocal,
+      sections,
+      questions,
+      notifyEnabled,
+      notifyRecipientsText,
+      sendRespondentCopy,
+      notifyEmailFormat,
+      payment,
+      security,
+    };
+    const currentKey = JSON.stringify(currentObj);
+    const currentSnap: EditorHistorySnapshot = {
+      ...(JSON.parse(currentKey) as EditorHistorySnapshot),
+      key: currentKey,
+    };
+    if (currentSnap.key !== prev.key) {
+      historyFutureRef.current.push(currentSnap);
+    }
+    applyHistorySnapshot(prev);
+    setHistoryCounts({
+      canUndo: historyPastRef.current.length > 0,
+      canRedo: historyFutureRef.current.length > 0,
+    });
+  }, [
+    canEditSurvey,
+    title,
+    description,
+    slug,
+    formMode,
+    themeColor,
+    status,
+    closesAtLocal,
+    sections,
+    questions,
+    notifyEnabled,
+    notifyRecipientsText,
+    sendRespondentCopy,
+    notifyEmailFormat,
+    payment,
+    security,
+    applyHistorySnapshot,
+  ]);
+
+  const handleRedo = useCallback(() => {
+    if (!canEditSurvey || historyFutureRef.current.length === 0) return;
+    if (historyTimerRef.current) {
+      clearTimeout(historyTimerRef.current);
+      historyTimerRef.current = null;
+    }
+    const next = historyFutureRef.current.pop()!;
+    const currentObj = {
+      title,
+      description,
+      slug,
+      formMode,
+      themeColor,
+      status,
+      closesAtLocal,
+      sections,
+      questions,
+      notifyEnabled,
+      notifyRecipientsText,
+      sendRespondentCopy,
+      notifyEmailFormat,
+      payment,
+      security,
+    };
+    const currentKey = JSON.stringify(currentObj);
+    const currentSnap: EditorHistorySnapshot = {
+      ...(JSON.parse(currentKey) as EditorHistorySnapshot),
+      key: currentKey,
+    };
+    if (currentSnap.key !== next.key) {
+      historyPastRef.current.push(currentSnap);
+    }
+    applyHistorySnapshot(next);
+    setHistoryCounts({
+      canUndo: historyPastRef.current.length > 0,
+      canRedo: historyFutureRef.current.length > 0,
+    });
+  }, [
+    canEditSurvey,
+    title,
+    description,
+    slug,
+    formMode,
+    themeColor,
+    status,
+    closesAtLocal,
+    sections,
+    questions,
+    notifyEnabled,
+    notifyRecipientsText,
+    sendRespondentCopy,
+    notifyEmailFormat,
+    payment,
+    security,
+    applyHistorySnapshot,
+  ]);
+
+  useEffect(() => {
+    if (!canEditSurvey) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        if (historyPastRef.current.length > 0) {
+          e.preventDefault();
+          handleUndo();
+        }
+      } else if ((key === 'z' && e.shiftKey) || key === 'y') {
+        if (historyFutureRef.current.length > 0) {
+          e.preventDefault();
+          handleRedo();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canEditSurvey, handleUndo, handleRedo]);
+
+  const previewData = useMemo<PublicSurveyAvailability>(() => {
+    const closesAtIso =
+      closesAtLocal && !Number.isNaN(new Date(closesAtLocal).getTime())
+        ? new Date(closesAtLocal).toISOString()
+        : null;
+    const hasPayment = Boolean(payment.enabled && payment.amount > 0);
+    return {
+      available: true,
+      reason: 'ok',
+      survey: {
+        id: internalId || 'preview',
+        slug: publishedSlug || slug || 'preview',
+        title: title.trim() || '無題のフォーム',
+        description: description.trim(),
+        formMode,
+        themeColor,
+        status: 'published',
+        closesAt: closesAtIso,
+        sections: sections.length > 0 ? sections : [{ id: 'sec_1', title: 'セクション 1' }],
+        questions,
+        referenceFiles,
+        hasElectronicSeal: Boolean(
+          sealSettingsCache?.sealImageDataUrl || sealSettingsCache?.signatureImageDataUrl
+        ),
+        issuer: sealSettingsCache?.issuer ?? null,
+        allowRespondentCopy: sendRespondentCopy,
+        turnstileSiteKey: null,
+        payment: hasPayment
+          ? {
+              ...payment,
+              stripeConfigured: true,
+              publishableKey: null,
+              payerRequired:
+                formMode === 'payment_only' ||
+                payment.sendReceiptEmail !== false ||
+                payment.showPayerName !== false,
+            }
+          : null,
+      },
+    };
+  }, [
+    internalId,
+    publishedSlug,
+    slug,
+    title,
+    description,
+    formMode,
+    themeColor,
+    closesAtLocal,
+    sections,
+    questions,
+    referenceFiles,
+    sealSettingsCache,
+    sendRespondentCopy,
+    payment,
+  ]);
+
   const flushAndNavigate = async (targetPath: string) => {
     if (autoSaveTimerRef.current) {
       clearTimeout(autoSaveTimerRef.current);
@@ -2621,6 +2951,51 @@ export function SurveyEditorPage({
                 )}
               </div>
             )}
+
+            {canEditSurvey && (
+              <div
+                role="group"
+                aria-label="編集履歴操作"
+                className="inline-flex border border-[#9FB0A8] rounded-[3px] overflow-hidden bg-white"
+              >
+                <button
+                  type="button"
+                  disabled={!historyCounts.canUndo}
+                  onClick={handleUndo}
+                  title="元に戻す (Ctrl+Z)"
+                  aria-label="元に戻す"
+                  className="h-9 px-2.5 inline-flex items-center gap-1 text-[12px] font-bold text-[#222222] hover:bg-[var(--brand-tint-soft)] disabled:opacity-40 disabled:hover:bg-white cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M9 14L4 9l5-5" />
+                    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+                  </svg>
+                  <span>戻る</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!historyCounts.canRedo}
+                  onClick={handleRedo}
+                  title="やり直す (Ctrl+Shift+Z)"
+                  aria-label="やり直す"
+                  className="h-9 px-2.5 border-l border-[#9FB0A8] inline-flex items-center gap-1 text-[12px] font-bold text-[#222222] hover:bg-[var(--brand-tint-soft)] disabled:opacity-40 disabled:hover:bg-white cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  <span>進む</span>
+                  <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M15 14l5-5-5-5" />
+                    <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+                  </svg>
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setPreviewOpen(true)}
+              className="h-9 inline-flex items-center px-3.5 text-[12px] font-bold text-[#222222] bg-white border border-[#9FB0A8] rounded-[3px] hover:bg-[var(--brand-tint-soft)] hover:border-[var(--brand)] hover:text-[var(--brand)] cursor-pointer whitespace-nowrap"
+            >
+              プレビュー
+            </button>
 
             {internalId && (publishedSlug || slug) && (
               <>
@@ -4828,6 +5203,14 @@ export function SurveyEditorPage({
         surveyStatus={publishedStatus}
         themeColor={themeColor}
         onClose={() => setQrModalOpen(false)}
+      />
+
+      <SurveyPreviewModal
+        open={previewOpen}
+        surveyTitle={title}
+        previewData={previewData}
+        themeColor={themeColor}
+        onClose={() => setPreviewOpen(false)}
       />
 
       {(() => {

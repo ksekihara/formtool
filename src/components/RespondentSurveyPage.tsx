@@ -64,6 +64,7 @@ declare global {
 
 interface RespondentSurveyPageProps {
   slug: string;
+  previewData?: PublicSurveyAvailability;
 }
 
 const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
@@ -85,10 +86,11 @@ function formatFileSize(bytes: number): string {
   return `${Math.max(1, Math.ceil(bytes / 1024))} KB`;
 }
 
-export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
-  const [data, setData] = useState<PublicSurveyAvailability | null>(null);
-  const [loading, setLoading] = useState(true);
+export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPageProps) {
+  const [data, setData] = useState<PublicSurveyAvailability | null>(() => previewData ?? null);
+  const [loading, setLoading] = useState(() => !previewData);
   const [notFoundError, setNotFoundError] = useState<string | null>(null);
+  const [previewNotice, setPreviewNotice] = useState<string | null>(null);
 
   const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -228,6 +230,20 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
   );
 
   useEffect(() => {
+    if (previewData) {
+      setData(previewData);
+      setLoading(false);
+      setNotFoundError(null);
+      const firstSec = previewData.survey.sections?.[0]?.id ?? 'sec_1';
+      setSectionHistory((prev) => {
+        if (prev.length > 0 && (previewData.survey.sections ?? []).some((s) => s.id === prev[prev.length - 1])) {
+          return prev;
+        }
+        return [firstSec];
+      });
+      return;
+    }
+
     let active = true;
     setLoading(true);
     setNotFoundError(null);
@@ -245,6 +261,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     setPayerEmail('');
     setFieldErrors({});
     setSubmitError(null);
+    setPreviewNotice(null);
     setWantCopy(false);
     setCopyEmail('');
 
@@ -316,10 +333,11 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     return () => {
       active = false;
     };
-  }, [slug, verifyPaymentQuery]);
+  }, [slug, verifyPaymentQuery, previewData]);
 
   // Apply per-form theme color override while viewing this public form, restoring global theme on unmount
   useEffect(() => {
+    if (previewData) return;
     const customColor = normalizeThemeColor(data?.survey?.themeColor);
     if (!customColor || typeof document === 'undefined') return;
     const root = document.documentElement;
@@ -1098,6 +1116,15 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
         behavior: 'smooth',
         block: 'center',
       });
+      return;
+    }
+
+    if (previewData) {
+      setPreviewNotice(
+        isPaymentRequiredFlow
+          ? '入力チェックは完了しました（プレビューのため実際の送信・決済画面への遷移は行われません）。'
+          : '入力チェックは完了しました（プレビューのため実際の送信は行われません）。'
+      );
       return;
     }
 
@@ -3084,6 +3111,18 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                 className="my-4 p-3 rounded-[3px] border border-[#C83232] bg-[#FDF2F2] text-[14px] font-medium text-[#B42323]"
               >
                 <span className="break-words [overflow-wrap:anywhere]">{submitError}</span>
+              </motion.div>
+            )}
+            {previewNotice && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.12 }}
+                role="status"
+                className="my-4 p-3 rounded-[3px] border border-[#9FD4BE] bg-[#EEF8F4] text-[14px] font-semibold text-[#116446]"
+              >
+                <span className="break-words [overflow-wrap:anywhere]">{previewNotice}</span>
               </motion.div>
             )}
           </AnimatePresence>
