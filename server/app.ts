@@ -1450,14 +1450,21 @@ async function dispatchPaymentReceiptEmail(
   }
 }
 
+function normalizeSurveyThemeColor(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return /^#[0-9A-Fa-f]{6}$/.test(trimmed) ? trimmed.toUpperCase() : null;
+}
+
 function captureLegacySnapshot(row: SurveyRow): PublishedSurveySnapshot {
-  const { formMode, sections, questions, referenceFiles, notification, payment, security } =
+  const { formMode, themeColor, sections, questions, referenceFiles, notification, payment, security } =
     deserializeSurveyPayload(row.questions_json);
   return {
     slug: row.slug,
     title: row.title,
     description: row.description ?? '',
     formMode,
+    ...(themeColor ? { themeColor } : {}),
     sections,
     questions,
     ...(referenceFiles && referenceFiles.length > 0 ? { referenceFiles } : {}),
@@ -1479,6 +1486,7 @@ function resolveLiveSurvey(row: SurveyRow): Survey {
       title: row.title,
       description: '',
       formMode: payload.formMode,
+      themeColor: payload.themeColor,
       sections: [],
       questions: [],
       referenceFiles: [],
@@ -1499,6 +1507,7 @@ function resolveLiveSurvey(row: SurveyRow): Survey {
       title: ps.title,
       description: ps.description ?? '',
       formMode: ps.formMode ?? payload.formMode,
+      themeColor: ps.themeColor ?? null,
       sections: ps.sections,
       questions: ps.questions,
       referenceFiles: ps.referenceFiles ?? [],
@@ -1518,6 +1527,7 @@ function resolveLiveSurvey(row: SurveyRow): Survey {
     title: row.title,
     description: row.description ?? '',
     formMode: payload.formMode,
+    themeColor: payload.themeColor,
     sections: payload.sections,
     questions: payload.questions,
     referenceFiles: payload.referenceFiles ?? [],
@@ -1535,6 +1545,7 @@ function resolveLiveSurvey(row: SurveyRow): Survey {
 function mapSurveyRow(row: SurveyRow): Survey {
   const {
     formMode,
+    themeColor,
     sections,
     questions,
     referenceFiles,
@@ -1567,6 +1578,7 @@ function mapSurveyRow(row: SurveyRow): Survey {
       title: row.title,
       description: row.description ?? '',
       formMode,
+      themeColor,
       sections,
       questions,
       referenceFiles,
@@ -1585,6 +1597,7 @@ function mapSurveyRow(row: SurveyRow): Survey {
     title: row.title,
     description: row.description ?? '',
     formMode,
+    themeColor,
     sections,
     questions,
     referenceFiles: referenceFiles ?? [],
@@ -2788,6 +2801,7 @@ export function createApiApp(): express.Express {
         title: mapped.title,
         description: mapped.description,
         formMode: mapped.formMode ?? 'survey',
+        themeColor: normalizeSurveyThemeColor(mapped.themeColor),
         status: mapped.status,
         closesAt: mapped.closesAt,
         sections: reason === 'ok' ? mapped.sections ?? [] : [],
@@ -5459,6 +5473,7 @@ export function createApiApp(): express.Express {
     const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
     const formMode: SurveyFormMode =
       req.body?.formMode === 'payment_only' ? 'payment_only' : 'survey';
+    const themeColor = normalizeSurveyThemeColor(req.body?.themeColor);
     const status: SurveyStatus =
       req.body?.status === 'published' || req.body?.status === 'closed' || req.body?.status === 'draft'
         ? req.body.status
@@ -5530,6 +5545,7 @@ export function createApiApp(): express.Express {
           title,
           description,
           formMode,
+          ...(themeColor ? { themeColor } : {}),
           sections,
           questions: qCheck.sanitized,
           ...(refCheck.referenceFiles.length > 0 ? { referenceFiles: refCheck.referenceFiles } : {}),
@@ -5560,7 +5576,8 @@ export function createApiApp(): express.Express {
             paymentCheck.payment,
             securityCheck.security,
             formMode,
-            refCheck.referenceFiles
+            refCheck.referenceFiles,
+            themeColor
           ),
           explicitPublish ? liveStatus : status,
           closesAt,
@@ -5624,6 +5641,10 @@ export function createApiApp(): express.Express {
         : req.body?.formMode === 'survey'
           ? 'survey'
           : existingPayload.formMode;
+    const themeColor =
+      req.body?.themeColor !== undefined
+        ? normalizeSurveyThemeColor(req.body.themeColor)
+        : existingPayload.themeColor;
     let status: SurveyStatus =
       req.body?.status === 'published' || req.body?.status === 'closed' || req.body?.status === 'draft'
         ? req.body.status
@@ -5699,6 +5720,7 @@ export function createApiApp(): express.Express {
         title,
         description,
         formMode,
+        ...(themeColor ? { themeColor } : {}),
         sections,
         questions: qCheck.sanitized,
         ...(refCheck.referenceFiles.length > 0 ? { referenceFiles: refCheck.referenceFiles } : {}),
@@ -5740,7 +5762,8 @@ export function createApiApp(): express.Express {
             paymentCheck.payment,
             securityCheck.security,
             formMode,
-            refCheck.referenceFiles
+            refCheck.referenceFiles,
+            themeColor
           ),
           status,
           closesAt,
@@ -5832,6 +5855,7 @@ export function createApiApp(): express.Express {
       title: existing.title,
       description: existing.description ?? '',
       formMode: existingPayload.formMode,
+      ...(existingPayload.themeColor ? { themeColor: existingPayload.themeColor } : {}),
       sections: existingPayload.sections,
       questions: existingPayload.questions,
       ...(existingPayload.referenceFiles && existingPayload.referenceFiles.length > 0
@@ -5861,7 +5885,8 @@ export function createApiApp(): express.Express {
             existingPayload.payment,
             existingPayload.security,
             existingPayload.formMode,
-            existingPayload.referenceFiles
+            existingPayload.referenceFiles,
+            existingPayload.themeColor
           ),
           nextStatus,
           now,
@@ -5933,7 +5958,8 @@ export function createApiApp(): express.Express {
           snap.payment,
           snap.security,
           snap.formMode ?? 'survey',
-          snap.referenceFiles
+          snap.referenceFiles,
+          snap.themeColor ?? null
         ),
         snap.status,
         snap.closesAt ?? null,
@@ -6008,6 +6034,7 @@ export function createApiApp(): express.Express {
         title: existing.title,
         description: existing.description ?? '',
         formMode: existingPayload.formMode,
+        ...(existingPayload.themeColor ? { themeColor: existingPayload.themeColor } : {}),
         sections: existingPayload.sections,
         questions: existingPayload.questions,
         ...(existingPayload.referenceFiles && existingPayload.referenceFiles.length > 0
@@ -6033,7 +6060,8 @@ export function createApiApp(): express.Express {
             existingPayload.payment,
             existingPayload.security,
             existingPayload.formMode,
-            existingPayload.referenceFiles
+            existingPayload.referenceFiles,
+            existingPayload.themeColor
           )
         : existing.questions_json;
 

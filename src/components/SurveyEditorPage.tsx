@@ -22,6 +22,13 @@ import {
   validateSurveyPayment,
   validateSurveyReferenceFiles,
 } from '../lib/surveyUtils';
+import {
+  computeThemePalette,
+  DEFAULT_THEME_COLOR,
+  isValidHexColor,
+  normalizeThemeColor,
+  THEME_COLOR_PRESETS,
+} from '../lib/theme';
 import type {
   AllowedFileCategory,
   CanonicalQuestionType,
@@ -119,6 +126,7 @@ interface LocalEditorDraft {
   description: string;
   slug: string;
   formMode?: SurveyFormMode;
+  themeColor?: string | null;
   status: SurveyStatus;
   closesAtLocal: string;
   sections: SurveySection[];
@@ -150,6 +158,7 @@ function readLocalEditorDraft(id: string | null | undefined): LocalEditorDraft |
       description: typeof parsed.description === 'string' ? parsed.description : '',
       slug: typeof parsed.slug === 'string' ? parsed.slug : '',
       formMode: parsed.formMode === 'payment_only' ? 'payment_only' : 'survey',
+      themeColor: normalizeThemeColor(parsed.themeColor),
       status:
         parsed.status === 'draft' || parsed.status === 'published' || parsed.status === 'closed'
           ? parsed.status
@@ -419,6 +428,7 @@ function createPayloadSnapshotKey(params: {
   description: string;
   slug: string;
   formMode: SurveyFormMode;
+  themeColor?: string | null;
   status: SurveyStatus;
   closesAt: string | null;
   sections: SurveySection[];
@@ -430,6 +440,7 @@ function createPayloadSnapshotKey(params: {
 }): string {
   return JSON.stringify({
     ...params,
+    themeColor: normalizeThemeColor(params.themeColor),
     referenceFiles: validateSurveyReferenceFiles(params.referenceFiles).referenceFiles,
   });
 }
@@ -486,6 +497,14 @@ export function SurveyEditorPage({
         ? 'payment_only'
         : 'survey'
       : resolvedInitialFormMode
+  );
+  const [themeColor, setThemeColor] = useState<string | null>(() =>
+    hasRestoredNewDraft ? normalizeThemeColor(initialNewDraft!.themeColor) : null
+  );
+  const [themeColorHexInput, setThemeColorHexInput] = useState<string>(() =>
+    hasRestoredNewDraft
+      ? normalizeThemeColor(initialNewDraft!.themeColor) ?? DEFAULT_THEME_COLOR
+      : DEFAULT_THEME_COLOR
   );
   const [title, setTitle] = useState(() => (hasRestoredNewDraft ? initialNewDraft!.title : ''));
   const [description, setDescription] = useState(() =>
@@ -610,6 +629,7 @@ export function SurveyEditorPage({
       description: string;
       slug: string;
       formMode: SurveyFormMode;
+      themeColor: string | null;
       status: SurveyStatus;
       closesAt: string | null;
       sections: SurveySection[];
@@ -707,6 +727,7 @@ export function SurveyEditorPage({
         const loadedSecurity = normalizeSecurityConfig(s.security);
         const loadedReferenceFiles = validateSurveyReferenceFiles(s.referenceFiles).referenceFiles;
         const loadedFormMode: SurveyFormMode = s.formMode === 'payment_only' ? 'payment_only' : 'survey';
+        const loadedThemeColor = normalizeThemeColor(s.themeColor);
 
         const serverState: LocalEditorDraft = {
           savedAtMs: s.updatedAt ? new Date(s.updatedAt).getTime() : 0,
@@ -715,6 +736,7 @@ export function SurveyEditorPage({
           description: s.description,
           slug: s.slug,
           formMode: loadedFormMode,
+          themeColor: loadedThemeColor,
           status: s.status,
           closesAtLocal: localClose,
           sections: loadedSections,
@@ -735,6 +757,7 @@ export function SurveyEditorPage({
           description: s.description.trim(),
           slug: s.slug,
           formMode: loadedFormMode,
+          themeColor: loadedThemeColor,
           status: s.status,
           closesAt: closesAtIso,
           sections: loadedSections,
@@ -759,10 +782,13 @@ export function SurveyEditorPage({
           (localDraft.baseUpdatedAt === s.updatedAt || localDraft.savedAtMs >= serverUpdatedMs);
 
         if (draftIsNewer && localDraft) {
+          const restoredColor = normalizeThemeColor(localDraft.themeColor);
           setTitle(localDraft.title);
           setDescription(localDraft.description);
           setSlug(localDraft.slug || s.slug);
           setFormMode(localDraft.formMode === 'payment_only' ? 'payment_only' : 'survey');
+          setThemeColor(restoredColor);
+          setThemeColorHexInput(restoredColor ?? DEFAULT_THEME_COLOR);
           setStatus(localDraft.status);
           setClosesAtLocal(localDraft.closesAtLocal);
           setSections(localDraft.sections);
@@ -791,6 +817,8 @@ export function SurveyEditorPage({
           setDescription(s.description);
           setSlug(s.slug);
           setFormMode(loadedFormMode);
+          setThemeColor(loadedThemeColor);
+          setThemeColorHexInput(loadedThemeColor ?? DEFAULT_THEME_COLOR);
           setStatus(s.status);
           setClosesAtLocal(localClose);
           setSections(loadedSections);
@@ -831,6 +859,7 @@ export function SurveyEditorPage({
       description?: string;
       slug?: string;
       formMode?: SurveyFormMode;
+      themeColor?: string | null;
       status?: SurveyStatus;
       closesAt?: string | null;
       sections?: SurveySection[];
@@ -847,6 +876,8 @@ export function SurveyEditorPage({
         incoming.formMode === 'payment_only' || incoming.formMode === 'survey'
           ? incoming.formMode
           : formMode;
+      const nextThemeColor =
+        incoming.themeColor !== undefined ? normalizeThemeColor(incoming.themeColor) : themeColor;
       const nextStatus = incoming.status ?? status;
       const nextClosesAtLocal =
         incoming.closesAt !== undefined ? toDatetimeLocalValue(incoming.closesAt) : closesAtLocal;
@@ -890,6 +921,7 @@ export function SurveyEditorPage({
         description: nextDesc.trim(),
         slug: normalizeSlug(nextSlug) || nextSlug.trim().toLowerCase(),
         formMode: nextFormMode,
+        themeColor: nextThemeColor,
         status: nextStatus,
         closesAt: closesAtIso,
         sections: nextSections,
@@ -913,6 +945,10 @@ export function SurveyEditorPage({
       if (typeof incoming.slug === 'string') setSlug(incoming.slug);
       if (incoming.formMode === 'payment_only' || incoming.formMode === 'survey') {
         setFormMode(incoming.formMode);
+      }
+      if (incoming.themeColor !== undefined) {
+        setThemeColor(nextThemeColor);
+        setThemeColorHexInput(nextThemeColor ?? DEFAULT_THEME_COLOR);
       }
       if (incoming.status) setStatus(incoming.status);
       if (incoming.closesAt !== undefined) setClosesAtLocal(nextClosesAtLocal);
@@ -948,6 +984,7 @@ export function SurveyEditorPage({
       description,
       slug,
       formMode,
+      themeColor,
       status,
       closesAtLocal,
       sections,
@@ -998,6 +1035,7 @@ export function SurveyEditorPage({
               description: s.description.trim(),
               slug: s.slug,
               formMode: s.formMode === 'payment_only' ? 'payment_only' : 'survey',
+              themeColor: normalizeThemeColor(s.themeColor),
               status: s.status,
               closesAt: closesAtIso,
               sections: remoteSections,
@@ -1241,6 +1279,7 @@ export function SurveyEditorPage({
       description: description.trim(),
       slug: normalizeSlug(slug) || slug.trim().toLowerCase(),
       formMode,
+      themeColor,
       status,
       closesAt: closesAtIso,
       sections,
@@ -1268,6 +1307,7 @@ export function SurveyEditorPage({
             description,
             slug,
             formMode,
+            themeColor,
             status,
             closesAt: closesAtIso,
             sections,
@@ -1294,6 +1334,7 @@ export function SurveyEditorPage({
     description,
     slug,
     formMode,
+    themeColor,
     status,
     closesAtLocal,
     sections,
@@ -1522,6 +1563,7 @@ export function SurveyEditorPage({
         description: string;
         slug: string;
         formMode: SurveyFormMode;
+        themeColor: string | null;
         status: SurveyStatus;
         closesAt: string | null;
         sections: SurveySection[];
@@ -1665,6 +1707,7 @@ export function SurveyEditorPage({
       description: description.trim(),
       slug: fmt.normalized || normalizedSlug,
       formMode,
+      themeColor,
       status,
       closesAt: closesAtIso,
       sections,
@@ -1691,6 +1734,7 @@ export function SurveyEditorPage({
       description,
       slug,
       formMode,
+      themeColor,
       status,
       closesAtLocal,
       sections,
@@ -1799,6 +1843,7 @@ export function SurveyEditorPage({
       description: description.trim(),
       slug: fmt.normalized,
       formMode,
+      themeColor,
       status,
       closesAt: closesAtIso,
       sections,
@@ -1829,6 +1874,7 @@ export function SurveyEditorPage({
     description,
     slug,
     formMode,
+    themeColor,
     status,
     closesAtLocal,
     sections,
@@ -1889,6 +1935,9 @@ export function SurveyEditorPage({
       setDescription(base.description);
       setSlug(base.slug);
       setFormMode(base.formMode === 'payment_only' ? 'payment_only' : 'survey');
+      const restoredBaseColor = normalizeThemeColor(base.themeColor);
+      setThemeColor(restoredBaseColor);
+      setThemeColorHexInput(restoredBaseColor ?? DEFAULT_THEME_COLOR);
       setStatus(base.status);
       setClosesAtLocal(base.closesAtLocal);
       setSections(base.sections);
@@ -1905,6 +1954,8 @@ export function SurveyEditorPage({
       setDescription('');
       setSlug(generateRandomSlug(8));
       setFormMode(resolvedInitialFormMode);
+      setThemeColor(null);
+      setThemeColorHexInput(DEFAULT_THEME_COLOR);
       setStatus('draft');
       setClosesAtLocal('');
       setSections([{ id: 'sec_1', title: 'セクション 1' }]);
@@ -2023,6 +2074,7 @@ export function SurveyEditorPage({
       description: description.trim(),
       slug: fmt.normalized,
       formMode,
+      themeColor,
       status,
       closesAt: closesAtIso,
       sections,
@@ -2174,12 +2226,14 @@ export function SurveyEditorPage({
       const nextSecurity = normalizeSecurityConfig(s.security);
       const nextReferenceFiles = validateSurveyReferenceFiles(s.referenceFiles).referenceFiles;
       const nextFormMode: SurveyFormMode = s.formMode === 'payment_only' ? 'payment_only' : 'survey';
+      const nextThemeColor = normalizeThemeColor(s.themeColor);
       const closesAtIso = localClose ? new Date(localClose).toISOString() : null;
       const snap = createPayloadSnapshotKey({
         title: s.title.trim(),
         description: s.description.trim(),
         slug: s.slug,
         formMode: nextFormMode,
+        themeColor: nextThemeColor,
         status: s.status,
         closesAt: closesAtIso,
         sections: nextSections,
@@ -2205,6 +2259,8 @@ export function SurveyEditorPage({
       setDescription(s.description);
       setSlug(s.slug);
       setFormMode(nextFormMode);
+      setThemeColor(nextThemeColor);
+      setThemeColorHexInput(nextThemeColor ?? DEFAULT_THEME_COLOR);
       setStatus(s.status);
       setClosesAtLocal(localClose);
       setSections(nextSections);
@@ -2273,6 +2329,7 @@ export function SurveyEditorPage({
       description: description.trim(),
       slug: normSlug,
       formMode,
+      themeColor,
       status,
       closesAt: closesAtIso,
       sections,
@@ -4261,6 +4318,148 @@ export function SurveyEditorPage({
             </div>
           </section>
 
+          <section className="bg-white border-y sm:border border-[#D9DEDC] rounded-[5px] shadow-none p-4 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-black">フォーム別テーマカラー</h2>
+              <span className="text-[12px] font-medium text-[#555555]">
+                {themeColor ? `個別設定: ${themeColor}` : 'システム共通色を使用'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={!canEditSurvey}
+                onClick={() => {
+                  setThemeColor(null);
+                  setThemeColorHexInput(DEFAULT_THEME_COLOR);
+                }}
+                className={`h-9 px-3 rounded-[3px] border text-[12px] font-bold cursor-pointer disabled:opacity-60 transition-colors ${
+                  themeColor === null
+                    ? 'border-[#222222] bg-[#F4F6F5] text-[#222222]'
+                    : 'border-[#C4D0CA] bg-white text-[#555555] hover:bg-[#F8FAF9]'
+                }`}
+              >
+                {themeColor === null ? '✓ ' : ''}システム共通色を使用
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {THEME_COLOR_PRESETS.map((preset) => {
+                const selected = themeColor !== null && themeColor.toUpperCase() === preset.color.toUpperCase();
+                return (
+                  <button
+                    key={preset.color}
+                    type="button"
+                    disabled={!canEditSurvey}
+                    onClick={() => {
+                      const next = preset.color.toUpperCase();
+                      setThemeColor(next);
+                      setThemeColorHexInput(next);
+                    }}
+                    className={`h-9 px-2.5 rounded-[3px] border text-left flex items-center gap-2 text-[12px] font-semibold cursor-pointer disabled:opacity-60 transition-colors ${
+                      selected
+                        ? 'border-[#222222] bg-[#F4F6F5] text-[#222222]'
+                        : 'border-[#C4D0CA] bg-white text-[#444444] hover:bg-[#F8FAF9]'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-4 h-4 rounded-[2px] border border-black/15 shrink-0 inline-flex items-center justify-center text-[10px] font-bold text-white"
+                      style={{ backgroundColor: preset.color }}
+                    >
+                      {selected ? '✓' : ''}
+                    </span>
+                    <span className="truncate">{preset.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+              <label
+                htmlFor="survey-theme-color-picker"
+                className="text-[12px] font-semibold text-[#555555]"
+              >
+                カスタム色:
+              </label>
+              <input
+                id="survey-theme-color-picker"
+                type="color"
+                disabled={!canEditSurvey}
+                value={themeColor ?? (isValidHexColor(themeColorHexInput) ? themeColorHexInput : DEFAULT_THEME_COLOR)}
+                onChange={(e) => {
+                  const next = e.target.value.toUpperCase();
+                  setThemeColor(next);
+                  setThemeColorHexInput(next);
+                }}
+                className="h-9 w-11 p-0.5 rounded-[3px] border border-[#9FB0A8] bg-white cursor-pointer disabled:opacity-60"
+              />
+              <input
+                aria-label="フォームテーマカラーのカラーコード"
+                type="text"
+                maxLength={7}
+                disabled={!canEditSurvey}
+                value={themeColorHexInput}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setThemeColorHexInput(raw);
+                  const trimmed = raw.trim();
+                  const withHash = trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
+                  if (isValidHexColor(withHash)) {
+                    setThemeColor(withHash.toUpperCase());
+                  }
+                }}
+                placeholder="#004B34"
+                className="glass-input w-24 h-9 px-2 font-mono text-[12px] text-[#222222] disabled:opacity-60"
+              />
+            </div>
+
+            {(() => {
+              const activeGlobalBrand =
+                typeof document !== 'undefined'
+                  ? getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()
+                  : '';
+              const fallbackBrand = isValidHexColor(activeGlobalBrand)
+                ? activeGlobalBrand
+                : DEFAULT_THEME_COLOR;
+              const previewPalette = computeThemePalette(themeColor ?? fallbackBrand);
+              return (
+                <div className="p-3 border border-[#D1DAD5] rounded-[3px] bg-white space-y-2">
+                  <div className="text-[11px] font-semibold text-[#666666]">
+                    {themeColor ? 'このフォームのプレビュー' : 'プレビュー（システム共通色）'}
+                  </div>
+                  <div
+                    className="pl-2.5 text-[14px] font-bold text-[#222222] truncate"
+                    style={{ borderLeft: `4px solid ${previewPalette.brand}` }}
+                  >
+                    {title.trim() || 'フォームタイトル'}
+                  </div>
+                  <div
+                    className="px-2.5 py-1.5 text-[12px] text-[#333333] border"
+                    style={{
+                      backgroundColor: previewPalette.tintSoft,
+                      borderColor: previewPalette.borderSoft,
+                    }}
+                  >
+                    案内文や決済案内ボックスの背景色
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <span className="text-[13px] font-bold text-[#C83232] tabular-nums">
+                      ¥10,000
+                    </span>
+                    <span
+                      className="h-7 px-3 rounded-[3px] text-[11px] font-bold text-white inline-flex items-center"
+                      style={{ backgroundColor: previewPalette.brand }}
+                    >
+                      送信・お支払いへ進む
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
+          </section>
+
           <section className="bg-white border-y sm:border border-[#D9DEDC] rounded-[5px]  shadow-none p-4 sm:p-6 space-y-4">
             <h2 className="text-[15px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-2">
               メール通知設定
@@ -4627,6 +4826,7 @@ export function SurveyEditorPage({
         surveyUrl={`${origin}/s/${publishedSlug || slug}`}
         surveySlug={publishedSlug || slug}
         surveyStatus={publishedStatus}
+        themeColor={themeColor}
         onClose={() => setQrModalOpen(false)}
       />
 

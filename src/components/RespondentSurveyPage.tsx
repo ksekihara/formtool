@@ -23,6 +23,7 @@ import {
   toCanonicalType,
   validateQuestionAnswer,
 } from '../lib/surveyUtils';
+import { applyBrandColorToDocument, normalizeThemeColor } from '../lib/theme';
 import type {
   AllowedFileCategory,
   AnswerValue,
@@ -316,6 +317,53 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
       active = false;
     };
   }, [slug, verifyPaymentQuery]);
+
+  // Apply per-form theme color override while viewing this public form, restoring global theme on unmount
+  useEffect(() => {
+    const customColor = normalizeThemeColor(data?.survey?.themeColor);
+    if (!customColor || typeof document === 'undefined') return;
+    const root = document.documentElement;
+    const varNames = [
+      '--brand',
+      '--brand-dark',
+      '--brand-darker',
+      '--brand-deepest',
+      '--brand-mid',
+      '--brand-active',
+      '--brand-hover-item',
+      '--brand-divider',
+      '--brand-link',
+      '--brand-tint',
+      '--brand-tint-header',
+      '--brand-tint-soft',
+      '--brand-tint-hover',
+      '--brand-border-soft',
+      '--brand-subtext',
+      '--brand-focus',
+      '--color-harp-navy',
+      '--color-harp-navy-hover',
+      '--color-harp-navy-deep',
+      '--color-harp-sky',
+    ];
+    const prevVars = new Map<string, string>();
+    for (const v of varNames) {
+      prevVars.set(v, root.style.getPropertyValue(v));
+    }
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    const prevMeta = themeMeta?.getAttribute('content') ?? null;
+
+    applyBrandColorToDocument(customColor);
+
+    return () => {
+      for (const [v, val] of prevVars.entries()) {
+        if (val) root.style.setProperty(v, val);
+        else root.style.removeProperty(v);
+      }
+      if (themeMeta && prevMeta !== null) {
+        themeMeta.setAttribute('content', prevMeta);
+      }
+    };
+  }, [data?.survey?.themeColor]);
 
   // Mount in-domain Stripe PaymentElement whenever paymentSession becomes active
   useEffect(() => {

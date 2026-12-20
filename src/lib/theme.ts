@@ -18,6 +18,12 @@ export function isValidHexColor(value: string): boolean {
   return /^#[0-9A-Fa-f]{6}$/.test(value.trim());
 }
 
+export function normalizeThemeColor(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return isValidHexColor(trimmed) ? trimmed.toUpperCase() : null;
+}
+
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
   const r = parseInt(clean.slice(0, 2), 16);
@@ -124,6 +130,34 @@ export function applyAppearanceToDocument(settings: {
   if (ogTitle) ogTitle.setAttribute('content', title);
   const ogDesc = document.querySelector('meta[property="og:description"]');
   if (ogDesc) ogDesc.setAttribute('content', title);
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.setAttribute('content', palette.brand);
+}
+
+export function applyBrandColorToDocument(rawHex?: string | null) {
+  if (typeof document === 'undefined') return;
+  const palette = computeThemePalette(rawHex || DEFAULT_THEME_COLOR);
+  const root = document.documentElement;
+  root.style.setProperty('--brand', palette.brand);
+  root.style.setProperty('--brand-dark', palette.dark);
+  root.style.setProperty('--brand-darker', palette.darker);
+  root.style.setProperty('--brand-deepest', palette.deepest);
+  root.style.setProperty('--brand-mid', palette.mid);
+  root.style.setProperty('--brand-active', palette.active);
+  root.style.setProperty('--brand-hover-item', palette.hoverItem);
+  root.style.setProperty('--brand-divider', palette.divider);
+  root.style.setProperty('--brand-link', palette.link);
+  root.style.setProperty('--brand-tint', palette.tint);
+  root.style.setProperty('--brand-tint-header', palette.tintHeader);
+  root.style.setProperty('--brand-tint-soft', palette.tintSoft);
+  root.style.setProperty('--brand-tint-hover', palette.tintHover);
+  root.style.setProperty('--brand-border-soft', palette.borderSoft);
+  root.style.setProperty('--brand-subtext', palette.subtext);
+  root.style.setProperty('--brand-focus', palette.focusRgba);
+  root.style.setProperty('--color-harp-navy', palette.brand);
+  root.style.setProperty('--color-harp-navy-hover', palette.dark);
+  root.style.setProperty('--color-harp-navy-deep', palette.darker);
+  root.style.setProperty('--color-harp-sky', palette.mid);
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   if (themeMeta) themeMeta.setAttribute('content', palette.brand);
 }

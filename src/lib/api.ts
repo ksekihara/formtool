@@ -504,6 +504,7 @@ export const api = {
       title: string;
       description: string;
       formMode?: SurveyFormMode;
+      themeColor?: string | null;
       slug?: string;
       status: SurveyStatus;
       closesAt: string | null;
@@ -531,6 +532,7 @@ export const api = {
       title: string;
       description: string;
       formMode?: SurveyFormMode;
+      themeColor?: string | null;
       slug: string;
       status: SurveyStatus;
       closesAt: string | null;

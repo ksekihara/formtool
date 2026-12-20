@@ -275,6 +275,7 @@ export interface PublishedSurveySnapshot {
   title: string;
   description: string;
   formMode?: SurveyFormMode;
+  themeColor?: string | null;
   sections: SurveySection[];
   questions: Question[];
   referenceFiles?: SurveyReferenceFile[];
@@ -292,6 +293,7 @@ export interface Survey {
   title: string;
   description: string;
   formMode?: SurveyFormMode;
+  themeColor?: string | null;
   sections?: SurveySection[];
   questions: Question[];
   referenceFiles?: SurveyReferenceFile[];
@@ -482,6 +484,7 @@ export interface PublicSurveyAvailability {
     title: string;
     description: string;
     formMode?: SurveyFormMode;
+    themeColor?: string | null;
     status: SurveyStatus;
     closesAt: string | null;
     sections: SurveySection[];

@@ -147,9 +147,14 @@ export function serializeSurveyPayload(
   payment?: SurveyPaymentConfig,
   security?: SurveySecurityConfig,
   formMode?: SurveyFormMode,
-  referenceFiles?: SurveyReferenceFile[]
+  referenceFiles?: SurveyReferenceFile[],
+  themeColor?: string | null
 ): string {
   const normalizedFormMode: SurveyFormMode = formMode === 'payment_only' ? 'payment_only' : 'survey';
+  const normalizedThemeColor =
+    typeof themeColor === 'string' && /^#[0-9A-Fa-f]{6}$/.test(themeColor.trim())
+      ? themeColor.trim().toUpperCase()
+      : null;
   const hasRefFiles = Array.isArray(referenceFiles) && referenceFiles.length > 0;
   if (
     (sections && sections.length > 0) ||
@@ -157,12 +162,14 @@ export function serializeSurveyPayload(
     payment ||
     security ||
     hasRefFiles ||
+    normalizedThemeColor ||
     normalizedFormMode !== 'survey' ||
     publishedSnapshot !== undefined ||
     (typeof draftSlug === 'string' && draftSlug.trim().length > 0)
   ) {
     return JSON.stringify({
       ...(normalizedFormMode !== 'survey' ? { formMode: normalizedFormMode } : {}),
+      ...(normalizedThemeColor ? { themeColor: normalizedThemeColor } : {}),
       sections: sections && sections.length > 0 ? sections : [{ id: 'sec_1', title: 'セクション 1' }],
       questions,
       ...(hasRefFiles ? { referenceFiles } : {}),
@@ -298,6 +305,7 @@ export function computeHasUnpublishedChanges(
     title: string;
     description: string;
     formMode?: SurveyFormMode;
+    themeColor?: string | null;
     sections?: SurveySection[];
     questions: Question[];
     referenceFiles?: SurveyReferenceFile[];
@@ -312,11 +320,15 @@ export function computeHasUnpublishedChanges(
   if (publishedSnapshot === undefined) return false;
   if (publishedSnapshot === null) return true;
 
+  const normColor = (c?: string | null) =>
+    typeof c === 'string' && /^#[0-9A-Fa-f]{6}$/.test(c.trim()) ? c.trim().toUpperCase() : null;
+
   const workingNormalized = {
     slug: working.slug.trim().toLowerCase(),
     title: working.title.trim(),
     description: (working.description ?? '').trim(),
     formMode: working.formMode === 'payment_only' ? 'payment_only' : 'survey',
+    themeColor: normColor(working.themeColor),
     sections:
       working.sections && working.sections.length > 0
         ? working.sections
@@ -334,6 +346,7 @@ export function computeHasUnpublishedChanges(
     title: (publishedSnapshot.title || '').trim(),
     description: (publishedSnapshot.description ?? '').trim(),
     formMode: publishedSnapshot.formMode === 'payment_only' ? 'payment_only' : 'survey',
+    themeColor: normColor(publishedSnapshot.themeColor),
     sections:
       publishedSnapshot.sections && publishedSnapshot.sections.length > 0
         ? publishedSnapshot.sections
@@ -351,6 +364,7 @@ export function computeHasUnpublishedChanges(
 
 export function deserializeSurveyPayload(questionsJson: string): {
   formMode: SurveyFormMode;
+  themeColor: string | null;
   sections: SurveySection[];
   questions: Question[];
   referenceFiles?: SurveyReferenceFile[];
@@ -365,6 +379,7 @@ export function deserializeSurveyPayload(questionsJson: string): {
       | Question[]
       | {
           formMode?: SurveyFormMode;
+          themeColor?: string | null;
           sections?: SurveySection[];
           questions?: Question[];
           referenceFiles?: SurveyReferenceFile[];
@@ -377,12 +392,17 @@ export function deserializeSurveyPayload(questionsJson: string): {
     if (Array.isArray(parsed)) {
       return {
         formMode: 'survey',
+        themeColor: null,
         sections: [{ id: 'sec_1', title: 'セクション 1' }],
         questions: parsed.map((q) => ({ ...q, sectionId: q.sectionId || 'sec_1' })),
       };
     }
     if (parsed && typeof parsed === 'object' && Array.isArray(parsed.questions)) {
       const formMode: SurveyFormMode = parsed.formMode === 'payment_only' ? 'payment_only' : 'survey';
+      const themeColor =
+        typeof parsed.themeColor === 'string' && /^#[0-9A-Fa-f]{6}$/.test(parsed.themeColor.trim())
+          ? parsed.themeColor.trim().toUpperCase()
+          : null;
       const secs =
         Array.isArray(parsed.sections) && parsed.sections.length > 0
           ? parsed.sections
@@ -472,11 +492,16 @@ export function deserializeSurveyPayload(questionsJson: string): {
                   };
                 })
             : undefined;
+          const psThemeColor =
+            typeof ps.themeColor === 'string' && /^#[0-9A-Fa-f]{6}$/.test(ps.themeColor.trim())
+              ? ps.themeColor.trim().toUpperCase()
+              : null;
           publishedSnapshot = {
             slug: typeof ps.slug === 'string' ? ps.slug : '',
             title: typeof ps.title === 'string' ? ps.title : '',
             description: typeof ps.description === 'string' ? ps.description : '',
             formMode: ps.formMode === 'payment_only' ? 'payment_only' : 'survey',
+            ...(psThemeColor ? { themeColor: psThemeColor } : {}),
             sections: psSecs,
             questions: ps.questions.map((q) => ({
               ...q,
@@ -499,6 +524,7 @@ export function deserializeSurveyPayload(questionsJson: string): {
 
       return {
         formMode,
+        themeColor,
         sections: secs,
         questions: parsed.questions.map((q) => ({
           ...q,
@@ -517,6 +543,7 @@ export function deserializeSurveyPayload(questionsJson: string): {
   }
   return {
     formMode: 'survey',
+    themeColor: null,
     sections: [{ id: 'sec_1', title: 'セクション 1' }],
     questions: [],
   };

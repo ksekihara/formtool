@@ -7,6 +7,7 @@ interface SurveyQrModalProps {
   surveyUrl: string;
   surveySlug: string;
   surveyStatus: 'draft' | 'published' | 'closed';
+  themeColor?: string | null;
   onClose: () => void;
 }
 
@@ -16,6 +17,7 @@ export function SurveyQrModal({
   surveyUrl,
   surveySlug,
   surveyStatus,
+  themeColor,
   onClose,
 }: SurveyQrModalProps) {
   const [useThemeColor, setUseThemeColor] = useState(false);
@@ -29,10 +31,15 @@ export function SurveyQrModal({
     let active = true;
     setError(null);
 
-    const computedBrand =
-      typeof window !== 'undefined'
-        ? getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()
+    const normalizedPropColor =
+      typeof themeColor === 'string' && /^#[0-9A-Fa-f]{6}$/.test(themeColor.trim())
+        ? themeColor.trim().toUpperCase()
         : '';
+    const computedBrand =
+      normalizedPropColor ||
+      (typeof window !== 'undefined'
+        ? getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()
+        : '');
     const darkColor =
       useThemeColor && /^#[0-9A-Fa-f]{6}$/.test(computedBrand) ? computedBrand : '#000000';
 
@@ -70,7 +77,7 @@ export function SurveyQrModal({
     return () => {
       active = false;
     };
-  }, [open, surveyUrl, useThemeColor]);
+  }, [open, surveyUrl, useThemeColor, themeColor]);
 
   useEffect(() => {
     if (!open) return;
