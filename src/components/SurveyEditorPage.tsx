@@ -315,31 +315,31 @@ function InlineQuestionTypePicker({
     <div
       role="dialog"
       aria-label={heading}
-      className="absolute top-full left-1/2 -translate-x-1/2 md:left-0 md:translate-x-0 mt-1.5 w-[min(92vw,390px)] max-w-[calc(100vw-2rem)] md:w-full md:min-w-[680px] max-h-[62dvh] md:max-h-none overflow-y-auto md:overflow-visible bg-white rounded-[3px] border border-[#D9DEDC] shadow-none p-4 z-40 space-y-3"
+      className="relative w-full max-w-full min-w-0 mt-2.5 bg-white rounded-[3px] border border-[#9FB0A8] p-4 space-y-3 text-left"
     >
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#BCC6C2]">
-        <span className="text-[12px] font-bold text-[#222222]">{heading}</span>
+        <span className="text-[12px] font-bold text-[#222222] min-w-0 break-words">{heading}</span>
         <button
           type="button"
           onClick={onClose}
-          className="h-8 px-2.5 inline-flex items-center justify-center rounded-[3px] border border-[#8B9793] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#ECEFEE] cursor-pointer"
+          className="h-8 px-2.5 inline-flex items-center justify-center rounded-[3px] border border-[#8B9793] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#ECEFEE] cursor-pointer shrink-0 whitespace-nowrap"
         >
           閉じる
         </button>
       </div>
-      <div className="space-y-3 md:space-y-0 md:grid md:grid-cols-5 md:gap-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
         {QUESTION_TYPE_GROUPS.map((grp) => (
-          <div key={grp.group} className="space-y-1.5">
+          <div key={grp.group} className="space-y-1.5 min-w-0">
             <div className="text-[11px] font-bold text-[#333333] border-b border-[#D9DEDC] pb-0.5 truncate" title={grp.group}>
               {grp.group}
             </div>
-            <div className="grid grid-cols-2 md:grid-cols-1 gap-1">
+            <div className="grid grid-cols-1 gap-1">
               {grp.items.map((item) => (
                 <button
                   key={item.type}
                   type="button"
                   onClick={() => onSelect(item.type)}
-                  className="min-h-8 px-2.5 py-1 flex items-center rounded-[3px] bg-white hover:bg-[var(--brand-tint)] border border-[#BCC6C2] hover:border-[var(--brand)] text-left text-[12px] font-bold text-[#222222] hover:text-[var(--brand)] cursor-pointer"
+                  className="min-h-8 px-2.5 py-1 flex items-center rounded-[3px] bg-white hover:bg-[var(--brand-tint)] border border-[#BCC6C2] hover:border-[var(--brand)] text-left text-[12px] font-bold text-[#222222] hover:text-[var(--brand)] cursor-pointer min-w-0"
                 >
                   <span className="truncate">{item.label}</span>
                 </button>
@@ -2907,7 +2907,7 @@ export function SurveyEditorPage({
                         style={{ backgroundColor: p.color }}
                         aria-hidden="true"
                       />
-                      <div className="hidden group-hover:block group-focus-within:block absolute right-0 top-full mt-2 w-56 max-w-[calc(100vw-2rem)] bg-slate-900 text-white px-3 py-2 text-xs shadow-none rounded-[3px] z-50 pointer-events-none">
+                      <div className="hidden group-hover:block group-focus-within:block absolute right-0 top-full mt-2 w-56 max-w-[calc(100vw-2rem)] bg-slate-900 text-white px-3 py-2 text-xs shadow-none rounded-[3px] z-30 pointer-events-none">
                         <div className="font-bold truncate">{p.displayName}</div>
                         <div className="text-[11px] text-gray-200 font-notosans truncate">
                           {p.email}
@@ -2935,7 +2935,7 @@ export function SurveyEditorPage({
                     >
                       +{otherCollaborators.length - 5}
                     </button>
-                    <div className="hidden group-hover:block group-focus-within:block absolute right-0 top-full mt-2 w-56 bg-slate-900 text-white px-3 py-2 text-xs shadow-none rounded-[3px] z-50 pointer-events-none space-y-1">
+                    <div className="hidden group-hover:block group-focus-within:block absolute right-0 top-full mt-2 w-56 max-w-[calc(100vw-2rem)] bg-slate-900 text-white px-3 py-2 text-xs shadow-none rounded-[3px] z-30 pointer-events-none space-y-1">
                       {otherCollaborators.slice(5).map((p) => {
                         const area = describeFocusedField(p.focusedField, questions);
                         return (
@@ -3206,7 +3206,7 @@ export function SurveyEditorPage({
       >
         {/* Main Column */}
         <div
-          className={`lg:col-span-8 space-y-6 ${
+          className={`lg:col-span-8 min-w-0 space-y-6 ${
             mobileSection === 'questions' ? 'block' : 'hidden lg:block'
           }`}
         >
@@ -3626,15 +3626,17 @@ export function SurveyEditorPage({
                     設問はまだありません（0問）。「＋」から質問形式を選んで追加してください。
                   </p>
                   {canEditSurvey && (
-                    <div className="relative inline-flex justify-center">
-                      <button
-                        type="button"
-                        onClick={() => setInlineInsertAt((prev) => (prev === 0 ? null : 0))}
-                        aria-expanded={inlineInsertAt === 0}
-                        className="h-9 inline-flex items-center px-4 text-[13px] font-bold text-[var(--brand)] bg-white border border-[var(--brand)] rounded-[3px] hover:bg-[var(--brand-tint)] cursor-pointer"
-                      >
-                        質問を追加する
-                      </button>
+                    <div className="w-full space-y-2">
+                      <div className="inline-flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => setInlineInsertAt((prev) => (prev === 0 ? null : 0))}
+                          aria-expanded={inlineInsertAt === 0}
+                          className="h-9 inline-flex items-center px-4 text-[13px] font-bold text-[var(--brand)] bg-white border border-[var(--brand)] rounded-[3px] hover:bg-[var(--brand-tint)] cursor-pointer"
+                        >
+                          {inlineInsertAt === 0 ? '閉じる' : '質問を追加する'}
+                        </button>
+                      </div>
                       {inlineInsertAt === 0 && (
                         <InlineQuestionTypePicker
                           heading="追加する質問形式を選択"
@@ -3648,28 +3650,32 @@ export function SurveyEditorPage({
               )}
 
               {questions.length > 0 && canEditSurvey && (
-                <div data-inline-insert-area="true" className="relative py-1.5 flex items-center justify-center group">
-                  <div className="absolute inset-x-4 top-1/2 -translate-y-1/2 h-px bg-slate-200/80 group-hover:bg-blue-300/80 transition-colors" />
-                  <button
-                    type="button"
-                    onClick={() => setInlineInsertAt((prev) => (prev === 0 ? null : 0))}
-                    aria-label="先頭に質問を追加"
-                    aria-expanded={inlineInsertAt === 0}
-                    className={`relative z-10 inline-flex items-center h-8 px-3 rounded-[3px] border text-[11px] font-bold cursor-pointer ${
-                      inlineInsertAt === 0
-                        ? 'bg-[var(--brand)] border-[var(--brand)] text-white'
-                        : 'bg-white border-[#8B9793] text-[#222222] hover:border-[var(--brand)] hover:text-[var(--brand)] hover:bg-[var(--brand-tint)]'
-                    }`}
-                  >
-                    {inlineInsertAt === 0 ? '閉じる' : 'ここに質問を追加'}
-                  </button>
+                <div data-inline-insert-area="true" className="py-1.5 flex flex-col items-stretch group">
+                  <div className="relative w-full flex items-center justify-center">
+                    <div className="absolute inset-x-4 top-1/2 -translate-y-1/2 h-px bg-slate-200/80 group-hover:bg-blue-300/80 transition-colors" />
+                    <button
+                      type="button"
+                      onClick={() => setInlineInsertAt((prev) => (prev === 0 ? null : 0))}
+                      aria-label="先頭に質問を追加"
+                      aria-expanded={inlineInsertAt === 0}
+                      className={`relative z-10 inline-flex items-center h-8 px-3 rounded-[3px] border text-[11px] font-bold cursor-pointer ${
+                        inlineInsertAt === 0
+                          ? 'bg-[var(--brand)] border-[var(--brand)] text-white'
+                          : 'bg-white border-[#8B9793] text-[#222222] hover:border-[var(--brand)] hover:text-[var(--brand)] hover:bg-[var(--brand-tint)]'
+                      }`}
+                    >
+                      {inlineInsertAt === 0 ? '閉じる' : 'ここに質問を追加'}
+                    </button>
+                  </div>
 
                   {inlineInsertAt === 0 && (
-                    <InlineQuestionTypePicker
-                      heading="先頭に挿入する質問タイプ"
-                      onSelect={(t) => insertQuestionAt(0, t)}
-                      onClose={() => setInlineInsertAt(null)}
-                    />
+                    <div className="px-4 sm:px-0">
+                      <InlineQuestionTypePicker
+                        heading="先頭に挿入する質問タイプ"
+                        onSelect={(t) => insertQuestionAt(0, t)}
+                        onClose={() => setInlineInsertAt(null)}
+                      />
+                    </div>
                   )}
                 </div>
               )}
@@ -4523,33 +4529,37 @@ export function SurveyEditorPage({
                             {canEditSurvey && (
                               <div
                                 data-inline-insert-area="true"
-                                className="relative py-2 flex items-center justify-center group"
+                                className="py-2 flex flex-col items-stretch group"
                               >
-                                <div className="absolute inset-x-4 top-1/2 -translate-y-1/2 h-px bg-slate-200/80 group-hover:bg-blue-300/80 transition-colors" />
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setInlineInsertAt((prev) =>
-                                      prev === index + 1 ? null : index + 1
-                                    )
-                                  }
-                                  aria-label={`質問 ${index + 1} の直後に新しい項目を追加`}
-                                  aria-expanded={isInlineOpenHere}
-                                  className={`relative z-10 inline-flex items-center h-8 px-3 rounded-[3px] border text-[11px] font-bold cursor-pointer ${
-                                    isInlineOpenHere
-                                      ? 'bg-[var(--brand)] border-[var(--brand)] text-white'
-                                      : 'bg-white border-[#8B9793] text-[#222222] hover:border-[var(--brand)] hover:text-[var(--brand)] hover:bg-[var(--brand-tint)]'
-                                  }`}
-                                >
-                                  {isInlineOpenHere ? '閉じる' : 'ここに質問を追加'}
-                                </button>
+                                <div className="relative w-full flex items-center justify-center">
+                                  <div className="absolute inset-x-4 top-1/2 -translate-y-1/2 h-px bg-slate-200/80 group-hover:bg-blue-300/80 transition-colors" />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setInlineInsertAt((prev) =>
+                                        prev === index + 1 ? null : index + 1
+                                      )
+                                    }
+                                    aria-label={`質問 ${index + 1} の直後に新しい項目を追加`}
+                                    aria-expanded={isInlineOpenHere}
+                                    className={`relative z-10 inline-flex items-center h-8 px-3 rounded-[3px] border text-[11px] font-bold cursor-pointer ${
+                                      isInlineOpenHere
+                                        ? 'bg-[var(--brand)] border-[var(--brand)] text-white'
+                                        : 'bg-white border-[#8B9793] text-[#222222] hover:border-[var(--brand)] hover:text-[var(--brand)] hover:bg-[var(--brand-tint)]'
+                                    }`}
+                                  >
+                                    {isInlineOpenHere ? '閉じる' : 'ここに質問を追加'}
+                                  </button>
+                                </div>
 
                                 {isInlineOpenHere && (
-                                  <InlineQuestionTypePicker
-                                    heading={`質問 ${index + 1} の直後に挿入`}
-                                    onSelect={(t) => insertQuestionAt(index + 1, t)}
-                                    onClose={() => setInlineInsertAt(null)}
-                                  />
+                                  <div className="px-4 sm:px-0">
+                                    <InlineQuestionTypePicker
+                                      heading={`質問 ${index + 1} の直後に挿入`}
+                                      onSelect={(t) => insertQuestionAt(index + 1, t)}
+                                      onClose={() => setInlineInsertAt(null)}
+                                    />
+                                  </div>
                                 )}
                               </div>
                             )}
@@ -4566,7 +4576,7 @@ export function SurveyEditorPage({
 
         {/* Aside: Permalink & Publishing Controls */}
         <aside
-          className={`lg:col-span-4 space-y-6 lg:sticky lg:top-20 ${
+          className={`lg:col-span-4 min-w-0 space-y-6 lg:sticky lg:top-20 ${
             mobileSection === 'settings' ? 'block' : 'hidden lg:block'
           }`}
         >

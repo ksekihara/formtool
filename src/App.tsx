@@ -457,7 +457,7 @@ export default function App() {
     <MotionConfig reducedMotion="always">
       <div className={`min-h-dvh flex flex-col text-[#222222] ${route.view === 'public_survey' ? 'font-form ' : ''}${isAdminRoute && isAdminAuthenticated ? 'bg-white' : 'bg-[#F4F6F5]'}`}>
         {isAdminRoute ? (
-          <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 flex items-center">
+          <header className="sticky top-0 z-40 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 flex items-center">
             {/* Left Brand Column aligned with Sidebar (no icon next to title) */}
             <div className="h-full px-3 sm:px-4 lg:w-[224px] lg:shrink-0 lg:border-r lg:border-[#DCE3DF] flex items-center gap-2.5 min-w-0">
               {isAdminAuthenticated && (
@@ -605,7 +605,7 @@ export default function App() {
             </div>
           </header>
         ) : (
-          <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 flex items-center">
+          <header className="sticky top-0 z-40 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 flex items-center">
             <div className="h-full px-3 sm:px-4 flex items-center min-w-0">
               <span className="min-w-0 text-[14px] sm:text-[15px] font-bold text-[#1A2B24] whitespace-nowrap truncate tracking-tight">
                 {systemTitle}
@@ -665,7 +665,7 @@ export default function App() {
                     ? `admin-editor-new-${newEditorNonce}`
                     : `admin-${route.view}-${'id' in route ? route.id : ''}`
                 }
-                className="flex-1 min-w-0 bg-white"
+                className="flex-1 min-w-0 w-full overflow-x-clip bg-white"
               >
                 {route.view === 'admin_list' && (
                   <Suspense fallback={<AdminDashboardSkeleton />}>
@@ -740,14 +740,14 @@ export default function App() {
                 )}
               </div>
 
-              <footer className="bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#666666] py-3.5 px-4 sm:px-6 text-center text-[11px]">
+              <footer className="relative z-20 bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#666666] py-3.5 px-4 sm:px-6 text-center text-[11px]">
                 ©Kenki Sekihara All Rights Reserved.
               </footer>
             </div>
           </div>
         ) : (
           <>
-            <div className="flex-1 min-w-0 w-full">
+            <div className="flex-1 min-w-0 w-full overflow-x-clip">
               {(route.view === 'permalink_required' || route.view === 'not_found') && (
                 <main className="max-w-lg mx-auto px-4 sm:px-6 py-10 sm:py-16">
                   <div className="bg-white rounded-[3px] border border-[#C4D0CA] p-6 sm:p-8 space-y-3">
@@ -784,7 +784,7 @@ export default function App() {
               )}
             </div>
 
-            <footer className="bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#222222] py-3.5 px-4 sm:px-6 text-center text-[12px]">
+            <footer className="relative z-20 bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#222222] py-3.5 px-4 sm:px-6 text-center text-[12px]">
               ©Kenki Sekihara All Rights Reserved.
             </footer>
           </>
