@@ -571,7 +571,7 @@ export function AdminDashboardPage({
             </div>
 
             {/* Desktop Corporate Banking Data Table (Image 1 style) */}
-            <div className="hidden md:block border border-[#B8C6BF] border-t-2 border-t-[var(--brand)] overflow-x-auto bg-white">
+            <div className="hidden md:block border border-[#B8C6BF] overflow-x-auto bg-white">
               <table className="w-full border-collapse text-left text-[13px]">
                 <thead>
                   <tr className="bg-[var(--brand-tint-header)] border-b border-[#B8C6BF] font-bold text-[#222222]">

@@ -267,7 +267,7 @@ export function AdminSettingsPage({
         <aside className="hidden lg:block w-56 shrink-0 sticky top-[6.5rem]">
           <nav
             aria-label="設定カテゴリ"
-            className="bg-white border border-[#B8C6BF] border-t-2 border-t-[var(--brand)] divide-y divide-[#DCE3DF] overflow-hidden"
+            className="bg-white border border-[#B8C6BF] divide-y divide-[#DCE3DF] overflow-hidden"
           >
             {navItems.map((item) => {
               const isSelected = activeTab === item.id;
@@ -363,7 +363,7 @@ export function AdminSettingsPage({
                 </h2>
               </div>
 
-              <div className="border border-[#B8C6BF] border-t-2 border-t-[var(--brand)] overflow-x-auto">
+              <div className="border border-[#B8C6BF] overflow-x-auto">
                 <table className="w-full border-collapse text-[13px] text-left">
                   <thead>
                     <tr className="bg-[var(--brand-tint-header)] border-b border-[#B8C6BF] font-bold text-[#222222]">

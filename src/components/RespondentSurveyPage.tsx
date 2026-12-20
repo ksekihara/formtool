@@ -1681,7 +1681,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     return (
       <main className="max-w-lg mx-auto px-0 sm:px-6 py-0 sm:py-16">
         <div
-          className="bg-white border-b sm:border border-[#C4D0CA] sm:border-t-[3px] sm:border-t-[var(--brand)] sm:rounded-[3px] overflow-hidden"
+          className="bg-white border-b sm:border border-[#C4D0CA] sm:rounded-[3px] overflow-hidden"
         >
           <div className="p-6 sm:p-8">
             <div className="pb-4 border-b-2 border-[var(--brand)]">
@@ -1804,11 +1804,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
   return (
     <main className="max-w-3xl mx-auto px-0 sm:px-6 py-0 sm:py-8">
-      <div
-        className={`bg-white border-b sm:border border-[#C4D0CA] ${
-          isPaidSurvey ? '' : 'sm:border-t-[3px] sm:border-t-[var(--brand)] '
-        }sm:rounded-[3px] overflow-hidden`}
-      >
+      <div className="bg-white border-b sm:border border-[#C4D0CA] sm:rounded-[3px] overflow-hidden">
         {isPaidSurvey && renderPaidStepBar(1)}
 
         <div className="px-4 py-6 sm:px-10 sm:py-9">
@@ -1842,7 +1838,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               {survey.title}
             </h1>
             {survey.description && (
-              <p className="mt-3.5 px-3.5 py-2.5 border-l-2 border-[var(--brand-border-soft)] bg-[var(--brand-tint-soft)] text-[14px] sm:text-[15px] text-[#333333] leading-[1.75] whitespace-pre-line break-words [overflow-wrap:anywhere]">
+              <p className="mt-3.5 px-3.5 py-2.5 border border-[var(--brand-border-soft)] bg-[var(--brand-tint-soft)] text-[14px] sm:text-[15px] text-[#333333] leading-[1.75] whitespace-pre-line break-words [overflow-wrap:anywhere]">
                 {survey.description}
               </p>
             )}
@@ -1865,7 +1861,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
             <section
               id="reference-docs-section"
               aria-label="参照用書類・契約書"
-              className="mt-6 rounded-[3px] border border-[var(--brand-border-soft)] border-t-2 border-t-[var(--brand)] bg-white overflow-hidden"
+              className="mt-6 rounded-[3px] border border-[var(--brand-border-soft)] bg-white overflow-hidden"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-[var(--brand-tint)] border-b border-[var(--brand-border-soft)]">
                 <div className="text-[14px] font-bold text-[#222222]">
@@ -2986,7 +2982,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           )}
 
           {isLastStep && isPaidSurvey && survey.payment && (
-            <div className="my-4 p-4 space-y-2 border border-[var(--brand-border-soft)] border-l-4 border-l-[var(--brand)] bg-[var(--brand-tint-soft)] rounded-[2px]">
+            <div className="my-4 p-4 space-y-2 border border-[var(--brand-border-soft)] bg-[var(--brand-tint-soft)] rounded-[2px]">
               <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-[var(--brand-border-soft)] pb-2">
                 <div className="text-[15px] font-bold text-[#222222]">
                   <span>オンライン決済のご案内</span>
@@ -3045,7 +3041,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           </AnimatePresence>
 
           {/* Unified responsive navigation / submit row */}
-          <div className={`flex flex-col-reverse sm:flex-row mt-2 pt-6 ${hasVisibleQuestions || showPayerInfoInputs || showCopySection || showPaymentNotice || showTurnstileSection ? 'border-t-2 border-[var(--brand)] ' : ''}items-stretch sm:items-center justify-between gap-3`}>
+          <div className={`flex flex-col-reverse sm:flex-row mt-2 pt-6 ${hasVisibleQuestions || showPayerInfoInputs || showCopySection || showPaymentNotice || showTurnstileSection ? 'border-t border-[#C4D0CA] ' : ''}items-stretch sm:items-center justify-between gap-3`}>
             <div>
               {sectionHistory.length > 1 && (
                 <button

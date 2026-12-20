@@ -128,7 +128,7 @@ export function SurveyQrModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md bg-white border border-[#B8C6BF] border-t-[3px] border-t-[var(--brand)] rounded-[3px] overflow-hidden">
+      <div className="w-full max-w-md bg-white border border-[#B8C6BF] rounded-[3px] overflow-hidden">
         <div className="px-5 py-3.5 bg-[var(--brand-tint)] border-b border-[var(--brand-border-soft)] flex items-center justify-between gap-3">
           <h2
             id="survey-qr-modal-title"

@@ -784,7 +784,7 @@ export default function App() {
               )}
             </div>
 
-            <footer className="bg-[#FFFFFF] border-t-2 border-[var(--brand-border-soft)] text-[#555555] py-3.5 px-4 sm:px-6 text-center text-[12px]">
+            <footer className="bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#555555] py-3.5 px-4 sm:px-6 text-center text-[12px]">
               ©Kenki Sekihara All Rights Reserved
             </footer>
           </>

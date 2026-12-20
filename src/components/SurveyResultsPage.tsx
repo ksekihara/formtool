@@ -857,7 +857,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
           <span>集計サマリー</span>
         </h2>
 
-        <div className="border border-[#B8C6BF] border-t-2 border-t-[var(--brand)] overflow-x-auto bg-white">
+        <div className="border border-[#B8C6BF] overflow-x-auto bg-white">
           <table className="w-full border-collapse text-[13px] min-w-[560px]">
             <thead>
               <tr className="bg-[var(--brand-tint-header)] border-b border-[#B8C6BF] text-[#222222] font-bold">
