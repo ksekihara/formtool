@@ -1282,6 +1282,27 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleBackToHistorySection = (targetSectionId: string, fromPayment = false) => {
+    if (fromPayment && confirmingPayment) return;
+    const histIdx = sectionHistory.lastIndexOf(targetSectionId);
+    if (histIdx < 0) return;
+    if (!fromPayment && histIdx === sectionHistory.length - 1) return;
+
+    setSubmitError(null);
+    if (fromPayment) {
+      setPaymentSession(null);
+      setPaymentCardError(null);
+      setStripeMountError(null);
+      setStripeReady(false);
+      setPdfError(null);
+    }
+    setSectionHistory((prev) => {
+      const idx = prev.lastIndexOf(targetSectionId);
+      return idx >= 0 ? prev.slice(0, idx + 1) : prev;
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleBackFromPayment = () => {
     if (confirmingPayment) return;
     setPaymentSession(null);
@@ -1293,31 +1314,111 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
   };
 
   const renderPaidStepBar = (activeStep: 1 | 2 | 3) => {
-    const steps: Array<{ step: 1 | 2 | 3; label: string }> = [
-      { step: 1, label: '1. 内容入力' },
-      { step: 2, label: '2. お支払い' },
-      { step: 3, label: '3. 手続き完了' },
-    ];
+    const hasMultiSections = sections.length > 1;
+    const steps: Array<{
+      key: string;
+      label: string;
+      isActive: boolean;
+      sectionId?: string;
+      isCompleted?: boolean;
+      onClick?: () => void;
+      title?: string;
+    }> = [];
+
+    if (hasMultiSections) {
+      sections.forEach((sec, idx) => {
+        const secLabel = `${idx + 1}. ${(sec.title || '').trim() || `セクション ${idx + 1}`}`;
+        const isCurrentInputSec = activeStep === 1 && sec.id === currentSectionId;
+        const histIdx = sectionHistory.lastIndexOf(sec.id);
+        const isVisitedBeforeCurrent =
+          activeStep === 1 && histIdx >= 0 && histIdx < sectionHistory.length - 1;
+        const isVisitedFromPayment = activeStep === 2 && histIdx >= 0 && !confirmingPayment;
+        const isCompleted =
+          activeStep === 3 ||
+          (activeStep === 2 && histIdx >= 0) ||
+          (activeStep === 1 && histIdx >= 0 && histIdx < sectionHistory.length - 1);
+
+        steps.push({
+          key: `sec-${sec.id}`,
+          label: secLabel,
+          isActive: isCurrentInputSec,
+          sectionId: sec.id,
+          isCompleted,
+          onClick: isVisitedFromPayment
+            ? () => handleBackToHistorySection(sec.id, true)
+            : isVisitedBeforeCurrent
+              ? () => handleBackToHistorySection(sec.id, false)
+              : undefined,
+          title:
+            isVisitedFromPayment || isVisitedBeforeCurrent
+              ? `「${sec.title || `セクション ${idx + 1}`}」に戻る`
+              : undefined,
+        });
+      });
+
+      if (isPaidSurvey) {
+        steps.push({
+          key: 'payment',
+          label: `${sections.length + 1}. お支払い`,
+          isActive: activeStep === 2,
+          isCompleted: activeStep === 3,
+        });
+        steps.push({
+          key: 'complete',
+          label: `${sections.length + 2}. 手続き完了`,
+          isActive: activeStep === 3,
+        });
+      } else {
+        steps.push({
+          key: 'complete',
+          label: `${sections.length + 1}. 送信完了`,
+          isActive: activeStep === 3,
+        });
+      }
+    } else {
+      steps.push({
+        key: 'input',
+        label: '1. 内容入力',
+        isActive: activeStep === 1,
+        isCompleted: activeStep > 1,
+        onClick: activeStep === 2 && !confirmingPayment ? handleBackFromPayment : undefined,
+        title: activeStep === 2 ? '内容入力画面に戻る' : undefined,
+      });
+      steps.push({
+        key: 'payment',
+        label: '2. お支払い',
+        isActive: activeStep === 2,
+        isCompleted: activeStep === 3,
+      });
+      steps.push({
+        key: 'complete',
+        label: '3. 手続き完了',
+        isActive: activeStep === 3,
+      });
+    }
+
     return (
       <div
         role="navigation"
         aria-label="手続きステップ"
-        className="flex h-9 bg-[#A2ABA7] border-b border-[#87918C] overflow-hidden select-none"
+        className="flex h-9 bg-[#A2ABA7] border-b border-[#87918C] overflow-x-auto overflow-y-hidden select-none"
       >
         {steps.map((item) => {
-          const isActive = item.step === activeStep;
-          const canGoBackToInput = activeStep === 2 && item.step === 1 && !confirmingPayment;
-          const baseClass = `bank-step-item bank-step-item-fill bank-step-item-end text-[11px] sm:text-[12px] ${
-            isActive ? 'bg-[var(--brand)] z-10' : 'bg-[#8F9995]'
+          const baseClass = `bank-step-item bank-step-item-fill bank-step-item-end min-w-[96px] sm:min-w-0 text-[11px] sm:text-[12px] ${
+            item.isActive
+              ? 'bg-[var(--brand)] z-10'
+              : item.isCompleted
+                ? 'bg-[var(--brand-mid)]'
+                : 'bg-[#8F9995]'
           }`;
 
-          if (canGoBackToInput) {
+          if (item.onClick) {
             return (
               <button
-                key={item.step}
+                key={item.key}
                 type="button"
-                onClick={handleBackFromPayment}
-                title="内容入力画面に戻る"
+                onClick={item.onClick}
+                title={item.title}
                 className={`${baseClass} cursor-pointer hover:brightness-110 transition-[filter]`}
               >
                 <span className="truncate">{item.label}</span>
@@ -1327,8 +1428,8 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
 
           return (
             <div
-              key={item.step}
-              aria-current={isActive ? 'step' : undefined}
+              key={item.key}
+              aria-current={item.isActive ? 'step' : undefined}
               className={baseClass}
             >
               <span className="truncate">{item.label}</span>
@@ -1760,11 +1861,17 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
   }
 
   if (submittedInfo) {
+    const showMultiSectionCompleteBar = sections.length > 1;
     return (
-      <main className="max-w-lg mx-auto px-0 sm:px-6 py-0 sm:py-16">
+      <main
+        className={`${
+          showMultiSectionCompleteBar ? 'max-w-3xl' : 'max-w-lg'
+        } mx-auto px-0 sm:px-6 py-0 sm:py-16`}
+      >
         <div
           className="bg-white border-b sm:border border-[#C4D0CA] sm:rounded-[3px] overflow-hidden"
         >
+          {showMultiSectionCompleteBar && renderPaidStepBar(3)}
           <div className="p-6 sm:p-8">
             <div className="pb-4 border-b-2 border-[var(--brand)]">
               <div className="inline-block px-2 py-0.5 text-xs font-semibold text-[#116446] bg-[#EEF8F4] border border-[#9FD4BE] rounded-[3px]">
@@ -1887,7 +1994,7 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
   return (
     <main className="max-w-3xl mx-auto px-0 sm:px-6 py-0 sm:py-8">
       <div className="bg-white border-b sm:border border-[#C4D0CA] sm:rounded-[3px] overflow-hidden">
-        {isPaidSurvey && renderPaidStepBar(1)}
+        {(isPaidSurvey || sections.length > 1) && renderPaidStepBar(1)}
 
         <div className="px-4 py-6 sm:px-10 sm:py-9">
           {paymentCancelledBanner && (
