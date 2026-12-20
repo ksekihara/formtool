@@ -118,8 +118,7 @@ export function PasskeyManagerPanel({ token }: PasskeyManagerPanelProps) {
   return (
     <div className="pt-5 border-t border-[#D9DEDC] space-y-4">
       <div>
-        <h3 className="flex items-center gap-2 text-[14px] font-bold text-[#222222]">
-          <span className="bank-section-marker" aria-hidden="true" />
+        <h3 className="text-[14px] font-bold text-[#222222]">
           <span>パスキー設定（生体認証・セキュリティキー）</span>
         </h3>
         <p className="mt-1 text-[12px] text-[#555555] leading-relaxed">

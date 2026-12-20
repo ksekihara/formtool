@@ -142,8 +142,7 @@ export function AppearanceSettingsPanel({
   return (
     <form onSubmit={handleSave} className="space-y-6">
       <div className="pb-2.5 border-b border-[#C4D0CA] flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[15px] font-bold text-[#222222] flex items-center gap-2">
-          <span className="bank-section-marker" aria-hidden="true" />
+        <h2 className="text-[15px] font-bold text-[#222222]">
           <span>テーマカラー・ページタイトル設定</span>
         </h2>
         <button

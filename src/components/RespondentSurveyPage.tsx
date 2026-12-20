@@ -1849,8 +1849,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
 
             {sections.length > 1 && currentSection && (
               <div className="mt-5 pt-4 border-t border-[var(--brand-border-soft)]">
-                <div className="flex items-center gap-2 text-[16px] sm:text-[17px] font-bold text-[var(--brand)] break-words [overflow-wrap:anywhere]">
-                  <span className="bank-section-marker" aria-hidden="true" />
+                <div className="text-[16px] sm:text-[17px] font-bold text-[var(--brand)] break-words [overflow-wrap:anywhere]">
                   <span>{currentSection.title}</span>
                 </div>
                 {currentSection.description && (
@@ -1869,8 +1868,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               className="mt-6 rounded-[3px] border border-[var(--brand-border-soft)] border-t-2 border-t-[var(--brand)] bg-white overflow-hidden"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-[var(--brand-tint)] border-b border-[var(--brand-border-soft)]">
-                <div className="flex items-center gap-2 text-[14px] font-bold text-[#222222]">
-                  <span className="bank-section-marker" aria-hidden="true" />
+                <div className="text-[14px] font-bold text-[#222222]">
                   <span>ご参照書類・契約書</span>
                 </div>
                 {survey.hasElectronicSeal && (
@@ -2844,8 +2842,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               id="payer-info-card"
               className={`${hasVisibleQuestions ? 'border-t border-[#C5CECA] ' : ''}py-6 space-y-4 bg-white`}
             >
-              <div className="flex items-center gap-2 pb-2 border-b border-[var(--brand-border-soft)] text-[16px] font-bold text-[#222222]">
-                <span className="bank-section-marker" aria-hidden="true" />
+              <div className="pb-2 border-b border-[var(--brand-border-soft)] text-[16px] font-bold text-[#222222]">
                 <span>
                   {showPayerNameField
                     ? 'お支払い者情報（領収書宛名・送付先）'
@@ -2991,8 +2988,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
           {isLastStep && isPaidSurvey && survey.payment && (
             <div className="my-4 p-4 space-y-2 border border-[var(--brand-border-soft)] border-l-4 border-l-[var(--brand)] bg-[var(--brand-tint-soft)] rounded-[2px]">
               <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-[var(--brand-border-soft)] pb-2">
-                <div className="flex items-center gap-2 text-[15px] font-bold text-[#222222]">
-                  <span className="bank-section-marker" aria-hidden="true" />
+                <div className="text-[15px] font-bold text-[#222222]">
                   <span>オンライン決済のご案内</span>
                 </div>
                 <span className="text-[20px] font-bold text-[#C83232] tabular-nums shrink-0">

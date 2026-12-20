@@ -160,15 +160,6 @@
   padding-right: 16px;
 }
 
-/* Section square accent bullet (inspired by megabank report statements) */
-.bank-section-marker {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  background-color: var(--brand);
-  flex-shrink: 0;
-}
-
 /* Flat static loading block */
 .skeleton-glass {
   background-color: var(--brand-tint-header);

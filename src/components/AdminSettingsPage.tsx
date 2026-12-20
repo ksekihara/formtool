@@ -358,8 +358,7 @@ export function AdminSettingsPage({
           {activeTab === 'api' && (
             <div className="space-y-5">
               <div className="pb-2.5 border-b border-[#C4D0CA]">
-                <h2 className="text-[15px] font-bold text-[#222222] flex items-center gap-2">
-                  <span className="bank-section-marker" aria-hidden="true" />
+                <h2 className="text-[15px] font-bold text-[#222222]">
                   <span>API・Webhook エンドポイント情報</span>
                 </h2>
               </div>
@@ -437,8 +436,7 @@ export function AdminSettingsPage({
               </div>
 
               <div className="space-y-2.5">
-                <h3 className="text-[13px] font-bold text-[#222222] flex items-center gap-2">
-                  <span className="bank-section-marker" aria-hidden="true" />
+                <h3 className="text-[13px] font-bold text-[#222222]">
                   <span>外部サービス登録用URL</span>
                 </h3>
                 <div className="border border-[#B8C6BF] divide-y divide-[#DCE3DF]">

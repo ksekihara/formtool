@@ -272,8 +272,7 @@ export function AdminDashboardPage({
 
       {/* Compact Bordered Summary Table (mirrors corporate banking 未完了データ件数 table) */}
       <section className="space-y-2.5">
-        <h2 className="text-[15px] font-bold text-[#222222] flex items-center gap-2">
-          <span className="bank-section-marker" aria-hidden="true" />
+        <h2 className="text-[15px] font-bold text-[#222222]">
           <span>登録データ件数</span>
         </h2>
 
@@ -329,8 +328,7 @@ export function AdminDashboardPage({
 
       {/* Data List Section */}
       <section className="space-y-3">
-        <h2 className="text-[15px] font-bold text-[#222222] flex items-center gap-2">
-          <span className="bank-section-marker" aria-hidden="true" />
+        <h2 className="text-[15px] font-bold text-[#222222]">
           <span>フォーム・決済データ一覧</span>
         </h2>
 

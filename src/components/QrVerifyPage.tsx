@@ -945,8 +945,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
               {/* Camera & File Scanner Card */}
               <section className="bg-white border border-[#B8C6BF] border-t-2 border-t-[var(--brand)] p-4 sm:p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#DCE3DF]">
-                  <h2 className="text-[15px] font-bold text-[#222222] flex items-center gap-2">
-                    <span className="bank-section-marker" aria-hidden="true" />
+                  <h2 className="text-[15px] font-bold text-[#222222]">
                     <span>カメラ・画像・PDFで読み取り</span>
                   </h2>
                   <div className="flex items-center gap-2">

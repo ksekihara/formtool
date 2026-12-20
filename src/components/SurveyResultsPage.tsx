@@ -853,8 +853,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
 
       {/* Statement-style Summary Table (inspired by megabank report Image 3) */}
       <section className="space-y-2.5">
-        <h2 className="text-[15px] font-bold text-[#222222] flex items-center gap-2">
-          <span className="bank-section-marker" aria-hidden="true" />
+        <h2 className="text-[15px] font-bold text-[#222222]">
           <span>集計サマリー</span>
         </h2>
 
@@ -906,8 +905,7 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
 
       {hasPayments && (
         <section className="space-y-2">
-          <h2 className="text-[15px] font-bold text-[#222222] flex items-center gap-2">
-            <span className="bank-section-marker" aria-hidden="true" />
+          <h2 className="text-[15px] font-bold text-[#222222]">
             <span>オンライン決済集計</span>
           </h2>
           <div className="bg-[var(--brand-tint-soft)] border border-[#B8C6BF] px-4 py-3.5 flex flex-wrap items-center justify-between gap-4">
