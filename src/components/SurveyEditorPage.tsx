@@ -2808,18 +2808,19 @@ export function SurveyEditorPage({
 
   return (
     <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 bg-white">
-      <div className="flex flex-col gap-3.5 pb-4 sm:pb-5 border-b border-[#C4D0CA]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0 flex-1">
+      <div className="flex flex-col gap-3 pb-4 sm:pb-5 border-b border-[#C4D0CA]">
+        {/* Row 1: Navigation, Title & Status, Primary Actions */}
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => void flushAndNavigate('/admin')}
-              className="h-9 inline-flex items-center px-3 text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] rounded-[3px] hover:bg-[var(--brand-tint-soft)] cursor-pointer shrink-0"
+              className="h-9 inline-flex items-center px-3 text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] rounded-[3px] hover:bg-[var(--brand-tint-soft)] cursor-pointer shrink-0 whitespace-nowrap"
             >
               一覧へ戻る
             </button>
             <div className="min-w-0 flex-1">
-              <h1 className="text-[20px] sm:text-[24px] font-bold text-[#222222] tracking-tight border-l-4 border-[var(--brand)] pl-3 break-words [overflow-wrap:anywhere]">
+              <h1 className="text-[20px] sm:text-[22px] font-bold text-[#222222] leading-snug tracking-tight border-l-4 border-[var(--brand)] pl-3 break-words [overflow-wrap:anywhere]">
                 {isEditing
                   ? formMode === 'payment_only'
                     ? '決済ページの編集'
@@ -2828,7 +2829,7 @@ export function SurveyEditorPage({
                     ? '新規決済ページの作成'
                     : '新しいアンケートの作成'}
               </h1>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#666666]">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 pl-3 text-xs text-[#666666]">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[#444444]">
                   <span
                     className={`w-2 h-2 rounded-full ${
@@ -2873,7 +2874,7 @@ export function SurveyEditorPage({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+          <div className="flex flex-wrap items-center justify-end gap-2 lg:shrink-0">
             {otherCollaborators.length > 0 && (
               <div
                 aria-live="polite"
@@ -2952,6 +2953,52 @@ export function SurveyEditorPage({
               </div>
             )}
 
+            {isEditing && internalId && canViewResultsSurvey && (
+              <button
+                type="button"
+                onClick={() => void flushAndNavigate(`/admin/surveys/${internalId}/results`)}
+                className="h-9 inline-flex items-center px-3.5 text-[12px] font-bold text-[#222222] bg-white border border-[#9FB0A8] rounded-[3px] hover:bg-[var(--brand-tint-soft)] hover:border-[var(--brand)] hover:text-[var(--brand)] cursor-pointer whitespace-nowrap"
+              >
+                集計結果
+              </button>
+            )}
+
+            {canEditSurvey && (
+              <>
+                {canDiscardDraft && (
+                  <button
+                    type="button"
+                    disabled={discarding || publishing}
+                    onClick={() => setConfirmDiscardOpen(true)}
+                    className="h-9 inline-flex items-center px-3 text-[12px] font-bold text-[#222222] bg-white border border-[#9FB0A8] rounded-[3px] hover:bg-[#F5F6F6] cursor-pointer whitespace-nowrap disabled:opacity-50"
+                  >
+                    <span className="hidden sm:inline">変更を取り消す</span>
+                    <span className="sm:hidden">取消</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={publishing || (!isNeverPublished && !hasUnpublishedChanges && Boolean(internalId))}
+                  onClick={() => void handlePublish()}
+                  className={`h-9 inline-flex items-center justify-center gap-1.5 px-4 text-[12px] font-bold rounded-[3px] transition-colors whitespace-nowrap cursor-pointer ${
+                    publishing
+                      ? 'bg-[var(--brand-dark)] text-white shadow-none'
+                      : isNeverPublished || hasUnpublishedChanges || !internalId
+                        ? 'bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white shadow-none'
+                        : 'bg-[#EEF8F4] border border-[#9FD4BE] text-[#16835B] cursor-default'
+                  }`}
+                >
+                  {publishing ? '公開中...' : isNeverPublished || !internalId ? '公開する' : hasUnpublishedChanges ? '変更を公開' : '公開済み'}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Row 2: Editor Tools (Undo/Redo, Preview) & Output Tools (Open, QR, Share) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#E1E7E4]">
+          <div className="flex flex-wrap items-center gap-2">
             {canEditSurvey && (
               <div
                 role="group"
@@ -2964,7 +3011,7 @@ export function SurveyEditorPage({
                   onClick={handleUndo}
                   title="元に戻す (Ctrl+Z)"
                   aria-label="元に戻す"
-                  className="h-9 px-2.5 inline-flex items-center gap-1 text-[12px] font-bold text-[#222222] hover:bg-[var(--brand-tint-soft)] disabled:opacity-40 disabled:hover:bg-white cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                  className="h-9 px-3 inline-flex items-center gap-1.5 text-[12px] font-bold text-[#222222] hover:bg-[var(--brand-tint-soft)] disabled:opacity-40 disabled:hover:bg-white cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                 >
                   <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M9 14L4 9l5-5" />
@@ -2978,7 +3025,7 @@ export function SurveyEditorPage({
                   onClick={handleRedo}
                   title="やり直す (Ctrl+Shift+Z)"
                   aria-label="やり直す"
-                  className="h-9 px-2.5 border-l border-[#9FB0A8] inline-flex items-center gap-1 text-[12px] font-bold text-[#222222] hover:bg-[var(--brand-tint-soft)] disabled:opacity-40 disabled:hover:bg-white cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                  className="h-9 px-3 border-l border-[#9FB0A8] inline-flex items-center gap-1.5 text-[12px] font-bold text-[#222222] hover:bg-[var(--brand-tint-soft)] disabled:opacity-40 disabled:hover:bg-white cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                 >
                   <span>進む</span>
                   <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -2996,7 +3043,9 @@ export function SurveyEditorPage({
             >
               プレビュー
             </button>
+          </div>
 
+          <div className="flex flex-wrap items-center gap-2">
             {internalId && (publishedSlug || slug) && (
               <>
                 <a
@@ -3025,47 +3074,6 @@ export function SurveyEditorPage({
             >
               {sharePromptPending ? '確認中...' : '共有'}
             </button>
-
-            {isEditing && internalId && canViewResultsSurvey && (
-              <button
-                type="button"
-                onClick={() => void flushAndNavigate(`/admin/surveys/${internalId}/results`)}
-                className="min-h-[44px] px-3 sm:px-3.5 text-xs sm:text-sm font-semibold text-black glass-subcard rounded-[3px] hover:bg-white cursor-pointer whitespace-nowrap"
-              >
-                集計結果
-              </button>
-            )}
-
-            {canEditSurvey && (
-              <>
-                {canDiscardDraft && (
-                  <button
-                    type="button"
-                    disabled={discarding || publishing}
-                    onClick={() => setConfirmDiscardOpen(true)}
-                    className="min-h-[44px] inline-flex items-center px-3 text-xs sm:text-sm font-semibold text-black glass-subcard rounded-[3px] hover:bg-white cursor-pointer whitespace-nowrap disabled:opacity-50"
-                  >
-                    <span className="hidden sm:inline">変更を取り消す</span>
-                    <span className="sm:hidden">取消</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  disabled={publishing || (!isNeverPublished && !hasUnpublishedChanges && Boolean(internalId))}
-                  onClick={() => void handlePublish()}
-                  className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 text-xs sm:text-sm font-bold rounded-[3px] transition-all whitespace-nowrap cursor-pointer ${
-                    publishing
-                      ? 'bg-[var(--brand-dark)] text-white shadow-none'
-                      : isNeverPublished || hasUnpublishedChanges || !internalId
-                        ? 'bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white shadow-none'
-                        : 'bg-[#EEF8F4] border border-[#9FD4BE] text-[#16835B] cursor-default'
-                  }`}
-                >
-                  {publishing ? '公開中...' : isNeverPublished || !internalId ? '公開する' : hasUnpublishedChanges ? '変更を公開' : '公開済み'}
-                </button>
-              </>
-            )}
           </div>
         </div>
 

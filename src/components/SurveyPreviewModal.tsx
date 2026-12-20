@@ -88,7 +88,7 @@ export function SurveyPreviewModal({
           <span className="text-[14px] font-bold text-[#1A2B24] truncate">
             {surveyTitle.trim() || '無題のフォーム'}
           </span>
-          <span className="hidden md:inline text-[12px] text-[#666666] whitespace-nowrap">
+          <span className="hidden xl:inline text-[12px] text-[#666666] whitespace-nowrap shrink-0">
             現在の編集内容を反映（送信・決済は実行されません）
           </span>
         </div>
