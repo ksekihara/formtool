@@ -1416,11 +1416,11 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     const canDownloadReceipt = isPaid && pay && data.survey.payment?.issueReceipt !== false;
 
     return (
-      <main className="max-w-xl mx-auto px-0 sm:px-6 py-0 sm:py-10">
+      <main className="max-w-3xl mx-auto px-0 sm:px-6 py-0 sm:py-8">
         <div className="bg-white border-b sm:border border-[#C4D0CA] sm:rounded-[3px] overflow-hidden">
           {renderPaidStepBar(3)}
 
-          <div className="p-4 sm:p-8 space-y-6">
+          <div className="px-4 py-6 sm:px-10 sm:py-9 space-y-6">
             <div className="text-center space-y-3">
               <div
                 className={`inline-block px-3 py-1 rounded-[5px] border text-[12px] font-bold ${
@@ -1627,11 +1627,11 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
   if (paymentSession) {
     const payConf = data.survey.payment;
     return (
-      <main className="max-w-xl mx-auto px-0 sm:px-6 py-0 sm:py-10">
+      <main className="max-w-3xl mx-auto px-0 sm:px-6 py-0 sm:py-8">
         <div className="bg-white border-b sm:border border-[#C4D0CA] sm:rounded-[3px] overflow-hidden">
           {renderPaidStepBar(2)}
 
-          <form onSubmit={handleConfirmInDomainPayment} className="p-5 sm:p-8 space-y-5">
+          <form onSubmit={handleConfirmInDomainPayment} className="px-4 py-6 sm:px-10 sm:py-9 space-y-5">
             <div className="pb-3.5 border-b-2 border-[var(--brand)]">
               <h1 className="text-[20px] sm:text-[22px] font-bold text-[#222222] border-l-4 border-[var(--brand)] pl-3 leading-snug">
                 お支払い情報の入力

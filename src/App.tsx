@@ -605,9 +605,9 @@ export default function App() {
             </div>
           </header>
         ) : (
-          <header className="glass-header sticky top-0 z-30 border-b-2 border-b-[var(--brand)]">
-            <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-              <span className="min-w-0 flex-1 text-[15px] sm:text-[16px] font-bold text-[#1A2B24] whitespace-nowrap truncate tracking-tight">
+          <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 flex items-center">
+            <div className="h-full px-3 sm:px-4 flex items-center min-w-0">
+              <span className="min-w-0 text-[14px] sm:text-[15px] font-bold text-[#1A2B24] whitespace-nowrap truncate tracking-tight">
                 {systemTitle}
               </span>
             </div>
