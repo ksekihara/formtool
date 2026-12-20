@@ -3,13 +3,19 @@ import { api } from '../lib/api';
 import {
   applyAppearanceToDocument,
   computeThemePalette,
+  DEFAULT_FOOTER_TEXT,
+  DEFAULT_FORM_FONT,
+  DEFAULT_GLOBAL_FONT,
   DEFAULT_PAGE_TITLE,
   DEFAULT_THEME_COLOR,
+  FONT_OPTIONS,
+  getFontStack,
   isValidHexColor,
+  normalizeFontKey,
   THEME_COLOR_PRESETS,
   writeCachedAppearance,
 } from '../lib/theme';
-import type { AppearanceSettingsView } from '../types/survey';
+import type { AppearanceSettingsView, GlobalFontKey } from '../types/survey';
 
 interface AppearanceSettingsPanelProps {
   active: boolean;
@@ -23,8 +29,11 @@ export function AppearanceSettingsPanel({
   onStatusUpdated,
 }: AppearanceSettingsPanelProps) {
   const [pageTitle, setPageTitle] = useState(DEFAULT_PAGE_TITLE);
+  const [footerText, setFooterText] = useState(DEFAULT_FOOTER_TEXT);
   const [themeColor, setThemeColor] = useState(DEFAULT_THEME_COLOR);
   const [hexInput, setHexInput] = useState(DEFAULT_THEME_COLOR);
+  const [fontFamily, setFontFamily] = useState<GlobalFontKey>(DEFAULT_GLOBAL_FONT);
+  const [formFontFamily, setFormFontFamily] = useState<GlobalFontKey>(DEFAULT_FORM_FONT);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,12 +49,21 @@ export function AppearanceSettingsPanel({
       .then((res) => {
         if (!mounted) return;
         const nextTitle = res.settings.pageTitle || DEFAULT_PAGE_TITLE;
+        const nextFooter =
+          typeof res.settings.footerText === 'string'
+            ? res.settings.footerText
+            : DEFAULT_FOOTER_TEXT;
         const nextColor = isValidHexColor(res.settings.themeColor)
           ? res.settings.themeColor.toUpperCase()
           : DEFAULT_THEME_COLOR;
+        const nextFont = normalizeFontKey(res.settings.fontFamily, DEFAULT_GLOBAL_FONT);
+        const nextFormFont = normalizeFontKey(res.settings.formFontFamily, DEFAULT_FORM_FONT);
         setPageTitle(nextTitle);
+        setFooterText(nextFooter);
         setThemeColor(nextColor);
         setHexInput(nextColor);
+        setFontFamily(nextFont);
+        setFormFontFamily(nextFormFont);
       })
       .catch((err) => {
         if (!mounted) return;
@@ -79,8 +97,11 @@ export function AppearanceSettingsPanel({
 
   const handleResetDefaults = () => {
     setPageTitle(DEFAULT_PAGE_TITLE);
+    setFooterText(DEFAULT_FOOTER_TEXT);
     setThemeColor(DEFAULT_THEME_COLOR);
     setHexInput(DEFAULT_THEME_COLOR);
+    setFontFamily(DEFAULT_GLOBAL_FONT);
+    setFormFontFamily(DEFAULT_FORM_FONT);
     setNotice(null);
     setError(null);
   };
@@ -99,6 +120,11 @@ export function AppearanceSettingsPanel({
       setError('ページタイトルは60文字以内で入力してください。');
       return;
     }
+    const trimmedFooter = footerText.trim();
+    if (trimmedFooter.length > 160) {
+      setError('フッターの内容は160文字以内で入力してください。');
+      return;
+    }
     const candidateHex = hexInput.trim().startsWith('#')
       ? hexInput.trim()
       : `#${hexInput.trim()}`;
@@ -112,14 +138,20 @@ export function AppearanceSettingsPanel({
       const res = await api.saveAppearanceSettings(token, {
         pageTitle: trimmedTitle,
         themeColor: candidateHex.toUpperCase(),
+        footerText: trimmedFooter,
+        fontFamily,
+        formFontFamily,
       });
       setPageTitle(res.settings.pageTitle);
+      setFooterText(res.settings.footerText);
       setThemeColor(res.settings.themeColor);
       setHexInput(res.settings.themeColor);
+      setFontFamily(normalizeFontKey(res.settings.fontFamily, DEFAULT_GLOBAL_FONT));
+      setFormFontFamily(normalizeFontKey(res.settings.formFontFamily, DEFAULT_FORM_FONT));
       applyAppearanceToDocument(res.settings);
       writeCachedAppearance(res.settings);
       onStatusUpdated?.(res.settings);
-      setNotice('ページタイトルとテーマカラーを保存し、画面全体に反映しました。');
+      setNotice('外観設定（タイトル・テーマ・フォント・フッター）を保存し、画面全体に反映しました。');
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存に失敗しました。');
     } finally {
@@ -128,6 +160,8 @@ export function AppearanceSettingsPanel({
   };
 
   const previewPalette = computeThemePalette(themeColor);
+  const previewGlobalFont = getFontStack(fontFamily, DEFAULT_GLOBAL_FONT);
+  const previewFormFont = getFontStack(formFontFamily, DEFAULT_FORM_FONT);
 
   if (loading) {
     return (
@@ -143,7 +177,7 @@ export function AppearanceSettingsPanel({
     <form onSubmit={handleSave} className="space-y-6">
       <div className="pb-2.5 border-b border-[#C4D0CA] flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-[15px] font-bold text-[#222222]">
-          <span>テーマカラー・ページタイトル設定</span>
+          <span>外観・テーマ・フォント・フッター設定</span>
         </h2>
         <button
           type="button"
@@ -197,9 +231,109 @@ export function AppearanceSettingsPanel({
         </p>
       </div>
 
+      {/* Footer Text */}
+      <div className="space-y-2">
+        <label
+          htmlFor="appearance-footer-text"
+          className="block text-[13px] font-bold text-[#222222]"
+        >
+          フッターの内容
+        </label>
+        <input
+          id="appearance-footer-text"
+          type="text"
+          maxLength={160}
+          value={footerText}
+          onChange={(e) => {
+            setFooterText(e.target.value);
+            setNotice(null);
+          }}
+          placeholder={DEFAULT_FOOTER_TEXT}
+          className="glass-input w-full max-w-lg h-10 px-3 text-[14px] text-[#222222]"
+        />
+        <p className="text-[12px] text-[#666666]">
+          管理画面および公開ページの最下部に表示されます（最大160文字）。空欄にするとフッターを非表示にします。
+        </p>
+      </div>
+
+      {/* Fonts */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[13px] font-bold text-[#222222]">フォント設定</div>
+          <button
+            type="button"
+            onClick={() => {
+              setFormFontFamily(fontFamily);
+              setNotice(null);
+            }}
+            className="h-8 px-2.5 rounded-[3px] text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[#F2F6F4] cursor-pointer"
+          >
+            フォームも全体と同じにする
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="appearance-global-font"
+              className="block text-[12px] font-bold text-[#222222]"
+            >
+              全体のフォント（管理画面・共通）
+            </label>
+            <select
+              id="appearance-global-font"
+              value={fontFamily}
+              onChange={(e) => {
+                setFontFamily(normalizeFontKey(e.target.value, DEFAULT_GLOBAL_FONT));
+                setNotice(null);
+              }}
+              className="glass-input w-full h-10 px-3 text-[13px] text-[#222222] bg-white"
+            >
+              {FONT_OPTIONS.map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <p className="text-[11px] text-[#666666]">
+              {FONT_OPTIONS.find((opt) => opt.key === fontFamily)?.description}
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="appearance-form-font"
+              className="block text-[12px] font-bold text-[#222222]"
+            >
+              公開フォームのフォント
+            </label>
+            <select
+              id="appearance-form-font"
+              value={formFontFamily}
+              onChange={(e) => {
+                setFormFontFamily(normalizeFontKey(e.target.value, DEFAULT_FORM_FONT));
+                setNotice(null);
+              }}
+              className="glass-input w-full h-10 px-3 text-[13px] text-[#222222] bg-white"
+            >
+              {FONT_OPTIONS.map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <p className="text-[11px] text-[#666666]">
+              {FONT_OPTIONS.find((opt) => opt.key === formFontFamily)?.description}
+            </p>
+          </div>
+        </div>
+      </div>
+
       {/* Theme Color */}
       <div className="space-y-3">
-        <div className="text-[13px] font-bold text-[#222222]">テーマカラー</div>
+        <div className="text-[13px] font-bold text-[#222222]">
+          テーマカラー（システム全体・標準色）
+        </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
           {THEME_COLOR_PRESETS.map((preset) => {
@@ -252,12 +386,18 @@ export function AppearanceSettingsPanel({
             className="glass-input w-28 h-9 px-2.5 font-mono text-[13px] text-[#222222]"
           />
         </div>
+        <p className="text-[12px] text-[#666666]">
+          各フォームの編集画面で個別のテーマカラーを設定している場合は、そのフォームの読み込み画面・回答画面では個別色が優先されます。
+        </p>
       </div>
 
       {/* Live Preview */}
       <div className="space-y-2">
         <div className="text-[13px] font-bold text-[#222222]">表示プレビュー</div>
-        <div className="border border-[#B8C6BF] rounded-[3px] overflow-hidden bg-white">
+        <div
+          className="border border-[#B8C6BF] rounded-[3px] overflow-hidden bg-white"
+          style={{ fontFamily: previewGlobalFont }}
+        >
           <div className="h-11 px-4 border-b border-[#C4D0CA] bg-white flex items-center justify-between gap-3">
             <span className="text-[14px] font-bold text-[#1A2B24] truncate">
               {pageTitle.trim() || DEFAULT_PAGE_TITLE}
@@ -269,7 +409,7 @@ export function AppearanceSettingsPanel({
               システム設定
             </span>
           </div>
-          <div className="flex min-h-[108px]">
+          <div className="flex min-h-[120px]">
             <div
               className="w-36 shrink-0 p-2.5 text-white space-y-1 text-[11px]"
               style={{ backgroundColor: previewPalette.brand }}
@@ -283,12 +423,23 @@ export function AppearanceSettingsPanel({
               <div className="px-2 py-1 opacity-90">新規アンケート</div>
               <div className="px-2 py-1 opacity-90">各種設定</div>
             </div>
-            <div className="flex-1 p-3.5 space-y-2.5">
+            <div className="flex-1 min-w-0 p-3.5 space-y-2.5">
               <div
                 className="text-[14px] font-bold text-[#222222] pl-2"
                 style={{ borderLeft: `4px solid ${previewPalette.brand}` }}
               >
-                フォーム・決済管理
+                フォーム・決済管理（全体フォント）
+              </div>
+              <div
+                className="px-2.5 py-2 border border-[#C4D0CA] rounded-[3px] bg-white space-y-1"
+                style={{ fontFamily: previewFormFont }}
+              >
+                <div className="text-[12px] font-bold text-[#222222]">
+                  公開フォームの表示サンプル（フォームフォント）
+                </div>
+                <div className="text-[11px] text-[#222222]">
+                  ご回答ありがとうございます。0123456789 / ¥12,000
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span
@@ -304,14 +455,13 @@ export function AppearanceSettingsPanel({
                   サンプルフォーム名
                 </span>
               </div>
-              <div
-                className="px-2.5 py-1.5 text-[11px] font-bold text-[#222222] border border-[#C4D0CA] rounded-[3px]"
-                style={{ backgroundColor: previewPalette.tintHeader }}
-              >
-                テーブル見出しサンプル
-              </div>
             </div>
           </div>
+          {footerText.trim() && (
+            <div className="border-t border-[#D1DAD5] bg-white py-2 px-4 text-center text-[11px] text-[#222222] truncate">
+              {footerText.trim()}
+            </div>
+          )}
         </div>
       </div>
 

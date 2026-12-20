@@ -649,15 +649,28 @@ export type QrVerificationResult =
       response?: SurveyResponseRecord | null;
     };
 
+export type GlobalFontKey =
+  | 'noto_sans'
+  | 'biz_udpgothic'
+  | 'zen_kaku'
+  | 'biz_udpmincho'
+  | 'system';
+
 export interface AppearanceSettingsView {
   pageTitle: string;
   themeColor: string;
+  footerText: string;
+  fontFamily: GlobalFontKey;
+  formFontFamily: GlobalFontKey;
   updatedAt: string | null;
 }
 
 export interface AppearanceSettingsUpdatePayload {
   pageTitle: string;
   themeColor: string;
+  footerText: string;
+  fontFamily: GlobalFontKey;
+  formFontFamily: GlobalFontKey;
 }
 
 export interface AdminPasskeyView {

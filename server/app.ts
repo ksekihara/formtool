@@ -4332,9 +4332,19 @@ export function createApiApp(): express.Express {
     res.json({ settings: toDocumentSealSettingsView(check.config) });
   });
 
-  // Public & Admin Appearance (Page Title & Theme Color) configuration routes
+  // Public & Admin Appearance (Page Title, Theme Color, Footer & Fonts) configuration routes
   const DEFAULT_APPEARANCE_TITLE = '関原賢樹　集計システム';
   const DEFAULT_APPEARANCE_COLOR = '#004B34';
+  const DEFAULT_APPEARANCE_FOOTER = '©Kenki Sekihara All Rights Reserved.';
+  const DEFAULT_APPEARANCE_FONT = 'noto_sans';
+  const DEFAULT_APPEARANCE_FORM_FONT = 'biz_udpgothic';
+  const VALID_APPEARANCE_FONTS = new Set([
+    'noto_sans',
+    'biz_udpgothic',
+    'zen_kaku',
+    'biz_udpmincho',
+    'system',
+  ]);
   const APPEARANCE_HEX_RE = /^#[0-9A-Fa-f]{6}$/;
 
   const loadAppearanceConfig = async (db: Awaited<ReturnType<typeof getDb>>) => {
@@ -4347,6 +4357,9 @@ export function createApiApp(): express.Express {
         const parsed = JSON.parse(String(row.value)) as {
           pageTitle?: unknown;
           themeColor?: unknown;
+          footerText?: unknown;
+          fontFamily?: unknown;
+          formFontFamily?: unknown;
           updatedAt?: unknown;
         };
         const pageTitle =
@@ -4357,13 +4370,26 @@ export function createApiApp(): express.Express {
           typeof parsed.themeColor === 'string' && APPEARANCE_HEX_RE.test(parsed.themeColor.trim())
             ? parsed.themeColor.trim().toUpperCase()
             : DEFAULT_APPEARANCE_COLOR;
+        const footerText =
+          typeof parsed.footerText === 'string'
+            ? parsed.footerText.trim().slice(0, 160)
+            : DEFAULT_APPEARANCE_FOOTER;
+        const fontFamily =
+          typeof parsed.fontFamily === 'string' && VALID_APPEARANCE_FONTS.has(parsed.fontFamily)
+            ? parsed.fontFamily
+            : DEFAULT_APPEARANCE_FONT;
+        const formFontFamily =
+          typeof parsed.formFontFamily === 'string' &&
+          VALID_APPEARANCE_FONTS.has(parsed.formFontFamily)
+            ? parsed.formFontFamily
+            : DEFAULT_APPEARANCE_FORM_FONT;
         const updatedAt =
           typeof parsed.updatedAt === 'string'
             ? parsed.updatedAt
             : typeof row.updated_at === 'string'
               ? row.updated_at
               : null;
-        return { pageTitle, themeColor, updatedAt };
+        return { pageTitle, themeColor, footerText, fontFamily, formFontFamily, updatedAt };
       }
     } catch {
       // fall through to default
@@ -4371,6 +4397,9 @@ export function createApiApp(): express.Express {
     return {
       pageTitle: DEFAULT_APPEARANCE_TITLE,
       themeColor: DEFAULT_APPEARANCE_COLOR,
+      footerText: DEFAULT_APPEARANCE_FOOTER,
+      fontFamily: DEFAULT_APPEARANCE_FONT,
+      formFontFamily: DEFAULT_APPEARANCE_FORM_FONT,
       updatedAt: null,
     };
   };
@@ -4388,10 +4417,30 @@ export function createApiApp(): express.Express {
   });
 
   app.put('/api/admin/appearance', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const existing = await loadAppearanceConfig(db);
     const body =
       req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
     const rawTitle = typeof body.pageTitle === 'string' ? body.pageTitle.trim() : '';
     const rawColor = typeof body.themeColor === 'string' ? body.themeColor.trim() : '';
+    const rawFooter =
+      body.footerText === undefined
+        ? existing.footerText
+        : typeof body.footerText === 'string'
+          ? body.footerText.trim()
+          : '';
+    const rawFont =
+      body.fontFamily === undefined
+        ? existing.fontFamily
+        : typeof body.fontFamily === 'string'
+          ? body.fontFamily.trim()
+          : '';
+    const rawFormFont =
+      body.formFontFamily === undefined
+        ? existing.formFontFamily
+        : typeof body.formFontFamily === 'string'
+          ? body.formFontFamily.trim()
+          : '';
 
     if (!rawTitle) {
       res.status(400).json({ error: 'ページタイトルを入力してください。' });
@@ -4405,14 +4454,28 @@ export function createApiApp(): express.Express {
       res.status(400).json({ error: 'テーマカラーは #RRGGBB 形式の6桁カラーコードで指定してください。' });
       return;
     }
+    if (rawFooter.length > 160) {
+      res.status(400).json({ error: 'フッターテキストは160文字以内で入力してください。' });
+      return;
+    }
+    if (!VALID_APPEARANCE_FONTS.has(rawFont)) {
+      res.status(400).json({ error: '全体のフォント指定が不正です。' });
+      return;
+    }
+    if (!VALID_APPEARANCE_FONTS.has(rawFormFont)) {
+      res.status(400).json({ error: 'フォームのフォント指定が不正です。' });
+      return;
+    }
 
     const now = new Date().toISOString();
     const config = {
       pageTitle: rawTitle,
       themeColor: rawColor.toUpperCase(),
+      footerText: rawFooter,
+      fontFamily: rawFont,
+      formFontFamily: rawFormFont,
       updatedAt: now,
     };
-    const db = await getDb();
     await db.execute(
       `INSERT INTO admin_config (key, value, updated_at)
        VALUES (?, ?, ?)

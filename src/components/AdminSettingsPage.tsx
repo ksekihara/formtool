@@ -150,10 +150,10 @@ export function AdminSettingsPage({
   }> = [
     {
       id: 'appearance',
-      label: 'テーマ・タイトル設定',
+      label: '外観・テーマ設定',
       meta: appearanceSummary
-        ? `${appearanceSummary.themeColor} / 表示名`
-        : 'テーマカラー・ページタイトル',
+        ? `${appearanceSummary.themeColor} / 書体・フッター`
+        : 'テーマ・フォント・フッター',
     },
     {
       id: 'stripe',

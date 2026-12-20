@@ -23,7 +23,12 @@ import {
   toCanonicalType,
   validateQuestionAnswer,
 } from '../lib/surveyUtils';
-import { applyBrandColorToDocument, normalizeThemeColor } from '../lib/theme';
+import {
+  applyBrandColorToDocument,
+  normalizeThemeColor,
+  readCachedFormThemeColor,
+  writeCachedFormThemeColor,
+} from '../lib/theme';
 import type {
   AllowedFileCategory,
   AnswerValue,
@@ -338,7 +343,9 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
   // Apply per-form theme color override while viewing this public form, restoring global theme on unmount
   useEffect(() => {
     if (previewData) return;
-    const customColor = normalizeThemeColor(data?.survey?.themeColor);
+    if (!data) return;
+    const customColor = normalizeThemeColor(data.survey?.themeColor);
+    writeCachedFormThemeColor(slug, customColor);
     if (!customColor || typeof document === 'undefined') return;
     const root = document.documentElement;
     const varNames = [
@@ -381,7 +388,7 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
         themeMeta.setAttribute('content', prevMeta);
       }
     };
-  }, [data?.survey?.themeColor]);
+  }, [slug, data, previewData]);
 
   // Mount in-domain Stripe PaymentElement whenever paymentSession becomes active
   useEffect(() => {
@@ -1333,7 +1340,7 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
   };
 
   if (loading) {
-    return <RespondentSurveySkeleton />;
+    return <RespondentSurveySkeleton themeColor={previewData ? previewData.survey.themeColor : readCachedFormThemeColor(slug)} />;
   }
 
   if (notFoundError || !data) {

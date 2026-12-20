@@ -28,6 +28,7 @@ import {
   isValidHexColor,
   normalizeThemeColor,
   THEME_COLOR_PRESETS,
+  writeCachedFormThemeColor,
 } from '../lib/theme';
 import type {
   AllowedFileCategory,
@@ -2557,6 +2558,7 @@ export function SurveyEditorPage({
       const nextReferenceFiles = validateSurveyReferenceFiles(s.referenceFiles).referenceFiles;
       const nextFormMode: SurveyFormMode = s.formMode === 'payment_only' ? 'payment_only' : 'survey';
       const nextThemeColor = normalizeThemeColor(s.themeColor);
+      writeCachedFormThemeColor(s.slug, nextThemeColor);
       const closesAtIso = localClose ? new Date(localClose).toISOString() : null;
       const snap = createPayloadSnapshotKey({
         title: s.title.trim(),

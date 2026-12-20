@@ -14,7 +14,9 @@ import {
 import { api } from './lib/api';
 import {
   applyAppearanceToDocument,
+  applyBrandColorToDocument,
   readCachedAppearance,
+  readCachedFormThemeColor,
   writeCachedAppearance,
 } from './lib/theme';
 import type { AppearanceSettingsView, AuthStatus, SurveyFormMode } from './types/survey';
@@ -139,7 +141,7 @@ function writeStoredAdminToken(token: string | null) {
 }
 
 const SETTINGS_SUB_ITEMS: Array<{ tab: AdminSettingsTab; label: string }> = [
-  { tab: 'appearance', label: 'テーマ・タイトル設定' },
+  { tab: 'appearance', label: '外観・テーマ設定' },
   { tab: 'stripe', label: 'カード決済（Stripe）' },
   { tab: 'seal', label: '発行元・電子印鑑' },
   { tab: 'smtp', label: 'メール通知（SMTP）' },
@@ -162,10 +164,18 @@ export default function App() {
   const [settingsExpanded, setSettingsExpanded] = useState(true);
   const [appearance, setAppearance] = useState<AppearanceSettingsView>(() => {
     const cached = readCachedAppearance();
-    applyAppearanceToDocument(cached);
+    const initRoute = matchRoute(getInitialPathname());
+    const initFormColor =
+      initRoute.view === 'public_survey' ? readCachedFormThemeColor(initRoute.slug) : null;
+    applyAppearanceToDocument(cached, { preserveBrandColor: Boolean(initFormColor) });
+    if (initFormColor) applyBrandColorToDocument(initFormColor);
     return cached;
   });
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const route = matchRoute(pathname);
+  const activeCachedFormTheme =
+    route.view === 'public_survey' ? readCachedFormThemeColor(route.slug) : null;
 
   useEffect(() => {
     let active = true;
@@ -174,7 +184,13 @@ export default function App() {
       .then((res) => {
         if (!active) return;
         setAppearance(res.settings);
-        applyAppearanceToDocument(res.settings);
+        const currentRoute = matchRoute(`${window.location.pathname}${window.location.search}`);
+        const formOverride =
+          currentRoute.view === 'public_survey'
+            ? readCachedFormThemeColor(currentRoute.slug)
+            : null;
+        applyAppearanceToDocument(res.settings, { preserveBrandColor: Boolean(formOverride) });
+        if (formOverride) applyBrandColorToDocument(formOverride);
         writeCachedAppearance(res.settings);
       })
       .catch(() => undefined);
@@ -183,9 +199,22 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (route.view === 'public_survey') {
+      const formColor = readCachedFormThemeColor(route.slug);
+      applyBrandColorToDocument(formColor || appearance.themeColor);
+    } else {
+      applyBrandColorToDocument(appearance.themeColor);
+    }
+  }, [route.view, route.view === 'public_survey' ? route.slug : '', appearance.themeColor]);
+
   const handleAppearanceSaved = useCallback((updated: AppearanceSettingsView) => {
     setAppearance(updated);
-    applyAppearanceToDocument(updated);
+    const currentRoute = matchRoute(`${window.location.pathname}${window.location.search}`);
+    const formOverride =
+      currentRoute.view === 'public_survey' ? readCachedFormThemeColor(currentRoute.slug) : null;
+    applyAppearanceToDocument(updated, { preserveBrandColor: Boolean(formOverride) });
+    if (formOverride) applyBrandColorToDocument(formOverride);
     writeCachedAppearance(updated);
   }, []);
 
@@ -232,7 +261,6 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const route = matchRoute(pathname);
   const isAdminRoute =
     route.view === 'admin_list' ||
     route.view === 'admin_new' ||
@@ -740,9 +768,11 @@ export default function App() {
                 )}
               </div>
 
-              <footer className="relative z-20 bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#666666] py-3.5 px-4 sm:px-6 text-center text-[11px]">
-                ©Kenki Sekihara All Rights Reserved.
-              </footer>
+              {appearance.footerText.trim() && (
+                <footer className="relative z-20 bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#666666] py-3.5 px-4 sm:px-6 text-center text-[11px]">
+                  {appearance.footerText.trim()}
+                </footer>
+              )}
             </div>
           </div>
         ) : (
@@ -762,7 +792,7 @@ export default function App() {
               )}
 
               {route.view === 'public_survey' && (
-                <Suspense fallback={<RespondentSurveySkeleton />}>
+                <Suspense fallback={<RespondentSurveySkeleton themeColor={activeCachedFormTheme} />}>
                   <RespondentSurveyPage key={`survey-${route.slug}`} slug={route.slug} />
                 </Suspense>
               )}
@@ -784,9 +814,11 @@ export default function App() {
               )}
             </div>
 
-            <footer className="relative z-20 bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#222222] py-3.5 px-4 sm:px-6 text-center text-[12px]">
-              ©Kenki Sekihara All Rights Reserved.
-            </footer>
+            {appearance.footerText.trim() && (
+              <footer className="relative z-20 bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#222222] py-3.5 px-4 sm:px-6 text-center text-[12px]">
+                {appearance.footerText.trim()}
+              </footer>
+            )}
           </>
         )}
 
