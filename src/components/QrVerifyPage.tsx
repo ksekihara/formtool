@@ -1326,7 +1326,7 @@ export function QrVerifyPage({ token, initialCode, onNavigate }: QrVerifyPagePro
                         >
                           {matchedPaymentMeta.label}
                         </span>
-                        <span className="text-2xl sm:text-3xl font-bold text-black tabular-nums">
+                        <span className="text-2xl sm:text-3xl font-bold text-[#C83232] tabular-nums">
                           {formatCurrencyAmount(matchedPayment.amount, matchedPayment.currency)}
                         </span>
                       </div>

@@ -1200,6 +1200,16 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleBackFromPayment = () => {
+    if (confirmingPayment) return;
+    setPaymentSession(null);
+    setPaymentCardError(null);
+    setStripeMountError(null);
+    setStripeReady(false);
+    setPdfError(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const renderPaidStepBar = (activeStep: 1 | 2 | 3) => {
     const steps: Array<{ step: 1 | 2 | 3; label: string }> = [
       { step: 1, label: '1. 内容入力' },
@@ -1214,13 +1224,30 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
       >
         {steps.map((item) => {
           const isActive = item.step === activeStep;
+          const canGoBackToInput = activeStep === 2 && item.step === 1 && !confirmingPayment;
+          const baseClass = `bank-step-item bank-step-item-fill bank-step-item-end text-[11px] sm:text-[12px] ${
+            isActive ? 'bg-[var(--brand)] z-10' : 'bg-[#8F9995]'
+          }`;
+
+          if (canGoBackToInput) {
+            return (
+              <button
+                key={item.step}
+                type="button"
+                onClick={handleBackFromPayment}
+                title="内容入力画面に戻る"
+                className={`${baseClass} cursor-pointer hover:brightness-110 transition-[filter]`}
+              >
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          }
+
           return (
             <div
               key={item.step}
               aria-current={isActive ? 'step' : undefined}
-              className={`bank-step-item bank-step-item-fill bank-step-item-end text-[11px] sm:text-[12px] ${
-                isActive ? 'bg-[var(--brand)] z-10' : 'bg-[#8F9995]'
-              }`}
+              className={baseClass}
             >
               <span className="truncate">{item.label}</span>
             </div>
@@ -1370,7 +1397,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
               <div className="rounded-[6px] border border-[#D9DEDC] bg-white divide-y divide-[#E7ECEA] text-[14px]">
                 <div className="px-4 py-3 flex items-center justify-between gap-3">
                   <span className="text-[#666666] font-medium shrink-0">お支払い金額</span>
-                  <span className="text-[18px] font-bold text-[var(--brand)] tabular-nums text-right">
+                  <span className="text-[18px] font-bold text-[#C83232] tabular-nums text-right">
                     {formatCurrencyAmount(pay.amount, pay.currency)}
                   </span>
                 </div>
@@ -1580,7 +1607,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                 </div>
                 <div className="text-right shrink-0">
                   <div className="text-[11px] text-[#4A5250]">お支払い金額</div>
-                  <div className="text-[24px] font-bold text-[var(--brand)] tabular-nums leading-tight">
+                  <div className="text-[24px] font-bold text-[#C83232] tabular-nums leading-tight">
                     {formatCurrencyAmount(payConf.amount, payConf.currency)}
                   </div>
                 </div>
@@ -2968,7 +2995,7 @@ export function RespondentSurveyPage({ slug }: RespondentSurveyPageProps) {
                   <span className="bank-section-marker" aria-hidden="true" />
                   <span>オンライン決済のご案内</span>
                 </div>
-                <span className="text-[20px] font-bold text-[var(--brand)] tabular-nums shrink-0">
+                <span className="text-[20px] font-bold text-[#C83232] tabular-nums shrink-0">
                   {formatCurrencyAmount(survey.payment.amount, survey.payment.currency)}
                 </span>
               </div>

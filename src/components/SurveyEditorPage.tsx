@@ -49,6 +49,7 @@ import type {
 } from '../types/survey';
 import { PdfSignaturePositionModal } from './PdfSignaturePositionModal';
 import { SurveyEditorSkeleton } from './Skeletons';
+import { SurveyQrModal } from './SurveyQrModal';
 import { SurveyShareModal } from './SurveyShareModal';
 import { UserAvatar } from './UserAvatar';
 
@@ -559,6 +560,7 @@ export function SurveyEditorPage({
   const [publishing, setPublishing] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
   const [mobileSection, setMobileSection] = useState<'questions' | 'settings'>('questions');
 
   const [slugCheck, setSlugCheck] = useState<SlugCheckResult | null>(null);
@@ -2564,14 +2566,23 @@ export function SurveyEditorPage({
             )}
 
             {internalId && (publishedSlug || slug) && (
-              <a
-                href={`/s/${publishedSlug || slug}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="h-9 inline-flex items-center px-3.5 text-[12px] font-bold text-[#222222] bg-white border border-[#9FB0A8] rounded-[2px] hover:bg-[var(--brand-tint-soft)] hover:border-[var(--brand)] hover:text-[var(--brand)] whitespace-nowrap"
-              >
-                別タブで表示
-              </a>
+              <>
+                <a
+                  href={`/s/${publishedSlug || slug}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-9 inline-flex items-center px-3.5 text-[12px] font-bold text-[#222222] bg-white border border-[#9FB0A8] rounded-[2px] hover:bg-[var(--brand-tint-soft)] hover:border-[var(--brand)] hover:text-[var(--brand)] whitespace-nowrap"
+                >
+                  別タブで表示
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setQrModalOpen(true)}
+                  className="h-9 inline-flex items-center px-3.5 text-[12px] font-bold text-[#222222] bg-white border border-[#9FB0A8] rounded-[2px] hover:bg-[var(--brand-tint-soft)] hover:border-[var(--brand)] hover:text-[var(--brand)] cursor-pointer whitespace-nowrap"
+                >
+                  QRコード
+                </button>
+              </>
             )}
 
             <button
@@ -4173,10 +4184,29 @@ export function SurveyEditorPage({
               </div>
             </div>
 
-            <div className="pt-3 border-t border-[#D9DEDC] text-sm text-black">
+            <div className="pt-3 border-t border-[#D9DEDC] text-sm text-black space-y-2.5">
               <div className="font-notosans text-[13px] break-words [overflow-wrap:anywhere] text-black bg-slate-100/80 px-3 py-2 rounded-[5px]">
                 {origin}/s/{slug || '...'}
               </div>
+              {Boolean(publishedSlug || slug) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setQrModalOpen(true)}
+                    className="flex-1 h-9 px-3 inline-flex items-center justify-center text-[12px] font-bold text-[var(--brand)] bg-white border border-[var(--brand)] rounded-[2px] hover:bg-[var(--brand-tint)] cursor-pointer whitespace-nowrap"
+                  >
+                    QRコードを生成
+                  </button>
+                  <a
+                    href={`/s/${publishedSlug || slug}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="h-9 px-3 inline-flex items-center justify-center text-[12px] font-bold text-[#222222] bg-white border border-[#9FB0A8] rounded-[2px] hover:bg-[var(--brand-tint-soft)] hover:border-[var(--brand)] hover:text-[var(--brand)] whitespace-nowrap"
+                  >
+                    別タブで開く
+                  </a>
+                </div>
+              )}
             </div>
           </section>
 
@@ -4505,8 +4535,11 @@ export function SurveyEditorPage({
                 )}
 
                 <div className="rounded-[5px] bg-slate-100 px-3.5 py-2.5 text-xs text-black space-y-1">
-                  <div className="font-bold text-black tabular-nums">
-                    請求額プレビュー: {formatCurrencyAmount(payment.amount, payment.currency)}
+                  <div className="font-bold text-[#222222] tabular-nums">
+                    請求額プレビュー:{' '}
+                    <span className="text-[#C83232]">
+                      {formatCurrencyAmount(payment.amount, payment.currency)}
+                    </span>
                   </div>
                   <p>
                     ※ 利用には
@@ -4587,6 +4620,15 @@ export function SurveyEditorPage({
           onClose={() => setShareOpen(false)}
         />
       )}
+
+      <SurveyQrModal
+        open={qrModalOpen}
+        surveyTitle={title}
+        surveyUrl={`${origin}/s/${publishedSlug || slug}`}
+        surveySlug={publishedSlug || slug}
+        surveyStatus={publishedStatus}
+        onClose={() => setQrModalOpen(false)}
+      />
 
       {(() => {
         const targetRefFile = editingSigFileId

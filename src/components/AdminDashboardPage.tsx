@@ -470,9 +470,16 @@ export function AdminDashboardPage({
                       </div>
 
                       <div className="mt-1 text-[12px] text-[#555555] tabular-nums">
-                        {isPaymentOnly
-                          ? `金額 ${(s.payment?.amount ?? 0).toLocaleString()} ${(s.payment?.currency || 'jpy').toUpperCase()}`
-                          : `質問 ${s.questions.length}問`}
+                        {isPaymentOnly ? (
+                          <>
+                            金額{' '}
+                            <span className="font-bold text-[#C83232]">
+                              {(s.payment?.amount ?? 0).toLocaleString()} {(s.payment?.currency || 'jpy').toUpperCase()}
+                            </span>
+                          </>
+                        ) : (
+                          `質問 ${s.questions.length}問`
+                        )}
                         {' / '}受付 {s.responseCount ?? 0}件
                         {' / '}更新 {formatJaDateTime(s.updatedAt)}
                       </div>
@@ -691,9 +698,13 @@ export function AdminDashboardPage({
                         </td>
 
                         <td className="py-2.5 px-3 border-r border-[#DCE3DF] whitespace-nowrap text-right text-[#333333] tabular-nums">
-                          {isPaymentOnly
-                            ? `${(s.payment?.amount ?? 0).toLocaleString()} ${(s.payment?.currency || 'jpy').toUpperCase()}`
-                            : `${s.questions.length}問`}
+                          {isPaymentOnly ? (
+                            <span className="font-bold text-[#C83232]">
+                              {(s.payment?.amount ?? 0).toLocaleString()} {(s.payment?.currency || 'jpy').toUpperCase()}
+                            </span>
+                          ) : (
+                            `${s.questions.length}問`
+                          )}
                         </td>
 
                         <td className="py-2.5 px-3 border-r border-[#DCE3DF] whitespace-nowrap text-right font-bold text-[var(--brand)] tabular-nums">

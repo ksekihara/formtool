@@ -917,14 +917,18 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                 Object.entries(paymentStats.totalPaidByCurrency)
                   .filter(([, amt]) => typeof amt === 'number' && amt > 0)
                   .map(([cur, amt]) => (
-                    <span key={cur} className="ml-3 text-[var(--brand)]">
+                    <span key={cur} className="ml-3 text-[#C83232]">
                       {formatCurrencyAmount(amt as number, cur === 'usd' ? 'usd' : 'jpy')}
                     </span>
                   ))}
             </div>
             {survey.payment?.enabled && (
               <div className="text-[12px] sm:text-[13px] font-semibold text-[#444444] tabular-nums break-words [overflow-wrap:anywhere]">
-                設定単価: {formatCurrencyAmount(survey.payment.amount, survey.payment.currency)}（{survey.payment.itemName || '未設定'}）
+                設定単価:{' '}
+                <span className="font-bold text-[#C83232]">
+                  {formatCurrencyAmount(survey.payment.amount, survey.payment.currency)}
+                </span>
+                （{survey.payment.itemName || '未設定'}）
               </div>
             )}
           </div>
@@ -2165,7 +2169,10 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
                     領収書番号: <span className="font-notosans">{sendReceiptTarget.payment.receiptNumber}</span>
                   </div>
                   <div className="tabular-nums">
-                    金額: {formatCurrencyAmount(sendReceiptTarget.payment.amount, sendReceiptTarget.payment.currency)}
+                    金額:{' '}
+                    <span className="font-bold text-[#C83232]">
+                      {formatCurrencyAmount(sendReceiptTarget.payment.amount, sendReceiptTarget.payment.currency)}
+                    </span>
                   </div>
                   {sendReceiptTarget.payment.receiptEmailSentAt && (
                     <div className="text-[#16835B] font-bold tabular-nums">
