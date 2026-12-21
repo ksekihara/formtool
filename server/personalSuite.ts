@@ -4,9 +4,18 @@ import type express from 'express';
 import { ImapFlow } from 'imapflow';
 import { simpleParser, type AddressObject } from 'mailparser';
 import nodemailer, { type Transporter } from 'nodemailer';
-import sanitizeHtml from 'sanitize-html';
+import type sanitizeHtmlType from 'sanitize-html';
 import type { DbAdapter } from './db.js';
 import type { AuthenticatedAdmin } from './security.js';
+
+let cachedSanitizeHtml: typeof sanitizeHtmlType | null = null;
+async function loadSanitizeHtml(): Promise<typeof sanitizeHtmlType> {
+  if (!cachedSanitizeHtml) {
+    const mod = await import('sanitize-html');
+    cachedSanitizeHtml = (mod.default ?? mod) as typeof sanitizeHtmlType;
+  }
+  return cachedSanitizeHtml;
+}
 
 export interface SystemSmtpConfigBase {
   enabled: boolean;
@@ -383,9 +392,10 @@ function validateSafeHttpsUrl(raw: string): string | undefined {
   }
 }
 
-function sanitizeEmailHtml(rawHtml: string): string {
+async function sanitizeEmailHtml(rawHtml: string): Promise<string> {
   if (!rawHtml || typeof rawHtml !== 'string') return '';
   const trimmed = rawHtml.slice(0, 450000);
+  const sanitizeHtml = await loadSanitizeHtml();
   return sanitizeHtml(trimmed, {
     allowedTags: [
       'html', 'body', 'div', 'span', 'p', 'br', 'hr',
@@ -1996,7 +2006,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
                 typeof parsed.html === 'string' && parsed.html.trim()
                   ? replaceInlineCidImages(parsed.html, rawAtts)
                   : '';
-              const bodyHtml = rawHtmlWithCid ? sanitizeEmailHtml(rawHtmlWithCid) : '';
+              const bodyHtml = rawHtmlWithCid ? await sanitizeEmailHtml(rawHtmlWithCid) : '';
 
               // Backfill HTML body, BIMI/S-MIME/TLS metadata, and attachments on already-synced messages
               if (existingDup) {
@@ -2492,7 +2502,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     const bccEmails = parseEmailList(body.bcc);
     const subject = typeof body.subject === 'string' ? sanitizeHeaderLine(body.subject).slice(0, 300) : '';
     const bodyText = typeof body.bodyText === 'string' ? body.bodyText.slice(0, 200000) : '';
-    const bodyHtml = typeof body.bodyHtml === 'string' && body.bodyHtml.trim() ? sanitizeEmailHtml(body.bodyHtml) : '';
+    const bodyHtml = typeof body.bodyHtml === 'string' && body.bodyHtml.trim() ? await sanitizeEmailHtml(body.bodyHtml) : '';
     const inReplyTo = typeof body.inReplyTo === 'string' ? body.inReplyTo.trim().slice(0, 300) : null;
     const snippet = makeSnippet(bodyText || subject);
     const now = new Date().toISOString();
@@ -2581,7 +2591,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     const bccEmails = parseEmailList(body.bcc);
     const subject = typeof body.subject === 'string' ? sanitizeHeaderLine(body.subject).slice(0, 300) : '';
     const bodyText = typeof body.bodyText === 'string' ? body.bodyText.slice(0, 200000) : '';
-    const bodyHtml = typeof body.bodyHtml === 'string' && body.bodyHtml.trim() ? sanitizeEmailHtml(body.bodyHtml) : '';
+    const bodyHtml = typeof body.bodyHtml === 'string' && body.bodyHtml.trim() ? await sanitizeEmailHtml(body.bodyHtml) : '';
     const inReplyTo = typeof body.inReplyTo === 'string' ? body.inReplyTo.trim().slice(0, 300) : undefined;
     const draftId = typeof body.draftId === 'string' && body.draftId.trim() ? body.draftId.trim() : null;
 

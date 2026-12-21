@@ -1760,6 +1760,17 @@ export function createApiApp(): express.Express {
         });
         return;
       }
+      if (
+        err &&
+        typeof err === 'object' &&
+        'type' in err &&
+        (err as { type?: string }).type === 'entity.parse.failed'
+      ) {
+        res.status(400).json({
+          error: 'リクエスト形式（JSON）が正しくありません。',
+        });
+        return;
+      }
       next(err);
     }
   );
