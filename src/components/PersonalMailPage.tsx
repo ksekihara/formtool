@@ -2042,49 +2042,38 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
   );
 
   return (
-    <main className="w-full flex flex-col bg-white lg:h-full lg:min-h-0 lg:overflow-hidden">
-      {/* Compact Single-Row Top Toolbar */}
-      <div className="shrink-0 px-3 sm:px-4 py-2.5 border-b border-[#C4D0CA] bg-white flex flex-wrap lg:flex-nowrap items-center gap-2 sm:gap-3">
-        <div className="flex items-center gap-2 shrink-0 min-w-0">
-          <h1 className="text-[16px] sm:text-[18px] font-bold text-[#222222] tracking-tight whitespace-nowrap">
-            個人メール
-          </h1>
-          <span
-            className={`hidden sm:inline-flex items-center h-6 px-2 rounded-[3px] border text-[11px] font-semibold whitespace-nowrap ${
-              account?.imapConfigured && account?.smtpConfigured
-                ? 'border-[var(--brand)] bg-[var(--brand-tint-soft)] text-[var(--brand)]'
-                : 'border-[#C4D0CA] bg-[#F8FAF9] text-[#222222]'
-            }`}
-            title={account?.emailAddress || '未設定'}
-          >
-            {account?.imapConfigured && account?.smtpConfigured
-              ? '接続済み'
-              : account?.imapConfigured
-                ? '受信のみ'
-                : account?.smtpConfigured
-                  ? '送信のみ'
-                  : '未接続'}
-          </span>
-        </div>
+    <main className="w-full flex flex-col bg-white md:h-full md:min-h-0 md:overflow-hidden">
+      {/* Sleek Single-Row Minimal Icon Toolbar (44px) */}
+      <div className="shrink-0 h-11 px-2.5 sm:px-3 border-b border-[#DCE3DF] bg-[#FAFBFB] flex items-center gap-2">
+        <button
+          type="button"
+          onClick={openComposeNew}
+          title="新規メール作成（c）"
+          aria-label="新規メール作成"
+          className="h-8 px-2.5 sm:px-3 rounded-full bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-colors"
+        >
+          <PenSquare className="w-3.5 h-3.5 shrink-0" />
+          <span className="hidden sm:inline">作成</span>
+        </button>
 
-        {/* Inline search bar on desktop */}
-        {!settingsOpen && (
+        {/* Sleek Search Input (Enter submits directly; no bulky submit button) */}
+        {!settingsOpen ? (
           <form
             onSubmit={(e) => {
               e.preventDefault();
               setSearchQuery(searchInput.trim());
             }}
-            className="hidden lg:flex items-center gap-1.5 flex-1 min-w-[200px] max-w-[460px]"
+            className="flex items-center flex-1 min-w-0 max-w-[440px]"
           >
             <div className="relative flex-1 min-w-0">
-              <Search className="w-3.5 h-3.5 text-[#666666] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-[#666666] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 ref={searchInputRef}
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="件名・差出人・本文を検索（/ キー）"
-                className="glass-input w-full h-9 pl-8 pr-7 text-[12px] text-[#222222]"
+                placeholder="メールを検索（/）"
+                className="w-full h-8 pl-8 pr-7 rounded-full border border-[#D4DDD8] bg-white focus:border-[var(--brand)] focus:outline-none text-[12px] text-[#222222] transition-colors"
               />
               {(searchInput || searchQuery) && (
                 <button
@@ -2094,74 +2083,55 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     setSearchInput('');
                     setSearchQuery('');
                   }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[#666666] hover:text-[#222222] cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full hover:bg-[#EEF2F0] text-[#666666] hover:text-[#111111] inline-flex items-center justify-center cursor-pointer"
                 >
-                  ×
+                  <X className="w-3 h-3" />
                 </button>
               )}
             </div>
-            <button
-              type="submit"
-              className="h-9 px-3 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] cursor-pointer shrink-0"
-            >
-              検索
-            </button>
           </form>
+        ) : (
+          <span className="text-[13px] font-bold text-[#111111] truncate">メールアカウント設定</span>
         )}
 
-        <div className="flex items-center gap-1.5 ml-auto shrink-0">
-          <button
-            type="button"
-            onClick={openComposeNew}
-            className="hidden sm:inline-flex h-9 px-3 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold items-center gap-1.5 cursor-pointer whitespace-nowrap"
-          >
-            <PenSquare className="w-3.5 h-3.5 shrink-0" />
-            <span>新規作成</span>
-          </button>
+        {/* Icon-Only Stylish Utility Controls */}
+        <div className="flex items-center gap-0.5 sm:gap-1 ml-auto shrink-0">
           <button
             type="button"
             disabled={syncing}
             onClick={() => void handleSync()}
-            className="h-9 px-2.5 sm:px-3 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
-            title={account?.lastSyncedAt ? `最終同期: ${formatMailDateTime(account.lastSyncedAt)}` : '受信同期'}
+            aria-label={syncing ? '同期中' : '受信同期'}
+            title={
+              syncing
+                ? '同期中...'
+                : account?.lastSyncedAt
+                  ? `受信同期（最終: ${formatMailDateTime(account.lastSyncedAt)}）`
+                  : '受信同期'
+            }
+            className="h-8 w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111] inline-flex items-center justify-center cursor-pointer disabled:opacity-50 transition-colors"
           >
-            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${syncing ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">{syncing ? '同期中' : '受信同期'}</span>
+            <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin text-[var(--brand)]' : ''}`} />
           </button>
           <button
             type="button"
             onClick={() => setContactsOpen(true)}
-            className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
             aria-label="連絡先"
-            title="連絡先"
+            title="連絡先帳"
+            className="h-8 w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111] inline-flex items-center justify-center cursor-pointer transition-colors"
           >
-            <BookOpen className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden xl:inline">連絡先</span>
+            <BookOpen className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={() => setTemplatesOpen(true)}
-            className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
             aria-label="定型文"
-            title="定型文"
+            title="定型文管理"
+            className="h-8 w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111] inline-flex items-center justify-center cursor-pointer transition-colors"
           >
-            <FileText className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden xl:inline">定型文</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSettingsOpen((prev) => !prev)}
-            className={`h-9 px-2.5 sm:px-3 rounded-[3px] border text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-              settingsOpen
-                ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
-                : 'border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[#222222]'
-            }`}
-          >
-            <Settings className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">設定</span>
+            <FileText className="w-4 h-4" />
           </button>
 
-          {/* Layout / Density / Zoom Popover */}
+          {/* Layout / Density / Zoom Popover Trigger (Icon-Only) */}
           {!settingsOpen && (
             <div ref={layoutMenuRef} className="relative">
               <button
@@ -2172,15 +2142,14 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                 }}
                 aria-expanded={layoutMenuOpen}
                 aria-label="表示と配置の設定"
-                title="表示・配置・文字サイズを調整"
-                className={`h-9 px-2.5 rounded-[3px] border text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                title="表示・配置・拡大率をカスタマイズ"
+                className={`h-8 w-8 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors ${
                   layoutMenuOpen
-                    ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
-                    : 'border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[#222222]'
+                    ? 'bg-[var(--brand-tint)] text-[var(--brand)]'
+                    : 'hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111]'
                 }`}
               >
-                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">表示</span>
+                <SlidersHorizontal className="w-4 h-4" />
               </button>
 
               {layoutMenuOpen && (
@@ -2377,8 +2346,32 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
             </div>
           )}
 
+          <button
+            type="button"
+            onClick={() => setSettingsOpen((prev) => !prev)}
+            aria-label="メール接続設定"
+            title={
+              account?.imapConfigured && account?.smtpConfigured
+                ? 'メール設定（接続済み）'
+                : 'メール設定（未接続・クリックして設定）'
+            }
+            className={`relative h-8 w-8 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors ${
+              settingsOpen
+                ? 'bg-[var(--brand-tint)] text-[var(--brand)]'
+                : 'hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111]'
+            }`}
+          >
+            <Settings className="w-4 h-4" />
+            {!(account?.imapConfigured && account?.smtpConfigured) && (
+              <span
+                aria-hidden="true"
+                className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#D97706]"
+              />
+            )}
+          </button>
+
           {/* Gmail-like Circular Account Avatar Chip & Quick Popover */}
-          <div ref={accountMenuRef} className="relative">
+          <div ref={accountMenuRef} className="relative ml-0.5">
             <button
               type="button"
               onClick={() => {
@@ -2386,8 +2379,12 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                 setLayoutMenuOpen(false);
               }}
               aria-label="メールアカウント情報"
-              title={account?.emailAddress || 'アカウント情報'}
-              className={`w-9 h-9 rounded-full text-white text-[13px] font-bold flex items-center justify-center cursor-pointer transition-shadow ${
+              title={
+                account?.emailAddress
+                  ? `${account.emailAddress}${account.imapConfigured ? '（接続済み）' : ''}`
+                  : 'アカウント情報'
+              }
+              className={`w-8 h-8 rounded-full text-white text-[12px] font-bold flex items-center justify-center cursor-pointer transition-shadow ${
                 accountPopoverOpen ? 'ring-2 ring-[var(--brand)] ring-offset-1' : 'hover:opacity-90'
               }`}
               style={{
@@ -3496,48 +3493,10 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
               </div>
             )}
 
-            {/* Mobile Search + Filters */}
-            <div className="shrink-0 p-2.5 border-b border-[#DCE3DF] space-y-2">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setSearchQuery(searchInput.trim());
-                }}
-                className="flex lg:hidden items-center gap-1.5"
-              >
-                <div className="relative flex-1 min-w-0">
-                  <Search className="w-3.5 h-3.5 text-[#666666] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={searchInput}
-                    onChange={(e) => setSearchInput(e.target.value)}
-                    placeholder="件名・差出人・本文を検索"
-                    className="glass-input w-full h-10 pl-8 pr-7 text-[13px] text-[#222222]"
-                  />
-                  {(searchInput || searchQuery) && (
-                    <button
-                      type="button"
-                      aria-label="検索をクリア"
-                      onClick={() => {
-                        setSearchInput('');
-                        setSearchQuery('');
-                      }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[#666666] p-1 cursor-pointer"
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
-                <button
-                  type="submit"
-                  className="h-10 px-3 rounded-[3px] border border-[#9FB0A8] bg-white text-[12px] font-bold text-[#222222] cursor-pointer shrink-0"
-                >
-                  検索
-                </button>
-              </form>
-
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#222222] cursor-pointer">
+            {/* Compact List Filter Row */}
+            <div className="shrink-0 px-2.5 py-1.5 border-b border-[#E5EAE7] bg-[#FAFBFB] space-y-1.5">
+              <div className="flex items-center justify-between gap-1.5">
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#444444] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={allChecked}
@@ -3546,8 +3505,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     }
                     className="w-3.5 h-3.5 accent-[var(--brand)]"
                   />
-                  全選択
-                  <span className="text-[#666666] tabular-nums">({messages.length})</span>
+                  <span className="tabular-nums text-[#666666]">{messages.length}件</span>
                 </label>
                 <div className="flex items-center gap-1">
                   {folder === 'inbox' && !activeLabel && (
@@ -3555,7 +3513,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                       type="button"
                       disabled={reclassifying}
                       onClick={() => void handleReclassifyInbox()}
-                      className="h-7 px-2 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F5F6F6] text-[11px] font-semibold text-[#222222] cursor-pointer disabled:opacity-60"
+                      className="h-6 px-2 rounded-full border border-[#DCE3DF] bg-white hover:bg-[#E9EFEA] text-[11px] font-semibold text-[#333333] cursor-pointer disabled:opacity-60 transition-colors"
                       title="人が送ったメールだけ「メイン」、自動送信・通知は「新着・通知」へ再分類します"
                     >
                       {reclassifying ? '振分中...' : '自動振分'}
@@ -3564,10 +3522,10 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                   <button
                     type="button"
                     onClick={() => setFilterUnread((v) => !v)}
-                    className={`h-7 px-2 rounded-[3px] border text-[11px] font-semibold cursor-pointer ${
+                    className={`h-6 px-2 rounded-full border text-[11px] font-semibold cursor-pointer transition-colors ${
                       filterUnread
                         ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
-                        : 'border-[#C4D0CA] bg-white text-[#222222]'
+                        : 'border-[#DCE3DF] bg-white hover:bg-[#E9EFEA] text-[#333333]'
                     }`}
                   >
                     未読
@@ -3575,27 +3533,19 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                   <button
                     type="button"
                     onClick={() => setFilterAttachment((v) => !v)}
-                    className={`h-7 px-2 rounded-[3px] border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                    title="添付ファイルありのみ表示"
+                    aria-label="添付ファイルありのみ表示"
+                    className={`h-6 px-2 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
                       filterAttachment
                         ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
-                        : 'border-[#C4D0CA] bg-white text-[#222222]'
+                        : 'border-[#DCE3DF] bg-white hover:bg-[#E9EFEA] text-[#333333]'
                     }`}
                   >
                     <Paperclip className="w-3 h-3" />
-                    添付
+                    <span className="hidden sm:inline">添付</span>
                   </button>
                 </div>
               </div>
-
-              {folder === 'inbox' && !activeLabel && (
-                <div className="text-[10px] text-[#666666] leading-snug">
-                  {inboxTab === 'primary'
-                    ? '人からの直接のメールのみ表示しています。自動送信やメルマガは「新着・通知」タブに分かれます。'
-                    : inboxTab === 'updates'
-                      ? '自動送信・メルマガ・通知メールです。重要な差出人はドラッグして「メイン」へ移動できます。'
-                      : '受信トレイのすべてのメールを表示しています。'}
-                </div>
-              )}
 
               {checkedIds.length > 0 && (
                 <div className="p-1.5 rounded-[3px] border border-[var(--brand)] bg-[var(--brand-tint-soft)] flex flex-wrap items-center gap-1">
@@ -4010,31 +3960,264 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
               </div>
             ) : (
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                {/* Action Bar + Header */}
-                <div className="shrink-0 p-3 sm:p-4 border-b border-[#DCE3DF] space-y-3 bg-white">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                {/* Ultra-Slim Single-Row Icon-Only Action Bar (40px — zero wrapping!) */}
+                <div className="shrink-0 h-10 px-2 sm:px-3 border-b border-[#E5EAE7] bg-[#FAFBFB] flex items-center gap-0.5 overflow-x-auto no-scrollbar">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (readingFullscreen) {
+                        setReadingFullscreen(false);
+                      } else {
+                        setSelectedId(null);
+                      }
+                    }}
+                    aria-label={readingFullscreen ? '通常表示へ戻る' : '一覧へ戻る'}
+                    title={readingFullscreen ? '通常表示へ戻る（Esc）' : '一覧へ戻る'}
+                    className={`h-8 w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111] items-center justify-center cursor-pointer shrink-0 transition-colors ${
+                      layoutPrefs.layoutMode === 'list' || readingFullscreen
+                        ? 'inline-flex'
+                        : 'inline-flex md:hidden'
+                    }`}
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+
+                  {selectedMessage.folder === 'drafts' ? (
                     <button
                       type="button"
-                      onClick={() => {
-                        if (readingFullscreen) {
-                          setReadingFullscreen(false);
-                        } else {
-                          setSelectedId(null);
-                        }
-                      }}
-                      className={`h-9 px-2.5 sm:px-3 rounded-[3px] border border-[#9FB0A8] text-[12px] font-bold text-[#222222] bg-white hover:bg-[#F5F6F6] items-center gap-1 cursor-pointer ${
-                        layoutPrefs.layoutMode === 'list' || readingFullscreen
-                          ? 'inline-flex'
-                          : 'inline-flex md:hidden'
+                      onClick={() => openComposeFromDraft(selectedMessage)}
+                      title="下書きの編集を続ける"
+                      className="h-7 px-2.5 rounded-full bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <PenSquare className="w-3.5 h-3.5" />
+                      <span>編集</span>
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openComposeReply(selectedMessage, false)}
+                        aria-label="返信"
+                        title="返信（r）"
+                        className="h-8 w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[var(--brand)] inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                      >
+                        <Reply className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openComposeReply(selectedMessage, true)}
+                        aria-label="全員に返信"
+                        title="全員に返信"
+                        className="h-8 w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[var(--brand)] inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                      >
+                        <ReplyAll className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openComposeForward(selectedMessage)}
+                        aria-label="転送"
+                        title="転送"
+                        className="h-8 w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[var(--brand)] inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                      >
+                        <Forward className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
+
+                  <span className="w-px h-4 bg-[#DCE3DF] mx-1 shrink-0" aria-hidden="true" />
+
+                  {selectedMessage.folder !== 'archive' && selectedMessage.folder !== 'trash' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleMoveFolder(selectedMessage, 'archive')}
+                      aria-label="アーカイブ"
+                      title="アーカイブ（a）"
+                      className="h-8 w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111] inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                    >
+                      <Archive className="w-4 h-4" />
+                    </button>
+                  )}
+                  {selectedMessage.folder === 'trash' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleMoveFolder(selectedMessage, 'inbox')}
+                        aria-label="受信トレイへ戻す"
+                        title="受信トレイへ戻す"
+                        className="h-8 w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111] inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                      >
+                        <Undo2 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(selectedMessage)}
+                        aria-label="完全削除"
+                        title="完全に削除"
+                        className="h-8 w-8 rounded-full hover:bg-[#FDF2F2] text-[#B02020] inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleMoveFolder(selectedMessage, 'trash')}
+                      aria-label="ゴミ箱へ移動"
+                      title="ゴミ箱へ移動"
+                      className="h-8 w-8 rounded-full hover:bg-[#FDF2F2] text-[#333333] hover:text-[#B02020] inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleRead(selectedMessage)}
+                    aria-label={selectedMessage.isRead ? '未読にする' : '既読にする'}
+                    title={selectedMessage.isRead ? '未読にする' : '既読にする'}
+                    className="h-8 w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111] inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                  >
+                    {selectedMessage.isRead ? (
+                      <Mail className="w-4 h-4" />
+                    ) : (
+                      <MailOpen className="w-4 h-4" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleStar(selectedMessage)}
+                    aria-label={selectedMessage.isStarred ? 'スター解除' : 'スターを付ける'}
+                    title={selectedMessage.isStarred ? 'スター解除（s）' : 'スターを付ける（s）'}
+                    className="h-8 w-8 rounded-full hover:bg-[#E9EFEA] inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                  >
+                    <Star
+                      className={`w-4 h-4 ${
+                        selectedMessage.isStarred
+                          ? 'fill-[#D97706] text-[#D97706]'
+                          : 'text-[#666666]'
+                      }`}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowLabelEditor((v) => !v)}
+                    aria-label="ラベル編集"
+                    title="ラベルを編集"
+                    className={`h-8 w-8 rounded-full inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+                      showLabelEditor
+                        ? 'bg-[var(--brand-tint)] text-[var(--brand)]'
+                        : 'hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111]'
+                    }`}
+                  >
+                    <Tag className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAddToCalendar(selectedMessage)}
+                    aria-label="カレンダーに予定追加"
+                    title="このメールから予定を作成"
+                    className="h-8 w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111] inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                  >
+                    <CalendarPlus className="w-4 h-4" />
+                  </button>
+
+                  {/* Right Group: HTML/Image icons + Compact Zoom + Expand + Prev/Next */}
+                  <div className="flex items-center gap-0.5 ml-auto shrink-0 pl-2">
+                    {selectedMessage.bodyHtml && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setViewHtmlMode((m) => (m === 'html' ? 'text' : 'html'))
+                          }
+                          aria-label={viewHtmlMode === 'html' ? 'テキスト表示に切替' : 'HTML表示に切替'}
+                          title={
+                            viewHtmlMode === 'html'
+                              ? 'HTML表示中（クリックでテキスト表示）'
+                              : 'テキスト表示中（クリックでHTML表示）'
+                          }
+                          className={`h-7 w-7 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors ${
+                            viewHtmlMode === 'html'
+                              ? 'bg-[var(--brand-tint)] text-[var(--brand)]'
+                              : 'hover:bg-[#E9EFEA] text-[#555555]'
+                          }`}
+                        >
+                          <Code2 className="w-3.5 h-3.5" />
+                        </button>
+                        {viewHtmlMode === 'html' && (
+                          <button
+                            type="button"
+                            onClick={() => setAllowExternalImages((v) => !v)}
+                            aria-label={allowExternalImages ? '外部画像を隠す' : '外部画像を表示'}
+                            title={allowExternalImages ? '外部画像を隠す' : '外部画像を表示'}
+                            className="h-7 w-7 rounded-full hover:bg-[#E9EFEA] text-[#555555] hover:text-[#111111] inline-flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            {allowExternalImages ? (
+                              <ImageIcon className="w-3.5 h-3.5 text-[var(--brand)]" />
+                            ) : (
+                              <ImageOff className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        )}
+                        <span className="w-px h-4 bg-[#DCE3DF] mx-0.5 shrink-0" aria-hidden="true" />
+                      </>
+                    )}
+
+                    <div
+                      className="inline-flex items-center rounded-full bg-white border border-[#DCE3DF] h-7 px-0.5"
+                      role="group"
+                      aria-label="本文の文字サイズ・拡大率"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => adjustReadZoom(-1)}
+                        disabled={layoutPrefs.readZoom <= 80}
+                        aria-label="縮小"
+                        title="縮小"
+                        className="h-6 w-6 rounded-full inline-flex items-center justify-center text-[#333333] hover:bg-[#EEF2F0] disabled:opacity-35 cursor-pointer"
+                      >
+                        <ZoomOut className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustReadZoom(0)}
+                        title="100%にリセット"
+                        className="px-1 text-[10.5px] font-bold tabular-nums text-[#333333] hover:text-[var(--brand)] cursor-pointer"
+                      >
+                        {layoutPrefs.readZoom}%
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustReadZoom(1)}
+                        disabled={layoutPrefs.readZoom >= 250}
+                        aria-label="拡大"
+                        title="拡大（最大250%）"
+                        className="h-6 w-6 rounded-full inline-flex items-center justify-center text-[#333333] hover:bg-[#EEF2F0] disabled:opacity-35 cursor-pointer"
+                      >
+                        <ZoomIn className="w-3 h-3" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setReadingFullscreen((v) => !v)}
+                      aria-label={readingFullscreen ? '元の表示に戻す' : '画面いっぱいに拡大表示'}
+                      title={readingFullscreen ? '元の表示に戻す（Esc）' : '画面いっぱいに拡大表示'}
+                      className={`h-8 w-8 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors ${
+                        readingFullscreen
+                          ? 'bg-[var(--brand)] text-white'
+                          : 'hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111]'
                       }`}
                     >
-                      <ArrowLeft className="w-4 h-4" />
-                      <span>{readingFullscreen ? '通常表示へ' : '一覧へ戻る'}</span>
+                      {readingFullscreen ? (
+                        <Minimize2 className="w-4 h-4" />
+                      ) : (
+                        <Maximize2 className="w-4 h-4" />
+                      )}
                     </button>
 
-                    {/* Prev / Next Message Navigation */}
                     {messages.length > 1 && selectedMessageIndex >= 0 && (
-                      <div className="inline-flex items-center rounded-[3px] border border-[#C4D0CA] bg-white overflow-hidden">
+                      <>
+                        <span className="w-px h-4 bg-[#DCE3DF] mx-0.5 shrink-0" aria-hidden="true" />
                         <button
                           type="button"
                           disabled={selectedMessageIndex <= 0}
@@ -4044,7 +4227,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                           }}
                           aria-label="前のメール"
                           title="前のメール（k）"
-                          className="h-9 w-8 inline-flex items-center justify-center text-[#222222] hover:bg-[#F5F6F6] disabled:opacity-35 cursor-pointer"
+                          className="h-7 w-7 rounded-full inline-flex items-center justify-center text-[#333333] hover:bg-[#E9EFEA] disabled:opacity-30 cursor-pointer"
                         >
                           <ChevronLeft className="w-4 h-4" />
                         </button>
@@ -4057,207 +4240,36 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                           }}
                           aria-label="次のメール"
                           title="次のメール（j）"
-                          className="h-9 w-8 inline-flex items-center justify-center text-[#222222] hover:bg-[#F5F6F6] border-l border-[#DCE3DF] disabled:opacity-35 cursor-pointer"
+                          className="h-7 w-7 rounded-full inline-flex items-center justify-center text-[#333333] hover:bg-[#E9EFEA] disabled:opacity-30 cursor-pointer"
                         >
                           <ChevronRight className="w-4 h-4" />
                         </button>
-                      </div>
+                      </>
                     )}
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {selectedMessage.folder === 'drafts' ? (
-                        <button
-                          type="button"
-                          onClick={() => openComposeFromDraft(selectedMessage)}
-                          className="h-9 px-3 rounded-[3px] bg-[var(--brand)] text-white text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <PenSquare className="w-3.5 h-3.5" />
-                          編集を続ける
-                        </button>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => openComposeReply(selectedMessage, false)}
-                            className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Reply className="w-3.5 h-3.5" />
-                            返信
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openComposeReply(selectedMessage, true)}
-                            className="hidden sm:inline-flex h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] items-center gap-1 cursor-pointer"
-                          >
-                            <ReplyAll className="w-3.5 h-3.5" />
-                            全員
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openComposeForward(selectedMessage)}
-                            className="hidden sm:inline-flex h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] items-center gap-1 cursor-pointer"
-                          >
-                            <Forward className="w-3.5 h-3.5" />
-                            転送
-                          </button>
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleAddToCalendar(selectedMessage)}
-                        className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
-                        title="予定に追加"
-                      >
-                        <CalendarPlus className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">予定化</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowLabelEditor((v) => !v)}
-                        className={`h-9 px-2.5 rounded-[3px] border text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer ${
-                          showLabelEditor
-                            ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
-                            : 'border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[#222222]'
-                        }`}
-                        title="ラベル編集"
-                      >
-                        <Tag className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">ラベル</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleRead(selectedMessage)}
-                        className="hidden md:inline-flex h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] items-center cursor-pointer"
-                      >
-                        {selectedMessage.isRead ? '未読' : '既読'}
-                      </button>
-                      {selectedMessage.folder !== 'archive' && selectedMessage.folder !== 'trash' && (
-                        <button
-                          type="button"
-                          onClick={() => void handleMoveFolder(selectedMessage, 'archive')}
-                          className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
-                          title="アーカイブ"
-                        >
-                          <Archive className="w-3.5 h-3.5" />
-                          <span className="hidden md:inline">保管</span>
-                        </button>
-                      )}
-                      {selectedMessage.folder === 'trash' ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => void handleMoveFolder(selectedMessage, 'inbox')}
-                            className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] cursor-pointer"
-                          >
-                            戻す
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(selectedMessage)}
-                            className="h-9 px-2.5 rounded-[3px] border border-[#C83232] bg-white hover:bg-[#FDF2F2] text-[12px] font-bold text-[#B02020] cursor-pointer"
-                          >
-                            完全削除
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void handleMoveFolder(selectedMessage, 'trash')}
-                          className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#FDF2F2] hover:border-[#C83232] hover:text-[#B02020] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
-                          title="削除"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span className="hidden md:inline">削除</span>
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Reading Zoom + Full-Viewport Expand Controls (available on ALL screen sizes) */}
-                    <div className="flex items-center gap-1.5 ml-auto">
-                      <div
-                        className="inline-flex items-center rounded-[3px] border border-[#C4D0CA] bg-white overflow-hidden"
-                        role="group"
-                        aria-label="本文の文字サイズ・拡大率"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => adjustReadZoom(-1)}
-                          disabled={layoutPrefs.readZoom <= 80}
-                          aria-label="縮小"
-                          title="本文を縮小"
-                          className="h-9 w-8 inline-flex items-center justify-center text-[#222222] hover:bg-[#F5F6F6] disabled:opacity-40 cursor-pointer"
-                        >
-                          <ZoomOut className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => adjustReadZoom(0)}
-                          title="100%に戻す"
-                          className="h-9 px-2 border-x border-[#DCE3DF] text-[11px] font-bold tabular-nums text-[#222222] hover:bg-[#F5F6F6] cursor-pointer"
-                        >
-                          {layoutPrefs.readZoom}%
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => adjustReadZoom(1)}
-                          disabled={layoutPrefs.readZoom >= 250}
-                          aria-label="拡大"
-                          title="本文を拡大（最大250%）"
-                          className="h-9 w-8 inline-flex items-center justify-center text-[#222222] hover:bg-[#F5F6F6] disabled:opacity-40 cursor-pointer"
-                        >
-                          <ZoomIn className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setReadingFullscreen((v) => !v)}
-                        title={
-                          readingFullscreen
-                            ? '元の表示に戻す（Esc）'
-                            : 'メールを画面いっぱいに拡大表示'
-                        }
-                        className={`inline-flex h-9 px-2.5 rounded-[3px] border text-[12px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap ${
-                          readingFullscreen
-                            ? 'border-[var(--brand)] bg-[var(--brand)] text-white'
-                            : 'border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[#222222]'
-                        }`}
-                      >
-                        {readingFullscreen ? (
-                          <>
-                            <Minimize2 className="w-3.5 h-3.5" />
-                            <span>元に戻す</span>
-                          </>
-                        ) : (
-                          <>
-                            <Maximize2 className="w-3.5 h-3.5" />
-                            <span className="hidden xs:inline sm:inline">拡大表示</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
                   </div>
+                </div>
 
-                  <div className="flex items-start justify-between gap-3 pb-2.5 border-b border-[#E7ECE9]">
-                    <h2 className="text-[20px] sm:text-[23px] font-bold leading-[1.35] text-[#111111] tracking-[-0.01em] break-words [overflow-wrap:anywhere] flex-1 min-w-0">
+                {/* Compact Airy Email Subject + Sender Header */}
+                <div className="shrink-0 px-3.5 sm:px-5 py-2.5 border-b border-[#E7ECE9] space-y-2 bg-white">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-[17px] sm:text-[19px] font-bold leading-[1.3] text-[#111111] tracking-[-0.01em] break-words [overflow-wrap:anywhere] flex-1 min-w-0">
                       {selectedMessage.subject}
                     </h2>
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleStar(selectedMessage)}
-                      aria-label={selectedMessage.isStarred ? 'スター解除' : 'スターを付ける'}
-                      className="h-9 w-9 rounded-full hover:bg-[#F5F6F6] inline-flex items-center justify-center shrink-0 cursor-pointer"
-                    >
-                      <Star
-                        className={`w-5 h-5 ${
-                          selectedMessage.isStarred
-                            ? 'fill-[#D97706] text-[#D97706]'
-                            : 'text-[#9FB0A8]'
-                        }`}
-                      />
-                    </button>
+                    {selectedMessage.labels.length > 0 && !showLabelEditor && (
+                      <div className="hidden sm:flex items-center gap-1 shrink-0">
+                        {selectedMessage.labels.slice(0, 3).map((lbl) => (
+                          <span
+                            key={lbl}
+                            className="px-1.5 py-0.5 rounded-[3px] border border-[#DCE3DF] bg-[#F8FAF9] text-[10px] font-semibold text-[#444444]"
+                          >
+                            {lbl}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
-                  <div className="flex items-start gap-3 relative" ref={idCardRef}>
+                  <div className="flex items-start gap-2.5 relative" ref={idCardRef}>
                     <button
                       type="button"
                       onClick={() => {
@@ -4273,60 +4285,56 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                         );
                       }}
                       title="差出人IDの詳細を開く"
-                      className="rounded-full shrink-0 cursor-pointer hover:opacity-90"
+                      className="rounded-full shrink-0 cursor-pointer hover:opacity-90 mt-0.5"
                     >
                       <SenderAvatar
                         name={selectedMessage.fromName}
                         email={selectedMessage.fromEmail}
                         seed={selectedMessage.fromEmail || selectedMessage.fromName || 'mail'}
                         securityMeta={selectedMessage.securityMeta}
-                        size="lg"
+                        size="md"
                       />
                     </button>
-                    <div className="min-w-0 flex-1 space-y-1 text-[12px] text-[#222222]">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (!selectedMessage.fromEmail) return;
-                              setIdCardTarget((prev) =>
-                                prev &&
-                                prev.role === 'from' &&
-                                prev.email === selectedMessage.fromEmail
-                                  ? null
-                                  : {
-                                      name: selectedMessage.fromName,
-                                      email: selectedMessage.fromEmail,
-                                      role: 'from',
-                                    }
-                              );
-                            }}
-                            className="inline-flex flex-wrap items-center gap-1.5 text-left rounded-full px-1.5 py-0.5 -ml-1.5 hover:bg-[#EEF2F0] cursor-pointer min-w-0"
-                            title="クリックしてコピー・返信・検索・連絡先追加"
-                          >
-                            <span className="font-bold text-[13px] text-[#111111] break-all">
-                              {selectedMessage.fromName || selectedMessage.fromEmail || '（不明）'}
+                    <div className="min-w-0 flex-1 space-y-0.5 text-[12px] text-[#222222]">
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!selectedMessage.fromEmail) return;
+                            setIdCardTarget((prev) =>
+                              prev &&
+                              prev.role === 'from' &&
+                              prev.email === selectedMessage.fromEmail
+                                ? null
+                                : {
+                                    name: selectedMessage.fromName,
+                                    email: selectedMessage.fromEmail,
+                                    role: 'from',
+                                  }
+                            );
+                          }}
+                          className="inline-flex items-baseline gap-1.5 text-left rounded-full px-1.5 py-0.5 -ml-1.5 hover:bg-[#EEF2F0] cursor-pointer min-w-0 truncate"
+                          title="クリックしてコピー・返信・検索・連絡先追加"
+                        >
+                          <span className="font-bold text-[13px] text-[#111111] truncate">
+                            {selectedMessage.fromName || selectedMessage.fromEmail || '（不明）'}
+                          </span>
+                          {selectedMessage.fromName && selectedMessage.fromEmail && (
+                            <span className="hidden sm:inline text-[11px] text-[#666666] truncate">
+                              &lt;{selectedMessage.fromEmail}&gt;
                             </span>
-                            {selectedMessage.fromName && selectedMessage.fromEmail && (
-                              <span className="text-[11px] text-[#666666] break-all">
-                                &lt;{selectedMessage.fromEmail}&gt;
-                              </span>
-                            )}
-                          </button>
-                        </div>
-                        <span className="text-[#666666] tabular-nums shrink-0 text-[12px]">
+                          )}
+                        </button>
+                        <span className="text-[#666666] tabular-nums shrink-0 text-[11px]">
                           {formatMailDateTime(selectedMessage.sentAt)}
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[#222222]">
-                        <span className="text-[11px] font-semibold text-[#555555] shrink-0">
-                          宛先:
-                        </span>
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[#555555]">
+                        <span className="text-[11px] shrink-0">宛先:</span>
                         {selectedMessage.toEmails.length > 0 ? (
-                          <div className="flex flex-wrap items-center gap-1">
-                            {selectedMessage.toEmails.slice(0, 4).map((toEmail) => (
+                          <>
+                            {selectedMessage.toEmails.slice(0, 2).map((toEmail) => (
                               <button
                                 key={toEmail}
                                 type="button"
@@ -4337,70 +4345,30 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                                       : { name: '', email: toEmail, role: 'to' }
                                   )
                                 }
-                                className="px-2 py-0.5 rounded-full border border-[#DCE3DF] bg-[#F8FAF9] hover:bg-[var(--brand-tint-soft)] text-[11px] text-[#222222] max-w-[220px] truncate cursor-pointer"
+                                className="px-1.5 py-0.2 rounded-full bg-[#F3F6F4] hover:bg-[var(--brand-tint-soft)] text-[11px] text-[#222222] max-w-[180px] truncate cursor-pointer"
                                 title={toEmail}
                               >
                                 {toEmail}
                               </button>
                             ))}
-                            {selectedMessage.toEmails.length > 4 && (
-                              <span className="text-[11px] text-[#666666]">
-                                他 {selectedMessage.toEmails.length - 4} 件
-                              </span>
+                            {selectedMessage.toEmails.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() => setShowFullHeaders(true)}
+                                className="text-[10.5px] text-[#666666] hover:underline cursor-pointer"
+                              >
+                                他{selectedMessage.toEmails.length - 2}件
+                              </button>
                             )}
-                          </div>
+                          </>
                         ) : (
-                          <span className="text-[12px] text-[#555555]">（なし）</span>
+                          <span className="text-[11px]">（なし）</span>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => setShowFullHeaders((v) => !v)}
-                          aria-expanded={showFullHeaders}
-                          title="詳細ヘッダー・Message-IDを表示"
-                          className="h-5 px-1.5 rounded-[3px] border border-[#DCE3DF] bg-white hover:bg-[#EEF2F0] text-[10px] font-bold text-[#444444] inline-flex items-center gap-0.5 cursor-pointer"
-                        >
-                          {showFullHeaders ? (
-                            <ChevronUp className="w-3 h-3" />
-                          ) : (
-                            <ChevronDown className="w-3 h-3" />
-                          )}
-                          詳細
-                        </button>
-                        <MailSecurityBadges
-                          meta={selectedMessage.securityMeta}
-                          expanded={showSecurityDetails}
-                          onToggle={() => setShowSecurityDetails((v) => !v)}
-                        />
-                        {selectedMessage.folder === 'inbox' && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleMoveCategory(
-                                [selectedMessage.id],
-                                selectedMessage.inboxCategory === 'primary' ? 'updates' : 'primary'
-                              )
-                            }
-                            className={`px-1.5 py-0.5 rounded-[3px] border text-[10px] font-bold cursor-pointer ${
-                              selectedMessage.inboxCategory === 'primary'
-                                ? 'border-[var(--brand)] bg-[var(--brand-tint-soft)] text-[var(--brand)]'
-                                : 'border-[#C4D0CA] bg-[#F5F6F6] text-[#222222]'
-                            }`}
-                            title="クリックでメイン／新着・通知を切り替え"
-                          >
-                            {selectedMessage.inboxCategory === 'primary'
-                              ? 'メイン → 新着へ移動'
-                              : '新着・通知 → メインへ移動'}
-                          </button>
-                        )}
-                      </div>
 
-                      {selectedMessage.ccEmails.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[#222222]">
-                          <span className="text-[11px] font-semibold text-[#555555] shrink-0">
-                            CC:
-                          </span>
-                          <div className="flex flex-wrap items-center gap-1">
-                            {selectedMessage.ccEmails.slice(0, 4).map((ccEmail) => (
+                        {selectedMessage.ccEmails.length > 0 && (
+                          <>
+                            <span className="text-[11px] shrink-0 ml-1">CC:</span>
+                            {selectedMessage.ccEmails.slice(0, 2).map((ccEmail) => (
                               <button
                                 key={ccEmail}
                                 type="button"
@@ -4411,20 +4379,69 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                                       : { name: '', email: ccEmail, role: 'cc' }
                                   )
                                 }
-                                className="px-2 py-0.5 rounded-full border border-[#DCE3DF] bg-[#F8FAF9] hover:bg-[var(--brand-tint-soft)] text-[11px] text-[#222222] max-w-[220px] truncate cursor-pointer"
+                                className="px-1.5 py-0.2 rounded-full bg-[#F3F6F4] hover:bg-[var(--brand-tint-soft)] text-[11px] text-[#222222] max-w-[160px] truncate cursor-pointer"
                                 title={ccEmail}
                               >
                                 {ccEmail}
                               </button>
                             ))}
-                            {selectedMessage.ccEmails.length > 4 && (
-                              <span className="text-[11px] text-[#666666]">
-                                他 {selectedMessage.ccEmails.length - 4} 件
-                              </span>
+                            {selectedMessage.ccEmails.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() => setShowFullHeaders(true)}
+                                className="text-[10.5px] text-[#666666] hover:underline cursor-pointer"
+                              >
+                                他{selectedMessage.ccEmails.length - 2}件
+                              </button>
                             )}
-                          </div>
-                        </div>
-                      )}
+                          </>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setShowFullHeaders((v) => !v)}
+                          aria-expanded={showFullHeaders}
+                          aria-label="詳細ヘッダーを表示"
+                          title="詳細ヘッダー・Message-IDを表示"
+                          className="h-5 w-5 rounded-full hover:bg-[#E9EFEA] text-[#555555] inline-flex items-center justify-center cursor-pointer"
+                        >
+                          {showFullHeaders ? (
+                            <ChevronUp className="w-3.5 h-3.5" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+
+                        <MailSecurityBadges
+                          meta={selectedMessage.securityMeta}
+                          expanded={showSecurityDetails}
+                          onToggle={() => setShowSecurityDetails((v) => !v)}
+                        />
+
+                        {selectedMessage.folder === 'inbox' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleMoveCategory(
+                                [selectedMessage.id],
+                                selectedMessage.inboxCategory === 'primary' ? 'updates' : 'primary'
+                              )
+                            }
+                            className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition-colors ${
+                              selectedMessage.inboxCategory === 'primary'
+                                ? 'bg-[var(--brand-tint-soft)] text-[var(--brand)] hover:bg-[var(--brand-tint)]'
+                                : 'bg-[#EEF2F0] text-[#555555] hover:bg-[#E2E8E5]'
+                            }`}
+                            title={
+                              selectedMessage.inboxCategory === 'primary'
+                                ? 'クリックで「新着・通知」タブへ移動'
+                                : 'クリックで「メイン」タブへ移動'
+                            }
+                          >
+                            {selectedMessage.inboxCategory === 'primary' ? 'メイン' : '新着・通知'}
+                          </button>
+                        )}
+                      </div>
 
                       {/* Gmail-like ID Quick Card Popover */}
                       {idCardTarget && (
@@ -4534,19 +4551,6 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                               )}
                             </button>
                           </div>
-                        </div>
-                      )}
-
-                      {selectedMessage.labels.length > 0 && !showLabelEditor && (
-                        <div className="flex flex-wrap gap-1 pt-0.5">
-                          {selectedMessage.labels.map((lbl) => (
-                            <span
-                              key={lbl}
-                              className="px-1.5 py-0.5 rounded-[3px] border border-[#C4D0CA] bg-[#F8FAF9] text-[10px] font-semibold text-[#222222]"
-                            >
-                              {lbl}
-                            </span>
-                          ))}
                         </div>
                       )}
 
@@ -4663,158 +4667,88 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                   )}
                 </div>
 
+                {/* Compact Single-Row Horizontal Attachment Chip Strip */}
                 {selectedMessage.attachments.length > 0 && (
-                  <div className="shrink-0 px-3 sm:px-4 py-2.5 border-b border-[#DCE3DF] bg-[#F8FAF9] space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-[11px] font-bold text-[#222222] flex items-center gap-1.5">
-                        <Paperclip className="w-3.5 h-3.5 text-[var(--brand)]" />
-                        <span>添付ファイル（{selectedMessage.attachments.length}件）</span>
-                      </div>
-                      {selectedMessage.attachments.length >= 2 && (
-                        <button
-                          type="button"
-                          onClick={() => void handleDownloadAllAttachments(selectedMessage)}
-                          className="h-6 px-2 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[11px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
+                  <div className="shrink-0 px-3 sm:px-4 py-1.5 border-b border-[#E7ECE9] bg-[#FAFBFB] flex items-center gap-1.5 overflow-x-auto">
+                    <Paperclip className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" aria-hidden="true" />
+                    {selectedMessage.attachments.map((att, idx) => {
+                      const previewable = canPreviewAttachment(att.contentType, att.filename);
+                      const isDownloading = downloadingAttKey === `${selectedMessage.id}:${idx}`;
+                      const mime = (att.contentType || '').split(';')[0].trim().toLowerCase();
+                      const ext = (att.filename || '').split('.').pop()?.toLowerCase() || '';
+                      const isImg =
+                        (mime.startsWith('image/') && mime !== 'image/svg+xml') ||
+                        ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'].includes(ext);
+                      const isDoc =
+                        mime === 'application/pdf' ||
+                        ext === 'pdf' ||
+                        isTextPreviewAttachment(mime, att.filename);
+                      return (
+                        <div
+                          key={`${att.filename}-${idx}`}
+                          className="h-7 rounded-full border border-[#D4DDD8] hover:border-[var(--brand)] bg-white pl-2 pr-1 flex items-center gap-1.5 shrink-0 transition-colors"
                         >
-                          <Download className="w-3 h-3" />
-                          すべて保存
-                        </button>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {selectedMessage.attachments.map((att, idx) => {
-                        const previewable = canPreviewAttachment(att.contentType, att.filename);
-                        const isDownloading = downloadingAttKey === `${selectedMessage.id}:${idx}`;
-                        const mime = (att.contentType || '').split(';')[0].trim().toLowerCase();
-                        const ext = (att.filename || '').split('.').pop()?.toLowerCase() || '';
-                        const isImg =
-                          (mime.startsWith('image/') && mime !== 'image/svg+xml') ||
-                          ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'].includes(ext);
-                        const isDoc =
-                          mime === 'application/pdf' ||
-                          ext === 'pdf' ||
-                          isTextPreviewAttachment(mime, att.filename);
-                        return (
-                          <div
-                            key={`${att.filename}-${idx}`}
-                            className="max-w-full rounded-[3px] border border-[#C4D0CA] hover:border-[var(--brand)] bg-white px-2.5 py-2 flex items-center gap-2.5 transition-colors"
-                          >
-                            <button
-                              type="button"
-                              onClick={() =>
-                                previewable
-                                  ? void handlePreviewAttachment(selectedMessage.id, idx, att)
-                                  : void handleDownloadAttachment(
-                                      selectedMessage.id,
-                                      idx,
-                                      att.filename
-                                    )
-                              }
-                              title={
-                                previewable
-                                  ? `${att.filename} をプレビュー`
-                                  : `${att.filename} をダウンロード`
-                              }
-                              className="min-w-0 flex items-center gap-2 text-left cursor-pointer group"
-                            >
-                              <span className="w-7 h-7 rounded-[3px] bg-[#F4F8F6] border border-[#DCE3DF] flex items-center justify-center shrink-0">
-                                {isImg ? (
-                                  <ImageIcon className="w-3.5 h-3.5 text-[var(--brand)]" />
-                                ) : isDoc ? (
-                                  <FileText className="w-3.5 h-3.5 text-[var(--brand)]" />
-                                ) : (
-                                  <File className="w-3.5 h-3.5 text-[#666666]" />
-                                )}
-                              </span>
-                              <span className="min-w-0">
-                                <span className="block text-[12px] font-bold text-[#111111] group-hover:text-[var(--brand)] truncate max-w-[180px] sm:max-w-[240px]">
-                                  {att.filename}
-                                </span>
-                                <span className="block text-[10px] text-[#666666] tabular-nums">
-                                  {formatBytes(att.size)}
-                                </span>
-                              </span>
-                            </button>
-                            <div className="flex items-center gap-1 shrink-0">
-                              {previewable && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void handlePreviewAttachment(selectedMessage.id, idx, att)
-                                  }
-                                  className="h-7 px-2 rounded-[3px] border border-[var(--brand)] bg-[var(--brand-tint-soft)] hover:bg-[var(--brand-tint)] text-[11px] font-bold text-[var(--brand)] inline-flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Eye className="w-3 h-3" />
-                                  プレビュー
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                disabled={isDownloading}
-                                onClick={() =>
-                                  void handleDownloadAttachment(
+                          <button
+                            type="button"
+                            onClick={() =>
+                              previewable
+                                ? void handlePreviewAttachment(selectedMessage.id, idx, att)
+                                : void handleDownloadAttachment(
                                     selectedMessage.id,
                                     idx,
                                     att.filename
                                   )
-                                }
-                                className="h-7 px-2 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[11px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
-                              >
-                                <Download className="w-3 h-3" />
-                                {isDownloading ? '取得中' : '保存'}
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {selectedMessage.bodyHtml && (
-                  <div className="shrink-0 px-4 py-1.5 border-b border-[#DCE3DF] bg-[#F8FAF9] flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <div className="inline-flex items-center rounded-[3px] border border-[#C4D0CA] bg-white overflow-hidden">
+                            }
+                            title={
+                              previewable
+                                ? `${att.filename}（${formatBytes(att.size)}）をプレビュー`
+                                : `${att.filename}（${formatBytes(att.size)}）をダウンロード`
+                            }
+                            className="inline-flex items-center gap-1.5 text-left cursor-pointer group"
+                          >
+                            {isImg ? (
+                              <ImageIcon className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+                            ) : isDoc ? (
+                              <FileText className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+                            ) : (
+                              <File className="w-3.5 h-3.5 text-[#666666] shrink-0" />
+                            )}
+                            <span className="text-[11.5px] font-semibold text-[#111111] group-hover:text-[var(--brand)] truncate max-w-[140px] sm:max-w-[190px]">
+                              {att.filename}
+                            </span>
+                            <span className="text-[10px] text-[#666666] tabular-nums shrink-0">
+                              {formatBytes(att.size)}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDownloading}
+                            onClick={() =>
+                              void handleDownloadAttachment(
+                                selectedMessage.id,
+                                idx,
+                                att.filename
+                              )
+                            }
+                            aria-label={`${att.filename}をダウンロード`}
+                            title="ダウンロード"
+                            className="h-5 w-5 rounded-full hover:bg-[#E9EFEA] text-[#555555] hover:text-[#111111] inline-flex items-center justify-center cursor-pointer disabled:opacity-50"
+                          >
+                            <Download className="w-3 h-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                    {selectedMessage.attachments.length >= 2 && (
                       <button
                         type="button"
-                        onClick={() => setViewHtmlMode('html')}
-                        className={`h-6 px-2.5 font-bold inline-flex items-center gap-1 cursor-pointer ${
-                          viewHtmlMode === 'html'
-                            ? 'bg-[var(--brand)] text-white'
-                            : 'text-[#222222] hover:bg-[#F5F6F6]'
-                        }`}
+                        onClick={() => void handleDownloadAllAttachments(selectedMessage)}
+                        title="すべての添付ファイルをダウンロード"
+                        aria-label="すべて保存"
+                        className="h-7 px-2 rounded-full border border-[#D4DDD8] bg-white hover:bg-[var(--brand-tint-soft)] text-[10.5px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer shrink-0 ml-auto"
                       >
-                        <Code2 className="w-3 h-3" />
-                        HTML表示
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setViewHtmlMode('text')}
-                        className={`h-6 px-2.5 font-bold border-l border-[#C4D0CA] cursor-pointer ${
-                          viewHtmlMode === 'text'
-                            ? 'bg-[var(--brand)] text-white'
-                            : 'text-[#222222] hover:bg-[#F5F6F6]'
-                        }`}
-                      >
-                        テキスト
-                      </button>
-                    </div>
-                    {viewHtmlMode === 'html' && (
-                      <button
-                        type="button"
-                        onClick={() => setAllowExternalImages((v) => !v)}
-                        className="h-6 px-2 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F5F6F6] text-[11px] font-semibold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        {allowExternalImages ? (
-                          <>
-                            <ImageOff className="w-3 h-3 text-[#666666]" />
-                            外部画像を隠す
-                          </>
-                        ) : (
-                          <>
-                            <ImageIcon className="w-3 h-3 text-[var(--brand)]" />
-                            外部画像を表示
-                          </>
-                        )}
+                        <Download className="w-3 h-3" />
+                        <span>一括保存</span>
                       </button>
                     )}
                   </div>

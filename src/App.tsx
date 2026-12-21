@@ -853,23 +853,25 @@ export default function App() {
                   : ''
               }`}
             >
-              {/* Slanted Corporate Banking Process Bar */}
-              <div className="hidden md:flex shrink-0 h-8 bg-[#9AA39F] border-b border-[#87918C] overflow-x-auto select-none">
-                {stepItems.map((step) => (
-                  <button
-                    key={step.label}
-                    type="button"
-                    onClick={() => navigate(step.path)}
-                    className={`bank-step-item cursor-pointer transition-colors ${
-                      step.active
-                        ? 'bg-[var(--brand-mid)] z-10'
-                        : 'bg-[#8F9995] hover:bg-[#7A8480]'
-                    }`}
-                  >
-                    {step.label}
-                  </button>
-                ))}
-              </div>
+              {/* Slanted Corporate Banking Process Bar (hidden on Mail & Calendar to maximize reading/canvas height) */}
+              {route.view !== 'admin_mail' && route.view !== 'admin_calendar' && (
+                <div className="hidden md:flex shrink-0 h-8 bg-[#9AA39F] border-b border-[#87918C] overflow-x-auto select-none">
+                  {stepItems.map((step) => (
+                    <button
+                      key={step.label}
+                      type="button"
+                      onClick={() => navigate(step.path)}
+                      className={`bank-step-item cursor-pointer transition-colors ${
+                        step.active
+                          ? 'bg-[var(--brand-mid)] z-10'
+                          : 'bg-[#8F9995] hover:bg-[#7A8480]'
+                      }`}
+                    >
+                      {step.label}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               <div
                 key={
