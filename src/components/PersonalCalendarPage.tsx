@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  Filter,
   List,
   Mail,
   MapPin,
@@ -165,7 +166,7 @@ function expandEventsForRange(
 
     const untilYmd = ev.repeatUntil || addDaysToYmd(rangeEndYmd, 365);
     const hardEnd = untilYmd < rangeEndYmd ? untilYmd : rangeEndYmd;
-    let cur = parseYmd(baseSpan.startYmd);
+    const cur = parseYmd(baseSpan.startYmd);
     let safety = 0;
     while (safety < 400) {
       safety += 1;
@@ -275,6 +276,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
   const todayYmd = useMemo(() => toYmd(new Date()), []);
   const [viewMode, setViewMode] = useState<CalendarViewMode>('month');
   const [cursorDate, setCursorDate] = useState<Date>(() => new Date());
+  const [selectedYmd, setSelectedYmd] = useState<string>(() => toYmd(new Date()));
   const [events, setEvents] = useState<CalendarEventItem[]>([]);
   const [deadlines, setDeadlines] = useState<CalendarFormDeadline[]>([]);
   const [showDeadlines, setShowDeadlines] = useState(true);
@@ -282,6 +284,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
   const [searchQuery, setSearchQuery] = useState('');
   const [quickAddText, setQuickAddText] = useState('');
   const [quickAdding, setQuickAdding] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   const [draggingEventId, setDraggingEventId] = useState<string | null>(null);
   const [dragOverYmd, setDragOverYmd] = useState<string | null>(null);
@@ -420,7 +423,11 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
     setFormCategory(ev.category || '');
     setFormRepeatRule(ev.repeatRule || 'none');
     setFormRepeatUntil(ev.repeatUntil || '');
-    setFormReminderMinutes(ev.reminderMinutes !== null && ev.reminderMinutes !== undefined ? String(ev.reminderMinutes) : '');
+    setFormReminderMinutes(
+      ev.reminderMinutes !== null && ev.reminderMinutes !== undefined
+        ? String(ev.reminderMinutes)
+        : ''
+    );
     setFormSourceMailId(ev.sourceMailId || null);
     setModalError(null);
     setModalOpen(true);
@@ -478,7 +485,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
     e.preventDefault();
     const parsed = parseQuickAddJapanese(quickAddText, cursorDate);
     if (!parsed) {
-      setError('例: 「12/25 14:00-15:00 定例会議」や「明日 10:00 打ち合わせ」のように入力してください。');
+      setError('例: 「明日 14:00-15:00 定例会議」や「12/25 終日 研修」と入力してください。');
       return;
     }
     setQuickAdding(true);
@@ -502,6 +509,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
       });
       setQuickAddText('');
       setCursorDate(parseYmd(parsed.startDate));
+      setSelectedYmd(parsed.startDate);
       setNotice(`「${parsed.title}」を ${parsed.startDate} に追加しました。`);
       await loadData();
     } catch (err) {
@@ -548,7 +556,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
   const handleDuplicateEvent = () => {
     setEditingId(null);
     setFormTitle((prev) => `${prev}（コピー）`.slice(0, 120));
-    setNotice('予定を複製して編集中です。「登録する」を押すと保存されます。');
+    setNotice('予定を複製して編集中です。「保存」を押すと新規登録されます。');
   };
 
   const handleShareByMail = () => {
@@ -575,9 +583,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
     try {
       const text = await file.text();
       const res = await api.importCalendarIcs(token, text);
-      setNotice(
-        `.icsを読み込みました（新規 ${res.imported} 件／重複スキップ ${res.skipped} 件）。`
-      );
+      setNotice(`.icsを読み込みました（新規 ${res.imported} 件／重複スキップ ${res.skipped} 件）。`);
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : '.icsの読み込みに失敗しました。');
@@ -608,6 +614,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
       if (viewMode === 'day') next.setDate(next.getDate() - 1);
       else if (viewMode === 'week') next.setDate(next.getDate() - 7);
       else next.setMonth(next.getMonth() - 1);
+      setSelectedYmd(toYmd(next));
       return next;
     });
   };
@@ -618,8 +625,15 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
       if (viewMode === 'day') next.setDate(next.getDate() + 1);
       else if (viewMode === 'week') next.setDate(next.getDate() + 7);
       else next.setMonth(next.getMonth() + 1);
+      setSelectedYmd(toYmd(next));
       return next;
     });
+  };
+
+  const handleGoToday = () => {
+    const now = new Date();
+    setCursorDate(now);
+    setSelectedYmd(toYmd(now));
   };
 
   const filteredEvents = useMemo(() => {
@@ -684,12 +698,35 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
   };
 
   const cursorYmd = toYmd(cursorDate);
+  const activeMobileDay = selectedYmd || cursorYmd;
+  const activeMobileDayDate = parseYmd(activeMobileDay);
+  const activeMobileOccs = getOccurrencesForDay(activeMobileDay);
+  const activeMobileDeadlines = getDeadlinesForDay(activeMobileDay);
+
   const headingText =
     viewMode === 'day'
       ? `${cursorDate.getFullYear()}年${cursorDate.getMonth() + 1}月${cursorDate.getDate()}日（${WEEKDAYS_JA[cursorDate.getDay()]}）`
       : viewMode === 'week'
-        ? `${weekDays[0].date.getFullYear()}年${weekDays[0].date.getMonth() + 1}月${weekDays[0].date.getDate()}日 〜 ${weekDays[6].date.getMonth() + 1}月${weekDays[6].date.getDate()}日`
+        ? `${weekDays[0].date.getMonth() + 1}/${weekDays[0].date.getDate()}〜${weekDays[6].date.getMonth() + 1}/${weekDays[6].date.getDate()}`
         : `${cursorDate.getFullYear()}年${cursorDate.getMonth() + 1}月`;
+
+  const listGrouped = useMemo(() => {
+    const map = new Map<string, { occs: ExpandedOccurrence[]; dls: CalendarFormDeadline[] }>();
+    for (const occ of expandedRangeOccurrences) {
+      if (!map.has(occ.startYmd)) map.set(occ.startYmd, { occs: [], dls: [] });
+      map.get(occ.startYmd)!.occs.push(occ);
+    }
+    if (showDeadlines) {
+      for (const dl of deadlines) {
+        const d = new Date(dl.closesAt);
+        if (Number.isNaN(d.getTime())) continue;
+        const ymd = toYmd(d);
+        if (!map.has(ymd)) map.set(ymd, { occs: [], dls: [] });
+        map.get(ymd)!.dls.push(dl);
+      }
+    }
+    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [expandedRangeOccurrences, deadlines, showDeadlines]);
 
   const toggleColorFilter = (hex: string) => {
     const upper = hex.toUpperCase();
@@ -698,120 +735,115 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
     );
   };
 
-  return (
-    <main className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 bg-white space-y-4">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-[#C4D0CA]">
-        <div className="min-w-0">
-          <h1 className="text-[20px] sm:text-[22px] font-bold text-[#222222] tracking-tight">
-            カレンダー
-          </h1>
-          <p className="mt-1 text-[12px] text-[#222222]">
-            ドラッグ移動・繰り返し予定・.ics取込/書出・フォーム受付期限の連携に対応しています。
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => openNewEventModal(cursorYmd)}
-            className="h-9 px-3.5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
-            <span>予定を追加</span>
-          </button>
-          <input
-            ref={icsInputRef}
-            type="file"
-            accept=".ics,text/calendar"
-            className="hidden"
-            onChange={(e) => void handleImportIcsFile(e.target.files?.[0] || null)}
-          />
-          <button
-            type="button"
-            onClick={() => icsInputRef.current?.click()}
-            className="h-9 px-3 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-          >
-            <Upload className="w-3.5 h-3.5 shrink-0" />
-            <span>.ics取込</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              api.downloadCalendarIcs(token).catch((err) => {
-                setError(err instanceof Error ? err.message : '書き出しに失敗しました。');
-              });
-            }}
-            className="h-9 px-3 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>.ics書出</span>
-          </button>
+  const renderFilterControls = () => (
+    <div className="space-y-2.5">
+      <label className="inline-flex items-center gap-2 text-[12px] font-semibold text-[#222222] cursor-pointer">
+        <input
+          type="checkbox"
+          checked={showDeadlines}
+          onChange={(e) => setShowDeadlines(e.target.checked)}
+          className="w-4 h-4 accent-[var(--brand)]"
+        />
+        フォーム受付期限を表示
+      </label>
+      <div className="space-y-1.5">
+        <div className="text-[11px] font-bold text-[#666666]">カラーで絞り込み</div>
+        <div className="flex flex-wrap gap-1">
+          {EVENT_COLORS.map((c) => {
+            const selected = activeColors.includes(c.hex.toUpperCase());
+            return (
+              <button
+                key={c.hex}
+                type="button"
+                onClick={() => toggleColorFilter(c.hex)}
+                className={`h-7 px-2 rounded-[3px] border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                  selected
+                    ? 'border-[#222222] bg-[#EEF2F0] text-[#222222]'
+                    : 'border-[#C4D0CA] bg-white text-[#222222]'
+                }`}
+              >
+                <span
+                  className="w-2.5 h-2.5 rounded-[2px]"
+                  style={{ backgroundColor: c.hex }}
+                  aria-hidden="true"
+                />
+                <span>{c.label}</span>
+              </button>
+            );
+          })}
+          {activeColors.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setActiveColors([])}
+              className="h-7 px-2 rounded-[3px] text-[11px] font-semibold text-[var(--brand)] cursor-pointer hover:underline"
+            >
+              解除
+            </button>
+          )}
         </div>
       </div>
+    </div>
+  );
 
-      {error && (
-        <div
-          role="alert"
-          className="px-3.5 py-2.5 rounded-[3px] border border-[#C83232] bg-white text-[13px] font-bold text-[#B02020] flex items-center justify-between gap-3"
-        >
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            className="text-[#B02020] cursor-pointer px-1"
-            aria-label="閉じる"
-          >
-            ×
-          </button>
+  const renderAgendaCard = (occ: ExpandedOccurrence) => (
+    <button
+      key={occ.occKey}
+      type="button"
+      onClick={() => openEditEventModal(occ.event)}
+      className="w-full text-left p-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F8FAF9] flex items-start gap-2.5 cursor-pointer"
+    >
+      <span
+        className="w-2.5 h-2.5 rounded-[2px] mt-1 shrink-0"
+        style={{ backgroundColor: occ.event.color }}
+        aria-hidden="true"
+      />
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-[13px] font-bold text-[#222222] break-words">
+            {occ.event.title}
+          </span>
+          {occ.event.category && (
+            <span className="px-1.5 py-0.5 rounded-[3px] border border-[#C4D0CA] bg-[#F8FAF9] text-[10px] font-semibold text-[#222222]">
+              {occ.event.category}
+            </span>
+          )}
         </div>
-      )}
-
-      {notice && (
-        <div
-          role="status"
-          className="px-3.5 py-2.5 rounded-[3px] border border-[var(--brand)] bg-[var(--brand-tint)] text-[13px] font-bold text-[var(--brand)] flex items-center justify-between gap-3"
-        >
-          <span>{notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="text-[var(--brand)] cursor-pointer px-1"
-            aria-label="閉じる"
-          >
-            ×
-          </button>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-[#666666] tabular-nums">
+          <span>
+            {occ.event.allDay ? '終日' : `${occ.startTimeHm}〜${occ.endTimeHm}`}
+          </span>
+          {occ.event.location && (
+            <span className="inline-flex items-center gap-0.5 text-[#222222]">
+              <MapPin className="w-3 h-3" />
+              {occ.event.location}
+            </span>
+          )}
+          {occ.event.repeatRule !== 'none' && (
+            <span className="inline-flex items-center gap-0.5">
+              <Repeat className="w-3 h-3" />
+              {REPEAT_OPTIONS.find((o) => o.value === occ.event.repeatRule)?.label}
+            </span>
+          )}
+          {occ.event.reminderMinutes !== null && (
+            <span className="inline-flex items-center gap-0.5">
+              <Bell className="w-3 h-3" />
+              通知
+            </span>
+          )}
         </div>
-      )}
+      </div>
+    </button>
+  );
 
-      {/* Quick Add Bar */}
-      <form
-        onSubmit={handleQuickAdd}
-        className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-2.5 rounded-[3px] border border-[#C4D0CA] bg-[#F8FAF9]"
-      >
-        <input
-          type="text"
-          value={quickAddText}
-          onChange={(e) => setQuickAddText(e.target.value)}
-          placeholder="クイック予定追加（例: 明日 14:00-15:00 定例会議 ／ 12/25 終日 研修）"
-          className="glass-input flex-1 h-9 px-3 text-[13px] text-[#222222]"
-        />
-        <button
-          type="submit"
-          disabled={quickAdding || !quickAddText.trim()}
-          className="h-9 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
-        >
-          {quickAdding ? '追加中...' : 'クイック追加'}
-        </button>
-      </form>
-
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+  return (
+    <main className="w-full flex flex-col bg-white lg:h-full lg:min-h-0 lg:overflow-hidden">
+      {/* Compact Single-Row Toolbar */}
+      <div className="shrink-0 px-3 sm:px-4 py-2.5 border-b border-[#C4D0CA] bg-white flex flex-wrap lg:flex-nowrap items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => setCursorDate(new Date())}
-            className="h-9 px-3 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] cursor-pointer"
+            onClick={handleGoToday}
+            className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] cursor-pointer"
           >
             今日
           </button>
@@ -820,7 +852,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
               type="button"
               onClick={handlePrev}
               aria-label="前へ"
-              className="h-9 w-9 inline-flex items-center justify-center hover:bg-[#F5F6F6] text-[#222222] cursor-pointer"
+              className="h-9 w-8 inline-flex items-center justify-center hover:bg-[#F5F6F6] text-[#222222] cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -828,25 +860,46 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
               type="button"
               onClick={handleNext}
               aria-label="次へ"
-              className="h-9 w-9 border-l border-[#9FB0A8] inline-flex items-center justify-center hover:bg-[#F5F6F6] text-[#222222] cursor-pointer"
+              className="h-9 w-8 border-l border-[#9FB0A8] inline-flex items-center justify-center hover:bg-[#F5F6F6] text-[#222222] cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
-          <h2 className="text-[16px] sm:text-[18px] font-bold text-[#222222] pl-1 tabular-nums">
+          <h1 className="text-[15px] sm:text-[17px] font-bold text-[#222222] pl-1 tabular-nums whitespace-nowrap">
             {headingText}
-          </h2>
+          </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
+        {/* Inline Quick-Add on xl+ */}
+        <form
+          onSubmit={handleQuickAdd}
+          className="hidden xl:flex items-center gap-1.5 flex-1 min-w-[240px] max-w-[380px] ml-2"
+        >
+          <input
+            type="text"
+            value={quickAddText}
+            onChange={(e) => setQuickAddText(e.target.value)}
+            placeholder="クイック追加（例: 明日 14:00 会議）"
+            className="glass-input flex-1 h-9 px-2.5 text-[12px] text-[#222222]"
+          />
+          <button
+            type="submit"
+            disabled={quickAdding || !quickAddText.trim()}
+            className="h-9 px-2.5 rounded-[3px] border border-[var(--brand)] bg-white hover:bg-[var(--brand-tint)] text-[12px] font-bold text-[var(--brand)] cursor-pointer disabled:opacity-50 shrink-0"
+          >
+            追加
+          </button>
+        </form>
+
+        <div className="flex items-center gap-1.5 ml-auto shrink-0">
+          <div className="relative hidden md:block">
             <Search className="w-3.5 h-3.5 text-[#666666] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="予定を検索"
-              className="glass-input h-9 w-40 sm:w-48 pl-8 pr-2.5 text-[12px] text-[#222222]"
+              className="glass-input h-9 w-36 pl-8 pr-2 text-[12px] text-[#222222]"
             />
           </div>
 
@@ -867,7 +920,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                 key={opt.key}
                 type="button"
                 onClick={() => setViewMode(opt.key)}
-                className={`h-9 px-3 text-[12px] font-bold cursor-pointer inline-flex items-center gap-1 ${
+                className={`h-9 px-2.5 text-[12px] font-bold cursor-pointer inline-flex items-center gap-1 ${
                   idx > 0 ? 'border-l border-[#9FB0A8]' : ''
                 } ${
                   viewMode === opt.key
@@ -875,20 +928,158 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                     : 'bg-white text-[#222222] hover:bg-[#F5F6F6]'
                 }`}
               >
-                {opt.key === 'list' ? <List className="w-3.5 h-3.5" /> : null}
+                {opt.key === 'list' ? <List className="w-3.5 h-3.5 hidden sm:block" /> : null}
                 <span>{opt.label}</span>
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen((v) => !v)}
+            className={`lg:hidden h-9 w-9 rounded-[3px] border inline-flex items-center justify-center cursor-pointer ${
+              mobileFiltersOpen || activeColors.length > 0 || searchQuery
+                ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
+                : 'border-[#9FB0A8] bg-white text-[#222222]'
+            }`}
+            aria-label="フィルタ・検索"
+            title="フィルタ・検索"
+          >
+            <Filter className="w-4 h-4" />
+          </button>
+
+          <input
+            ref={icsInputRef}
+            type="file"
+            accept=".ics,text/calendar"
+            className="hidden"
+            onChange={(e) => void handleImportIcsFile(e.target.files?.[0] || null)}
+          />
+          <button
+            type="button"
+            onClick={() => icsInputRef.current?.click()}
+            className="hidden sm:inline-flex h-9 w-9 lg:w-auto lg:px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] items-center justify-center gap-1 cursor-pointer"
+            title=".icsファイルを読み込み"
+            aria-label=".ics取込"
+          >
+            <Upload className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden xl:inline">取込</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              api.downloadCalendarIcs(token).catch((err) => {
+                setError(err instanceof Error ? err.message : '書き出しに失敗しました。');
+              });
+            }}
+            className="hidden sm:inline-flex h-9 w-9 lg:w-auto lg:px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] items-center justify-center gap-1 cursor-pointer"
+            title=".icsファイルを書き出し"
+            aria-label=".ics書出"
+          >
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden xl:inline">書出</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openNewEventModal(activeMobileDay)}
+            className="hidden sm:inline-flex h-9 px-3 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span>予定</span>
+          </button>
         </div>
       </div>
 
-      {/* Main Split Grid: Sidebar + Calendar */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        {/* Left Sidebar (Desktop): Mini Month + Filters + Upcoming */}
-        <aside className="xl:col-span-3 space-y-4 order-2 xl:order-1">
+      {/* Collapsible Mobile Filter & Quick Add Bar */}
+      {mobileFiltersOpen && (
+        <div className="lg:hidden shrink-0 px-3 py-3 border-b border-[#C4D0CA] bg-[#F8FAF9] space-y-3">
+          <form onSubmit={handleQuickAdd} className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={quickAddText}
+              onChange={(e) => setQuickAddText(e.target.value)}
+              placeholder="例: 明日 14:00 定例会議"
+              className="glass-input flex-1 h-9 px-2.5 text-[12px] text-[#222222]"
+            />
+            <button
+              type="submit"
+              disabled={quickAdding || !quickAddText.trim()}
+              className="h-9 px-3 rounded-[3px] bg-[var(--brand)] text-white text-[12px] font-bold cursor-pointer disabled:opacity-50"
+            >
+              追加
+            </button>
+          </form>
+          <div className="relative md:hidden">
+            <Search className="w-3.5 h-3.5 text-[#666666] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="予定を検索"
+              className="glass-input w-full h-9 pl-8 pr-2.5 text-[12px] text-[#222222]"
+            />
+          </div>
+          {renderFilterControls()}
+          <div className="flex sm:hidden items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => icsInputRef.current?.click()}
+              className="flex-1 h-9 rounded-[3px] border border-[#9FB0A8] bg-white text-[12px] font-bold text-[#222222] inline-flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              .ics取込
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                api.downloadCalendarIcs(token).catch((err) => {
+                  setError(err instanceof Error ? err.message : '書き出しに失敗しました。');
+                });
+              }}
+              className="flex-1 h-9 rounded-[3px] border border-[#9FB0A8] bg-white text-[12px] font-bold text-[#222222] inline-flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              .ics書出
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Slim Status Strip */}
+      {(error || notice) && (
+        <div className="shrink-0 px-3 sm:px-4 py-1.5 border-b border-[#DCE3DF] bg-[#F8FAF9] space-y-1">
+          {error && (
+            <div
+              role="alert"
+              className="px-3 py-1.5 rounded-[3px] border border-[#C83232] bg-white text-[12px] font-bold text-[#B02020] flex items-center justify-between gap-2"
+            >
+              <span>{error}</span>
+              <button type="button" onClick={() => setError(null)} className="cursor-pointer px-1">
+                ×
+              </button>
+            </div>
+          )}
+          {notice && (
+            <div
+              role="status"
+              className="px-3 py-1.5 rounded-[3px] border border-[var(--brand)] bg-[var(--brand-tint)] text-[12px] font-bold text-[var(--brand)] flex items-center justify-between gap-2"
+            >
+              <span>{notice}</span>
+              <button type="button" onClick={() => setNotice(null)} className="cursor-pointer px-1">
+                ×
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Main 2-Pane Split (Desktop: exact viewport-fit, Mobile: zero horizontal scroll) */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden bg-white">
+        {/* Left Sidebar (Desktop) */}
+        <aside className="hidden lg:flex w-[224px] shrink-0 border-r border-[#C4D0CA] bg-[#F8FAF9] flex-col overflow-y-auto p-3 space-y-4">
           {/* Mini Month Calendar */}
-          <div className="hidden xl:block border border-[#C4D0CA] rounded-[3px] bg-white p-3 space-y-2">
+          <div className="border border-[#C4D0CA] rounded-[3px] bg-white p-2.5 space-y-1.5">
             <div className="text-[12px] font-bold text-[#222222] text-center tabular-nums">
               {cursorDate.getFullYear()}年{cursorDate.getMonth() + 1}月
             </div>
@@ -900,7 +1091,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
             <div className="grid grid-cols-7 gap-0.5">
               {monthCells.map((cell) => {
                 const isToday = cell.ymd === todayYmd;
-                const isCursor = cell.ymd === cursorYmd;
+                const isSelected = cell.ymd === selectedYmd;
                 const hasAny = getOccurrencesForDay(cell.ymd).length > 0;
                 return (
                   <button
@@ -908,12 +1099,13 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                     type="button"
                     onClick={() => {
                       setCursorDate(cell.date);
+                      setSelectedYmd(cell.ymd);
                       if (viewMode === 'list') setViewMode('day');
                     }}
-                    className={`h-7 rounded-[3px] text-[11px] tabular-nums flex flex-col items-center justify-center cursor-pointer ${
+                    className={`h-6 rounded-[3px] text-[10px] tabular-nums flex flex-col items-center justify-center cursor-pointer ${
                       isToday
                         ? 'bg-[var(--brand)] text-white font-bold'
-                        : isCursor
+                        : isSelected
                           ? 'bg-[var(--brand-tint)] text-[var(--brand)] font-bold'
                           : cell.inMonth
                             ? 'text-[#222222] hover:bg-[#F5F6F6]'
@@ -931,60 +1123,15 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
           </div>
 
           {/* Filter Panel */}
-          <div className="border border-[#C4D0CA] rounded-[3px] bg-white p-3 space-y-3">
-            <div className="text-[12px] font-bold text-[#222222]">表示フィルタ</div>
-            <label className="inline-flex items-center gap-2 text-[12px] font-semibold text-[#222222] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={showDeadlines}
-                onChange={(e) => setShowDeadlines(e.target.checked)}
-                className="w-4 h-4 accent-[var(--brand)]"
-              />
-              フォーム受付期限を表示
-            </label>
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-bold text-[#666666]">カラーで絞り込み</div>
-              <div className="flex flex-wrap gap-1.5">
-                {EVENT_COLORS.map((c) => {
-                  const selected = activeColors.includes(c.hex.toUpperCase());
-                  return (
-                    <button
-                      key={c.hex}
-                      type="button"
-                      onClick={() => toggleColorFilter(c.hex)}
-                      className={`h-7 px-2 rounded-[3px] border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                        selected
-                          ? 'border-[#222222] bg-[#EEF2F0] text-[#222222]'
-                          : 'border-[#C4D0CA] bg-white text-[#222222]'
-                      }`}
-                    >
-                      <span
-                        className="w-2.5 h-2.5 rounded-[2px]"
-                        style={{ backgroundColor: c.hex }}
-                        aria-hidden="true"
-                      />
-                      <span>{c.label}</span>
-                    </button>
-                  );
-                })}
-                {activeColors.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveColors([])}
-                    className="h-7 px-2 rounded-[3px] text-[11px] font-semibold text-[var(--brand)] cursor-pointer hover:underline"
-                  >
-                    解除
-                  </button>
-                )}
-              </div>
-            </div>
+          <div className="border border-[#C4D0CA] rounded-[3px] bg-white p-2.5">
+            {renderFilterControls()}
           </div>
 
           {/* Upcoming 7 Days */}
-          <div className="border border-[#C4D0CA] rounded-[3px] bg-white p-3 space-y-2.5">
-            <div className="text-[12px] font-bold text-[#222222]">直近7日間の予定</div>
+          <div className="space-y-2">
+            <div className="text-[11px] font-bold text-[#222222] px-0.5">直近7日間の予定</div>
             {upcoming7Days.length === 0 ? (
-              <div className="text-[12px] text-[#666666]">予定はありません。</div>
+              <div className="text-[11px] text-[#666666] px-0.5">予定はありません。</div>
             ) : (
               <div className="space-y-1.5">
                 {upcoming7Days.map((occ) => (
@@ -992,18 +1139,18 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                     key={occ.occKey}
                     type="button"
                     onClick={() => openEditEventModal(occ.event)}
-                    className="w-full text-left p-2 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F8FAF9] space-y-0.5 cursor-pointer"
+                    className="w-full text-left p-2 rounded-[3px] border border-[#DCE3DF] bg-white hover:bg-[#EEF2F0] space-y-0.5 cursor-pointer"
                   >
                     <div className="flex items-center gap-1.5">
                       <span
                         className="w-2 h-2 rounded-[2px] shrink-0"
                         style={{ backgroundColor: occ.event.color }}
                       />
-                      <span className="text-[12px] font-bold text-[#222222] truncate">
+                      <span className="text-[11px] font-bold text-[#222222] truncate">
                         {occ.event.title}
                       </span>
                     </div>
-                    <div className="text-[11px] text-[#666666] tabular-nums pl-3.5">
+                    <div className="text-[10px] text-[#666666] tabular-nums pl-3.5">
                       {occ.startYmd.slice(5)} {occ.event.allDay ? '終日' : occ.startTimeHm}
                     </div>
                   </button>
@@ -1013,21 +1160,22 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
           </div>
         </aside>
 
-        {/* Main Calendar Area */}
-        <section className="xl:col-span-9 order-1 xl:order-2 min-w-0">
+        {/* Main Calendar Canvas */}
+        <section className="flex-1 min-w-0 lg:min-h-0 flex flex-col lg:overflow-hidden bg-white">
           {loading ? (
-            <div className="border border-[#C4D0CA] rounded-[3px] p-6 space-y-3 bg-white">
+            <div className="p-6 space-y-3">
               <div className="h-6 w-48 skeleton-glass" />
-              <div className="h-64 w-full skeleton-glass" />
+              <div className="h-72 w-full skeleton-glass" />
             </div>
           ) : viewMode === 'month' ? (
-            <div className="border border-[#C4D0CA] rounded-[3px] overflow-x-auto bg-white">
-              <div className="min-w-[660px]">
-                <div className="grid grid-cols-7 border-b border-[#C4D0CA] bg-[var(--brand-tint-header)]">
+            <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
+              {/* Desktop/Tablet: Equal-height 6-row viewport-fit Month Grid */}
+              <div className="hidden sm:flex flex-1 min-h-0 flex-col overflow-hidden">
+                <div className="shrink-0 grid grid-cols-7 border-b border-[#C4D0CA] bg-[var(--brand-tint-header)]">
                   {WEEKDAYS_JA.map((w, idx) => (
                     <div
                       key={w}
-                      className={`py-2 px-2 text-center text-[12px] font-bold ${
+                      className={`py-1.5 px-2 text-center text-[11px] font-bold ${
                         idx > 0 ? 'border-l border-[#C4D0CA]' : ''
                       } ${
                         idx === 0 ? 'text-[#B02020]' : idx === 6 ? 'text-[#1B4965]' : 'text-[#222222]'
@@ -1037,13 +1185,14 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                     </div>
                   ))}
                 </div>
-                <div className="grid grid-cols-7 divide-y divide-[#DCE3DF]">
+                <div className="flex-1 min-h-0 grid grid-cols-7 grid-rows-6">
                   {monthCells.map((cell, i) => {
                     const dayOccs = getOccurrencesForDay(cell.ymd);
                     const dayDeadlines = getDeadlinesForDay(cell.ymd);
                     const isToday = cell.ymd === todayYmd;
                     const isDragTarget = dragOverYmd === cell.ymd;
                     const dow = cell.date.getDay();
+                    const totalItems = dayOccs.length + dayDeadlines.length;
                     return (
                       <div
                         key={cell.ymd}
@@ -1059,7 +1208,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                           e.preventDefault();
                           void handleDropOnDay(cell.ymd);
                         }}
-                        className={`min-h-[106px] p-1.5 space-y-1 cursor-pointer transition-colors ${
+                        className={`min-h-[82px] lg:min-h-0 p-1 overflow-hidden flex flex-col gap-0.5 cursor-pointer transition-colors border-b border-[#DCE3DF] ${
                           i % 7 > 0 ? 'border-l border-[#DCE3DF]' : ''
                         } ${
                           isDragTarget
@@ -1069,9 +1218,9 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                               : 'bg-[#F5F6F6] hover:bg-[#ECEFED]'
                         }`}
                       >
-                        <div className="flex items-center justify-between">
+                        <div className="shrink-0 flex items-center justify-between">
                           <span
-                            className={`inline-flex items-center justify-center min-w-[22px] h-[22px] px-1 rounded-[3px] text-[12px] font-bold tabular-nums ${
+                            className={`inline-flex items-center justify-center min-w-[20px] h-[20px] px-1 rounded-[3px] text-[11px] font-bold tabular-nums ${
                               isToday
                                 ? 'bg-[var(--brand)] text-white'
                                 : dow === 0
@@ -1079,13 +1228,17 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                                   : dow === 6
                                     ? 'text-[#1B4965]'
                                     : 'text-[#222222]'
-                            } ${!cell.inMonth && !isToday ? 'opacity-50' : ''}`}
+                            } ${!cell.inMonth && !isToday ? 'opacity-45' : ''}`}
                           >
                             {cell.date.getDate()}
                           </span>
+                          {totalItems > 3 && (
+                            <span className="text-[10px] font-bold text-[#666666] tabular-nums pr-0.5">
+                              +{totalItems - 3}
+                            </span>
+                          )}
                         </div>
-
-                        <div className="space-y-1">
+                        <div className="flex-1 min-h-0 overflow-hidden space-y-0.5">
                           {dayOccs.slice(0, 3).map((occ) => (
                             <button
                               key={occ.occKey}
@@ -1103,7 +1256,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                                 e.stopPropagation();
                                 openEditEventModal(occ.event);
                               }}
-                              className="w-full text-left px-1.5 py-0.5 rounded-[3px] text-[11px] font-semibold text-white truncate block cursor-pointer hover:brightness-110"
+                              className="w-full text-left px-1 py-0.5 rounded-[2px] text-[10px] leading-tight font-semibold text-white truncate block cursor-pointer hover:brightness-110"
                               style={{ backgroundColor: occ.event.color }}
                               title={`${occ.event.title}${occ.event.repeatRule !== 'none' ? '（繰り返し）' : ''}`}
                             >
@@ -1116,7 +1269,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                               {occ.event.title}
                             </button>
                           ))}
-                          {dayDeadlines.slice(0, 2).map((dl) => (
+                          {dayDeadlines.slice(0, Math.max(0, 3 - dayOccs.length)).map((dl) => (
                             <button
                               key={dl.surveyId}
                               type="button"
@@ -1124,30 +1277,221 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                                 e.stopPropagation();
                                 onNavigate(`/admin/surveys/${dl.surveyId}/edit`);
                               }}
-                              className="w-full text-left px-1.5 py-0.5 rounded-[3px] border border-[#C83232] bg-white text-[11px] font-bold text-[#B02020] truncate block cursor-pointer hover:bg-[#FDF2F2]"
+                              className="w-full text-left px-1 py-0.5 rounded-[2px] border border-[#C83232] bg-white text-[10px] leading-tight font-bold text-[#B02020] truncate block cursor-pointer"
                               title={`受付期限: ${dl.title}`}
                             >
                               締切: {dl.title}
                             </button>
                           ))}
-                          {dayOccs.length + dayDeadlines.length > 5 && (
-                            <div className="text-[10px] font-semibold text-[#222222] px-1">
-                              他 {dayOccs.length + dayDeadlines.length - 5} 件
-                            </div>
-                          )}
                         </div>
                       </div>
                     );
                   })}
                 </div>
               </div>
+
+              {/* Mobile (< sm): Compact Dot Month Grid + Selected-Day Agenda (ZERO horizontal scroll) */}
+              <div className="sm:hidden flex flex-col">
+                <div className="grid grid-cols-7 border-b border-[#C4D0CA] bg-[var(--brand-tint-header)]">
+                  {WEEKDAYS_JA.map((w, idx) => (
+                    <div
+                      key={w}
+                      className={`py-1.5 text-center text-[11px] font-bold ${
+                        idx === 0 ? 'text-[#B02020]' : idx === 6 ? 'text-[#1B4965]' : 'text-[#222222]'
+                      }`}
+                    >
+                      {w}
+                    </div>
+                  ))}
+                </div>
+                <div className="grid grid-cols-7 border-b border-[#C4D0CA]">
+                  {monthCells.map((cell, i) => {
+                    const dayOccs = getOccurrencesForDay(cell.ymd);
+                    const dayDls = getDeadlinesForDay(cell.ymd);
+                    const isToday = cell.ymd === todayYmd;
+                    const isSelected = cell.ymd === activeMobileDay;
+                    const dow = cell.date.getDay();
+                    return (
+                      <button
+                        key={cell.ymd}
+                        type="button"
+                        onClick={() => {
+                          setSelectedYmd(cell.ymd);
+                          setCursorDate(cell.date);
+                        }}
+                        className={`h-12 flex flex-col items-center justify-center gap-0.5 border-b border-[#EEF2F0] cursor-pointer ${
+                          i % 7 > 0 ? 'border-l border-[#EEF2F0]' : ''
+                        } ${
+                          isSelected
+                            ? 'bg-[var(--brand-tint)]'
+                            : cell.inMonth
+                              ? 'bg-white'
+                              : 'bg-[#F5F6F6]'
+                        }`}
+                      >
+                        <span
+                          className={`w-6 h-6 rounded-[3px] text-[12px] font-bold tabular-nums inline-flex items-center justify-center ${
+                            isToday
+                              ? 'bg-[var(--brand)] text-white'
+                              : isSelected
+                                ? 'border border-[var(--brand)] text-[var(--brand)]'
+                                : dow === 0
+                                  ? 'text-[#B02020]'
+                                  : dow === 6
+                                    ? 'text-[#1B4965]'
+                                    : 'text-[#222222]'
+                          } ${!cell.inMonth && !isToday ? 'opacity-40' : ''}`}
+                        >
+                          {cell.date.getDate()}
+                        </span>
+                        <div className="flex items-center gap-0.5 h-1.5">
+                          {dayOccs.slice(0, 3).map((o) => (
+                            <span
+                              key={o.occKey}
+                              className="w-1.5 h-1.5 rounded-full"
+                              style={{ backgroundColor: o.event.color }}
+                            />
+                          ))}
+                          {dayDls.length > 0 && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#B02020]" />
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Selected Day Agenda */}
+                <div className="p-3 space-y-2.5 pb-24">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-[14px] font-bold text-[#222222] tabular-nums">
+                      {activeMobileDayDate.getMonth() + 1}月{activeMobileDayDate.getDate()}日（
+                      {WEEKDAYS_JA[activeMobileDayDate.getDay()]}）
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => openNewEventModal(activeMobileDay)}
+                      className="h-8 px-2.5 rounded-[3px] border border-[var(--brand)] text-[var(--brand)] text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      追加
+                    </button>
+                  </div>
+                  {activeMobileOccs.length === 0 && activeMobileDeadlines.length === 0 ? (
+                    <div className="py-5 text-center text-[12px] text-[#666666] border border-dashed border-[#C4D0CA] rounded-[3px]">
+                      この日の予定はありません
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {activeMobileOccs.map(renderAgendaCard)}
+                      {activeMobileDeadlines.map((dl) => (
+                        <button
+                          key={dl.surveyId}
+                          type="button"
+                          onClick={() => onNavigate(`/admin/surveys/${dl.surveyId}/edit`)}
+                          className="w-full text-left p-2.5 rounded-[3px] border border-[#C83232] bg-white text-[12px] font-bold text-[#B02020] cursor-pointer"
+                        >
+                          フォーム締切: {dl.title}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           ) : viewMode === 'week' ? (
-            <div className="border border-[#C4D0CA] rounded-[3px] overflow-x-auto bg-white">
-              <div className="min-w-[680px]">
-                {/* Header row */}
-                <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] border-b border-[#C4D0CA] bg-[var(--brand-tint-header)]">
-                  <div className="p-2 text-[10px] font-bold text-[#666666] flex items-end justify-center">
+            <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
+              {/* Mobile (< sm): 7-day Strip + Day Agenda */}
+              <div className="sm:hidden flex flex-col pb-24">
+                <div className="grid grid-cols-7 border-b border-[#C4D0CA] bg-[#F8FAF9]">
+                  {weekDays.map((day) => {
+                    const isSelected = day.ymd === activeMobileDay;
+                    const isToday = day.ymd === todayYmd;
+                    const hasAny =
+                      getOccurrencesForDay(day.ymd).length > 0 ||
+                      getDeadlinesForDay(day.ymd).length > 0;
+                    const dow = day.date.getDay();
+                    return (
+                      <button
+                        key={day.ymd}
+                        type="button"
+                        onClick={() => {
+                          setSelectedYmd(day.ymd);
+                          setCursorDate(day.date);
+                        }}
+                        className={`py-2 flex flex-col items-center gap-1 cursor-pointer ${
+                          isSelected ? 'bg-[var(--brand)] text-white' : 'text-[#222222]'
+                        }`}
+                      >
+                        <span
+                          className={`text-[10px] font-bold ${
+                            isSelected
+                              ? 'text-white'
+                              : dow === 0
+                                ? 'text-[#B02020]'
+                                : dow === 6
+                                  ? 'text-[#1B4965]'
+                                  : 'text-[#666666]'
+                          }`}
+                        >
+                          {WEEKDAYS_JA[dow]}
+                        </span>
+                        <span
+                          className={`text-[13px] font-bold tabular-nums ${
+                            isToday && !isSelected ? 'text-[var(--brand)] underline' : ''
+                          }`}
+                        >
+                          {day.date.getDate()}
+                        </span>
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            hasAny ? (isSelected ? 'bg-white' : 'bg-[var(--brand)]') : 'bg-transparent'
+                          }`}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[13px] font-bold text-[#222222] tabular-nums">
+                      {activeMobileDayDate.getMonth() + 1}月{activeMobileDayDate.getDate()}日の予定
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openNewEventModal(activeMobileDay)}
+                      className="h-8 px-2.5 rounded-[3px] border border-[var(--brand)] text-[var(--brand)] text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      追加
+                    </button>
+                  </div>
+                  {activeMobileOccs.length === 0 && activeMobileDeadlines.length === 0 ? (
+                    <div className="py-6 text-center text-[12px] text-[#666666] border border-dashed border-[#C4D0CA] rounded-[3px]">
+                      予定はありません
+                    </div>
+                  ) : (
+                    <>
+                      {activeMobileOccs.map(renderAgendaCard)}
+                      {activeMobileDeadlines.map((dl) => (
+                        <button
+                          key={dl.surveyId}
+                          type="button"
+                          onClick={() => onNavigate(`/admin/surveys/${dl.surveyId}/edit`)}
+                          className="w-full text-left p-2.5 rounded-[3px] border border-[#C83232] bg-white text-[12px] font-bold text-[#B02020] cursor-pointer"
+                        >
+                          フォーム締切: {dl.title}
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Desktop/Tablet: Fixed Header + All-day + Scrollable Hourly Grid */}
+              <div className="hidden sm:flex flex-1 min-h-0 flex-col overflow-hidden">
+                <div className="shrink-0 grid grid-cols-[48px_repeat(7,minmax(0,1fr))] border-b border-[#C4D0CA] bg-[var(--brand-tint-header)]">
+                  <div className="p-1.5 text-[10px] font-bold text-[#666666] flex items-end justify-center">
                     終日
                   </div>
                   {weekDays.map((day) => {
@@ -1164,92 +1508,69 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                           e.preventDefault();
                           void handleDropOnDay(day.ymd);
                         }}
-                        className={`p-2 border-l border-[#C4D0CA] text-center ${
-                          isToday ? 'bg-[var(--brand)] text-white' : ''
+                        className={`p-1.5 border-l border-[#C4D0CA] text-center ${
+                          isToday ? 'bg-[var(--brand-tint)]' : ''
                         }`}
                       >
                         <div
                           className={`text-[11px] font-bold ${
-                            isToday
-                              ? 'text-white'
-                              : dow === 0
-                                ? 'text-[#B02020]'
-                                : dow === 6
-                                  ? 'text-[#1B4965]'
-                                  : 'text-[#222222]'
+                            dow === 0 ? 'text-[#B02020]' : dow === 6 ? 'text-[#1B4965]' : 'text-[#222222]'
                           }`}
                         >
-                          {WEEKDAYS_JA[dow]}
+                          {WEEKDAYS_JA[dow]} {day.date.getDate()}
                         </div>
-                        <div className="text-[15px] font-bold tabular-nums">{day.date.getDate()}</div>
+                        <div className="mt-0.5 space-y-0.5">
+                          {getOccurrencesForDay(day.ymd)
+                            .filter((o) => o.event.allDay)
+                            .map((occ) => (
+                              <button
+                                key={occ.occKey}
+                                type="button"
+                                onClick={() => openEditEventModal(occ.event)}
+                                className="w-full text-left px-1 py-0.5 rounded-[2px] text-[10px] font-semibold text-white truncate block cursor-pointer"
+                                style={{ backgroundColor: occ.event.color }}
+                              >
+                                {occ.event.title}
+                              </button>
+                            ))}
+                          {getDeadlinesForDay(day.ymd).map((dl) => (
+                            <button
+                              key={dl.surveyId}
+                              type="button"
+                              onClick={() => onNavigate(`/admin/surveys/${dl.surveyId}/edit`)}
+                              className="w-full text-left px-1 py-0.5 rounded-[2px] border border-[#C83232] bg-white text-[10px] font-bold text-[#B02020] truncate block cursor-pointer"
+                            >
+                              締切: {dl.title}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     );
                   })}
                 </div>
 
-                {/* All-day & Deadlines Row */}
-                <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] border-b border-[#C4D0CA] bg-[#F8FAF9]">
-                  <div className="p-1" />
-                  {weekDays.map((day) => {
-                    const allDayOccs = getOccurrencesForDay(day.ymd).filter((o) => o.event.allDay);
-                    const dls = getDeadlinesForDay(day.ymd);
-                    return (
-                      <div key={day.ymd} className="border-l border-[#DCE3DF] p-1 space-y-1 min-h-[34px]">
-                        {allDayOccs.map((occ) => (
-                          <button
-                            key={occ.occKey}
-                            type="button"
-                            draggable={!occ.isRecurringInstance}
-                            onDragStart={() => setDraggingEventId(occ.event.id)}
-                            onClick={() => openEditEventModal(occ.event)}
-                            className="w-full text-left px-1.5 py-0.5 rounded-[3px] text-[10px] font-bold text-white truncate block cursor-pointer"
-                            style={{ backgroundColor: occ.event.color }}
-                          >
-                            {occ.event.title}
-                          </button>
-                        ))}
-                        {dls.map((dl) => (
-                          <button
-                            key={dl.surveyId}
-                            type="button"
-                            onClick={() => onNavigate(`/admin/surveys/${dl.surveyId}/edit`)}
-                            className="w-full text-left px-1 py-0.5 rounded-[3px] border border-[#C83232] bg-white text-[10px] font-bold text-[#B02020] truncate block cursor-pointer"
-                          >
-                            締切: {dl.title}
-                          </button>
-                        ))}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Hourly Grid */}
-                <div className="divide-y divide-[#ECEFED] max-h-[540px] overflow-y-auto">
+                <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#DCE3DF]">
                   {DAY_HOURS.map((hour) => (
-                    <div
-                      key={hour}
-                      className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] min-h-[44px]"
-                    >
-                      <div className="pr-1.5 pt-1 text-right text-[10px] text-[#666666] tabular-nums">
+                    <div key={hour} className="grid grid-cols-[48px_repeat(7,minmax(0,1fr))] min-h-[46px]">
+                      <div className="pr-1.5 pt-1 text-right text-[10px] text-[#666666] tabular-nums bg-[#F8FAF9]">
                         {pad2(hour)}:00
                       </div>
                       {weekDays.map((day) => {
-                        const slotOccs = getOccurrencesForDay(day.ymd).filter(
-                          (o) => !o.event.allDay && Number(o.startTimeHm.slice(0, 2)) === hour
-                        );
+                        const slotOccs = getOccurrencesForDay(day.ymd).filter((occ) => {
+                          if (occ.event.allDay) return false;
+                          const h = Number(occ.startTimeHm.slice(0, 2));
+                          return h === hour;
+                        });
                         return (
                           <div
                             key={`${day.ymd}-${hour}`}
                             onClick={() => openNewEventModal(day.ymd, hour)}
-                            onDragOver={(e) => {
-                              e.preventDefault();
-                              setDragOverYmd(day.ymd);
-                            }}
+                            onDragOver={(e) => e.preventDefault()}
                             onDrop={(e) => {
                               e.preventDefault();
                               void handleDropOnDay(day.ymd);
                             }}
-                            className="border-l border-[#DCE3DF] p-0.5 space-y-0.5 cursor-pointer hover:bg-[#F8FAF9]"
+                            className="border-l border-[#DCE3DF] p-0.5 space-y-0.5 hover:bg-[#F8FAF9] cursor-pointer"
                           >
                             {slotOccs.map((occ) => (
                               <button
@@ -1264,11 +1585,10 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                                   e.stopPropagation();
                                   openEditEventModal(occ.event);
                                 }}
-                                className="w-full text-left px-1.5 py-1 rounded-[3px] text-[10px] font-bold text-white cursor-pointer hover:brightness-110"
+                                className="w-full text-left px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold text-white truncate block cursor-pointer"
                                 style={{ backgroundColor: occ.event.color }}
                               >
-                                <div className="tabular-nums opacity-90">{occ.startTimeHm}</div>
-                                <div className="truncate">{occ.event.title}</div>
+                                {occ.startTimeHm} {occ.event.title}
                               </button>
                             ))}
                           </div>
@@ -1280,11 +1600,25 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
               </div>
             </div>
           ) : viewMode === 'day' ? (
-            <div className="border border-[#C4D0CA] rounded-[3px] bg-white divide-y divide-[#DCE3DF]">
-              {/* Day all-day */}
-              <div className="p-3 bg-[#F8FAF9] space-y-1.5">
-                <div className="text-[11px] font-bold text-[#666666]">終日・受付期限</div>
-                <div className="flex flex-wrap gap-1.5">
+            <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
+              <div className="shrink-0 px-3 sm:px-4 py-2 border-b border-[#C4D0CA] bg-[var(--brand-tint-header)] flex items-center justify-between gap-2">
+                <span className="text-[13px] font-bold text-[#222222] tabular-nums">
+                  {cursorDate.getFullYear()}年{cursorDate.getMonth() + 1}月{cursorDate.getDate()}日（
+                  {WEEKDAYS_JA[cursorDate.getDay()]}）
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openNewEventModal(cursorYmd)}
+                  className="h-8 px-2.5 rounded-[3px] border border-[var(--brand)] bg-white text-[12px] font-bold text-[var(--brand)] cursor-pointer"
+                >
+                  + 予定追加
+                </button>
+              </div>
+              {/* All-day row */}
+              {(getOccurrencesForDay(cursorYmd).some((o) => o.event.allDay) ||
+                getDeadlinesForDay(cursorYmd).length > 0) && (
+                <div className="shrink-0 px-3 py-2 border-b border-[#DCE3DF] bg-[#F8FAF9] flex flex-wrap gap-1.5">
+                  <span className="text-[11px] font-bold text-[#666666] mr-1">終日:</span>
                   {getOccurrencesForDay(cursorYmd)
                     .filter((o) => o.event.allDay)
                     .map((occ) => (
@@ -1292,7 +1626,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                         key={occ.occKey}
                         type="button"
                         onClick={() => openEditEventModal(occ.event)}
-                        className="px-2.5 py-1 rounded-[3px] text-[12px] font-bold text-white cursor-pointer"
+                        className="px-2 py-0.5 rounded-[3px] text-[11px] font-bold text-white cursor-pointer"
                         style={{ backgroundColor: occ.event.color }}
                       >
                         {occ.event.title}
@@ -1303,186 +1637,150 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                       key={dl.surveyId}
                       type="button"
                       onClick={() => onNavigate(`/admin/surveys/${dl.surveyId}/edit`)}
-                      className="px-2.5 py-1 rounded-[3px] border border-[#C83232] bg-white text-[12px] font-bold text-[#B02020] cursor-pointer"
+                      className="px-2 py-0.5 rounded-[3px] border border-[#C83232] bg-white text-[11px] font-bold text-[#B02020] cursor-pointer"
                     >
                       締切: {dl.title}
                     </button>
                   ))}
-                  {getOccurrencesForDay(cursorYmd).filter((o) => o.event.allDay).length === 0 &&
-                    getDeadlinesForDay(cursorYmd).length === 0 && (
-                      <span className="text-[12px] text-[#666666]">なし</span>
-                    )}
                 </div>
+              )}
+              <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#DCE3DF] pb-20 lg:pb-0">
+                {DAY_HOURS.map((hour) => {
+                  const slotOccs = getOccurrencesForDay(cursorYmd).filter((occ) => {
+                    if (occ.event.allDay) return false;
+                    return Number(occ.startTimeHm.slice(0, 2)) === hour;
+                  });
+                  return (
+                    <div
+                      key={hour}
+                      onClick={() => openNewEventModal(cursorYmd, hour)}
+                      className="grid grid-cols-[58px_1fr] min-h-[50px] hover:bg-[#F8FAF9] cursor-pointer"
+                    >
+                      <div className="pr-2 pt-1.5 text-right text-[11px] text-[#666666] tabular-nums bg-[#F8FAF9] border-r border-[#DCE3DF]">
+                        {pad2(hour)}:00
+                      </div>
+                      <div className="p-1.5 space-y-1">
+                        {slotOccs.map((occ) => (
+                          <button
+                            key={occ.occKey}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditEventModal(occ.event);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-[3px] text-[12px] font-bold text-white flex items-center justify-between gap-2 cursor-pointer"
+                            style={{ backgroundColor: occ.event.color }}
+                          >
+                            <span className="truncate">
+                              {occ.startTimeHm}〜{occ.endTimeHm} {occ.event.title}
+                            </span>
+                            {occ.event.location && (
+                              <span className="text-[11px] opacity-90 shrink-0 truncate max-w-[40%]">
+                                {occ.event.location}
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-
-              {DAY_HOURS.map((hour) => {
-                const slotOccs = getOccurrencesForDay(cursorYmd).filter(
-                  (o) => !o.event.allDay && Number(o.startTimeHm.slice(0, 2)) === hour
-                );
-                return (
-                  <div
-                    key={hour}
-                    onClick={() => openNewEventModal(cursorYmd, hour)}
-                    className="grid grid-cols-[64px_1fr] min-h-[52px] hover:bg-[#F8FAF9] cursor-pointer"
-                  >
-                    <div className="p-2 text-right text-[12px] text-[#666666] tabular-nums border-r border-[#DCE3DF]">
-                      {pad2(hour)}:00
-                    </div>
-                    <div className="p-1.5 space-y-1">
-                      {slotOccs.map((occ) => (
-                        <button
-                          key={occ.occKey}
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openEditEventModal(occ.event);
-                          }}
-                          className="w-full text-left p-2 rounded-[3px] text-[12px] text-white space-y-0.5 cursor-pointer hover:brightness-110"
-                          style={{ backgroundColor: occ.event.color }}
-                        >
-                          <div className="font-bold tabular-nums">
-                            {occ.startTimeHm} 〜 {occ.endTimeHm}　{occ.event.title}
-                          </div>
-                          {occ.event.location && (
-                            <div className="text-[11px] opacity-90">{occ.event.location}</div>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
             </div>
           ) : (
-            <div className="border border-[#C4D0CA] rounded-[3px] bg-white divide-y divide-[#DCE3DF]">
-              {expandedRangeOccurrences.length === 0 && (!showDeadlines || deadlines.length === 0) ? (
-                <div className="p-10 text-center space-y-2">
+            /* List / Agenda View */
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-4 pb-24 lg:pb-6">
+              {listGrouped.length === 0 ? (
+                <div className="py-12 text-center space-y-2 border border-dashed border-[#C4D0CA] rounded-[3px]">
                   <CalendarIcon className="w-7 h-7 mx-auto text-[#8B9793]" />
-                  <p className="text-[13px] font-bold text-[#222222]">登録されている予定はありません</p>
+                  <p className="text-[13px] font-bold text-[#222222]">表示する予定がありません</p>
                   <p className="text-[12px] text-[#666666]">
-                    「予定を追加」ボタンまたはクイック追加バーから登録できます。
+                    「+ 予定」ボタンやクイック追加から予定を登録できます。
                   </p>
                 </div>
               ) : (
-                <>
-                  {expandedRangeOccurrences.map((occ) => (
-                    <div
-                      key={occ.occKey}
-                      onClick={() => openEditEventModal(occ.event)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          openEditEventModal(occ.event);
-                        }
-                      }}
-                      className="p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3 hover:bg-[#F8FAF9] cursor-pointer"
-                    >
-                      <div className="flex items-start gap-3 min-w-0">
+                listGrouped.map(([ymd, group]) => {
+                  const d = parseYmd(ymd);
+                  const isToday = ymd === todayYmd;
+                  return (
+                    <div key={ymd} className="space-y-2">
+                      <div className="flex items-center gap-2 pb-1 border-b border-[#DCE3DF]">
                         <span
-                          className="w-3 h-3 rounded-[3px] shrink-0 mt-1"
-                          style={{ backgroundColor: occ.event.color }}
-                          aria-hidden="true"
-                        />
-                        <div className="min-w-0">
-                          <div className="text-[14px] font-bold text-[#222222] flex flex-wrap items-center gap-2">
-                            <span>{occ.event.title}</span>
-                            {occ.event.category && (
-                              <span className="px-1.5 py-0.5 rounded-[3px] border border-[#C4D0CA] bg-[#F8FAF9] text-[10px] font-semibold text-[#222222]">
-                                {occ.event.category}
-                              </span>
-                            )}
-                            {occ.event.repeatRule !== 'none' && (
-                              <Repeat className="w-3.5 h-3.5 text-[#666666]" aria-label="繰り返し" />
-                            )}
-                            {occ.event.reminderMinutes !== null && (
-                              <Bell className="w-3.5 h-3.5 text-[#666666]" aria-label="通知あり" />
-                            )}
-                          </div>
-                          <div className="text-[12px] text-[#222222] tabular-nums mt-0.5">
-                            {occ.event.allDay
-                              ? `${occ.startYmd}${occ.endYmd !== occ.startYmd ? ` 〜 ${occ.endYmd}` : ''}（終日）`
-                              : `${occ.startYmd} ${occ.startTimeHm} 〜 ${occ.endYmd} ${occ.endTimeHm}`}
-                          </div>
-                          {occ.event.location && (
-                            <div className="inline-flex items-center gap-1 text-[12px] text-[#666666] mt-0.5">
-                              <MapPin className="w-3.5 h-3.5 shrink-0" />
-                              <span>{occ.event.location}</span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      <span className="text-[12px] font-bold text-[var(--brand)] shrink-0">編集</span>
-                    </div>
-                  ))}
-                  {showDeadlines &&
-                    deadlines.map((dl) => (
-                      <div
-                        key={dl.surveyId}
-                        onClick={() => onNavigate(`/admin/surveys/${dl.surveyId}/edit`)}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            onNavigate(`/admin/surveys/${dl.surveyId}/edit`);
-                          }
-                        }}
-                        className="p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3 hover:bg-[#FDF2F2] cursor-pointer"
-                      >
-                        <div className="flex items-start gap-3 min-w-0">
-                          <span className="px-1.5 py-0.5 rounded-[3px] border border-[#C83232] bg-white text-[10px] font-bold text-[#B02020] shrink-0">
-                            フォーム締切
-                          </span>
-                          <div className="min-w-0">
-                            <div className="text-[14px] font-bold text-[#222222] break-words">
-                              {dl.title}
-                            </div>
-                            <div className="text-[12px] text-[#B02020] tabular-nums mt-0.5">
-                              受付期限: {toLocalDateTimeInput(dl.closesAt).replace('T', ' ')}
-                            </div>
-                          </div>
-                        </div>
-                        <span className="text-[12px] font-bold text-[#B02020] shrink-0">
-                          フォームを開く
+                          className={`text-[13px] font-bold tabular-nums ${
+                            isToday ? 'text-[var(--brand)]' : 'text-[#222222]'
+                          }`}
+                        >
+                          {d.getFullYear()}年{d.getMonth() + 1}月{d.getDate()}日（
+                          {WEEKDAYS_JA[d.getDay()]}）
                         </span>
+                        {isToday && (
+                          <span className="px-1.5 py-0.5 rounded-[3px] bg-[var(--brand)] text-white text-[10px] font-bold">
+                            今日
+                          </span>
+                        )}
                       </div>
-                    ))}
-                </>
+                      <div className="space-y-1.5">
+                        {group.occs.map(renderAgendaCard)}
+                        {group.dls.map((dl) => (
+                          <button
+                            key={dl.surveyId}
+                            type="button"
+                            onClick={() => onNavigate(`/admin/surveys/${dl.surveyId}/edit`)}
+                            className="w-full text-left p-2.5 rounded-[3px] border border-[#C83232] bg-white text-[12px] font-bold text-[#B02020] cursor-pointer"
+                          >
+                            フォーム締切: {dl.title}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
           )}
         </section>
       </div>
 
-      {/* Create / Edit Event Modal */}
+      {/* Mobile Floating Add Event Button */}
+      {!modalOpen && (
+        <button
+          type="button"
+          onClick={() => openNewEventModal(activeMobileDay)}
+          aria-label="予定を追加"
+          className="sm:hidden fixed bottom-5 right-5 z-30 h-12 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold shadow-lg inline-flex items-center gap-1.5 cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          <span>予定</span>
+        </button>
+      )}
+
+      {/* Event Create/Edit Modal (Full-screen on mobile) */}
       {modalOpen && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={editingId ? '予定を編集' : '予定を追加'}
-          className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center sm:p-4"
+          aria-label={editingId ? '予定の編集' : '予定の作成'}
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center sm:p-4"
         >
           <form
             onSubmit={handleSaveEvent}
-            className="w-full sm:max-w-lg bg-white border border-[#9FB0A8] rounded-[3px] flex flex-col max-h-[92dvh] overflow-hidden"
+            className="w-full h-dvh sm:h-auto sm:max-w-lg sm:max-h-[90dvh] bg-white sm:border border-[#9FB0A8] sm:rounded-[3px] flex flex-col overflow-hidden"
           >
-            <div className="h-12 px-4 border-b border-[#C4D0CA] bg-white flex items-center justify-between shrink-0">
+            <div className="h-12 px-4 border-b border-[#C4D0CA] bg-white flex items-center justify-between gap-2 shrink-0">
               <span className="text-[14px] font-bold text-[#222222]">
                 {editingId ? '予定を編集' : '新しい予定を追加'}
               </span>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="h-8 w-8 inline-flex items-center justify-center rounded-[3px] hover:bg-[#F5F6F6] text-[#222222] cursor-pointer"
+                className="h-9 w-9 inline-flex items-center justify-center rounded-[3px] hover:bg-[#F5F6F6] text-[#222222] cursor-pointer"
                 aria-label="閉じる"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-4 space-y-3.5 overflow-y-auto flex-1">
+            <div className="p-4 space-y-3.5 overflow-y-auto flex-1 min-h-0">
               {modalError && (
                 <div
                   role="alert"
@@ -1499,11 +1797,11 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                 <input
                   id="ev-title"
                   type="text"
-                  maxLength={120}
+                  required
                   value={formTitle}
                   onChange={(e) => setFormTitle(e.target.value)}
-                  placeholder="会議・打ち合わせ・締切など"
-                  className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
+                  placeholder="例: 定例ミーティング"
+                  className="glass-input w-full h-10 sm:h-9 px-3 text-[13px] text-[#222222]"
                 />
               </div>
 
@@ -1514,7 +1812,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                   onChange={(e) => setFormAllDay(e.target.checked)}
                   className="w-4 h-4 accent-[var(--brand)]"
                 />
-                終日
+                <span>終日の予定</span>
               </label>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1527,11 +1825,11 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                     type="date"
                     value={formStartDate}
                     onChange={(e) => {
-                      const val = e.target.value;
-                      setFormStartDate(val);
-                      if (!formEndDate || formEndDate < val) setFormEndDate(val);
+                      const v = e.target.value;
+                      setFormStartDate(v);
+                      if (!formEndDate || formEndDate < v) setFormEndDate(v);
                     }}
-                    className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
+                    className="glass-input w-full h-10 sm:h-9 px-2.5 text-[13px] text-[#222222]"
                   />
                 </div>
                 {!formAllDay && (
@@ -1544,7 +1842,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                       type="time"
                       value={formStartTime}
                       onChange={(e) => setFormStartTime(e.target.value)}
-                      className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
+                      className="glass-input w-full h-10 sm:h-9 px-2.5 text-[13px] text-[#222222]"
                     />
                   </div>
                 )}
@@ -1557,7 +1855,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                     type="date"
                     value={formEndDate}
                     onChange={(e) => setFormEndDate(e.target.value)}
-                    className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
+                    className="glass-input w-full h-10 sm:h-9 px-2.5 text-[13px] text-[#222222]"
                   />
                 </div>
                 {!formAllDay && (
@@ -1570,7 +1868,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                       type="time"
                       value={formEndTime}
                       onChange={(e) => setFormEndTime(e.target.value)}
-                      className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
+                      className="glass-input w-full h-10 sm:h-9 px-2.5 text-[13px] text-[#222222]"
                     />
                   </div>
                 )}
@@ -1585,69 +1883,76 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                     id="ev-repeat"
                     value={formRepeatRule}
                     onChange={(e) => setFormRepeatRule(e.target.value as CalendarRepeatRule)}
-                    className="glass-input w-full h-9 px-2.5 text-[13px] text-[#222222]"
+                    className="glass-input w-full h-10 sm:h-9 px-2.5 text-[13px] text-[#222222]"
                   >
-                    {REPEAT_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
+                    {REPEAT_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
                       </option>
                     ))}
                   </select>
                 </div>
-                {formRepeatRule !== 'none' ? (
-                  <div className="space-y-1">
-                    <label htmlFor="ev-repeat-until" className="block text-[12px] font-bold text-[#222222]">
-                      繰り返し終了日（任意）
-                    </label>
-                    <input
-                      id="ev-repeat-until"
-                      type="date"
-                      value={formRepeatUntil}
-                      onChange={(e) => setFormRepeatUntil(e.target.value)}
-                      className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
-                    />
-                  </div>
-                ) : (
-                  <div className="space-y-1">
-                    <label htmlFor="ev-reminder" className="block text-[12px] font-bold text-[#222222]">
-                      通知リマインダー
-                    </label>
-                    <select
-                      id="ev-reminder"
-                      value={formReminderMinutes}
-                      onChange={(e) => setFormReminderMinutes(e.target.value)}
-                      className="glass-input w-full h-9 px-2.5 text-[13px] text-[#222222]"
-                    >
-                      {REMINDER_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
+                <div className="space-y-1">
+                  <label htmlFor="ev-reminder" className="block text-[12px] font-bold text-[#222222]">
+                    通知（リマインダー）
+                  </label>
+                  <select
+                    id="ev-reminder"
+                    value={formReminderMinutes}
+                    onChange={(e) => setFormReminderMinutes(e.target.value)}
+                    className="glass-input w-full h-10 sm:h-9 px-2.5 text-[13px] text-[#222222]"
+                  >
+                    {REMINDER_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
+              {formRepeatRule !== 'none' && (
+                <div className="space-y-1">
+                  <label htmlFor="ev-repeat-until" className="block text-[12px] font-bold text-[#222222]">
+                    繰り返し終了日（任意）
+                  </label>
+                  <input
+                    id="ev-repeat-until"
+                    type="date"
+                    value={formRepeatUntil}
+                    onChange={(e) => setFormRepeatUntil(e.target.value)}
+                    className="glass-input w-full h-10 sm:h-9 px-2.5 text-[13px] text-[#222222]"
+                  />
+                </div>
+              )}
+
               <div className="space-y-1">
-                <label htmlFor="ev-category" className="block text-[12px] font-bold text-[#222222]">
-                  区分・カテゴリ（任意）
+                <label htmlFor="ev-location" className="block text-[12px] font-bold text-[#222222]">
+                  場所・オンラインURL
                 </label>
                 <input
-                  id="ev-category"
+                  id="ev-location"
                   type="text"
-                  maxLength={40}
-                  value={formCategory}
-                  onChange={(e) => setFormCategory(e.target.value)}
-                  placeholder="会議・出張・個人など"
-                  className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
+                  value={formLocation}
+                  onChange={(e) => setFormLocation(e.target.value)}
+                  placeholder="例: 本社3F会議室 / Zoom"
+                  className="glass-input w-full h-10 sm:h-9 px-3 text-[13px] text-[#222222]"
                 />
-                <div className="flex flex-wrap gap-1 pt-0.5">
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block text-[12px] font-bold text-[#222222]">カテゴリ</span>
+                <div className="flex flex-wrap gap-1.5">
                   {CATEGORY_PRESETS.map((cat) => (
                     <button
                       key={cat}
                       type="button"
-                      onClick={() => setFormCategory(cat)}
-                      className="h-7 px-2 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F5F6F6] text-[11px] text-[#222222] cursor-pointer"
+                      onClick={() => setFormCategory((prev) => (prev === cat ? '' : cat))}
+                      className={`h-7 px-2 rounded-[3px] border text-[11px] font-semibold cursor-pointer ${
+                        formCategory === cat
+                          ? 'border-[var(--brand)] bg-[var(--brand)] text-white'
+                          : 'border-[#C4D0CA] bg-white text-[#222222]'
+                      }`}
                     >
                       {cat}
                     </button>
@@ -1656,55 +1961,38 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
               </div>
 
               <div className="space-y-1.5">
-                <div className="text-[12px] font-bold text-[#222222]">ラベルカラー</div>
-                <div className="flex flex-wrap gap-2">
-                  {EVENT_COLORS.map((c) => {
-                    const selected = formColor.toUpperCase() === c.hex.toUpperCase();
-                    return (
-                      <button
-                        key={c.hex}
-                        type="button"
-                        onClick={() => setFormColor(c.hex)}
-                        className={`h-8 px-2.5 rounded-[3px] border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-                          selected
-                            ? 'border-[#222222] bg-[#F4F6F5] text-[#222222]'
-                            : 'border-[#C4D0CA] bg-white text-[#222222]'
-                        }`}
-                      >
-                        <span
-                          className="w-3.5 h-3.5 rounded-[3px]"
-                          style={{ backgroundColor: c.hex }}
-                          aria-hidden="true"
-                        />
-                        <span>{c.label}</span>
-                      </button>
-                    );
-                  })}
+                <span className="block text-[12px] font-bold text-[#222222]">ラベルカラー</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {EVENT_COLORS.map((c) => (
+                    <button
+                      key={c.hex}
+                      type="button"
+                      onClick={() => setFormColor(c.hex)}
+                      aria-label={c.label}
+                      className={`h-8 px-2 rounded-[3px] border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                        formColor.toUpperCase() === c.hex.toUpperCase()
+                          ? 'border-[#222222] bg-[#EEF2F0] text-[#222222]'
+                          : 'border-[#C4D0CA] bg-white text-[#222222]'
+                      }`}
+                    >
+                      <span
+                        className="w-3 h-3 rounded-[2px]"
+                        style={{ backgroundColor: c.hex }}
+                        aria-hidden="true"
+                      />
+                      {c.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="ev-location" className="block text-[12px] font-bold text-[#222222]">
-                  場所・会議URL（任意）
-                </label>
-                <input
-                  id="ev-location"
-                  type="text"
-                  maxLength={200}
-                  value={formLocation}
-                  onChange={(e) => setFormLocation(e.target.value)}
-                  className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
-                />
-              </div>
-
-              <div className="space-y-1">
                 <label htmlFor="ev-desc" className="block text-[12px] font-bold text-[#222222]">
-                  メモ・詳細（任意）
+                  メモ
                 </label>
                 <textarea
                   id="ev-desc"
                   rows={3}
-                  maxLength={4000}
                   value={formDescription}
                   onChange={(e) => setFormDescription(e.target.value)}
                   className="glass-input w-full px-3 py-2 text-[13px] text-[#222222]"
@@ -1712,28 +2000,30 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
               </div>
             </div>
 
-            <div className="p-3.5 border-t border-[#C4D0CA] bg-[#F8FAF9] flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <div className="flex flex-wrap items-center gap-1.5">
+            <div className="p-3 border-t border-[#C4D0CA] bg-[#F8FAF9] flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-1.5">
                 {editingId && (
                   <>
                     <button
                       type="button"
                       onClick={() => {
-                        const found = events.find((item) => item.id === editingId);
-                        if (found) setDeleteTarget(found);
+                        const target = events.find((item) => item.id === editingId);
+                        if (target) setDeleteTarget(target);
                       }}
-                      className="h-9 px-2.5 rounded-[3px] border border-[#C83232] bg-white hover:bg-[#FDF2F2] text-[12px] font-bold text-[#B02020] inline-flex items-center gap-1 cursor-pointer"
+                      className="h-10 sm:h-9 px-2.5 rounded-[3px] border border-[#C83232] bg-white text-[12px] font-bold text-[#B02020] inline-flex items-center gap-1 cursor-pointer"
+                      aria-label="削除"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      削除
+                      <span className="hidden sm:inline">削除</span>
                     </button>
                     <button
                       type="button"
                       onClick={handleDuplicateEvent}
-                      className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
+                      className="h-10 sm:h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
+                      aria-label="複製"
                     >
                       <Copy className="w-3.5 h-3.5" />
-                      複製
+                      <span className="hidden sm:inline">複製</span>
                     </button>
                   </>
                 )}
@@ -1741,27 +2031,30 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                   <button
                     type="button"
                     onClick={handleShareByMail}
-                    className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
+                    className="h-10 sm:h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
+                    aria-label="メールで共有"
                   >
                     <Mail className="w-3.5 h-3.5" />
-                    メール案内
+                    <span className="hidden sm:inline">メール共有</span>
                   </button>
                 )}
               </div>
-              <div className="flex items-center gap-2 ml-auto">
+
+              <div className="flex items-center gap-1.5 ml-auto">
                 <button
                   type="button"
+                  disabled={saving}
                   onClick={() => setModalOpen(false)}
-                  className="h-9 px-3.5 rounded-[3px] border border-[#9FB0A8] bg-white text-[12px] font-bold text-[#222222] cursor-pointer"
+                  className="h-10 sm:h-9 px-3 rounded-[3px] border border-[#9FB0A8] bg-white text-[12px] font-bold text-[#222222] cursor-pointer"
                 >
-                  キャンセル
+                  閉じる
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="h-9 px-5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold cursor-pointer disabled:opacity-60"
+                  className="h-10 sm:h-9 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold cursor-pointer disabled:opacity-60"
                 >
-                  {saving ? '保存中...' : editingId ? '更新する' : '登録する'}
+                  {saving ? '保存中...' : editingId ? '更新する' : '追加する'}
                 </button>
               </div>
             </div>
@@ -1769,13 +2062,13 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
         </div>
       )}
 
-      {/* Delete Event Confirmation Modal */}
+      {/* Confirm Delete Modal */}
       {deleteTarget && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="予定削除の確認"
-          className="fixed inset-0 z-[60] bg-black/45 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
         >
           <div className="w-full max-w-md bg-white border border-[#9FB0A8] rounded-[3px] p-5 space-y-4">
             <h3 className="text-[15px] font-bold text-[#222222]">この予定を削除しますか？</h3>

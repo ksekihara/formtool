@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Archive,
+  ArrowLeft,
   BookOpen,
   CalendarPlus,
+  Check,
   CheckCheck,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  Eye,
+  EyeOff,
   FileText,
   Forward,
   Inbox,
@@ -42,10 +49,16 @@ interface PersonalMailPageProps {
   onNavigate: (path: string) => void;
 }
 
+interface DiagnosticStep {
+  label: string;
+  ok: boolean;
+  detail?: string;
+}
+
 const FOLDER_ITEMS: Array<{ key: PersonalMailFolder; label: string }> = [
   { key: 'inbox', label: '受信トレイ' },
   { key: 'unread', label: '未読' },
-  { key: 'starred', label: 'スター付き' },
+  { key: 'starred', label: 'スター' },
   { key: 'sent', label: '送信済み' },
   { key: 'drafts', label: '下書き' },
   { key: 'archive', label: 'アーカイブ' },
@@ -74,7 +87,7 @@ const MAIL_PROVIDERS: Array<{
     smtpHost: 'smtp.gmail.com',
     smtpPort: 465,
     smtpSecurity: 'tls',
-    hint: 'Googleアカウントで2段階認証を有効にし、「アプリパスワード」を発行して入力してください。',
+    hint: 'Googleアカウントで2段階認証を有効にし、16桁の「アプリパスワード」を発行して入力してください。',
   },
   {
     id: 'outlook',
@@ -170,6 +183,16 @@ const QUICK_STARTER_TEMPLATES = [
   },
 ];
 
+function stripSpaces(raw: string): string {
+  return raw.replace(/[\s\u3000]+/g, '');
+}
+
+function toHalfWidthAscii(raw: string): string {
+  return raw
+    .replace(/\u3000/g, ' ')
+    .replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
+}
+
 function formatMailDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
@@ -180,6 +203,9 @@ function formatMailDate(iso: string): string {
     d.getDate() === now.getDate();
   if (sameDay) {
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+  if (d.getFullYear() === now.getFullYear()) {
+    return `${d.getMonth() + 1}/${d.getDate()}`;
   }
   return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(
     d.getDate()
@@ -207,7 +233,6 @@ function extractSuggestedEventDate(text: string): { startAt: string; endAt: stri
   fallbackStart.setHours(fallbackStart.getHours() + 1);
   const fallbackEnd = new Date(fallbackStart.getTime() + 60 * 60 * 1000);
 
-  // Try matching YYYY年M月D日 HH:MM or M/D HH:MM
   const full = text.match(/(\d{4})[年/.-](\d{1,2})[月/.-](\d{1,2})日?(?:\s*(\d{1,2}):(\d{2}))?/);
   if (full) {
     const y = Number(full[1]);
@@ -258,6 +283,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [showFullHeaders, setShowFullHeaders] = useState(false);
+  const [showLabelEditor, setShowLabelEditor] = useState(false);
   const [customLabelInput, setCustomLabelInput] = useState('');
 
   const [contacts, setContacts] = useState<PersonalContact[]>([]);
@@ -271,13 +297,23 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
 
   // Settings panel state
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
   const [providerHint, setProviderHint] = useState<string | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
   const [testingImap, setTestingImap] = useState(false);
   const [testingSmtp, setTestingSmtp] = useState(false);
   const [settingsMsg, setSettingsMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [smtpTestMsg, setSmtpTestMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [diagSteps, setDiagSteps] = useState<DiagnosticStep[]>([]);
 
+  // Gmail Quick Connect state
+  const [gmailAddress, setGmailAddress] = useState('');
+  const [gmailAppPassword, setGmailAppPassword] = useState('');
+  const [showGmailPass, setShowGmailPass] = useState(false);
+  const [gmailConnecting, setGmailConnecting] = useState(false);
+  const [gmailSteps, setGmailSteps] = useState<DiagnosticStep[]>([]);
+
+  // Account form state
   const [cfgDisplayName, setCfgDisplayName] = useState('');
   const [cfgEmail, setCfgEmail] = useState('');
   const [cfgImapHost, setCfgImapHost] = useState('');
@@ -286,7 +322,9 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
   const [cfgImapMailbox, setCfgImapMailbox] = useState('INBOX');
   const [cfgImapUser, setCfgImapUser] = useState('');
   const [cfgImapPass, setCfgImapPass] = useState('');
+  const [cfgShowImapPass, setCfgShowImapPass] = useState(false);
   const [cfgSmtpUseSystem, setCfgSmtpUseSystem] = useState(true);
+  const [cfgUseImapCredsForSmtp, setCfgUseImapCredsForSmtp] = useState(true);
   const [cfgSmtpHost, setCfgSmtpHost] = useState('');
   const [cfgSmtpPort, setCfgSmtpPort] = useState('587');
   const [cfgSmtpSecurity, setCfgSmtpSecurity] = useState<MailSecurityMode>('starttls');
@@ -343,7 +381,17 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
     setCfgSmtpSecurity(acc.smtpSecurity || (acc.smtpSecure ? 'tls' : 'starttls'));
     setCfgSmtpUser(acc.smtpUser || '');
     setCfgSmtpPass('');
+    setCfgUseImapCredsForSmtp(
+      !acc.smtpUser || !acc.imapUser || acc.smtpUser.toLowerCase() === acc.imapUser.toLowerCase()
+    );
     setCfgSignature(acc.signature || '');
+    const emailLower = (acc.emailAddress || '').toLowerCase();
+    const userLower = (acc.imapUser || '').toLowerCase();
+    if (acc.imapHost === 'imap.gmail.com' && userLower) {
+      setGmailAddress(acc.imapUser);
+    } else if (emailLower.endsWith('@gmail.com') || emailLower.endsWith('@googlemail.com')) {
+      setGmailAddress(acc.emailAddress);
+    }
   }, []);
 
   const loadAccount = useCallback(async () => {
@@ -370,9 +418,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
       setMessages(res.messages);
       setCounts(res.counts);
       setLabelCounts(res.labelCounts || {});
-      setSelectedId((prev) =>
-        prev && res.messages.some((m) => m.id === prev) ? prev : null
-      );
+      setSelectedId((prev) => (prev && res.messages.some((m) => m.id === prev) ? prev : null));
       setCheckedIds((prev) => prev.filter((id) => res.messages.some((m) => m.id === id)));
     },
     [token]
@@ -457,6 +503,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
     async (msg: PersonalMailMessage) => {
       setSelectedId(msg.id);
       setShowFullHeaders(false);
+      setShowLabelEditor(false);
       setSettingsOpen(false);
       if (!msg.isRead) {
         try {
@@ -815,6 +862,124 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
     }
   };
 
+  // One-click Gmail Quick Connect (IMAP test -> SMTP test -> Save)
+  const handleGmailQuickConnect = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = stripSpaces(toHalfWidthAscii(gmailAddress)).toLowerCase();
+    const cleanPass = stripSpaces(toHalfWidthAscii(gmailAppPassword));
+
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setSettingsMsg({ type: 'err', text: 'Gmailアドレス（@gmail.com 等）を正しく入力してください。' });
+      return;
+    }
+    if (!cleanPass && !account?.hasImapPassword) {
+      setSettingsMsg({
+        type: 'err',
+        text: '16桁の「アプリパスワード」を入力してください（通常のGoogleログインパスワードは利用できません）。',
+      });
+      return;
+    }
+
+    setGmailConnecting(true);
+    setSettingsMsg(null);
+    setSmtpTestMsg(null);
+    const steps: DiagnosticStep[] = [];
+    setGmailSteps([]);
+
+    try {
+      const imapRes = await api.testMailImap(token, {
+        imapHost: 'imap.gmail.com',
+        imapPort: 993,
+        imapSecurity: 'tls',
+        imapSecure: true,
+        imapMailbox: 'INBOX',
+        imapUser: cleanEmail,
+        imapPassword: cleanPass || undefined,
+      });
+      steps.push({
+        label: '受信サーバー（IMAP）接続・認証',
+        ok: true,
+        detail: `imap.gmail.com:993（INBOX ${imapRes.messageCount} 件）`,
+      });
+      setGmailSteps([...steps]);
+      if (imapRes.mailboxes?.length) setAvailableMailboxes(imapRes.mailboxes);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : 'GmailのIMAP接続に失敗しました。';
+      steps.push({ label: '受信サーバー（IMAP）接続・認証', ok: false, detail });
+      setGmailSteps([...steps]);
+      setSettingsMsg({ type: 'err', text: detail });
+      setGmailConnecting(false);
+      return;
+    }
+
+    try {
+      await api.testMailSmtp(token, {
+        smtpUseSystem: false,
+        smtpHost: 'smtp.gmail.com',
+        smtpPort: 465,
+        smtpSecurity: 'tls',
+        smtpSecure: true,
+        smtpUser: cleanEmail,
+        smtpPassword: cleanPass || undefined,
+        imapUser: cleanEmail,
+        imapPassword: cleanPass || undefined,
+        useImapCredentialsForSmtp: true,
+      });
+      steps.push({
+        label: '送信サーバー（SMTP）接続・認証',
+        ok: true,
+        detail: 'smtp.gmail.com:465（SSL/TLS）',
+      });
+      setGmailSteps([...steps]);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : 'GmailのSMTP接続に失敗しました。';
+      steps.push({ label: '送信サーバー（SMTP）接続・認証', ok: false, detail });
+      setGmailSteps([...steps]);
+      setSettingsMsg({ type: 'err', text: detail });
+      setGmailConnecting(false);
+      return;
+    }
+
+    try {
+      const saveRes = await api.saveMailAccount(token, {
+        displayName: cfgDisplayName || account?.displayName || '',
+        emailAddress: cleanEmail,
+        imapHost: 'imap.gmail.com',
+        imapPort: 993,
+        imapSecurity: 'tls',
+        imapSecure: true,
+        imapMailbox: 'INBOX',
+        imapUser: cleanEmail,
+        imapPassword: cleanPass || undefined,
+        smtpUseSystem: false,
+        smtpHost: 'smtp.gmail.com',
+        smtpPort: 465,
+        smtpSecurity: 'tls',
+        smtpSecure: true,
+        smtpUser: cleanEmail,
+        smtpPassword: cleanPass || undefined,
+        useImapCredentialsForSmtp: true,
+        signature: cfgSignature,
+      });
+      setAccount(saveRes.account);
+      hydrateAccountForm(saveRes.account);
+      setGmailAppPassword('');
+      steps.push({ label: 'アカウント設定を暗号化保存', ok: true, detail: cleanEmail });
+      setGmailSteps([...steps]);
+      setSettingsMsg({
+        type: 'ok',
+        text: `Gmail（${cleanEmail}）の送受信接続に成功し、設定を保存しました。右上の「受信同期」または下のボタンから受信を開始できます。`,
+      });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : '設定の保存に失敗しました。';
+      steps.push({ label: 'アカウント設定を保存', ok: false, detail });
+      setGmailSteps([...steps]);
+      setSettingsMsg({ type: 'err', text: detail });
+    } finally {
+      setGmailConnecting(false);
+    }
+  };
+
   const applyProviderPreset = (presetId: string) => {
     const preset = MAIL_PROVIDERS.find((p) => p.id === presetId);
     if (!preset) return;
@@ -822,14 +987,25 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
     setCfgImapPort(String(preset.imapPort));
     setCfgImapSecurity(preset.imapSecurity);
     setCfgSmtpUseSystem(false);
+    setCfgUseImapCredsForSmtp(true);
     if (preset.smtpHost) setCfgSmtpHost(preset.smtpHost);
     setCfgSmtpPort(String(preset.smtpPort));
     setCfgSmtpSecurity(preset.smtpSecurity);
-    if (!cfgImapUser && cfgEmail) setCfgImapUser(cfgEmail);
-    if (!cfgSmtpUser && cfgEmail) setCfgSmtpUser(cfgEmail);
+    if (presetId === 'gmail') {
+      const targetGmail = gmailAddress || (cfgEmail.toLowerCase().includes('gmail') ? cfgEmail : '');
+      if (targetGmail) {
+        setCfgEmail(targetGmail);
+        setCfgImapUser(targetGmail);
+        setCfgSmtpUser(targetGmail);
+      }
+    } else {
+      if (!cfgImapUser && cfgEmail) setCfgImapUser(cfgEmail);
+      if (!cfgSmtpUser && cfgEmail) setCfgSmtpUser(cfgEmail);
+    }
     setProviderHint(preset.hint);
     setSettingsMsg(null);
     setSmtpTestMsg(null);
+    setDiagSteps([]);
   };
 
   const handleSaveSettings = async (e: FormEvent) => {
@@ -852,8 +1028,9 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
         smtpPort: Number(cfgSmtpPort) || 587,
         smtpSecurity: cfgSmtpSecurity,
         smtpSecure: cfgSmtpSecurity === 'tls',
-        smtpUser: cfgSmtpUser,
-        smtpPassword: cfgSmtpPass || undefined,
+        smtpUser: cfgUseImapCredsForSmtp ? cfgImapUser : cfgSmtpUser,
+        smtpPassword: cfgUseImapCredsForSmtp ? (cfgImapPass || undefined) : (cfgSmtpPass || undefined),
+        useImapCredentialsForSmtp: cfgUseImapCredsForSmtp,
         signature: cfgSignature,
       });
       setAccount(res.account);
@@ -877,6 +1054,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
   const handleTestImap = async () => {
     setTestingImap(true);
     setSettingsMsg(null);
+    setDiagSteps([]);
     try {
       const res = await api.testMailImap(token, {
         imapHost: cfgImapHost,
@@ -891,6 +1069,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
       if (res.resolvedPort) setCfgImapPort(String(res.resolvedPort));
       if (res.resolvedSecurity) setCfgImapSecurity(res.resolvedSecurity);
       if (res.mailboxes?.length) setAvailableMailboxes(res.mailboxes);
+      if (res.steps) setDiagSteps(res.steps);
       setSettingsMsg({
         type: 'ok',
         text: `IMAP接続に成功しました（${res.resolvedHost}:${res.resolvedPort} ／ ${res.messageCount} 件）。${res.note ? ` ${res.note}` : ''}`,
@@ -915,8 +1094,11 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
         smtpPort: Number(cfgSmtpPort) || 587,
         smtpSecurity: cfgSmtpSecurity,
         smtpSecure: cfgSmtpSecurity === 'tls',
-        smtpUser: cfgSmtpUser,
-        smtpPassword: cfgSmtpPass || undefined,
+        smtpUser: cfgUseImapCredsForSmtp ? cfgImapUser : cfgSmtpUser,
+        smtpPassword: cfgUseImapCredsForSmtp ? (cfgImapPass || undefined) : (cfgSmtpPass || undefined),
+        imapUser: cfgImapUser,
+        imapPassword: cfgImapPass || undefined,
+        useImapCredentialsForSmtp: cfgUseImapCredsForSmtp,
       });
       if (res.security) setCfgSmtpSecurity(res.security);
       setSmtpTestMsg({
@@ -1012,7 +1194,10 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
       }
     }
     return Array.from(map.values())
-      .filter((item) => !query || item.email.toLowerCase().includes(query) || item.name.toLowerCase().includes(query))
+      .filter(
+        (item) =>
+          !query || item.email.toLowerCase().includes(query) || item.name.toLowerCase().includes(query)
+      )
       .slice(0, 6);
   }, [composeTo, contacts, messages]);
 
@@ -1037,30 +1222,87 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
   };
 
   const allChecked = messages.length > 0 && checkedIds.length === messages.length;
+  const cleanedGmailPassLen = stripSpaces(toHalfWidthAscii(gmailAppPassword)).length;
+  const hasAnyBanner = Boolean(
+    error ||
+      notice ||
+      (!loading && account?.lastSyncError && !settingsOpen) ||
+      (!loading && account && !account.imapConfigured && !settingsOpen)
+  );
 
   return (
-    <main className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 bg-white space-y-4">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-[#C4D0CA]">
-        <div className="min-w-0">
-          <h1 className="text-[20px] sm:text-[22px] font-bold text-[#222222] tracking-tight">
+    <main className="w-full flex flex-col bg-white lg:h-full lg:min-h-0 lg:overflow-hidden">
+      {/* Compact Single-Row Top Toolbar */}
+      <div className="shrink-0 px-3 sm:px-4 py-2.5 border-b border-[#C4D0CA] bg-white flex flex-wrap lg:flex-nowrap items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 shrink-0 min-w-0">
+          <h1 className="text-[16px] sm:text-[18px] font-bold text-[#222222] tracking-tight whitespace-nowrap">
             個人メール
           </h1>
-          <p className="mt-1 text-[12px] text-[#222222]">
-            {account?.emailAddress || 'メールアドレス未設定'}
-            {account?.lastSyncedAt && (
-              <span className="ml-2 text-[#666666]">
-                最終同期: {formatMailDateTime(account.lastSyncedAt)}
-              </span>
-            )}
-          </p>
+          <span
+            className={`hidden sm:inline-flex items-center h-6 px-2 rounded-[3px] border text-[11px] font-semibold whitespace-nowrap ${
+              account?.imapConfigured && account?.smtpConfigured
+                ? 'border-[var(--brand)] bg-[var(--brand-tint-soft)] text-[var(--brand)]'
+                : 'border-[#C4D0CA] bg-[#F8FAF9] text-[#222222]'
+            }`}
+            title={account?.emailAddress || '未設定'}
+          >
+            {account?.imapConfigured && account?.smtpConfigured
+              ? '接続済み'
+              : account?.imapConfigured
+                ? '受信のみ'
+                : account?.smtpConfigured
+                  ? '送信のみ'
+                  : '未接続'}
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {/* Inline search bar on desktop */}
+        {!settingsOpen && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setSearchQuery(searchInput.trim());
+            }}
+            className="hidden lg:flex items-center gap-1.5 flex-1 min-w-[200px] max-w-[460px]"
+          >
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-3.5 h-3.5 text-[#666666] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="件名・差出人・本文を検索（/ キー）"
+                className="glass-input w-full h-9 pl-8 pr-7 text-[12px] text-[#222222]"
+              />
+              {(searchInput || searchQuery) && (
+                <button
+                  type="button"
+                  aria-label="検索をクリア"
+                  onClick={() => {
+                    setSearchInput('');
+                    setSearchQuery('');
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[#666666] hover:text-[#222222] cursor-pointer"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+            <button
+              type="submit"
+              className="h-9 px-3 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] cursor-pointer shrink-0"
+            >
+              検索
+            </button>
+          </form>
+        )}
+
+        <div className="flex items-center gap-1.5 ml-auto shrink-0">
           <button
             type="button"
             onClick={openComposeNew}
-            className="h-9 px-3.5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="hidden sm:inline-flex h-9 px-3 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <PenSquare className="w-3.5 h-3.5 shrink-0" />
             <span>新規作成</span>
@@ -1069,788 +1311,1249 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
             type="button"
             disabled={syncing}
             onClick={() => void handleSync()}
-            className="h-9 px-3.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
+            className="h-9 px-2.5 sm:px-3 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
+            title={account?.lastSyncedAt ? `最終同期: ${formatMailDateTime(account.lastSyncedAt)}` : '受信同期'}
           >
             <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${syncing ? 'animate-spin' : ''}`} />
-            <span>{syncing ? '同期中...' : '受信同期'}</span>
+            <span className="hidden sm:inline">{syncing ? '同期中' : '受信同期'}</span>
           </button>
           <button
             type="button"
             onClick={() => setContactsOpen(true)}
-            className="h-9 px-3 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            aria-label="連絡先"
+            title="連絡先"
           >
             <BookOpen className="w-3.5 h-3.5 shrink-0" />
-            <span>連絡先</span>
+            <span className="hidden xl:inline">連絡先</span>
           </button>
           <button
             type="button"
             onClick={() => setTemplatesOpen(true)}
-            className="h-9 px-3 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            aria-label="定型文"
+            title="定型文"
           >
             <FileText className="w-3.5 h-3.5 shrink-0" />
-            <span>定型文</span>
+            <span className="hidden xl:inline">定型文</span>
           </button>
           <button
             type="button"
             onClick={() => setSettingsOpen((prev) => !prev)}
-            className={`h-9 px-3.5 rounded-[3px] border text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`h-9 px-2.5 sm:px-3 rounded-[3px] border text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
               settingsOpen
                 ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
                 : 'border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[#222222]'
             }`}
           >
             <Settings className="w-3.5 h-3.5 shrink-0" />
-            <span>メール設定</span>
+            <span className="hidden sm:inline">設定</span>
           </button>
         </div>
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="px-3.5 py-2.5 rounded-[3px] border border-[#C83232] bg-white text-[13px] font-bold text-[#B02020] flex items-start justify-between gap-3"
-        >
-          <span className="leading-relaxed">{error}</span>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            className="text-[#B02020] cursor-pointer px-1 shrink-0"
-            aria-label="閉じる"
-          >
-            ×
-          </button>
-        </div>
-      )}
-
-      {notice && (
-        <div
-          role="status"
-          className="px-3.5 py-2.5 rounded-[3px] border border-[var(--brand)] bg-[var(--brand-tint)] text-[13px] font-bold text-[var(--brand)] flex items-center justify-between gap-3"
-        >
-          <span>{notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="text-[var(--brand)] cursor-pointer px-1 shrink-0"
-            aria-label="閉じる"
-          >
-            ×
-          </button>
-        </div>
-      )}
-
-      {/* Persistent Last Sync Error Banner */}
-      {!loading && account?.lastSyncError && !settingsOpen && (
-        <div className="px-4 py-3 rounded-[3px] border border-[#C83232] bg-white flex flex-wrap items-center justify-between gap-3 text-[13px] text-[#222222]">
-          <div className="min-w-0 flex-1">
-            <div className="font-bold text-[#B02020]">前回の受信同期で接続エラーが発生しました</div>
-            <div className="mt-0.5 text-[12px] text-[#222222] leading-relaxed">{account.lastSyncError}</div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            className="h-9 px-3 rounded-[3px] border border-[#C83232] text-[#B02020] bg-white hover:bg-[#FDF2F2] text-[12px] font-bold cursor-pointer whitespace-nowrap"
-          >
-            設定を修正
-          </button>
-        </div>
-      )}
-
-      {/* Unconfigured hint */}
-      {!loading && account && !account.imapConfigured && !settingsOpen && (
-        <div className="px-4 py-3 rounded-[3px] border border-[#C4D0CA] bg-white flex flex-wrap items-center justify-between gap-3 text-[13px] text-[#222222]">
-          <div>
-            外部メールを受信するには、<strong>「メール設定」</strong>からIMAPサーバー情報を登録してください。
-            {account.smtpConfigured
-              ? '（送信は現在利用できます）'
-              : '（送信にはSMTP設定も必要です）'}
-          </div>
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            className="h-9 px-3 rounded-[3px] border border-[var(--brand)] text-[var(--brand)] bg-white hover:bg-[var(--brand-tint)] text-[12px] font-bold cursor-pointer whitespace-nowrap"
-          >
-            設定を開く
-          </button>
-        </div>
-      )}
-
-      {/* Mail Account Settings Panel */}
-      {settingsOpen && (
-        <form
-          onSubmit={handleSaveSettings}
-          className="border border-[#C4D0CA] rounded-[3px] bg-white p-4 sm:p-6 space-y-5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#DCE3DF]">
-            <h2 className="text-[15px] font-bold text-[#222222]">
-              個人メールアカウント設定（IMAP / SMTP）
-            </h2>
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(false)}
-              className="h-9 px-3 rounded-[3px] border border-[#9FB0A8] text-[12px] font-bold text-[#222222] bg-white hover:bg-[#F5F6F6] cursor-pointer"
-            >
-              閉じる
-            </button>
-          </div>
-
-          {/* Provider Presets */}
-          <div className="space-y-2">
-            <div className="text-[12px] font-bold text-[#222222]">
-              よく使うメールサービスから自動入力
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {MAIL_PROVIDERS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => applyProviderPreset(p.id)}
-                  className="h-9 px-3 rounded-[3px] border border-[#C4D0CA] bg-white hover:border-[var(--brand)] hover:bg-[var(--brand-tint-soft)] text-[12px] font-semibold text-[#222222] cursor-pointer"
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-            {providerHint && (
-              <div className="px-3 py-2 rounded-[3px] border border-[#C4D0CA] bg-[#F8FAF9] text-[12px] text-[#222222] leading-relaxed">
-                {providerHint}
-              </div>
-            )}
-          </div>
-
-          {settingsMsg && (
+      {/* Slim Status / Alert Strip */}
+      {hasAnyBanner && (
+        <div className="shrink-0 px-3 sm:px-4 py-2 border-b border-[#DCE3DF] bg-[#F8FAF9] space-y-1.5">
+          {error && (
             <div
-              role="status"
-              className={`px-3.5 py-2.5 rounded-[3px] border text-[13px] font-bold leading-relaxed ${
-                settingsMsg.type === 'ok'
-                  ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
-                  : 'border-[#C83232] bg-white text-[#B02020]'
-              }`}
+              role="alert"
+              className="px-3 py-2 rounded-[3px] border border-[#C83232] bg-white text-[12px] font-bold text-[#B02020] flex items-start justify-between gap-2"
             >
-              {settingsMsg.text}
+              <span className="leading-relaxed">{error}</span>
+              <button
+                type="button"
+                onClick={() => setError(null)}
+                className="text-[#B02020] cursor-pointer px-1 shrink-0"
+                aria-label="閉じる"
+              >
+                ×
+              </button>
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label htmlFor="mail-display-name" className="block text-[12px] font-bold text-[#222222]">
-                差出人名
-              </label>
-              <input
-                id="mail-display-name"
-                type="text"
-                value={cfgDisplayName}
-                onChange={(e) => setCfgDisplayName(e.target.value)}
-                className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
-                placeholder="関原 賢樹"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="mail-email-addr" className="block text-[12px] font-bold text-[#222222]">
-                メールアドレス
-              </label>
-              <input
-                id="mail-email-addr"
-                type="email"
-                value={cfgEmail}
-                onChange={(e) => setCfgEmail(e.target.value)}
-                className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
-                placeholder="example@domain.jp"
-              />
-            </div>
-          </div>
-
-          {/* IMAP */}
-          <div className="space-y-3 pt-3 border-t border-[#DCE3DF]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-[13px] font-bold text-[#222222]">受信サーバー（IMAP）</h3>
+          {notice && (
+            <div
+              role="status"
+              className="px-3 py-1.5 rounded-[3px] border border-[var(--brand)] bg-[var(--brand-tint)] text-[12px] font-bold text-[var(--brand)] flex items-center justify-between gap-2"
+            >
+              <span>{notice}</span>
               <button
                 type="button"
-                disabled={testingImap}
-                onClick={() => void handleTestImap()}
-                className="h-9 px-3.5 rounded-[3px] border border-[var(--brand)] bg-white hover:bg-[var(--brand-tint)] text-[12px] font-bold text-[var(--brand)] cursor-pointer disabled:opacity-60"
+                onClick={() => setNotice(null)}
+                className="text-[var(--brand)] cursor-pointer px-1 shrink-0"
+                aria-label="閉じる"
               >
-                {testingImap ? '接続テスト中...' : 'IMAP接続テスト'}
+                ×
               </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div className="sm:col-span-5 space-y-1">
-                <label htmlFor="imap-host" className="block text-[12px] font-semibold text-[#222222]">
-                  IMAPホスト
-                </label>
-                <input
-                  id="imap-host"
-                  type="text"
-                  value={cfgImapHost}
-                  onChange={(e) => setCfgImapHost(e.target.value)}
-                  placeholder="imap.example.jp"
-                  className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
-                />
-              </div>
-              <div className="sm:col-span-2 space-y-1">
-                <label htmlFor="imap-port" className="block text-[12px] font-semibold text-[#222222]">
-                  ポート
-                </label>
-                <input
-                  id="imap-port"
-                  type="number"
-                  value={cfgImapPort}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setCfgImapPort(v);
-                    if (v === '993') setCfgImapSecurity('tls');
-                    else if (v === '143') setCfgImapSecurity('starttls');
-                  }}
-                  className="glass-input w-full h-9 px-3 text-[13px] text-[#222222] tabular-nums"
-                />
-              </div>
-              <div className="sm:col-span-3 space-y-1">
-                <label htmlFor="imap-security" className="block text-[12px] font-semibold text-[#222222]">
-                  暗号化方式
-                </label>
-                <select
-                  id="imap-security"
-                  value={cfgImapSecurity}
-                  onChange={(e) => {
-                    const mode = e.target.value as MailSecurityMode;
-                    setCfgImapSecurity(mode);
-                    if (mode === 'tls' && cfgImapPort === '143') setCfgImapPort('993');
-                    if (mode === 'starttls' && cfgImapPort === '993') setCfgImapPort('143');
-                  }}
-                  className="glass-input w-full h-9 px-2.5 text-[13px] text-[#222222]"
-                >
-                  <option value="tls">SSL / TLS（通常 993）</option>
-                  <option value="starttls">STARTTLS（通常 143）</option>
-                  <option value="none">暗号化なし（非推奨）</option>
-                </select>
-              </div>
-              <div className="sm:col-span-2 space-y-1">
-                <label htmlFor="imap-mailbox" className="block text-[12px] font-semibold text-[#222222]">
-                  同期フォルダ
-                </label>
-                <select
-                  id="imap-mailbox"
-                  value={cfgImapMailbox}
-                  onChange={(e) => setCfgImapMailbox(e.target.value)}
-                  className="glass-input w-full h-9 px-2 text-[13px] text-[#222222]"
-                >
-                  {Array.from(new Set(['INBOX', cfgImapMailbox, ...availableMailboxes])).map((box) => (
-                    <option key={box} value={box}>
-                      {box}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="sm:col-span-6 space-y-1">
-                <label htmlFor="imap-user" className="block text-[12px] font-semibold text-[#222222]">
-                  IMAPユーザー名
-                </label>
-                <input
-                  id="imap-user"
-                  type="text"
-                  value={cfgImapUser}
-                  onChange={(e) => setCfgImapUser(e.target.value)}
-                  placeholder="通常はメールアドレス全体"
-                  className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
-                />
-              </div>
-              <div className="sm:col-span-6 space-y-1">
-                <label htmlFor="imap-pass" className="block text-[12px] font-semibold text-[#222222]">
-                  IMAPパスワード {account?.hasImapPassword ? '（設定済み・変更時のみ入力）' : ''}
-                </label>
-                <input
-                  id="imap-pass"
-                  type="password"
-                  value={cfgImapPass}
-                  onChange={(e) => setCfgImapPass(e.target.value)}
-                  placeholder={account?.hasImapPassword ? '••••••••' : 'パスワードまたはアプリパスワード'}
-                  autoComplete="new-password"
-                  className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
-                />
-              </div>
-            </div>
-          </div>
+          )}
 
-          {/* SMTP */}
-          <div className="space-y-3 pt-3 border-t border-[#DCE3DF]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-[13px] font-bold text-[#222222]">送信サーバー（SMTP）</h3>
+          {!loading && account?.lastSyncError && !settingsOpen && (
+            <div className="px-3 py-2 rounded-[3px] border border-[#C83232] bg-white flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#222222]">
+              <div className="min-w-0 flex-1">
+                <span className="font-bold text-[#B02020] mr-1.5">前回の同期エラー:</span>
+                <span>{account.lastSyncError}</span>
+              </div>
               <button
                 type="button"
-                disabled={testingSmtp}
-                onClick={() => void handleTestSmtp()}
-                className="h-9 px-3.5 rounded-[3px] border border-[var(--brand)] bg-white hover:bg-[var(--brand-tint)] text-[12px] font-bold text-[var(--brand)] cursor-pointer disabled:opacity-60"
+                onClick={() => setSettingsOpen(true)}
+                className="h-8 px-3 rounded-[3px] border border-[#C83232] text-[#B02020] bg-white hover:bg-[#FDF2F2] text-[12px] font-bold cursor-pointer whitespace-nowrap"
               >
-                {testingSmtp ? '接続テスト中...' : 'SMTP接続テスト'}
+                設定を修正
               </button>
             </div>
+          )}
 
-            {smtpTestMsg && (
+          {!loading && account && !account.imapConfigured && !settingsOpen && (
+            <div className="px-3 py-2 rounded-[3px] border border-[#C4D0CA] bg-white flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#222222]">
+              <span>
+                Gmailや独自ドメインメールを受信するには、<strong>「設定」</strong>からアカウントを接続してください。
+              </span>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="h-8 px-3 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold cursor-pointer whitespace-nowrap"
+              >
+                Gmail・メールを接続
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SETTINGS VIEW (replaces main workspace smoothly) */}
+      {settingsOpen ? (
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 bg-[#F8FAF9]">
+          <div className="max-w-3xl mx-auto space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className="h-9 px-3 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>メール一覧へ戻る</span>
+              </button>
+              {account?.emailAddress && (
+                <span className="text-[12px] text-[#222222]">
+                  現在のアドレス: <strong>{account.emailAddress}</strong>
+                </span>
+              )}
+            </div>
+
+            {settingsMsg && (
               <div
                 role="status"
                 className={`px-3.5 py-2.5 rounded-[3px] border text-[13px] font-bold leading-relaxed ${
-                  smtpTestMsg.type === 'ok'
+                  settingsMsg.type === 'ok'
                     ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
                     : 'border-[#C83232] bg-white text-[#B02020]'
                 }`}
               >
-                {smtpTestMsg.text}
-              </div>
-            )}
-
-            <div className="flex flex-wrap gap-4 text-[13px] text-[#222222]">
-              <label className="inline-flex items-center gap-2 cursor-pointer">
-                <input
-                  type="radio"
-                  name="smtp-mode"
-                  checked={cfgSmtpUseSystem}
-                  onChange={() => setCfgSmtpUseSystem(true)}
-                  className="accent-[var(--brand)]"
-                />
-                <span>
-                  システム共通SMTPを使用
-                  {account?.systemFromEmail ? `（${account.systemFromEmail}）` : ''}
-                </span>
-              </label>
-              <label className="inline-flex items-center gap-2 cursor-pointer">
-                <input
-                  type="radio"
-                  name="smtp-mode"
-                  checked={!cfgSmtpUseSystem}
-                  onChange={() => setCfgSmtpUseSystem(false)}
-                  className="accent-[var(--brand)]"
-                />
-                <span>個人用SMTPサーバーを指定</span>
-              </label>
-            </div>
-
-            {!cfgSmtpUseSystem && (
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-1">
-                <div className="sm:col-span-5 space-y-1">
-                  <label htmlFor="personal-smtp-host" className="block text-[12px] font-semibold text-[#222222]">
-                    SMTPホスト
-                  </label>
-                  <input
-                    id="personal-smtp-host"
-                    type="text"
-                    value={cfgSmtpHost}
-                    onChange={(e) => setCfgSmtpHost(e.target.value)}
-                    placeholder="smtp.example.jp"
-                    className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
-                  />
-                </div>
-                <div className="sm:col-span-2 space-y-1">
-                  <label htmlFor="personal-smtp-port" className="block text-[12px] font-semibold text-[#222222]">
-                    ポート
-                  </label>
-                  <input
-                    id="personal-smtp-port"
-                    type="number"
-                    value={cfgSmtpPort}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      setCfgSmtpPort(v);
-                      if (v === '465') setCfgSmtpSecurity('tls');
-                      else if (v === '587' || v === '2525') setCfgSmtpSecurity('starttls');
-                    }}
-                    className="glass-input w-full h-9 px-3 text-[13px] text-[#222222] tabular-nums"
-                  />
-                </div>
-                <div className="sm:col-span-5 space-y-1">
-                  <label htmlFor="personal-smtp-security" className="block text-[12px] font-semibold text-[#222222]">
-                    暗号化方式
-                  </label>
-                  <select
-                    id="personal-smtp-security"
-                    value={cfgSmtpSecurity}
-                    onChange={(e) => {
-                      const mode = e.target.value as MailSecurityMode;
-                      setCfgSmtpSecurity(mode);
-                      if (mode === 'tls' && cfgSmtpPort === '587') setCfgSmtpPort('465');
-                      if (mode === 'starttls' && cfgSmtpPort === '465') setCfgSmtpPort('587');
-                    }}
-                    className="glass-input w-full h-9 px-2.5 text-[13px] text-[#222222]"
-                  >
-                    <option value="tls">SSL / TLS（通常 465）</option>
-                    <option value="starttls">STARTTLS（通常 587）</option>
-                    <option value="none">暗号化なし（非推奨）</option>
-                  </select>
-                </div>
-                <div className="sm:col-span-6 space-y-1">
-                  <label htmlFor="personal-smtp-user" className="block text-[12px] font-semibold text-[#222222]">
-                    SMTPユーザー名
-                  </label>
-                  <input
-                    id="personal-smtp-user"
-                    type="text"
-                    value={cfgSmtpUser}
-                    onChange={(e) => setCfgSmtpUser(e.target.value)}
-                    className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
-                  />
-                </div>
-                <div className="sm:col-span-6 space-y-1">
-                  <label htmlFor="personal-smtp-pass" className="block text-[12px] font-semibold text-[#222222]">
-                    SMTPパスワード {account?.hasSmtpPassword ? '（設定済み・変更時のみ入力）' : ''}
-                  </label>
-                  <input
-                    id="personal-smtp-pass"
-                    type="password"
-                    value={cfgSmtpPass}
-                    onChange={(e) => setCfgSmtpPass(e.target.value)}
-                    placeholder={account?.hasSmtpPassword ? '••••••••' : 'パスワードまたはアプリパスワード'}
-                    autoComplete="new-password"
-                    className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Signature */}
-          <div className="space-y-1.5 pt-3 border-t border-[#DCE3DF]">
-            <label htmlFor="mail-signature" className="block text-[12px] font-bold text-[#222222]">
-              署名（新規作成・返信時に自動挿入）
-            </label>
-            <textarea
-              id="mail-signature"
-              rows={3}
-              value={cfgSignature}
-              onChange={(e) => setCfgSignature(e.target.value)}
-              placeholder="署名を入力（任意）"
-              className="glass-input w-full px-3 py-2 text-[13px] text-[#222222]"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="submit"
-              disabled={savingSettings}
-              className="h-9 px-5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold cursor-pointer disabled:opacity-60"
-            >
-              {savingSettings ? '保存中...' : '設定を保存'}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* Main Mail Workspace */}
-      <div className="border border-[#C4D0CA] rounded-[3px] bg-white overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[600px]">
-        {/* Folder + Label Nav */}
-        <aside className="lg:col-span-2 border-b lg:border-b-0 lg:border-r border-[#C4D0CA] bg-[#F8FAF9] p-2 space-y-4">
-          <div className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible">
-            {FOLDER_ITEMS.map((item) => {
-              const active = folder === item.key && !activeLabel;
-              const badge = getFolderCount(item.key);
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => {
-                    setFolder(item.key);
-                    setActiveLabel('');
-                    setSelectedId(null);
-                    setCheckedIds([]);
-                  }}
-                  className={`h-9 px-3 rounded-[3px] text-[12px] font-bold flex items-center justify-between gap-2 whitespace-nowrap cursor-pointer shrink-0 transition-colors ${
-                    active
-                      ? 'bg-[var(--brand)] text-white'
-                      : 'text-[#222222] hover:bg-[var(--brand-tint)]'
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-2">
-                    {getFolderIcon(item.key)}
-                    <span>{item.label}</span>
-                  </span>
-                  {badge > 0 && (
-                    <span
-                      className={`text-[11px] tabular-nums px-1.5 rounded-[3px] ${
-                        active ? 'bg-white/20 text-white' : 'text-[#222222]'
-                      }`}
+                <div>{settingsMsg.text}</div>
+                {settingsMsg.type === 'ok' && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        void handleSync();
+                      }}
+                      className="h-8 px-3 rounded-[3px] bg-[var(--brand)] text-white text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer"
                     >
-                      {badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="hidden lg:block pt-3 border-t border-[#DCE3DF] space-y-1">
-            <div className="px-2 pb-1 text-[11px] font-bold text-[#666666] inline-flex items-center gap-1">
-              <Tag className="w-3 h-3" />
-              ラベル
-            </div>
-            {allLabels.map((lbl) => {
-              const active = activeLabel === lbl;
-              const cnt = labelCounts[lbl] || 0;
-              return (
-                <button
-                  key={lbl}
-                  type="button"
-                  onClick={() => {
-                    setActiveLabel(active ? '' : lbl);
-                    setSelectedId(null);
-                  }}
-                  className={`w-full h-8 px-2.5 rounded-[3px] text-[12px] font-semibold flex items-center justify-between cursor-pointer ${
-                    active
-                      ? 'bg-[var(--brand-tint)] text-[var(--brand)] font-bold'
-                      : 'text-[#222222] hover:bg-[#EEF2F0]'
-                  }`}
-                >
-                  <span className="truncate">{lbl}</span>
-                  {cnt > 0 && <span className="text-[11px] tabular-nums">{cnt}</span>}
-                </button>
-              );
-            })}
-          </div>
-        </aside>
-
-        {/* Message List */}
-        <section
-          className={`lg:col-span-4 border-b lg:border-b-0 lg:border-r border-[#C4D0CA] flex flex-col min-w-0 ${
-            selectedMessage ? 'hidden lg:flex' : 'flex'
-          }`}
-        >
-          <div className="p-2.5 border-b border-[#DCE3DF] space-y-2">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setSearchQuery(searchInput.trim());
-              }}
-              className="flex items-center gap-1.5"
-            >
-              <div className="relative flex-1 min-w-0">
-                <Search className="w-3.5 h-3.5 text-[#666666] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="検索（/ キー）"
-                  className="glass-input w-full h-9 pl-8 pr-7 text-[12px] text-[#222222]"
-                />
-                {(searchInput || searchQuery) && (
-                  <button
-                    type="button"
-                    aria-label="検索をクリア"
-                    onClick={() => {
-                      setSearchInput('');
-                      setSearchQuery('');
-                    }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[#666666] hover:text-[#222222] cursor-pointer"
-                  >
-                    ×
-                  </button>
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      今すぐ受信同期する
+                    </button>
+                  </div>
                 )}
               </div>
-              <button
-                type="submit"
-                className="h-9 px-3 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] cursor-pointer shrink-0"
-              >
-                検索
-              </button>
+            )}
+
+            {/* GMAIL QUICK CONNECT CARD */}
+            <form
+              onSubmit={handleGmailQuickConnect}
+              className="border border-[#C4D0CA] rounded-[3px] bg-white p-4 sm:p-5 space-y-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-[#DCE3DF]">
+                <div>
+                  <h2 className="text-[15px] font-bold text-[#222222]">
+                    Gmail で簡単接続（推奨）
+                  </h2>
+                  <p className="mt-1 text-[12px] text-[#222222] leading-relaxed">
+                    Gmailアドレスと16桁の「アプリパスワード」だけで受信（IMAP）・送信（SMTP）を同時に接続・テストできます。
+                  </p>
+                </div>
+                <a
+                  href="https://myaccount.google.com/apppasswords"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-8 px-2.5 rounded-[3px] border border-[var(--brand)] bg-white hover:bg-[var(--brand-tint)] text-[11px] font-bold text-[var(--brand)] inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                >
+                  <span>アプリパスワードを作成</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+
+              {/* 3-Step Visual Guide */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[12px] text-[#222222]">
+                <div className="p-2.5 rounded-[3px] border border-[#DCE3DF] bg-[#F8FAF9]">
+                  <div className="font-bold text-[var(--brand)]">ステップ 1</div>
+                  <div className="mt-0.5 leading-snug">
+                    Googleアカウントの「2段階認証プロセス」を有効にする
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-[3px] border border-[#DCE3DF] bg-[#F8FAF9]">
+                  <div className="font-bold text-[var(--brand)]">ステップ 2</div>
+                  <div className="mt-0.5 leading-snug">
+                    「アプリパスワード」を作成し、表示される16桁をコピー
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-[3px] border border-[#DCE3DF] bg-[#F8FAF9]">
+                  <div className="font-bold text-[var(--brand)]">ステップ 3</div>
+                  <div className="mt-0.5 leading-snug">
+                    下に貼り付けて「接続テストして保存」（空白は自動除去）
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label htmlFor="gmail-quick-email" className="block text-[12px] font-bold text-[#222222]">
+                    Gmailアドレス
+                  </label>
+                  <input
+                    id="gmail-quick-email"
+                    type="email"
+                    value={gmailAddress}
+                    onChange={(e) => setGmailAddress(e.target.value)}
+                    placeholder="example@gmail.com"
+                    autoComplete="username"
+                    className="glass-input w-full h-10 sm:h-9 px-3 text-[13px] text-[#222222]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="gmail-quick-pass" className="flex items-center justify-between text-[12px] font-bold text-[#222222]">
+                    <span>
+                      アプリパスワード（16桁）
+                      {account?.imapHost === 'imap.gmail.com' && account?.hasImapPassword ? '（設定済み）' : ''}
+                    </span>
+                    {cleanedGmailPassLen > 0 && (
+                      <span
+                        className={`text-[11px] font-semibold tabular-nums ${
+                          cleanedGmailPassLen === 16 ? 'text-[var(--brand)]' : 'text-[#666666]'
+                        }`}
+                      >
+                        {cleanedGmailPassLen}文字
+                      </span>
+                    )}
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="gmail-quick-pass"
+                      type={showGmailPass ? 'text' : 'password'}
+                      value={gmailAppPassword}
+                      onChange={(e) => setGmailAppPassword(e.target.value)}
+                      placeholder="abcd efgh ijkl mnop（空白そのまま可）"
+                      autoComplete="new-password"
+                      className="glass-input w-full h-10 sm:h-9 pl-3 pr-9 text-[13px] text-[#222222]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowGmailPass((v) => !v)}
+                      aria-label={showGmailPass ? 'パスワードを隠す' : 'パスワードを表示'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[#666666] hover:text-[#222222] cursor-pointer p-1"
+                    >
+                      {showGmailPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="text-[11px] text-[#666666] leading-relaxed">
+                ※ 通常のGoogleログインパスワードでは接続できません。Google Workspace等でIMAPが無効な場合は、Gmailの「設定 → メール転送と POP/IMAP」でIMAPを有効にしてください。
+              </div>
+
+              {gmailSteps.length > 0 && (
+                <div className="border border-[#DCE3DF] rounded-[3px] divide-y divide-[#DCE3DF] bg-[#F8FAF9]">
+                  {gmailSteps.map((st, idx) => (
+                    <div key={`${st.label}-${idx}`} className="px-3 py-2 flex items-start gap-2 text-[12px]">
+                      <span
+                        className={`mt-0.5 w-4 h-4 rounded-[3px] inline-flex items-center justify-center shrink-0 text-white ${
+                          st.ok ? 'bg-[var(--brand)]' : 'bg-[#B02020]'
+                        }`}
+                      >
+                        {st.ok ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className={`font-bold ${st.ok ? 'text-[#222222]' : 'text-[#B02020]'}`}>
+                          {st.label}
+                        </div>
+                        {st.detail && (
+                          <div className="text-[11px] text-[#222222] mt-0.5 leading-relaxed break-words">
+                            {st.detail}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="submit"
+                  disabled={gmailConnecting}
+                  className="w-full sm:w-auto h-10 sm:h-9 px-5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] sm:text-[12px] font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {gmailConnecting ? '接続を確認しています...' : '接続テストして保存'}
+                </button>
+              </div>
             </form>
 
-            {/* Quick filter chips + select all */}
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#222222] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={allChecked}
-                  onChange={(e) =>
-                    setCheckedIds(e.target.checked ? messages.map((m) => m.id) : [])
-                  }
-                  className="w-3.5 h-3.5 accent-[var(--brand)]"
-                />
-                全選択
-              </label>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setFilterUnread((v) => !v)}
-                  className={`h-7 px-2 rounded-[3px] border text-[11px] font-semibold cursor-pointer ${
-                    filterUnread
-                      ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
-                      : 'border-[#C4D0CA] bg-white text-[#222222]'
-                  }`}
-                >
-                  未読のみ
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilterAttachment((v) => !v)}
-                  className={`h-7 px-2 rounded-[3px] border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                    filterAttachment
-                      ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
-                      : 'border-[#C4D0CA] bg-white text-[#222222]'
-                  }`}
-                >
-                  <Paperclip className="w-3 h-3" />
-                  添付あり
-                </button>
-              </div>
-            </div>
-
-            {/* Bulk actions bar */}
-            {checkedIds.length > 0 && (
-              <div className="p-1.5 rounded-[3px] border border-[var(--brand)] bg-[var(--brand-tint-soft)] flex flex-wrap items-center gap-1">
-                <span className="text-[11px] font-bold text-[var(--brand)] px-1 tabular-nums">
-                  {checkedIds.length}件選択
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void handleBulkAction('mark_read')}
-                  className="h-7 px-2 rounded-[3px] border border-[#9FB0A8] bg-white text-[11px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <CheckCheck className="w-3 h-3" />
-                  既読
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleBulkAction('star')}
-                  className="h-7 px-2 rounded-[3px] border border-[#9FB0A8] bg-white text-[11px] font-bold text-[#222222] cursor-pointer"
-                >
-                  スター
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleBulkAction('move', 'archive')}
-                  className="h-7 px-2 rounded-[3px] border border-[#9FB0A8] bg-white text-[11px] font-bold text-[#222222] cursor-pointer"
-                >
-                  アーカイブ
-                </button>
-                {folder === 'trash' ? (
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget('bulk')}
-                    className="h-7 px-2 rounded-[3px] border border-[#C83232] bg-white text-[11px] font-bold text-[#B02020] cursor-pointer"
-                  >
-                    完全削除
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void handleBulkAction('move', 'trash')}
-                    className="h-7 px-2 rounded-[3px] border border-[#C83232] bg-white text-[11px] font-bold text-[#B02020] cursor-pointer"
-                  >
-                    削除
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="flex-1 overflow-y-auto divide-y divide-[#DCE3DF] max-h-[640px]">
-            {loading ? (
-              <div className="p-4 space-y-3">
-                {[1, 2, 3, 4].map((n) => (
-                  <div key={n} className="space-y-1.5">
-                    <div className="h-4 w-1/2 skeleton-glass" />
-                    <div className="h-4 w-5/6 skeleton-glass" />
-                    <div className="h-3 w-2/3 skeleton-glass" />
+            {/* OTHER PROVIDERS / MANUAL IMAP & SMTP SETTINGS */}
+            <form
+              onSubmit={handleSaveSettings}
+              className="border border-[#C4D0CA] rounded-[3px] bg-white overflow-hidden"
+            >
+              <button
+                type="button"
+                onClick={() => setShowAdvancedSettings((v) => !v)}
+                className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2 text-left bg-white hover:bg-[#F8FAF9] cursor-pointer"
+              >
+                <div>
+                  <div className="text-[14px] font-bold text-[#222222]">
+                    その他のメールサービス / 詳細設定（IMAP・SMTP・署名）
                   </div>
-                ))}
-              </div>
-            ) : messages.length === 0 ? (
-              <div className="p-8 text-center space-y-2">
-                <Mail className="w-7 h-7 mx-auto text-[#8B9793]" />
-                <p className="text-[13px] font-bold text-[#222222]">メールはありません</p>
-                <p className="text-[12px] text-[#666666]">
-                  {folder === 'inbox'
-                    ? '「受信同期」または「新規作成」をご利用ください。'
-                    : '条件に一致するメールはありません。'}
-                </p>
-              </div>
-            ) : (
-              messages.map((msg) => {
-                const isSelected = msg.id === selectedId;
-                const isChecked = checkedIds.includes(msg.id);
-                const displayParty =
-                  folder === 'sent' || folder === 'drafts'
-                    ? msg.toEmails.join(', ') || '(宛先未設定)'
-                    : msg.fromName || msg.fromEmail || '(差出人不明)';
-                return (
-                  <div
-                    key={msg.id}
-                    onClick={() => void handleSelectMessage(msg)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        void handleSelectMessage(msg);
-                      }
-                    }}
-                    className={`p-3 cursor-pointer transition-colors flex gap-2.5 ${
-                      isSelected ? 'bg-[var(--brand-tint)]' : 'bg-white hover:bg-[#F8FAF9]'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      aria-label={`${msg.subject}を選択`}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => {
-                        setCheckedIds((prev) =>
-                          e.target.checked
-                            ? [...prev, msg.id]
-                            : prev.filter((id) => id !== msg.id)
-                        );
-                      }}
-                      className="w-3.5 h-3.5 mt-1 shrink-0 accent-[var(--brand)] cursor-pointer"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className={`text-[12px] truncate ${
-                            !msg.isRead ? 'font-bold text-[#222222]' : 'font-medium text-[#222222]'
-                          }`}
+                  <div className="text-[11px] text-[#666666] mt-0.5">
+                    独自ドメイン・エックスサーバー・さくら・Outlook・Yahoo!・iCloud・署名設定
+                  </div>
+                </div>
+                {showAdvancedSettings ? (
+                  <ChevronUp className="w-4 h-4 text-[#222222] shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-[#222222] shrink-0" />
+                )}
+              </button>
+
+              {showAdvancedSettings && (
+                <div className="px-4 sm:px-5 pb-5 pt-3 border-t border-[#DCE3DF] space-y-5">
+                  {/* Provider Presets */}
+                  <div className="space-y-2">
+                    <div className="text-[12px] font-bold text-[#222222]">
+                      サービス別プリセット
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {MAIL_PROVIDERS.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => applyProviderPreset(p.id)}
+                          className="h-9 px-3 rounded-[3px] border border-[#C4D0CA] bg-white hover:border-[var(--brand)] hover:bg-[var(--brand-tint-soft)] text-[12px] font-semibold text-[#222222] cursor-pointer"
                         >
-                          {displayParty}
-                        </span>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {msg.attachments.length > 0 && (
-                            <Paperclip className="w-3 h-3 text-[#666666]" aria-label="添付ファイルあり" />
-                          )}
-                          <span className="text-[11px] text-[#666666] tabular-nums">
-                            {formatMailDate(msg.sentAt)}
-                          </span>
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+                    {providerHint && (
+                      <div className="px-3 py-2 rounded-[3px] border border-[#C4D0CA] bg-[#F8FAF9] text-[12px] text-[#222222] leading-relaxed">
+                        {providerHint}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label htmlFor="mail-display-name" className="block text-[12px] font-bold text-[#222222]">
+                        差出人名
+                      </label>
+                      <input
+                        id="mail-display-name"
+                        type="text"
+                        value={cfgDisplayName}
+                        onChange={(e) => setCfgDisplayName(e.target.value)}
+                        className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
+                        placeholder="関原 賢樹"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="mail-email-addr" className="block text-[12px] font-bold text-[#222222]">
+                        メールアドレス
+                      </label>
+                      <input
+                        id="mail-email-addr"
+                        type="email"
+                        value={cfgEmail}
+                        onChange={(e) => setCfgEmail(e.target.value)}
+                        className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
+                        placeholder="example@domain.jp"
+                      />
+                    </div>
+                  </div>
+
+                  {/* IMAP */}
+                  <div className="space-y-3 pt-3 border-t border-[#DCE3DF]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-[13px] font-bold text-[#222222]">受信サーバー（IMAP）</h3>
+                      <button
+                        type="button"
+                        disabled={testingImap}
+                        onClick={() => void handleTestImap()}
+                        className="h-9 px-3 rounded-[3px] border border-[var(--brand)] bg-white hover:bg-[var(--brand-tint)] text-[12px] font-bold text-[var(--brand)] cursor-pointer disabled:opacity-60"
+                      >
+                        {testingImap ? 'テスト中...' : 'IMAP接続テスト'}
+                      </button>
+                    </div>
+                    {diagSteps.length > 0 && (
+                      <div className="border border-[#DCE3DF] rounded-[3px] bg-[#F8FAF9] px-3 py-2 space-y-1 text-[12px]">
+                        {diagSteps.map((st, idx) => (
+                          <div key={idx} className="flex items-center gap-1.5">
+                            <span className={st.ok ? 'text-[var(--brand)] font-bold' : 'text-[#B02020] font-bold'}>
+                              {st.ok ? '✓' : '×'}
+                            </span>
+                            <span className="text-[#222222]">{st.label}</span>
+                            {st.detail && <span className="text-[#666666]">({st.detail})</span>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                      <div className="sm:col-span-5 space-y-1">
+                        <label htmlFor="imap-host" className="block text-[12px] font-semibold text-[#222222]">
+                          IMAPホスト
+                        </label>
+                        <input
+                          id="imap-host"
+                          type="text"
+                          value={cfgImapHost}
+                          onChange={(e) => setCfgImapHost(e.target.value)}
+                          placeholder="imap.example.jp"
+                          className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
+                        />
+                      </div>
+                      <div className="sm:col-span-2 space-y-1">
+                        <label htmlFor="imap-port" className="block text-[12px] font-semibold text-[#222222]">
+                          ポート
+                        </label>
+                        <input
+                          id="imap-port"
+                          type="number"
+                          value={cfgImapPort}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setCfgImapPort(v);
+                            if (v === '993') setCfgImapSecurity('tls');
+                            else if (v === '143') setCfgImapSecurity('starttls');
+                          }}
+                          className="glass-input w-full h-9 px-3 text-[13px] text-[#222222] tabular-nums"
+                        />
+                      </div>
+                      <div className="sm:col-span-3 space-y-1">
+                        <label htmlFor="imap-security" className="block text-[12px] font-semibold text-[#222222]">
+                          暗号化方式
+                        </label>
+                        <select
+                          id="imap-security"
+                          value={cfgImapSecurity}
+                          onChange={(e) => {
+                            const mode = e.target.value as MailSecurityMode;
+                            setCfgImapSecurity(mode);
+                            if (mode === 'tls' && cfgImapPort === '143') setCfgImapPort('993');
+                            if (mode === 'starttls' && cfgImapPort === '993') setCfgImapPort('143');
+                          }}
+                          className="glass-input w-full h-9 px-2.5 text-[13px] text-[#222222]"
+                        >
+                          <option value="tls">SSL / TLS (993)</option>
+                          <option value="starttls">STARTTLS (143)</option>
+                          <option value="none">暗号化なし</option>
+                        </select>
+                      </div>
+                      <div className="sm:col-span-2 space-y-1">
+                        <label htmlFor="imap-mailbox" className="block text-[12px] font-semibold text-[#222222]">
+                          同期フォルダ
+                        </label>
+                        <select
+                          id="imap-mailbox"
+                          value={cfgImapMailbox}
+                          onChange={(e) => setCfgImapMailbox(e.target.value)}
+                          className="glass-input w-full h-9 px-2 text-[13px] text-[#222222]"
+                        >
+                          {Array.from(new Set(['INBOX', cfgImapMailbox, ...availableMailboxes])).map((box) => (
+                            <option key={box} value={box}>
+                              {box}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="sm:col-span-6 space-y-1">
+                        <label htmlFor="imap-user" className="block text-[12px] font-semibold text-[#222222]">
+                          IMAPユーザー名
+                        </label>
+                        <input
+                          id="imap-user"
+                          type="text"
+                          value={cfgImapUser}
+                          onChange={(e) => setCfgImapUser(e.target.value)}
+                          placeholder="通常はメールアドレス全体"
+                          className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
+                        />
+                      </div>
+                      <div className="sm:col-span-6 space-y-1">
+                        <label htmlFor="imap-pass" className="block text-[12px] font-semibold text-[#222222]">
+                          IMAPパスワード {account?.hasImapPassword ? '（設定済み）' : ''}
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="imap-pass"
+                            type={cfgShowImapPass ? 'text' : 'password'}
+                            value={cfgImapPass}
+                            onChange={(e) => setCfgImapPass(e.target.value)}
+                            placeholder={account?.hasImapPassword ? '変更時のみ入力' : 'パスワード / アプリパスワード'}
+                            autoComplete="new-password"
+                            className="glass-input w-full h-9 pl-3 pr-9 text-[13px] text-[#222222]"
+                          />
                           <button
                             type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleToggleStar(msg);
-                            }}
-                            aria-label={msg.isStarred ? 'スター解除' : 'スターを付ける'}
-                            className="p-0.5 cursor-pointer"
+                            onClick={() => setCfgShowImapPass((v) => !v)}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-[#666666] p-1 cursor-pointer"
+                            aria-label="表示切替"
                           >
-                            <Star
-                              className={`w-3.5 h-3.5 ${
-                                msg.isStarred
-                                  ? 'fill-[#D97706] text-[#D97706]'
-                                  : 'text-[#9FB0A8]'
-                              }`}
-                            />
+                            {cfgShowImapPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                           </button>
                         </div>
                       </div>
+                    </div>
+                  </div>
+
+                  {/* SMTP */}
+                  <div className="space-y-3 pt-3 border-t border-[#DCE3DF]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-[13px] font-bold text-[#222222]">送信サーバー（SMTP）</h3>
+                      <button
+                        type="button"
+                        disabled={testingSmtp}
+                        onClick={() => void handleTestSmtp()}
+                        className="h-9 px-3 rounded-[3px] border border-[var(--brand)] bg-white hover:bg-[var(--brand-tint)] text-[12px] font-bold text-[var(--brand)] cursor-pointer disabled:opacity-60"
+                      >
+                        {testingSmtp ? 'テスト中...' : 'SMTP接続テスト'}
+                      </button>
+                    </div>
+
+                    {smtpTestMsg && (
                       <div
-                        className={`mt-1 text-[13px] truncate ${
-                          !msg.isRead ? 'font-bold text-[#222222]' : 'font-normal text-[#222222]'
+                        role="status"
+                        className={`px-3 py-2 rounded-[3px] border text-[12px] font-bold leading-relaxed ${
+                          smtpTestMsg.type === 'ok'
+                            ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
+                            : 'border-[#C83232] bg-white text-[#B02020]'
                         }`}
                       >
-                        {!msg.isRead && (
-                          <span
-                            className="inline-block w-2 h-2 rounded-full bg-[var(--brand)] mr-1.5 align-middle"
-                            aria-label="未読"
-                          />
-                        )}
-                        {msg.subject}
+                        {smtpTestMsg.text}
                       </div>
-                      <div className="mt-0.5 text-[12px] text-[#666666] truncate">{msg.snippet}</div>
-                      {msg.labels.length > 0 && (
-                        <div className="mt-1 flex flex-wrap gap-1">
-                          {msg.labels.map((lbl) => (
+                    )}
+
+                    <div className="flex flex-wrap gap-4 text-[12px] text-[#222222]">
+                      <label className="inline-flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="smtp-mode"
+                          checked={cfgSmtpUseSystem}
+                          onChange={() => setCfgSmtpUseSystem(true)}
+                          className="accent-[var(--brand)]"
+                        />
+                        <span>
+                          システム共通SMTP{account?.systemFromEmail ? `（${account.systemFromEmail}）` : ''}
+                        </span>
+                      </label>
+                      <label className="inline-flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="smtp-mode"
+                          checked={!cfgSmtpUseSystem}
+                          onChange={() => setCfgSmtpUseSystem(false)}
+                          className="accent-[var(--brand)]"
+                        />
+                        <span>個人用SMTPサーバー</span>
+                      </label>
+                    </div>
+
+                    {!cfgSmtpUseSystem && (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                          <div className="sm:col-span-5 space-y-1">
+                            <label htmlFor="personal-smtp-host" className="block text-[12px] font-semibold text-[#222222]">
+                              SMTPホスト
+                            </label>
+                            <input
+                              id="personal-smtp-host"
+                              type="text"
+                              value={cfgSmtpHost}
+                              onChange={(e) => setCfgSmtpHost(e.target.value)}
+                              placeholder="smtp.example.jp"
+                              className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
+                            />
+                          </div>
+                          <div className="sm:col-span-2 space-y-1">
+                            <label htmlFor="personal-smtp-port" className="block text-[12px] font-semibold text-[#222222]">
+                              ポート
+                            </label>
+                            <input
+                              id="personal-smtp-port"
+                              type="number"
+                              value={cfgSmtpPort}
+                              onChange={(e) => {
+                                const v = e.target.value;
+                                setCfgSmtpPort(v);
+                                if (v === '465') setCfgSmtpSecurity('tls');
+                                else if (v === '587' || v === '2525') setCfgSmtpSecurity('starttls');
+                              }}
+                              className="glass-input w-full h-9 px-3 text-[13px] text-[#222222] tabular-nums"
+                            />
+                          </div>
+                          <div className="sm:col-span-5 space-y-1">
+                            <label htmlFor="personal-smtp-security" className="block text-[12px] font-semibold text-[#222222]">
+                              暗号化方式
+                            </label>
+                            <select
+                              id="personal-smtp-security"
+                              value={cfgSmtpSecurity}
+                              onChange={(e) => {
+                                const mode = e.target.value as MailSecurityMode;
+                                setCfgSmtpSecurity(mode);
+                                if (mode === 'tls' && cfgSmtpPort === '587') setCfgSmtpPort('465');
+                                if (mode === 'starttls' && cfgSmtpPort === '465') setCfgSmtpPort('587');
+                              }}
+                              className="glass-input w-full h-9 px-2.5 text-[13px] text-[#222222]"
+                            >
+                              <option value="tls">SSL / TLS (465)</option>
+                              <option value="starttls">STARTTLS (587)</option>
+                              <option value="none">暗号化なし</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <label className="inline-flex items-center gap-2 text-[12px] font-semibold text-[#222222] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={cfgUseImapCredsForSmtp}
+                            onChange={(e) => setCfgUseImapCredsForSmtp(e.target.checked)}
+                            className="w-4 h-4 accent-[var(--brand)]"
+                          />
+                          <span>受信（IMAP）と同じユーザー名・パスワードを使う</span>
+                        </label>
+
+                        {!cfgUseImapCredsForSmtp && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="space-y-1">
+                              <label htmlFor="personal-smtp-user" className="block text-[12px] font-semibold text-[#222222]">
+                                SMTPユーザー名
+                              </label>
+                              <input
+                                id="personal-smtp-user"
+                                type="text"
+                                value={cfgSmtpUser}
+                                onChange={(e) => setCfgSmtpUser(e.target.value)}
+                                className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label htmlFor="personal-smtp-pass" className="block text-[12px] font-semibold text-[#222222]">
+                                SMTPパスワード {account?.hasSmtpPassword ? '（設定済み）' : ''}
+                              </label>
+                              <input
+                                id="personal-smtp-pass"
+                                type="password"
+                                value={cfgSmtpPass}
+                                onChange={(e) => setCfgSmtpPass(e.target.value)}
+                                placeholder={account?.hasSmtpPassword ? '変更時のみ入力' : 'パスワード'}
+                                autoComplete="new-password"
+                                className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Signature */}
+                  <div className="space-y-1.5 pt-3 border-t border-[#DCE3DF]">
+                    <label htmlFor="mail-signature" className="block text-[12px] font-bold text-[#222222]">
+                      署名（新規作成・返信時に自動挿入）
+                    </label>
+                    <textarea
+                      id="mail-signature"
+                      rows={3}
+                      value={cfgSignature}
+                      onChange={(e) => setCfgSignature(e.target.value)}
+                      placeholder="署名を入力（任意）"
+                      className="glass-input w-full px-3 py-2 text-[13px] text-[#222222]"
+                    />
+                  </div>
+
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="submit"
+                      disabled={savingSettings}
+                      className="w-full sm:w-auto h-10 sm:h-9 px-5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold cursor-pointer disabled:opacity-60"
+                    >
+                      {savingSettings ? '保存中...' : '詳細設定を保存'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </form>
+          </div>
+        </div>
+      ) : (
+        /* MAIN 3-PANE WORKSPACE (Desktop: exact viewport-fit, Mobile: clean single-pane drilldown) */
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden bg-white">
+          {/* Left Folder Rail (Desktop) / Horizontal Scroll Tabs (Mobile) */}
+          <aside className="shrink-0 lg:w-[192px] border-b lg:border-b-0 lg:border-r border-[#C4D0CA] bg-[#F8FAF9] lg:flex lg:flex-col lg:overflow-y-auto">
+            <div className="flex lg:flex-col gap-1 p-2 overflow-x-auto lg:overflow-visible">
+              {FOLDER_ITEMS.map((item) => {
+                const active = folder === item.key && !activeLabel;
+                const badge = getFolderCount(item.key);
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setFolder(item.key);
+                      setActiveLabel('');
+                      setSelectedId(null);
+                      setCheckedIds([]);
+                    }}
+                    className={`h-9 px-3 rounded-[3px] text-[12px] font-bold flex items-center justify-between gap-2 whitespace-nowrap cursor-pointer shrink-0 transition-colors ${
+                      active
+                        ? 'bg-[var(--brand)] text-white'
+                        : 'text-[#222222] hover:bg-[var(--brand-tint)]'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      {getFolderIcon(item.key)}
+                      <span>{item.label}</span>
+                    </span>
+                    {badge > 0 && (
+                      <span
+                        className={`text-[11px] tabular-nums px-1.5 rounded-[3px] ${
+                          active ? 'bg-white/20 text-white' : 'text-[#222222]'
+                        }`}
+                      >
+                        {badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+
+              {/* Mobile label dropdown inline with folder tabs */}
+              <select
+                aria-label="ラベルで絞り込み"
+                value={activeLabel}
+                onChange={(e) => {
+                  setActiveLabel(e.target.value);
+                  setSelectedId(null);
+                }}
+                className="lg:hidden h-9 px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px] font-semibold text-[#222222] shrink-0"
+              >
+                <option value="">ラベル: すべて</option>
+                {allLabels.map((lbl) => (
+                  <option key={lbl} value={lbl}>
+                    {lbl}
+                    {labelCounts[lbl] ? ` (${labelCounts[lbl]})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="hidden lg:block px-2 pt-2 pb-3 border-t border-[#DCE3DF] space-y-1">
+              <div className="px-2 pb-1 text-[11px] font-bold text-[#666666] inline-flex items-center gap-1">
+                <Tag className="w-3 h-3" />
+                ラベル
+              </div>
+              {allLabels.map((lbl) => {
+                const active = activeLabel === lbl;
+                const cnt = labelCounts[lbl] || 0;
+                return (
+                  <button
+                    key={lbl}
+                    type="button"
+                    onClick={() => {
+                      setActiveLabel(active ? '' : lbl);
+                      setSelectedId(null);
+                    }}
+                    className={`w-full h-8 px-2.5 rounded-[3px] text-[12px] font-semibold flex items-center justify-between cursor-pointer ${
+                      active
+                        ? 'bg-[var(--brand-tint)] text-[var(--brand)] font-bold'
+                        : 'text-[#222222] hover:bg-[#EEF2F0]'
+                    }`}
+                  >
+                    <span className="truncate">{lbl}</span>
+                    {cnt > 0 && <span className="text-[11px] tabular-nums">{cnt}</span>}
+                  </button>
+                );
+              })}
+            </div>
+
+            {account?.lastSyncedAt && (
+              <div className="hidden lg:block mt-auto px-3 py-2 border-t border-[#DCE3DF] text-[10px] text-[#666666] tabular-nums">
+                最終同期: {formatMailDateTime(account.lastSyncedAt)}
+              </div>
+            )}
+          </aside>
+
+          {/* Center Message List Pane */}
+          <section
+            className={`lg:w-[320px] xl:w-[370px] shrink-0 lg:min-h-0 lg:border-r border-[#C4D0CA] flex flex-col min-w-0 bg-white ${
+              selectedMessage ? 'hidden lg:flex' : 'flex flex-1 lg:flex-none'
+            }`}
+          >
+            {/* Mobile Search + Filters */}
+            <div className="shrink-0 p-2.5 border-b border-[#DCE3DF] space-y-2">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setSearchQuery(searchInput.trim());
+                }}
+                className="flex lg:hidden items-center gap-1.5"
+              >
+                <div className="relative flex-1 min-w-0">
+                  <Search className="w-3.5 h-3.5 text-[#666666] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchInput}
+                    onChange={(e) => setSearchInput(e.target.value)}
+                    placeholder="件名・差出人・本文を検索"
+                    className="glass-input w-full h-10 pl-8 pr-7 text-[13px] text-[#222222]"
+                  />
+                  {(searchInput || searchQuery) && (
+                    <button
+                      type="button"
+                      aria-label="検索をクリア"
+                      onClick={() => {
+                        setSearchInput('');
+                        setSearchQuery('');
+                      }}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[#666666] p-1 cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="submit"
+                  className="h-10 px-3 rounded-[3px] border border-[#9FB0A8] bg-white text-[12px] font-bold text-[#222222] cursor-pointer shrink-0"
+                >
+                  検索
+                </button>
+              </form>
+
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#222222] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allChecked}
+                    onChange={(e) =>
+                      setCheckedIds(e.target.checked ? messages.map((m) => m.id) : [])
+                    }
+                    className="w-3.5 h-3.5 accent-[var(--brand)]"
+                  />
+                  全選択
+                  <span className="text-[#666666] tabular-nums">({messages.length})</span>
+                </label>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setFilterUnread((v) => !v)}
+                    className={`h-7 px-2 rounded-[3px] border text-[11px] font-semibold cursor-pointer ${
+                      filterUnread
+                        ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
+                        : 'border-[#C4D0CA] bg-white text-[#222222]'
+                    }`}
+                  >
+                    未読
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFilterAttachment((v) => !v)}
+                    className={`h-7 px-2 rounded-[3px] border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                      filterAttachment
+                        ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
+                        : 'border-[#C4D0CA] bg-white text-[#222222]'
+                    }`}
+                  >
+                    <Paperclip className="w-3 h-3" />
+                    添付
+                  </button>
+                </div>
+              </div>
+
+              {checkedIds.length > 0 && (
+                <div className="p-1.5 rounded-[3px] border border-[var(--brand)] bg-[var(--brand-tint-soft)] flex flex-wrap items-center gap-1">
+                  <span className="text-[11px] font-bold text-[var(--brand)] px-1 tabular-nums">
+                    {checkedIds.length}件
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleBulkAction('mark_read')}
+                    className="h-7 px-2 rounded-[3px] border border-[#9FB0A8] bg-white text-[11px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <CheckCheck className="w-3 h-3" />
+                    既読
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleBulkAction('star')}
+                    className="h-7 px-2 rounded-[3px] border border-[#9FB0A8] bg-white text-[11px] font-bold text-[#222222] cursor-pointer"
+                  >
+                    スター
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleBulkAction('move', 'archive')}
+                    className="h-7 px-2 rounded-[3px] border border-[#9FB0A8] bg-white text-[11px] font-bold text-[#222222] cursor-pointer"
+                  >
+                    保管
+                  </button>
+                  {folder === 'trash' ? (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget('bulk')}
+                      className="h-7 px-2 rounded-[3px] border border-[#C83232] bg-white text-[11px] font-bold text-[#B02020] cursor-pointer"
+                    >
+                      完全削除
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleBulkAction('move', 'trash')}
+                      className="h-7 px-2 rounded-[3px] border border-[#C83232] bg-white text-[11px] font-bold text-[#B02020] cursor-pointer"
+                    >
+                      削除
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#DCE3DF] pb-20 lg:pb-0">
+              {loading ? (
+                <div className="p-4 space-y-3">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <div key={n} className="space-y-1.5">
+                      <div className="h-4 w-1/2 skeleton-glass" />
+                      <div className="h-4 w-5/6 skeleton-glass" />
+                      <div className="h-3 w-2/3 skeleton-glass" />
+                    </div>
+                  ))}
+                </div>
+              ) : messages.length === 0 ? (
+                <div className="p-8 text-center space-y-2">
+                  <Mail className="w-7 h-7 mx-auto text-[#8B9793]" />
+                  <p className="text-[13px] font-bold text-[#222222]">メールはありません</p>
+                  <p className="text-[12px] text-[#666666]">
+                    {folder === 'inbox'
+                      ? '「受信同期」または「新規作成」をご利用ください。'
+                      : '条件に一致するメールはありません。'}
+                  </p>
+                </div>
+              ) : (
+                messages.map((msg) => {
+                  const isSelected = msg.id === selectedId;
+                  const isChecked = checkedIds.includes(msg.id);
+                  const displayParty =
+                    folder === 'sent' || folder === 'drafts'
+                      ? msg.toEmails.join(', ') || '(宛先未設定)'
+                      : msg.fromName || msg.fromEmail || '(差出人不明)';
+                  return (
+                    <div
+                      key={msg.id}
+                      onClick={() => void handleSelectMessage(msg)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          void handleSelectMessage(msg);
+                        }
+                      }}
+                      className={`px-3 py-3 cursor-pointer transition-colors flex gap-2.5 ${
+                        isSelected ? 'bg-[var(--brand-tint)]' : 'bg-white hover:bg-[#F8FAF9]'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        aria-label={`${msg.subject}を選択`}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          setCheckedIds((prev) =>
+                            e.target.checked
+                              ? [...prev, msg.id]
+                              : prev.filter((id) => id !== msg.id)
+                          );
+                        }}
+                        className="w-4 h-4 sm:w-3.5 sm:h-3.5 mt-0.5 shrink-0 accent-[var(--brand)] cursor-pointer"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-[12px] truncate ${
+                              !msg.isRead ? 'font-bold text-[#222222]' : 'font-medium text-[#222222]'
+                            }`}
+                          >
+                            {!msg.isRead && (
+                              <span
+                                className="inline-block w-2 h-2 rounded-full bg-[var(--brand)] mr-1.5 align-middle"
+                                aria-label="未読"
+                              />
+                            )}
+                            {displayParty}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {msg.attachments.length > 0 && (
+                              <Paperclip className="w-3 h-3 text-[#666666]" aria-label="添付ファイルあり" />
+                            )}
+                            <span className="text-[11px] text-[#666666] tabular-nums">
+                              {formatMailDate(msg.sentAt)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleToggleStar(msg);
+                              }}
+                              aria-label={msg.isStarred ? 'スター解除' : 'スターを付ける'}
+                              className="p-0.5 cursor-pointer"
+                            >
+                              <Star
+                                className={`w-3.5 h-3.5 ${
+                                  msg.isStarred
+                                    ? 'fill-[#D97706] text-[#D97706]'
+                                    : 'text-[#9FB0A8]'
+                                }`}
+                              />
+                            </button>
+                          </div>
+                        </div>
+                        <div
+                          className={`mt-0.5 text-[13px] truncate ${
+                            !msg.isRead ? 'font-bold text-[#222222]' : 'font-normal text-[#222222]'
+                          }`}
+                        >
+                          {msg.subject}
+                        </div>
+                        <div className="mt-0.5 text-[12px] text-[#666666] truncate">{msg.snippet}</div>
+                        {msg.labels.length > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {msg.labels.map((lbl) => (
+                              <span
+                                key={lbl}
+                                className="px-1.5 py-0.5 rounded-[3px] border border-[#C4D0CA] bg-[#F8FAF9] text-[10px] font-semibold text-[#222222]"
+                              >
+                                {lbl}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+
+          {/* Right Reading Pane */}
+          <section
+            className={`flex-1 min-w-0 lg:min-h-0 flex flex-col bg-white lg:overflow-hidden ${
+              selectedMessage ? 'flex' : 'hidden lg:flex'
+            }`}
+          >
+            {!selectedMessage ? (
+              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-[13px] text-[#666666] space-y-2">
+                <Mail className="w-8 h-8 text-[#9FB0A8]" />
+                <div>一覧からメールを選択すると内容が表示されます。</div>
+                <div className="text-[11px] text-[#666666]">
+                  ショートカット: c 新規 / r 返信 / s スター / a アーカイブ / j・k 移動 / / 検索
+                </div>
+              </div>
+            ) : (
+              <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
+                {/* Action Bar + Header */}
+                <div className="shrink-0 p-3 sm:p-4 border-b border-[#DCE3DF] space-y-3 bg-white">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(null)}
+                      className="lg:hidden h-10 px-3 rounded-[3px] border border-[#9FB0A8] text-[12px] font-bold text-[#222222] bg-white inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                      一覧へ戻る
+                    </button>
+
+                    <div className="flex flex-wrap items-center gap-1.5 lg:ml-0 ml-auto">
+                      {selectedMessage.folder === 'drafts' ? (
+                        <button
+                          type="button"
+                          onClick={() => openComposeFromDraft(selectedMessage)}
+                          className="h-9 px-3 rounded-[3px] bg-[var(--brand)] text-white text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <PenSquare className="w-3.5 h-3.5" />
+                          編集を続ける
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openComposeReply(selectedMessage, false)}
+                            className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Reply className="w-3.5 h-3.5" />
+                            返信
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openComposeReply(selectedMessage, true)}
+                            className="hidden sm:inline-flex h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] items-center gap-1 cursor-pointer"
+                          >
+                            <ReplyAll className="w-3.5 h-3.5" />
+                            全員
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openComposeForward(selectedMessage)}
+                            className="hidden sm:inline-flex h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] items-center gap-1 cursor-pointer"
+                          >
+                            <Forward className="w-3.5 h-3.5" />
+                            転送
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleAddToCalendar(selectedMessage)}
+                        className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
+                        title="予定に追加"
+                      >
+                        <CalendarPlus className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">予定化</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowLabelEditor((v) => !v)}
+                        className={`h-9 px-2.5 rounded-[3px] border text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                          showLabelEditor
+                            ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
+                            : 'border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[#222222]'
+                        }`}
+                        title="ラベル編集"
+                      >
+                        <Tag className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">ラベル</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleRead(selectedMessage)}
+                        className="hidden md:inline-flex h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] items-center cursor-pointer"
+                      >
+                        {selectedMessage.isRead ? '未読' : '既読'}
+                      </button>
+                      {selectedMessage.folder !== 'archive' && selectedMessage.folder !== 'trash' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleMoveFolder(selectedMessage, 'archive')}
+                          className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
+                          title="アーカイブ"
+                        >
+                          <Archive className="w-3.5 h-3.5" />
+                          <span className="hidden md:inline">保管</span>
+                        </button>
+                      )}
+                      {selectedMessage.folder === 'trash' ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void handleMoveFolder(selectedMessage, 'inbox')}
+                            className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] cursor-pointer"
+                          >
+                            戻す
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(selectedMessage)}
+                            className="h-9 px-2.5 rounded-[3px] border border-[#C83232] bg-white hover:bg-[#FDF2F2] text-[12px] font-bold text-[#B02020] cursor-pointer"
+                          >
+                            完全削除
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleMoveFolder(selectedMessage, 'trash')}
+                          className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#FDF2F2] hover:border-[#C83232] hover:text-[#B02020] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
+                          title="削除"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span className="hidden md:inline">削除</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <h2 className="text-[16px] sm:text-[18px] font-bold text-[#222222] break-words [overflow-wrap:anywhere]">
+                    {selectedMessage.subject}
+                  </h2>
+
+                  <div className="flex items-start gap-2.5">
+                    <div
+                      className="w-9 h-9 rounded-[3px] bg-[var(--brand)] text-white text-[14px] font-bold flex items-center justify-center shrink-0"
+                      aria-hidden="true"
+                    >
+                      {getInitial(selectedMessage.fromName, selectedMessage.fromEmail)}
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-0.5 text-[12px] text-[#222222]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold break-all">
+                          {selectedMessage.fromName
+                            ? `${selectedMessage.fromName} <${selectedMessage.fromEmail}>`
+                            : selectedMessage.fromEmail || '（不明）'}
+                        </span>
+                        <span className="text-[#666666] tabular-nums shrink-0">
+                          {formatMailDateTime(selectedMessage.sentAt)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#222222]">
+                        <span className="truncate max-w-full">
+                          宛先: {selectedMessage.toEmails.join(', ') || '（なし）'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowFullHeaders((v) => !v)}
+                          className="text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+                        >
+                          {showFullHeaders ? '詳細を隠す' : 'ヘッダー'}
+                        </button>
+                        {selectedMessage.fromEmail && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleQuickAddContact(
+                                selectedMessage.fromName,
+                                selectedMessage.fromEmail
+                              )
+                            }
+                            className="text-[11px] font-semibold text-[var(--brand)] hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                          >
+                            <UserPlus className="w-3 h-3" />
+                            連絡先登録
+                          </button>
+                        )}
+                      </div>
+                      {selectedMessage.labels.length > 0 && !showLabelEditor && (
+                        <div className="flex flex-wrap gap-1 pt-1">
+                          {selectedMessage.labels.map((lbl) => (
                             <span
                               key={lbl}
                               className="px-1.5 py-0.5 rounded-[3px] border border-[#C4D0CA] bg-[#F8FAF9] text-[10px] font-semibold text-[#222222]"
@@ -1860,283 +2563,118 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                           ))}
                         </div>
                       )}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </section>
-
-        {/* Detail Pane */}
-        <section
-          className={`lg:col-span-6 flex flex-col min-w-0 bg-white ${
-            selectedMessage ? 'flex' : 'hidden lg:flex'
-          }`}
-        >
-          {!selectedMessage ? (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-[13px] text-[#666666] space-y-2">
-              <Mail className="w-8 h-8 text-[#9FB0A8]" />
-              <div>一覧からメールを選択すると内容が表示されます。</div>
-              <div className="text-[11px] text-[#666666]">
-                ショートカット: c 新規 / r 返信 / s スター / a アーカイブ / j・k 移動 / / 検索
-              </div>
-            </div>
-          ) : (
-            <div className="flex-1 flex flex-col min-h-0">
-              <div className="p-3 sm:p-4 border-b border-[#DCE3DF] space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedId(null)}
-                    className="lg:hidden h-9 px-3 rounded-[3px] border border-[#9FB0A8] text-[12px] font-bold text-[#222222] bg-white cursor-pointer"
-                  >
-                    一覧へ戻る
-                  </button>
-                  <div className="flex flex-wrap items-center gap-1.5 ml-auto">
-                    {selectedMessage.folder === 'drafts' ? (
-                      <button
-                        type="button"
-                        onClick={() => openComposeFromDraft(selectedMessage)}
-                        className="h-9 px-3 rounded-[3px] bg-[var(--brand)] text-white text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <PenSquare className="w-3.5 h-3.5" />
-                        編集を続ける
-                      </button>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => openComposeReply(selectedMessage, false)}
-                          className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Reply className="w-3.5 h-3.5" />
-                          返信
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openComposeReply(selectedMessage, true)}
-                          className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <ReplyAll className="w-3.5 h-3.5" />
-                          全員返信
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openComposeForward(selectedMessage)}
-                          className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Forward className="w-3.5 h-3.5" />
-                          転送
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleAddToCalendar(selectedMessage)}
-                      className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <CalendarPlus className="w-3.5 h-3.5" />
-                      予定に追加
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleRead(selectedMessage)}
-                      className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] cursor-pointer"
-                    >
-                      {selectedMessage.isRead ? '未読' : '既読'}
-                    </button>
-                    {selectedMessage.folder !== 'archive' && selectedMessage.folder !== 'trash' && (
-                      <button
-                        type="button"
-                        onClick={() => void handleMoveFolder(selectedMessage, 'archive')}
-                        className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Archive className="w-3.5 h-3.5" />
-                        保管
-                      </button>
-                    )}
-                    {selectedMessage.folder === 'trash' ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void handleMoveFolder(selectedMessage, 'inbox')}
-                          className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] cursor-pointer"
-                        >
-                          戻す
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(selectedMessage)}
-                          className="h-9 px-2.5 rounded-[3px] border border-[#C83232] bg-white hover:bg-[#FDF2F2] text-[12px] font-bold text-[#B02020] cursor-pointer"
-                        >
-                          完全削除
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => void handleMoveFolder(selectedMessage, 'trash')}
-                        className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#FDF2F2] hover:border-[#C83232] hover:text-[#B02020] text-[12px] font-bold text-[#222222] cursor-pointer"
-                      >
-                        削除
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <h2 className="text-[17px] font-bold text-[#222222] break-words [overflow-wrap:anywhere]">
-                  {selectedMessage.subject}
-                </h2>
-
-                <div className="flex items-start gap-3">
-                  <div
-                    className="w-9 h-9 rounded-[3px] bg-[var(--brand)] text-white text-[14px] font-bold flex items-center justify-center shrink-0"
-                    aria-hidden="true"
-                  >
-                    {getInitial(selectedMessage.fromName, selectedMessage.fromEmail)}
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-0.5 text-[12px] text-[#222222]">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold">
-                        {selectedMessage.fromName
-                          ? `${selectedMessage.fromName} <${selectedMessage.fromEmail}>`
-                          : selectedMessage.fromEmail || '（不明）'}
-                      </span>
-                      <span className="text-[#666666] tabular-nums">
-                        {formatMailDateTime(selectedMessage.sentAt)}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#222222]">
-                      <span className="truncate">
-                        宛先: {selectedMessage.toEmails.join(', ') || '（なし）'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowFullHeaders((v) => !v)}
-                        className="text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
-                      >
-                        {showFullHeaders ? '詳細を隠す' : 'ヘッダー詳細'}
-                      </button>
-                      {selectedMessage.fromEmail && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleQuickAddContact(
-                              selectedMessage.fromName,
-                              selectedMessage.fromEmail
-                            )
-                          }
-                          className="text-[11px] font-semibold text-[var(--brand)] hover:underline inline-flex items-center gap-0.5 cursor-pointer"
-                        >
-                          <UserPlus className="w-3 h-3" />
-                          連絡先に追加
-                        </button>
+                      {showFullHeaders && (
+                        <div className="mt-1 p-2 rounded-[3px] border border-[#DCE3DF] bg-[#F8FAF9] text-[11px] text-[#222222] space-y-0.5">
+                          {selectedMessage.ccEmails.length > 0 && (
+                            <div className="break-all">CC: {selectedMessage.ccEmails.join(', ')}</div>
+                          )}
+                          {selectedMessage.messageId && (
+                            <div className="break-all">Message-ID: {selectedMessage.messageId}</div>
+                          )}
+                          <div>フォルダ: {selectedMessage.folder}</div>
+                        </div>
                       )}
                     </div>
-                    {showFullHeaders && (
-                      <div className="mt-1 p-2 rounded-[3px] border border-[#DCE3DF] bg-[#F8FAF9] text-[11px] text-[#222222] space-y-0.5">
-                        {selectedMessage.ccEmails.length > 0 && (
-                          <div>CC: {selectedMessage.ccEmails.join(', ')}</div>
-                        )}
-                        {selectedMessage.messageId && (
-                          <div className="break-all">Message-ID: {selectedMessage.messageId}</div>
-                        )}
-                        <div>フォルダ: {selectedMessage.folder}</div>
-                      </div>
-                    )}
                   </div>
-                </div>
 
-                {/* Label Editor */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  <span className="text-[11px] font-bold text-[#666666] inline-flex items-center gap-1 mr-1">
-                    <Tag className="w-3 h-3" />
-                    ラベル:
-                  </span>
-                  {allLabels.map((lbl) => {
-                    const active = selectedMessage.labels.includes(lbl);
-                    return (
-                      <button
-                        key={lbl}
-                        type="button"
-                        onClick={() => void handleToggleLabel(selectedMessage, lbl)}
-                        className={`h-7 px-2 rounded-[3px] border text-[11px] font-semibold cursor-pointer ${
-                          active
-                            ? 'border-[var(--brand)] bg-[var(--brand)] text-white'
-                            : 'border-[#C4D0CA] bg-white text-[#222222] hover:bg-[#F5F6F6]'
-                        }`}
+                  {showLabelEditor && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#DCE3DF]">
+                      {allLabels.map((lbl) => {
+                        const active = selectedMessage.labels.includes(lbl);
+                        return (
+                          <button
+                            key={lbl}
+                            type="button"
+                            onClick={() => void handleToggleLabel(selectedMessage, lbl)}
+                            className={`h-7 px-2 rounded-[3px] border text-[11px] font-semibold cursor-pointer ${
+                              active
+                                ? 'border-[var(--brand)] bg-[var(--brand)] text-white'
+                                : 'border-[#C4D0CA] bg-white text-[#222222] hover:bg-[#F5F6F6]'
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        );
+                      })}
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (customLabelInput.trim()) {
+                            void handleToggleLabel(selectedMessage, customLabelInput);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1"
                       >
-                        {lbl}
-                      </button>
-                    );
-                  })}
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (customLabelInput.trim()) {
-                        void handleToggleLabel(selectedMessage, customLabelInput);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1"
-                  >
-                    <input
-                      type="text"
-                      value={customLabelInput}
-                      onChange={(e) => setCustomLabelInput(e.target.value)}
-                      placeholder="追加ラベル"
-                      maxLength={24}
-                      className="glass-input h-7 w-24 px-2 text-[11px] text-[#222222]"
-                    />
-                    <button
-                      type="submit"
-                      aria-label="ラベル追加"
-                      className="h-7 w-7 rounded-[3px] border border-[#9FB0A8] bg-white inline-flex items-center justify-center text-[#222222] cursor-pointer"
-                    >
-                      <Plus className="w-3 h-3" />
-                    </button>
-                  </form>
+                        <input
+                          type="text"
+                          value={customLabelInput}
+                          onChange={(e) => setCustomLabelInput(e.target.value)}
+                          placeholder="追加ラベル"
+                          maxLength={24}
+                          className="glass-input h-7 w-24 px-2 text-[11px] text-[#222222]"
+                        />
+                        <button
+                          type="submit"
+                          aria-label="ラベル追加"
+                          className="h-7 w-7 rounded-[3px] border border-[#9FB0A8] bg-white inline-flex items-center justify-center text-[#222222] cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </form>
+                    </div>
+                  )}
                 </div>
-              </div>
 
-              {selectedMessage.attachments.length > 0 && (
-                <div className="px-4 py-2.5 border-b border-[#DCE3DF] bg-[#F8FAF9] space-y-1">
-                  <div className="text-[11px] font-bold text-[#222222]">
-                    添付ファイル（{selectedMessage.attachments.length}件）
-                  </div>
-                  <div className="flex flex-wrap gap-2">
+                {selectedMessage.attachments.length > 0 && (
+                  <div className="shrink-0 px-4 py-2 border-b border-[#DCE3DF] bg-[#F8FAF9] flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-[#222222] mr-1">
+                      添付（{selectedMessage.attachments.length}）:
+                    </span>
                     {selectedMessage.attachments.map((att, idx) => (
                       <span
                         key={`${att.filename}-${idx}`}
-                        className="px-2 py-1 rounded-[3px] border border-[#C4D0CA] bg-white text-[11px] text-[#222222] inline-flex items-center gap-1"
+                        className="px-2 py-0.5 rounded-[3px] border border-[#C4D0CA] bg-white text-[11px] text-[#222222] inline-flex items-center gap-1"
                       >
                         <Paperclip className="w-3 h-3" />
                         {att.filename}（{formatBytes(att.size)}）
                       </span>
                     ))}
                   </div>
+                )}
+
+                <div className="flex-1 min-h-0 p-4 sm:p-5 overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[14px] text-[#222222] leading-[1.75] pb-20 lg:pb-6">
+                  {selectedMessage.bodyText || '（本文なし）'}
                 </div>
-              )}
-
-              <div className="flex-1 p-4 sm:p-5 overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[14px] text-[#222222] leading-[1.75]">
-                {selectedMessage.bodyText || '（本文なし）'}
               </div>
-            </div>
-          )}
-        </section>
-      </div>
+            )}
+          </section>
+        </div>
+      )}
 
-      {/* Compose Modal */}
+      {/* Mobile Floating Compose Button */}
+      {!settingsOpen && !composeOpen && (
+        <button
+          type="button"
+          onClick={openComposeNew}
+          aria-label="新規メール作成"
+          className="sm:hidden fixed bottom-5 right-5 z-30 h-12 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold shadow-lg inline-flex items-center gap-1.5 cursor-pointer"
+        >
+          <PenSquare className="w-4 h-4" />
+          <span>作成</span>
+        </button>
+      )}
+
+      {/* Compose Modal (Full-screen on mobile) */}
       {composeOpen && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="メール作成"
-          className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center sm:p-4"
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center sm:p-4"
         >
           <form
             onSubmit={handleSendMail}
-            className="w-full sm:max-w-2xl bg-white border border-[#9FB0A8] rounded-[3px] flex flex-col max-h-[92dvh] overflow-hidden"
+            className="w-full h-dvh sm:h-auto sm:max-w-2xl sm:max-h-[90dvh] bg-white sm:border border-[#9FB0A8] sm:rounded-[3px] flex flex-col overflow-hidden"
           >
             <div className="h-12 px-4 border-b border-[#C4D0CA] bg-white flex items-center justify-between gap-2 shrink-0">
               <span className="text-[14px] font-bold text-[#222222]">
@@ -2145,14 +2683,14 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
               <button
                 type="button"
                 onClick={() => setComposeOpen(false)}
-                className="h-8 w-8 inline-flex items-center justify-center rounded-[3px] hover:bg-[#F5F6F6] text-[#222222] cursor-pointer"
+                className="h-9 w-9 inline-flex items-center justify-center rounded-[3px] hover:bg-[#F5F6F6] text-[#222222] cursor-pointer"
                 aria-label="閉じる"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-4 space-y-3 overflow-y-auto flex-1">
+            <div className="p-4 space-y-3 overflow-y-auto flex-1 min-h-0">
               {composeError && (
                 <div
                   role="alert"
@@ -2186,7 +2724,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     setShowRecipientSuggest(true);
                   }}
                   placeholder="name@example.jp（複数の場合はカンマ区切り）"
-                  className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
+                  className="glass-input w-full h-10 sm:h-9 px-3 text-[13px] text-[#222222]"
                 />
                 {showRecipientSuggest && recipientSuggestions.length > 0 && (
                   <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-[#9FB0A8] rounded-[3px] shadow-md z-20 divide-y divide-[#DCE3DF]">
@@ -2226,7 +2764,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                       type="text"
                       value={composeCc}
                       onChange={(e) => setComposeCc(e.target.value)}
-                      className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
+                      className="glass-input w-full h-10 sm:h-9 px-3 text-[13px] text-[#222222]"
                     />
                   </div>
                   <div className="space-y-1">
@@ -2238,7 +2776,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                       type="text"
                       value={composeBcc}
                       onChange={(e) => setComposeBcc(e.target.value)}
-                      className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
+                      className="glass-input w-full h-10 sm:h-9 px-3 text-[13px] text-[#222222]"
                     />
                   </div>
                 </div>
@@ -2253,13 +2791,12 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                   type="text"
                   value={composeSubject}
                   onChange={(e) => setComposeSubject(e.target.value)}
-                  className="glass-input w-full h-9 px-3 text-[13px] text-[#222222]"
+                  className="glass-input w-full h-10 sm:h-9 px-3 text-[13px] text-[#222222]"
                 />
               </div>
 
-              {/* Quick Template Insert */}
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-bold text-[#666666]">定型文挿入:</span>
+                <span className="text-[11px] font-bold text-[#666666]">定型文:</span>
                 {[...QUICK_STARTER_TEMPLATES, ...templates].slice(0, 6).map((tpl, idx) => (
                   <button
                     key={`${tpl.title}-${idx}`}
@@ -2281,32 +2818,29 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                 </label>
                 <textarea
                   id="compose-body"
-                  rows={10}
+                  rows={9}
                   value={composeBody}
                   onChange={(e) => setComposeBody(e.target.value)}
                   className="glass-input w-full px-3 py-2 text-[13px] text-[#222222] leading-relaxed"
                 />
               </div>
 
-              {/* Outgoing Attachments */}
               <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    multiple
-                    className="hidden"
-                    onChange={(e) => void handleAttachFiles(e.target.files)}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="h-8 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Paperclip className="w-3.5 h-3.5" />
-                    ファイルを添付（最大5件・5MB）
-                  </button>
-                </div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => void handleAttachFiles(e.target.files)}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="h-9 px-3 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Paperclip className="w-3.5 h-3.5" />
+                  ファイルを添付（最大5件・5MB）
+                </button>
                 {composeAttachments.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {composeAttachments.map((att, idx) => (
@@ -2333,12 +2867,12 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
               </div>
             </div>
 
-            <div className="p-3.5 border-t border-[#C4D0CA] bg-[#F8FAF9] flex flex-wrap items-center justify-end gap-2 shrink-0">
+            <div className="p-3 border-t border-[#C4D0CA] bg-[#F8FAF9] flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 disabled={savingDraft || sending}
                 onClick={() => void handleSaveDraft()}
-                className="h-9 px-3.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] cursor-pointer disabled:opacity-60"
+                className="h-10 sm:h-9 px-3 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] cursor-pointer disabled:opacity-60"
               >
                 {savingDraft ? '保存中...' : '下書き保存'}
               </button>
@@ -2346,14 +2880,14 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                 type="button"
                 disabled={sending}
                 onClick={() => setComposeOpen(false)}
-                className="h-9 px-3.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] cursor-pointer"
+                className="h-10 sm:h-9 px-3 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] cursor-pointer"
               >
-                キャンセル
+                閉じる
               </button>
               <button
                 type="submit"
                 disabled={sending || savingDraft}
-                className="h-9 px-5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="h-10 sm:h-9 px-5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>{sending ? '送信中...' : '送信する'}</span>
@@ -2369,28 +2903,28 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
           role="dialog"
           aria-modal="true"
           aria-label="連絡先帳"
-          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center sm:p-4"
         >
-          <div className="w-full max-w-xl bg-white border border-[#9FB0A8] rounded-[3px] flex flex-col max-h-[88dvh] overflow-hidden">
+          <div className="w-full h-dvh sm:h-auto sm:max-w-xl sm:max-h-[88dvh] bg-white sm:border border-[#9FB0A8] sm:rounded-[3px] flex flex-col overflow-hidden">
             <div className="h-12 px-4 border-b border-[#C4D0CA] flex items-center justify-between shrink-0">
               <span className="text-[14px] font-bold text-[#222222]">連絡先帳</span>
               <button
                 type="button"
                 onClick={() => setContactsOpen(false)}
-                className="h-8 w-8 inline-flex items-center justify-center hover:bg-[#F5F6F6] rounded-[3px] cursor-pointer"
+                className="h-9 w-9 inline-flex items-center justify-center hover:bg-[#F5F6F6] rounded-[3px] cursor-pointer"
                 aria-label="閉じる"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-4 space-y-4 overflow-y-auto">
+            <div className="p-4 space-y-4 overflow-y-auto flex-1 min-h-0">
               <form onSubmit={handleCreateContact} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                 <input
                   type="text"
                   value={newContactName}
                   onChange={(e) => setNewContactName(e.target.value)}
                   placeholder="氏名"
-                  className="glass-input sm:col-span-3 h-9 px-2.5 text-[12px] text-[#222222]"
+                  className="glass-input sm:col-span-3 h-10 sm:h-9 px-2.5 text-[12px] text-[#222222]"
                 />
                 <input
                   type="email"
@@ -2398,18 +2932,18 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                   value={newContactEmail}
                   onChange={(e) => setNewContactEmail(e.target.value)}
                   placeholder="メールアドレス"
-                  className="glass-input sm:col-span-4 h-9 px-2.5 text-[12px] text-[#222222]"
+                  className="glass-input sm:col-span-4 h-10 sm:h-9 px-2.5 text-[12px] text-[#222222]"
                 />
                 <input
                   type="text"
                   value={newContactCompany}
                   onChange={(e) => setNewContactCompany(e.target.value)}
                   placeholder="所属（任意）"
-                  className="glass-input sm:col-span-3 h-9 px-2.5 text-[12px] text-[#222222]"
+                  className="glass-input sm:col-span-3 h-10 sm:h-9 px-2.5 text-[12px] text-[#222222]"
                 />
                 <button
                   type="submit"
-                  className="sm:col-span-2 h-9 rounded-[3px] bg-[var(--brand)] text-white text-[12px] font-bold cursor-pointer"
+                  className="sm:col-span-2 h-10 sm:h-9 rounded-[3px] bg-[var(--brand)] text-white text-[12px] font-bold cursor-pointer"
                 >
                   追加
                 </button>
@@ -2478,21 +3012,21 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
           role="dialog"
           aria-modal="true"
           aria-label="定型文管理"
-          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center sm:p-4"
         >
-          <div className="w-full max-w-xl bg-white border border-[#9FB0A8] rounded-[3px] flex flex-col max-h-[88dvh] overflow-hidden">
+          <div className="w-full h-dvh sm:h-auto sm:max-w-xl sm:max-h-[88dvh] bg-white sm:border border-[#9FB0A8] sm:rounded-[3px] flex flex-col overflow-hidden">
             <div className="h-12 px-4 border-b border-[#C4D0CA] flex items-center justify-between shrink-0">
               <span className="text-[14px] font-bold text-[#222222]">メール定型文の管理</span>
               <button
                 type="button"
                 onClick={() => setTemplatesOpen(false)}
-                className="h-8 w-8 inline-flex items-center justify-center hover:bg-[#F5F6F6] rounded-[3px] cursor-pointer"
+                className="h-9 w-9 inline-flex items-center justify-center hover:bg-[#F5F6F6] rounded-[3px] cursor-pointer"
                 aria-label="閉じる"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-4 space-y-4 overflow-y-auto">
+            <div className="p-4 space-y-4 overflow-y-auto flex-1 min-h-0">
               <form onSubmit={handleCreateTemplate} className="space-y-2 border-b border-[#DCE3DF] pb-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
@@ -2501,14 +3035,14 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     value={newTplTitle}
                     onChange={(e) => setNewTplTitle(e.target.value)}
                     placeholder="テンプレート名（例: ご請求案内）"
-                    className="glass-input h-9 px-2.5 text-[12px] text-[#222222]"
+                    className="glass-input h-10 sm:h-9 px-2.5 text-[12px] text-[#222222]"
                   />
                   <input
                     type="text"
                     value={newTplSubject}
                     onChange={(e) => setNewTplSubject(e.target.value)}
                     placeholder="既定の件名（任意）"
-                    className="glass-input h-9 px-2.5 text-[12px] text-[#222222]"
+                    className="glass-input h-10 sm:h-9 px-2.5 text-[12px] text-[#222222]"
                   />
                 </div>
                 <textarea
@@ -2521,7 +3055,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    className="h-9 px-4 rounded-[3px] bg-[var(--brand)] text-white text-[12px] font-bold cursor-pointer"
+                    className="h-10 sm:h-9 px-4 rounded-[3px] bg-[var(--brand)] text-white text-[12px] font-bold cursor-pointer"
                   >
                     定型文を保存
                   </button>

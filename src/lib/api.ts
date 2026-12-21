@@ -1090,12 +1090,14 @@ export const api = {
   ) {
     return requestJson<{
       ok: boolean;
+      isGmail?: boolean;
       messageCount: number;
       mailboxes: string[];
       resolvedHost: string;
       resolvedPort: number;
       resolvedSecurity: import('../types/survey').MailSecurityMode;
       note?: string;
+      steps?: Array<{ label: string; ok: boolean; detail?: string }>;
     }>(
       '/api/admin/mail/account/test-imap',
       { method: 'POST', body: JSON.stringify(payload) },
@@ -1113,15 +1115,20 @@ export const api = {
       smtpSecurity?: import('../types/survey').MailSecurityMode;
       smtpUser?: string;
       smtpPassword?: string;
+      imapUser?: string;
+      imapPassword?: string;
+      useImapCredentialsForSmtp?: boolean;
     }
   ) {
     return requestJson<{
       ok: boolean;
       mode: 'system' | 'personal';
+      isGmail?: boolean;
       host: string;
       port: number;
       security?: import('../types/survey').MailSecurityMode;
       note?: string;
+      steps?: Array<{ label: string; ok: boolean; detail?: string }>;
     }>(
       '/api/admin/mail/account/test-smtp',
       { method: 'POST', body: JSON.stringify(payload) },

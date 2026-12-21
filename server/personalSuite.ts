@@ -62,8 +62,55 @@ const ALLOWED_REPEAT_RULES = new Set<CalendarRepeatRule>([
 
 const VALID_FOLDERS = new Set<MailFolder>(['inbox', 'sent', 'drafts', 'archive', 'trash']);
 
-function normalizeMailHost(raw: string): { host: string; extractedPort: number | null; extractedScheme: string | null } {
-  let s = raw.trim();
+function toHalfWidthAscii(raw: string): string {
+  return raw
+    .replace(/\u3000/g, ' ')
+    .replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
+}
+
+function isGmailHost(host: string): boolean {
+  const h = host.trim().toLowerCase();
+  return h === 'imap.gmail.com' || h === 'smtp.gmail.com' || h === 'imap.googlemail.com' || h === 'smtp.googlemail.com';
+}
+
+function isAppPasswordHost(host: string): boolean {
+  const h = host.trim().toLowerCase();
+  return (
+    isGmailHost(h) ||
+    h.endsWith('.mail.me.com') ||
+    h.includes('yahoo.co.jp') ||
+    h.includes('mail.yahoo.com') ||
+    h.includes('office365.com') ||
+    h.includes('outlook.com')
+  );
+}
+
+function normalizeMailUser(raw: string, host?: string): string {
+  let clean = toHalfWidthAscii(raw).trim();
+  if (clean.includes('@') || (host && isGmailHost(host))) {
+    clean = clean.replace(/\s+/g, '');
+  }
+  if (host && isGmailHost(host)) {
+    clean = clean.toLowerCase();
+  }
+  return clean;
+}
+
+function normalizeMailPassword(raw: string, host?: string): string {
+  const trimmed = toHalfWidthAscii(raw).trim();
+  if (!trimmed) return '';
+  const isGroupedAppPass = /^[a-z0-9]{4}(?:\s+[a-z0-9]{4}){3}$/i.test(trimmed);
+  if (isGroupedAppPass || (host && isAppPasswordHost(host))) {
+    return trimmed.replace(/\s+/g, '');
+  }
+  return trimmed;
+}
+
+function normalizeMailHost(
+  raw: string,
+  kind?: 'imap' | 'smtp'
+): { host: string; extractedPort: number | null; extractedScheme: string | null; autoFixNote?: string } {
+  let s = toHalfWidthAscii(raw).trim();
   let extractedScheme: string | null = null;
   let extractedPort: number | null = null;
   const schemeMatch = s.match(/^(imaps?|smtps?|https?):\/\//i);
@@ -81,7 +128,15 @@ function normalizeMailHost(raw: string): { host: string; extractedPort: number |
     }
   }
   s = s.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
-  return { host: s, extractedPort, extractedScheme };
+  let autoFixNote: string | undefined;
+  if (kind === 'imap' && (s === 'smtp.gmail.com' || s === 'smtp.googlemail.com')) {
+    s = 'imap.gmail.com';
+    autoFixNote = 'IMAPサーバーに「smtp.gmail.com」が入力されていたため「imap.gmail.com」に自動補正しました。';
+  } else if (kind === 'smtp' && (s === 'imap.gmail.com' || s === 'imap.googlemail.com')) {
+    s = 'smtp.gmail.com';
+    autoFixNote = 'SMTPサーバーに「imap.gmail.com」が入力されていたため「smtp.gmail.com」に自動補正しました。';
+  }
+  return { host: s, extractedPort, extractedScheme, autoFixNote };
 }
 
 function isBlockedHost(rawHost: string): boolean {
@@ -320,7 +375,9 @@ function safeJsonAttachments(
 
 function collectErrorDiagnostics(err: unknown): {
   code: string;
+  serverResponseCode: string;
   responseText: string;
+  response: string;
   message: string;
   authFailed: boolean;
   reason: string;
@@ -328,19 +385,46 @@ function collectErrorDiagnostics(err: unknown): {
   const e = err && typeof err === 'object' ? (err as Record<string, unknown>) : {};
   const cause = e.cause && typeof e.cause === 'object' ? (e.cause as Record<string, unknown>) : {};
   const code = String(e.code || cause.code || '').trim();
+  const serverResponseCode = String(e.serverResponseCode || e.responseCode || '').trim();
   const responseText = String(e.responseText || '').trim();
+  const response = String(e.response || '').trim();
   const message =
     err instanceof Error ? err.message : typeof e.message === 'string' ? e.message : String(err ?? '');
   const reason = String(e.reason || cause.reason || '').trim();
   const authFailed = Boolean(e.authenticationFailed);
-  return { code, responseText, message, authFailed, reason };
+  return { code, serverResponseCode, responseText, response, message, authFailed, reason };
+}
+
+function formatGmailAuthHint(kind: 'IMAP' | 'SMTP'): string {
+  return `Gmailでは通常のログインパスワードは使用できません。次の3ステップで「アプリパスワード」を発行して入力してください：(1) Googleアカウントの「2段階認証プロセス」を有効化 → (2) 「アプリパスワード」（16桁）を作成 → (3) 16桁を貼り付け（空白は自動除去されます）。ユーザー名は @gmail.com まで含む全メールアドレスです。${kind === 'IMAP' ? 'また、Gmail設定の「メール転送と POP/IMAP」でIMAPが有効か確認してください。' : ''}`;
 }
 
 function formatImapError(err: unknown, host?: string, port?: number): string {
   const d = collectErrorDiagnostics(err);
-  const combined = `${d.code} ${d.responseText} ${d.reason} ${d.message}`.toLowerCase();
+  const combined = `${d.code} ${d.serverResponseCode} ${d.responseText} ${d.response} ${d.reason} ${d.message}`.toLowerCase();
   const hostInfo = host ? `${host}${port ? `:${port}` : ''}` : '';
+  const gmail = Boolean(host && isGmailHost(host));
 
+  if (
+    gmail &&
+    (combined.includes('application-specific password') ||
+      combined.includes('invalid credentials') ||
+      combined.includes('authenticationfailed') ||
+      combined.includes('badcredentials') ||
+      combined.includes('webalert') ||
+      d.authFailed)
+  ) {
+    if (combined.includes('webalert')) {
+      return `Gmail側で追加の本人確認（WEBALERT）が求められています。${formatGmailAuthHint('IMAP')}`;
+    }
+    if (combined.includes('imap') && (combined.includes('disabled') || combined.includes('not enabled'))) {
+      return `GmailでIMAPアクセスが無効になっています。Gmailの「設定 → すべての設定を表示 → メール転送と POP/IMAP」で「IMAPを有効にする」を選択・保存してから再試行してください。`;
+    }
+    return `GmailのIMAP認証に失敗しました（${hostInfo || 'imap.gmail.com:993'}）。${formatGmailAuthHint('IMAP')}`;
+  }
+  if (gmail && combined.includes('imap') && (combined.includes('disabled') || combined.includes('not enabled'))) {
+    return `GmailでIMAPアクセスが無効になっています。Gmailの「設定 → すべての設定を表示 → メール転送と POP/IMAP」で「IMAPを有効にする」を選択・保存してから再試行してください。`;
+  }
   if (
     d.authFailed ||
     combined.includes('authenticationfailed') ||
@@ -432,7 +516,21 @@ function createImapClient(opts: {
 
 function formatEnhancedSmtpError(err: unknown, baseFormatter: (e: unknown) => string, host?: string, port?: number): string {
   const d = collectErrorDiagnostics(err);
-  const combined = `${d.code} ${d.reason} ${d.message}`.toLowerCase();
+  const combined = `${d.code} ${d.serverResponseCode} ${d.responseText} ${d.response} ${d.reason} ${d.message}`.toLowerCase();
+  const gmail = Boolean(host && isGmailHost(host));
+  if (
+    gmail &&
+    (d.code === 'EAUTH' ||
+      d.serverResponseCode === '534' ||
+      d.serverResponseCode === '535' ||
+      combined.includes('application-specific password') ||
+      combined.includes('username and password not accepted') ||
+      combined.includes('badcredentials') ||
+      combined.includes('invalid credentials') ||
+      combined.includes('authentication failed'))
+  ) {
+    return `GmailのSMTP認証に失敗しました（${host || 'smtp.gmail.com'}${port ? `:${port}` : ''}）。${formatGmailAuthHint('SMTP')}`;
+  }
   if (combined.includes('err_tls_cert_altname_invalid') || combined.includes('hostname/ip does not match')) {
     return `SMTPサーバーのSSL証明書とホスト名（${host || '指定ホスト'}）が一致しません。レンタルサーバー公式の初期ホスト名（例: svXXXX.xserver.jp / XXX.sakura.ne.jp）を入力してください。`;
   }
@@ -806,9 +904,11 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       Number(row.smtp_secure) ? 'tls' : smtpPort === 465 ? 'tls' : 'starttls'
     );
     const imapConfigured = Boolean(row.imap_host && row.imap_user && row.imap_pass_enc);
+    const smtpEffectiveUser = row.smtp_user || row.imap_user || '';
+    const smtpEffectivePass = row.smtp_pass_enc || row.imap_pass_enc || '';
     const smtpConfigured = row.smtp_use_system
       ? systemSmtpReady
-      : Boolean(row.smtp_host && row.smtp_user && row.smtp_pass_enc);
+      : Boolean(row.smtp_host && smtpEffectiveUser && smtpEffectivePass);
     return {
       displayName: row.display_name || caller.displayName || '',
       emailAddress: row.email_address || caller.email || '',
@@ -865,7 +965,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         : existing?.display_name ?? caller.displayName ?? '';
     const emailAddress =
       typeof body.emailAddress === 'string'
-        ? body.emailAddress.trim().toLowerCase()
+        ? toHalfWidthAscii(body.emailAddress).replace(/\s+/g, '').toLowerCase()
         : existing?.email_address ?? caller.email ?? '';
     if (emailAddress && !EMAIL_RE.test(emailAddress)) {
       res.status(400).json({ error: '送信元メールアドレスの形式が正しくありません。' });
@@ -874,7 +974,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
 
     const rawImapHost =
       typeof body.imapHost === 'string' ? body.imapHost : existing?.imap_host ?? '';
-    const normImap = normalizeMailHost(rawImapHost);
+    const normImap = normalizeMailHost(rawImapHost, 'imap');
     if (normImap.host && isBlockedHost(normImap.host)) {
       res.status(400).json({
         error: 'IMAPサーバーホスト名が不正です。ドメイン形式（例: imap.example.jp）で入力してください。',
@@ -894,14 +994,17 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         : existing?.imap_mailbox || 'INBOX';
     const imapUser =
       typeof body.imapUser === 'string'
-        ? sanitizeHeaderLine(body.imapUser).slice(0, 160)
+        ? sanitizeHeaderLine(normalizeMailUser(body.imapUser, normImap.host)).slice(0, 160)
         : existing?.imap_user ?? '';
 
     let imapPassEnc = existing?.imap_pass_enc ?? '';
     if (body.clearImapPassword === true) {
       imapPassEnc = '';
     } else if (typeof body.imapPassword === 'string' && body.imapPassword.length > 0) {
-      imapPassEnc = encryptSecret(sessionSecret, body.imapPassword);
+      const normalizedImapPass = normalizeMailPassword(body.imapPassword, normImap.host);
+      if (normalizedImapPass) {
+        imapPassEnc = encryptSecret(sessionSecret, normalizedImapPass);
+      }
     }
 
     const smtpUseSystem =
@@ -912,7 +1015,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         : Boolean(body.smtpUseSystem);
     const rawSmtpHost =
       typeof body.smtpHost === 'string' ? body.smtpHost : existing?.smtp_host ?? '';
-    const normSmtp = normalizeMailHost(rawSmtpHost);
+    const normSmtp = normalizeMailHost(rawSmtpHost, 'smtp');
     if (!smtpUseSystem && normSmtp.host && isBlockedHost(normSmtp.host)) {
       res.status(400).json({
         error: 'SMTPサーバーホスト名が不正です。ドメイン形式（例: smtp.example.jp）で入力してください。',
@@ -926,16 +1029,23 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       normSmtp.extractedPort,
       normSmtp.extractedScheme
     );
-    const smtpUser =
+    const rawSmtpUser =
       typeof body.smtpUser === 'string'
-        ? sanitizeHeaderLine(body.smtpUser).slice(0, 160)
+        ? sanitizeHeaderLine(normalizeMailUser(body.smtpUser, normSmtp.host)).slice(0, 160)
         : existing?.smtp_user ?? '';
+    const shareImapCreds = Boolean(body.useImapCredentialsForSmtp);
+    const smtpUser = rawSmtpUser || (shareImapCreds ? imapUser : '');
 
     let smtpPassEnc = existing?.smtp_pass_enc ?? '';
     if (body.clearSmtpPassword === true) {
       smtpPassEnc = '';
     } else if (typeof body.smtpPassword === 'string' && body.smtpPassword.length > 0) {
-      smtpPassEnc = encryptSecret(sessionSecret, body.smtpPassword);
+      const normalizedSmtpPass = normalizeMailPassword(body.smtpPassword, normSmtp.host);
+      if (normalizedSmtpPass) {
+        smtpPassEnc = encryptSecret(sessionSecret, normalizedSmtpPass);
+      }
+    } else if (shareImapCreds && imapPassEnc) {
+      smtpPassEnc = imapPassEnc;
     }
 
     const signature =
@@ -1002,7 +1112,10 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     const sysReady = Boolean(sysSmtp.enabled && sysSmtp.host && sysSmtp.fromEmail);
     res.json({
       account: toAccountView(caller, updated, sysReady, sysSmtp.fromEmail || ''),
-      note: [imapConn.note, smtpConn.note].filter(Boolean).join(' ') || undefined,
+      note:
+        [normImap.autoFixNote, normSmtp.autoFixNote, imapConn.note, smtpConn.note]
+          .filter(Boolean)
+          .join(' ') || undefined,
     });
   });
 
@@ -1018,7 +1131,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       typeof body.imapHost === 'string' && body.imapHost.trim()
         ? body.imapHost
         : existing?.imap_host ?? '';
-    const norm = normalizeMailHost(rawHost);
+    const norm = normalizeMailHost(rawHost, 'imap');
     const conn = resolveImapConnection(
       body.imapPort ?? existing?.imap_port ?? 993,
       body.imapSecurity,
@@ -1028,8 +1141,8 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     );
     const user =
       typeof body.imapUser === 'string' && body.imapUser.trim()
-        ? body.imapUser.trim()
-        : existing?.imap_user ?? '';
+        ? normalizeMailUser(body.imapUser, norm.host)
+        : normalizeMailUser(existing?.imap_user ?? '', norm.host);
     const mailbox =
       typeof body.imapMailbox === 'string' && body.imapMailbox.trim()
         ? sanitizeHeaderLine(body.imapMailbox).slice(0, 120)
@@ -1037,18 +1150,23 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
 
     let pass = '';
     if (typeof body.imapPassword === 'string' && body.imapPassword.length > 0) {
-      pass = body.imapPassword;
+      pass = normalizeMailPassword(body.imapPassword, norm.host);
     } else if (existing?.imap_pass_enc) {
       const dec = decryptSecret(sessionSecret, existing.imap_pass_enc);
       if (!dec.ok) {
         res.status(400).json({ error: '保存済みIMAPパスワードを復号できませんでした。再入力してください。' });
         return;
       }
-      pass = dec.value;
+      pass = normalizeMailPassword(dec.value, norm.host);
     }
 
+    const gmail = isGmailHost(norm.host);
     if (!norm.host || !user || !pass) {
-      res.status(400).json({ error: 'IMAPホスト・ユーザー名・パスワードをすべて入力してください。' });
+      res.status(400).json({
+        error: gmail
+          ? 'Gmailアドレスと16桁の「アプリパスワード」を入力してください。'
+          : 'IMAPホスト・ユーザー名・パスワードをすべて入力してください。',
+      });
       return;
     }
     if (isBlockedHost(norm.host)) {
@@ -1066,8 +1184,10 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       pass,
     });
 
+    const steps: Array<{ label: string; ok: boolean; detail?: string }> = [];
     try {
       await client.connect();
+      steps.push({ label: 'IMAPサーバー接続・認証', ok: true, detail: `${norm.host}:${conn.port} (${conn.security.toUpperCase()})` });
       let mailboxes: string[] = ['INBOX'];
       try {
         const list = await client.list();
@@ -1080,15 +1200,19 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       const lock = await client.getMailboxLock(targetMailbox);
       const total = client.mailbox ? client.mailbox.exists : 0;
       lock.release();
+      steps.push({ label: `フォルダ取得（${targetMailbox}）`, ok: true, detail: `${total}件` });
       await client.logout();
+      const noteText = [norm.autoFixNote, conn.note].filter(Boolean).join(' ') || undefined;
       res.json({
         ok: true,
+        isGmail: gmail,
         messageCount: total,
         mailboxes,
         resolvedHost: norm.host,
         resolvedPort: conn.port,
         resolvedSecurity: conn.security,
-        note: conn.note,
+        note: noteText,
+        steps,
       });
     } catch (err) {
       try {
@@ -1096,7 +1220,9 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       } catch {
         // ignore
       }
-      res.status(400).json({ error: formatImapError(err, norm.host, conn.port) });
+      const errMsg = formatImapError(err, norm.host, conn.port);
+      steps.push({ label: 'IMAPサーバー接続・認証', ok: false, detail: errMsg });
+      res.status(400).json({ error: errMsg, isGmail: gmail, steps });
     }
   });
 
@@ -1125,9 +1251,21 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       try {
         const transporter = buildSystemTransport(sessionSecret, sysCfg);
         await transporter.verify();
-        res.json({ ok: true, mode: 'system', host: sysCfg.host, port: sysCfg.port });
+        res.json({
+          ok: true,
+          mode: 'system',
+          isGmail: isGmailHost(sysCfg.host),
+          host: sysCfg.host,
+          port: sysCfg.port,
+          steps: [{ label: 'システム共通SMTP接続・認証', ok: true, detail: `${sysCfg.host}:${sysCfg.port}` }],
+        });
       } catch (err) {
-        res.status(400).json({ error: formatEnhancedSmtpError(err, formatSmtpError, sysCfg.host, sysCfg.port) });
+        const errMsg = formatEnhancedSmtpError(err, formatSmtpError, sysCfg.host, sysCfg.port);
+        res.status(400).json({
+          error: errMsg,
+          isGmail: isGmailHost(sysCfg.host),
+          steps: [{ label: 'システム共通SMTP接続・認証', ok: false, detail: errMsg }],
+        });
       }
       return;
     }
@@ -1136,7 +1274,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       typeof body.smtpHost === 'string' && body.smtpHost.trim()
         ? body.smtpHost
         : existing?.smtp_host ?? '';
-    const norm = normalizeMailHost(rawHost);
+    const norm = normalizeMailHost(rawHost, 'smtp');
     const conn = resolveSmtpConnection(
       body.smtpPort ?? existing?.smtp_port ?? 587,
       body.smtpSecurity,
@@ -1144,25 +1282,40 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       norm.extractedPort,
       norm.extractedScheme
     );
-    const user =
+    const gmail = isGmailHost(norm.host);
+    const rawUser =
       typeof body.smtpUser === 'string' && body.smtpUser.trim()
-        ? body.smtpUser.trim()
-        : existing?.smtp_user ?? '';
+        ? body.smtpUser
+        : existing?.smtp_user || (typeof body.imapUser === 'string' && body.imapUser.trim() ? body.imapUser : existing?.imap_user ?? '');
+    const user = normalizeMailUser(rawUser, norm.host);
 
     let pass = '';
     if (typeof body.smtpPassword === 'string' && body.smtpPassword.length > 0) {
-      pass = body.smtpPassword;
+      pass = normalizeMailPassword(body.smtpPassword, norm.host);
+    } else if (body.useImapCredentialsForSmtp && typeof body.imapPassword === 'string' && body.imapPassword.length > 0) {
+      pass = normalizeMailPassword(body.imapPassword, norm.host);
     } else if (existing?.smtp_pass_enc) {
       const dec = decryptSecret(sessionSecret, existing.smtp_pass_enc);
       if (!dec.ok) {
         res.status(400).json({ error: '保存済みSMTPパスワードを復号できませんでした。再入力してください。' });
         return;
       }
-      pass = dec.value;
+      pass = normalizeMailPassword(dec.value, norm.host);
+    } else if (typeof body.imapPassword === 'string' && body.imapPassword.length > 0) {
+      pass = normalizeMailPassword(body.imapPassword, norm.host);
+    } else if (existing?.imap_pass_enc) {
+      const dec = decryptSecret(sessionSecret, existing.imap_pass_enc);
+      if (dec.ok && dec.value) {
+        pass = normalizeMailPassword(dec.value, norm.host);
+      }
     }
 
     if (!norm.host || !user || !pass) {
-      res.status(400).json({ error: 'SMTPホスト・ユーザー名・パスワードをすべて入力してください。' });
+      res.status(400).json({
+        error: gmail
+          ? 'Gmail送信サーバー（smtp.gmail.com）・メールアドレス・16桁の「アプリパスワード」を入力してください。'
+          : 'SMTPホスト・ユーザー名・パスワードをすべて入力してください。',
+      });
       return;
     }
     if (isBlockedHost(norm.host)) {
@@ -1187,16 +1340,24 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
 
     try {
       await transporter.verify();
+      const noteText = [norm.autoFixNote, conn.note].filter(Boolean).join(' ') || undefined;
       res.json({
         ok: true,
         mode: 'personal',
+        isGmail: gmail,
         host: norm.host,
         port: conn.port,
         security: conn.security,
-        note: conn.note,
+        note: noteText,
+        steps: [{ label: 'SMTPサーバー接続・認証', ok: true, detail: `${norm.host}:${conn.port} (${conn.security.toUpperCase()})` }],
       });
     } catch (err) {
-      res.status(400).json({ error: formatEnhancedSmtpError(err, formatSmtpError, norm.host, conn.port) });
+      const errMsg = formatEnhancedSmtpError(err, formatSmtpError, norm.host, conn.port);
+      res.status(400).json({
+        error: errMsg,
+        isGmail: gmail,
+        steps: [{ label: 'SMTPサーバー接続・認証', ok: false, detail: errMsg }],
+      });
     }
   });
 
@@ -1210,7 +1371,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       res.status(400).json({ error: '受信メール（IMAP）設定が未完了です。「メール設定」から登録してください。' });
       return;
     }
-    const norm = normalizeMailHost(account.imap_host);
+    const norm = normalizeMailHost(account.imap_host, 'imap');
     if (isBlockedHost(norm.host)) {
       res.status(400).json({ error: '許可されていないIMAPホスト名です。' });
       return;
@@ -1240,8 +1401,8 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       host: norm.host,
       port: conn.port,
       security: conn.security,
-      user: account.imap_user,
-      pass: dec.value,
+      user: normalizeMailUser(account.imap_user, norm.host),
+      pass: normalizeMailPassword(dec.value, norm.host),
     });
 
     let imported = 0;
@@ -1734,16 +1895,18 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         replyTo = userEmail;
       }
     } else {
-      if (!account?.smtp_host || !account.smtp_user || !account.smtp_pass_enc) {
+      const effectiveSmtpUserEnc = account?.smtp_user || account?.imap_user || '';
+      const effectiveSmtpPassEnc = account?.smtp_pass_enc || account?.imap_pass_enc || '';
+      if (!account?.smtp_host || !effectiveSmtpUserEnc || !effectiveSmtpPassEnc) {
         res.status(400).json({ error: '個人SMTP設定が未完了です。「メール設定」で入力してください。' });
         return;
       }
-      const norm = normalizeMailHost(account.smtp_host);
+      const norm = normalizeMailHost(account.smtp_host, 'smtp');
       if (isBlockedHost(norm.host)) {
         res.status(400).json({ error: '許可されていないSMTPホスト名です。' });
         return;
       }
-      const dec = decryptSecret(sessionSecret, account.smtp_pass_enc);
+      const dec = decryptSecret(sessionSecret, effectiveSmtpPassEnc);
       if (!dec.ok || !dec.value) {
         res.status(400).json({ error: '保存済みSMTPパスワードを復号できませんでした。再入力してください。' });
         return;
@@ -1764,7 +1927,10 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         requireTLS: conn.security === 'starttls',
         ignoreTLS: conn.security === 'none',
         tls: { minVersion: 'TLSv1.2', rejectUnauthorized: true, servername: norm.host },
-        auth: { user: account.smtp_user, pass: dec.value },
+        auth: {
+          user: normalizeMailUser(effectiveSmtpUserEnc, norm.host),
+          pass: normalizeMailPassword(dec.value, norm.host),
+        },
         connectionTimeout: 15000,
         greetingTimeout: 15000,
         socketTimeout: 25000,

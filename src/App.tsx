@@ -713,9 +713,15 @@ export default function App() {
             )}
 
             {/* Right Main Column */}
-            <div className="flex-1 min-w-0 flex flex-col bg-white">
+            <div
+              className={`flex-1 min-w-0 flex flex-col bg-white ${
+                route.view === 'admin_mail' || route.view === 'admin_calendar'
+                  ? 'lg:h-[calc(100dvh-3.5rem)] lg:overflow-hidden'
+                  : ''
+              }`}
+            >
               {/* Slanted Corporate Banking Process Bar */}
-              <div className="hidden sm:flex h-8 bg-[#9AA39F] border-b border-[#87918C] overflow-x-auto select-none">
+              <div className="hidden sm:flex shrink-0 h-8 bg-[#9AA39F] border-b border-[#87918C] overflow-x-auto select-none">
                 {stepItems.map((step) => (
                   <button
                     key={step.label}
@@ -739,7 +745,11 @@ export default function App() {
                     ? `admin-editor-new-${newEditorNonce}`
                     : `admin-${route.view}-${'id' in route ? route.id : ''}`
                 }
-                className="flex-1 min-w-0 w-full overflow-x-clip bg-white"
+                className={`flex-1 min-w-0 w-full overflow-x-clip bg-white ${
+                  route.view === 'admin_mail' || route.view === 'admin_calendar'
+                    ? 'lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden'
+                    : ''
+                }`}
               >
                 {route.view === 'admin_list' && (
                   <Suspense fallback={<AdminDashboardSkeleton />}>
@@ -825,7 +835,13 @@ export default function App() {
               </div>
 
               {appearance.footerText.trim() && (
-                <footer className="relative z-20 bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#666666] py-3.5 px-4 sm:px-6 text-center text-[11px]">
+                <footer
+                  className={`relative z-20 shrink-0 bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#666666] px-4 sm:px-6 text-center text-[11px] ${
+                    route.view === 'admin_mail' || route.view === 'admin_calendar'
+                      ? 'py-2'
+                      : 'py-3.5'
+                  }`}
+                >
                   {appearance.footerText.trim()}
                 </footer>
               )}

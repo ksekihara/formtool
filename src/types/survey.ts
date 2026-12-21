@@ -730,6 +730,7 @@ export interface PersonalMailAccountUpdatePayload {
   smtpSecurity?: MailSecurityMode;
   smtpUser?: string;
   smtpPassword?: string;
+  useImapCredentialsForSmtp?: boolean;
   clearSmtpPassword?: boolean;
   signature?: string;
 }
