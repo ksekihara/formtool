@@ -221,6 +221,20 @@ CREATE TABLE IF NOT EXISTS personal_mail_messages (
 CREATE INDEX IF NOT EXISTS idx_personal_mail_folder ON personal_mail_messages(owner_user_id, folder, sent_at DESC);
 CREATE INDEX IF NOT EXISTS idx_personal_mail_msgid ON personal_mail_messages(owner_user_id, message_id);
 
+CREATE TABLE IF NOT EXISTS personal_mail_attachments (
+  id TEXT PRIMARY KEY,
+  message_id TEXT NOT NULL REFERENCES personal_mail_messages(id) ON DELETE CASCADE,
+  owner_user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+  att_index INTEGER NOT NULL,
+  filename TEXT NOT NULL,
+  content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+  file_size INTEGER NOT NULL DEFAULT 0,
+  data_base64 TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE(message_id, att_index)
+);
+CREATE INDEX IF NOT EXISTS idx_personal_mail_att_msg ON personal_mail_attachments(message_id, owner_user_id);
+
 CREATE TABLE IF NOT EXISTS personal_contacts (
   id TEXT PRIMARY KEY,
   owner_user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
@@ -483,6 +497,22 @@ CREATE TABLE IF NOT EXISTS personal_mail_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_personal_mail_folder ON personal_mail_messages(owner_user_id, folder, sent_at DESC);
 CREATE INDEX IF NOT EXISTS idx_personal_mail_msgid ON personal_mail_messages(owner_user_id, message_id);
+
+CREATE TABLE IF NOT EXISTS personal_mail_attachments (
+  id TEXT PRIMARY KEY,
+  message_id TEXT NOT NULL,
+  owner_user_id TEXT NOT NULL,
+  att_index INTEGER NOT NULL,
+  filename TEXT NOT NULL,
+  content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+  file_size INTEGER NOT NULL DEFAULT 0,
+  data_base64 TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE(message_id, att_index),
+  FOREIGN KEY (message_id) REFERENCES personal_mail_messages(id) ON DELETE CASCADE,
+  FOREIGN KEY (owner_user_id) REFERENCES admin_users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_personal_mail_att_msg ON personal_mail_attachments(message_id, owner_user_id);
 
 CREATE TABLE IF NOT EXISTS personal_contacts (
   id TEXT PRIMARY KEY,

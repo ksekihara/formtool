@@ -141,7 +141,13 @@ function trimTrailingPunctuation(raw: string): { url: string; trailing: string }
   return { url, trailing };
 }
 
-export function LinkifiedPlainText({ text }: { text: string }) {
+export function LinkifiedPlainText({
+  text,
+  zoomPercent = 100,
+}: {
+  text: string;
+  zoomPercent?: number;
+}) {
   const nodes = useMemo<ReactNode[]>(() => {
     if (!text) return ['（本文なし）'];
     const result: ReactNode[] = [];
@@ -200,8 +206,12 @@ export function LinkifiedPlainText({ text }: { text: string }) {
     return result;
   }, [text]);
 
+  const fontSizePx = Math.max(11, Math.round((14 * zoomPercent) / 100));
   return (
-    <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[14px] text-[#222222] leading-[1.8]">
+    <div
+      className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[#222222] leading-[1.8]"
+      style={{ fontSize: `${fontSizePx}px` }}
+    >
       {nodes}
     </div>
   );
@@ -221,18 +231,21 @@ function defenseInDepthCleanHtml(rawHtml: string): string {
 interface SafeHtmlEmailFrameProps {
   html: string;
   allowExternalImages: boolean;
+  zoomPercent?: number;
   title?: string;
 }
 
 export function SafeHtmlEmailFrame({
   html,
   allowExternalImages,
+  zoomPercent = 100,
   title = 'HTMLメール本文',
 }: SafeHtmlEmailFrameProps) {
   const srcDoc = useMemo(() => {
     const cleaned = defenseInDepthCleanHtml(html);
     const imgPolicy = allowExternalImages ? 'https: http: data:' : 'data:';
     const csp = `default-src 'none'; img-src ${imgPolicy}; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none';`;
+    const scale = Math.max(0.75, Math.min(2.2, zoomPercent / 100));
     return `<!doctype html>
 <html lang="ja">
 <head>
@@ -254,7 +267,8 @@ export function SafeHtmlEmailFrame({
     word-break: break-word;
   }
   body {
-    padding: 16px 20px 28px;
+    padding: 16px 20px 32px;
+    zoom: ${scale};
   }
   a {
     color: #0b57d0;
@@ -294,7 +308,7 @@ export function SafeHtmlEmailFrame({
 </head>
 <body>${cleaned}</body>
 </html>`;
-  }, [html, allowExternalImages]);
+  }, [html, allowExternalImages, zoomPercent]);
 
   return (
     <iframe

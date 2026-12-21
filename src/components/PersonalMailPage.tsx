@@ -11,6 +11,9 @@ import {
   ChevronDown,
   ChevronUp,
   Code2,
+  Columns2,
+  Copy,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
@@ -20,21 +23,27 @@ import {
   Image as ImageIcon,
   ImageOff,
   Inbox,
+  LayoutList,
   Link2,
   Mail,
   MailOpen,
   Maximize2,
   Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Paperclip,
   PenSquare,
   Plus,
   RefreshCw,
   Reply,
   ReplyAll,
+  RotateCcw,
+  Rows2,
   Search,
   Send,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Star,
   Tag,
   Trash2,
@@ -42,6 +51,8 @@ import {
   User,
   UserPlus,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import {
@@ -51,8 +62,17 @@ import {
   SafeHtmlEmailFrame,
   SenderAvatar,
   buildOutgoingMailContent,
+  getAvatarBg,
+  getInitial,
   isValidHyperlinkUrl,
 } from './MailRichContent';
+import {
+  MailAttachmentPreviewModal,
+  canPreviewAttachment,
+  formatAttachmentBytes,
+  type MailAttachmentPreviewState,
+} from './MailAttachmentPreviewModal';
+import { MailRecipientChipsInput } from './MailRecipientChipsInput';
 import type {
   MailSecurityMode,
   PersonalContact,
@@ -248,10 +268,61 @@ function formatMailDateTime(iso: string): string {
   ).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+const LAYOUT_STORAGE_KEY = 'kikuform_mail_layout_v1';
+const ZOOM_STEPS = [80, 90, 100, 115, 130, 150, 175, 200] as const;
+
+type MailLayoutMode = 'split' | 'stacked' | 'list';
+type MailListDensity = 'compact' | 'normal' | 'comfortable';
+
+interface MailLayoutPrefs {
+  sidebarCollapsed: boolean;
+  layoutMode: MailLayoutMode;
+  listPaneWidth: number;
+  listDensity: MailListDensity;
+  readZoom: number;
+}
+
+const DEFAULT_LAYOUT_PREFS: MailLayoutPrefs = {
+  sidebarCollapsed: false,
+  layoutMode: 'split',
+  listPaneWidth: 376,
+  listDensity: 'normal',
+  readZoom: 100,
+};
+
+function loadLayoutPrefs(): MailLayoutPrefs {
+  try {
+    const raw = window.localStorage.getItem(LAYOUT_STORAGE_KEY);
+    if (!raw) return DEFAULT_LAYOUT_PREFS;
+    const parsed = JSON.parse(raw) as Partial<MailLayoutPrefs>;
+    const mode: MailLayoutMode =
+      parsed.layoutMode === 'stacked' || parsed.layoutMode === 'list' ? parsed.layoutMode : 'split';
+    const density: MailListDensity =
+      parsed.listDensity === 'compact' || parsed.listDensity === 'comfortable'
+        ? parsed.listDensity
+        : 'normal';
+    const widthNum = Number(parsed.listPaneWidth);
+    const listPaneWidth = Number.isFinite(widthNum)
+      ? Math.min(620, Math.max(260, Math.round(widthNum)))
+      : DEFAULT_LAYOUT_PREFS.listPaneWidth;
+    const zoomNum = Number(parsed.readZoom);
+    const readZoom = Number.isFinite(zoomNum)
+      ? Math.min(200, Math.max(80, Math.round(zoomNum)))
+      : 100;
+    return {
+      sidebarCollapsed: Boolean(parsed.sidebarCollapsed),
+      layoutMode: mode,
+      listPaneWidth,
+      listDensity: density,
+      readZoom,
+    };
+  } catch {
+    return DEFAULT_LAYOUT_PREFS;
+  }
+}
+
 function formatBytes(size: number): string {
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  return formatAttachmentBytes(size);
 }
 
 function extractSuggestedEventDate(text: string): { startAt: string; endAt: string } {
@@ -393,7 +464,22 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
   const [sending, setSending] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [composeError, setComposeError] = useState<string | null>(null);
-  const [showRecipientSuggest, setShowRecipientSuggest] = useState(false);
+
+  // Flexible layout & zoom preferences (persisted in localStorage)
+  const [layoutPrefs, setLayoutPrefs] = useState<MailLayoutPrefs>(() => loadLayoutPrefs());
+  const [readingFullscreen, setReadingFullscreen] = useState(false);
+  const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
+  const [accountPopoverOpen, setAccountPopoverOpen] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [idCardTarget, setIdCardTarget] = useState<{
+    name: string;
+    email: string;
+    role: 'from' | 'to' | 'cc';
+  } | null>(null);
+  const [attachmentPreview, setAttachmentPreview] = useState<MailAttachmentPreviewState | null>(
+    null
+  );
+  const [downloadingAttKey, setDownloadingAttKey] = useState<string | null>(null);
 
   // Contacts & Templates modals
   const [contactsOpen, setContactsOpen] = useState(false);
@@ -412,7 +498,233 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composeTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const listPaneRef = useRef<HTMLElement | null>(null);
+  const layoutMenuRef = useRef<HTMLDivElement | null>(null);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
+  const idCardRef = useRef<HTMLDivElement | null>(null);
   const initialDoneRef = useRef(false);
+
+  // Persist layout preferences
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(layoutPrefs));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [layoutPrefs]);
+
+  // Apply resizable list pane width via CSS custom property (responsive on lg+)
+  useEffect(() => {
+    if (listPaneRef.current) {
+      listPaneRef.current.style.setProperty('--mail-list-w', `${layoutPrefs.listPaneWidth}px`);
+    }
+  }, [layoutPrefs.listPaneWidth, layoutPrefs.layoutMode, readingFullscreen, settingsOpen]);
+
+  // Close popovers on outside click
+  useEffect(() => {
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (layoutMenuOpen && layoutMenuRef.current && !layoutMenuRef.current.contains(target)) {
+        setLayoutMenuOpen(false);
+      }
+      if (accountPopoverOpen && accountMenuRef.current && !accountMenuRef.current.contains(target)) {
+        setAccountPopoverOpen(false);
+      }
+      if (idCardTarget && idCardRef.current && !idCardRef.current.contains(target)) {
+        setIdCardTarget(null);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    return () => window.removeEventListener('mousedown', onPointerDown);
+  }, [layoutMenuOpen, accountPopoverOpen, idCardTarget]);
+
+  const copyTextWithFeedback = useCallback(async (text: string, key: string) => {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.className = 'sr-only';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    setCopiedKey(key);
+    window.setTimeout(() => {
+      setCopiedKey((prev) => (prev === key ? null : prev));
+    }, 1800);
+  }, []);
+
+  const handleResetLayout = useCallback(() => {
+    setLayoutPrefs(DEFAULT_LAYOUT_PREFS);
+    setReadingFullscreen(false);
+    setNotice('表示レイアウト・文字サイズを初期設定に戻しました。');
+  }, []);
+
+  const adjustReadZoom = useCallback((dir: -1 | 1 | 0) => {
+    setLayoutPrefs((prev) => {
+      if (dir === 0) return { ...prev, readZoom: 100 };
+      const idx = ZOOM_STEPS.findIndex((z) => z >= prev.readZoom);
+      if (dir === 1) {
+        const nextStep =
+          ZOOM_STEPS.find((z) => z > prev.readZoom) ?? ZOOM_STEPS[ZOOM_STEPS.length - 1];
+        return { ...prev, readZoom: nextStep };
+      }
+      const lowerSteps = ZOOM_STEPS.filter((z) => z < prev.readZoom);
+      const prevStep =
+        lowerSteps.length > 0
+          ? lowerSteps[lowerSteps.length - 1]
+          : idx === 0
+            ? ZOOM_STEPS[0]
+            : ZOOM_STEPS[0];
+      return { ...prev, readZoom: prevStep };
+    });
+  }, []);
+
+  const handleStartListResize = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startWidth = layoutPrefs.listPaneWidth;
+      const prevCursor = document.body.style.cursor;
+      const prevSelect = document.body.style.userSelect;
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+
+      const onMove = (ev: PointerEvent) => {
+        const maxAllowed = Math.min(620, Math.max(300, Math.floor(window.innerWidth * 0.56)));
+        const nextWidth = Math.min(maxAllowed, Math.max(260, Math.round(startWidth + (ev.clientX - startX))));
+        if (listPaneRef.current) {
+          listPaneRef.current.style.setProperty('--mail-list-w', `${nextWidth}px`);
+        }
+        setLayoutPrefs((prev) => ({ ...prev, listPaneWidth: nextWidth }));
+      };
+
+      const onUp = () => {
+        document.body.style.cursor = prevCursor;
+        document.body.style.userSelect = prevSelect;
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    },
+    [layoutPrefs.listPaneWidth]
+  );
+
+  const handleCloseAttachmentPreview = useCallback(() => {
+    setAttachmentPreview((prev) => {
+      if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
+      return null;
+    });
+  }, []);
+
+  const handleDownloadAttachment = useCallback(
+    async (messageId: string, index: number, filename: string) => {
+      const key = `${messageId}:${index}`;
+      setDownloadingAttKey(key);
+      try {
+        const { blob, filename: serverFilename } = await api.fetchMailAttachmentBlob(
+          token,
+          messageId,
+          index,
+          { download: true }
+        );
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = serverFilename || filename || `attachment-${index + 1}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '添付ファイルのダウンロードに失敗しました。');
+      } finally {
+        setDownloadingAttKey(null);
+      }
+    },
+    [token]
+  );
+
+  const handlePreviewAttachment = useCallback(
+    async (
+      messageId: string,
+      index: number,
+      att: { filename: string; contentType: string; size: number }
+    ) => {
+      if (!canPreviewAttachment(att.contentType, att.filename)) {
+        await handleDownloadAttachment(messageId, index, att.filename);
+        return;
+      }
+      setAttachmentPreview((prev) => {
+        if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
+        return {
+          messageId,
+          index,
+          filename: att.filename,
+          contentType: att.contentType,
+          size: att.size,
+          blobUrl: null,
+          textContent: null,
+          loading: true,
+          error: null,
+        };
+      });
+      try {
+        const { blob, contentType, filename } = await api.fetchMailAttachmentBlob(
+          token,
+          messageId,
+          index,
+          { download: false }
+        );
+        const mime = (contentType || att.contentType || '').split(';')[0].trim().toLowerCase();
+        const ext = (filename || att.filename || '').split('.').pop()?.toLowerCase() || '';
+        const isText = mime === 'text/plain' || mime === 'text/csv' || ['txt', 'csv', 'log'].includes(ext);
+        if (isText) {
+          const textContent = await blob.text();
+          setAttachmentPreview((prev) =>
+            prev && prev.messageId === messageId && prev.index === index
+              ? {
+                  ...prev,
+                  filename: filename || att.filename,
+                  contentType: mime || att.contentType,
+                  textContent,
+                  loading: false,
+                }
+              : prev
+          );
+        } else {
+          const blobUrl = URL.createObjectURL(blob);
+          setAttachmentPreview((prev) =>
+            prev && prev.messageId === messageId && prev.index === index
+              ? {
+                  ...prev,
+                  filename: filename || att.filename,
+                  contentType: mime || att.contentType,
+                  blobUrl,
+                  loading: false,
+                }
+              : prev
+          );
+        }
+      } catch (err) {
+        setAttachmentPreview((prev) =>
+          prev && prev.messageId === messageId && prev.index === index
+            ? {
+                ...prev,
+                loading: false,
+                error: err instanceof Error ? err.message : '添付ファイルのプレビューに失敗しました。',
+              }
+            : prev
+        );
+      }
+    },
+    [token, handleDownloadAttachment]
+  );
 
   const hydrateAccountForm = useCallback((acc: PersonalMailAccountView) => {
     setCfgDisplayName(acc.displayName || '');
@@ -561,6 +873,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
       setSelectedId(msg.id);
       setShowFullHeaders(false);
       setShowSecurityDetails(false);
+      setIdCardTarget(null);
       setViewHtmlMode(msg.bodyHtml ? 'html' : 'text');
       setShowLabelEditor(false);
       setSettingsOpen(false);
@@ -983,10 +1296,15 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (deleteTarget) setDeleteTarget(null);
+        if (attachmentPreview) handleCloseAttachmentPreview();
+        else if (deleteTarget) setDeleteTarget(null);
         else if (composeOpen) setComposeOpen(false);
         else if (contactsOpen) setContactsOpen(false);
         else if (templatesOpen) setTemplatesOpen(false);
+        else if (idCardTarget) setIdCardTarget(null);
+        else if (layoutMenuOpen) setLayoutMenuOpen(false);
+        else if (accountPopoverOpen) setAccountPopoverOpen(false);
+        else if (readingFullscreen) setReadingFullscreen(false);
         return;
       }
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -1023,6 +1341,12 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    attachmentPreview,
+    handleCloseAttachmentPreview,
+    idCardTarget,
+    layoutMenuOpen,
+    accountPopoverOpen,
+    readingFullscreen,
     composeOpen,
     contactsOpen,
     templatesOpen,
@@ -1491,21 +1815,22 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
   }, [labelCounts]);
 
   const recipientSuggestions = useMemo(() => {
-    const query = composeTo.split(/[,;]+/).pop()?.trim().toLowerCase() || '';
     const map = new Map<string, { name: string; email: string }>();
-    for (const c of contacts) map.set(c.email.toLowerCase(), { name: c.name, email: c.email });
+    for (const c of contacts) {
+      if (c.email) map.set(c.email.toLowerCase(), { name: c.name, email: c.email });
+    }
     for (const m of messages) {
       if (m.fromEmail && !map.has(m.fromEmail.toLowerCase())) {
         map.set(m.fromEmail.toLowerCase(), { name: m.fromName, email: m.fromEmail });
       }
+      for (const toAddr of m.toEmails || []) {
+        if (toAddr && !map.has(toAddr.toLowerCase())) {
+          map.set(toAddr.toLowerCase(), { name: '', email: toAddr });
+        }
+      }
     }
-    return Array.from(map.values())
-      .filter(
-        (item) =>
-          !query || item.email.toLowerCase().includes(query) || item.name.toLowerCase().includes(query)
-      )
-      .slice(0, 6);
-  }, [composeTo, contacts, messages]);
+    return Array.from(map.values());
+  }, [contacts, messages]);
 
   const getFolderCount = (key: PersonalMailFolder): number => {
     if (key === 'inbox') return counts.inboxUnread;
@@ -1655,6 +1980,290 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
             <Settings className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">設定</span>
           </button>
+
+          {/* Layout / Density / Zoom Popover */}
+          {!settingsOpen && (
+            <div ref={layoutMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setLayoutMenuOpen((v) => !v);
+                  setAccountPopoverOpen(false);
+                }}
+                aria-expanded={layoutMenuOpen}
+                aria-label="表示と配置の設定"
+                title="表示・配置・文字サイズを調整"
+                className={`h-9 px-2.5 rounded-[3px] border text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  layoutMenuOpen
+                    ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
+                    : 'border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[#222222]'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden xl:inline">表示</span>
+              </button>
+
+              {layoutMenuOpen && (
+                <div className="absolute right-0 top-full mt-1.5 w-[276px] bg-white border border-[#9FB0A8] rounded-[3px] shadow-xl z-40 p-3 space-y-3 text-[12px] text-[#222222]">
+                  <div className="flex items-center justify-between pb-1.5 border-b border-[#DCE3DF]">
+                    <span className="font-bold text-[#111111]">表示と配置のカスタマイズ</span>
+                    <button
+                      type="button"
+                      onClick={handleResetLayout}
+                      className="text-[11px] font-semibold text-[var(--brand)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      配置をリセット
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold text-[#555555]">画面配置（PC・タブレット）</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { key: 'split' as const, label: '左右分割', icon: Columns2 },
+                          { key: 'stacked' as const, label: '上下分割', icon: Rows2 },
+                          { key: 'list' as const, label: 'リスト優先', icon: LayoutList },
+                        ]
+                      ).map((opt) => {
+                        const Icon = opt.icon;
+                        const active = layoutPrefs.layoutMode === opt.key;
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() =>
+                              setLayoutPrefs((p) => ({ ...p, layoutMode: opt.key }))
+                            }
+                            className={`py-1.5 px-1 rounded-[3px] border text-[11px] font-bold flex flex-col items-center gap-0.5 cursor-pointer ${
+                              active
+                                ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
+                                : 'border-[#C4D0CA] bg-white hover:bg-[#F5F6F6] text-[#222222]'
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5" />
+                            <span>{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold text-[#555555]">一覧の表示密度</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { key: 'compact' as const, label: 'コンパクト' },
+                          { key: 'normal' as const, label: '標準' },
+                          { key: 'comfortable' as const, label: 'ゆったり' },
+                        ]
+                      ).map((opt) => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() =>
+                            setLayoutPrefs((p) => ({ ...p, listDensity: opt.key }))
+                          }
+                          className={`h-8 rounded-[3px] border text-[11px] font-bold cursor-pointer ${
+                            layoutPrefs.listDensity === opt.key
+                              ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
+                              : 'border-[#C4D0CA] bg-white hover:bg-[#F5F6F6] text-[#222222]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-[#555555]">
+                      <span>本文の拡大率</span>
+                      <span className="tabular-nums text-[#111111]">{layoutPrefs.readZoom}%</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => adjustReadZoom(-1)}
+                        className="h-8 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F5F6F6] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <ZoomOut className="w-3.5 h-3.5" />
+                        A-
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustReadZoom(0)}
+                        className="h-8 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F5F6F6] font-bold tabular-nums cursor-pointer"
+                      >
+                        100%
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustReadZoom(1)}
+                        className="h-8 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F5F6F6] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <ZoomIn className="w-3.5 h-3.5" />
+                        A+
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="hidden lg:flex items-center justify-between pt-2 border-t border-[#DCE3DF]">
+                    <span className="text-[11px] font-bold text-[#555555]">左サイドバー</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLayoutPrefs((p) => ({
+                          ...p,
+                          sidebarCollapsed: !p.sidebarCollapsed,
+                        }))
+                      }
+                      className="h-7 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      {layoutPrefs.sidebarCollapsed ? (
+                        <>
+                          <PanelLeftOpen className="w-3.5 h-3.5" />
+                          展開する
+                        </>
+                      ) : (
+                        <>
+                          <PanelLeftClose className="w-3.5 h-3.5" />
+                          折りたたむ
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Gmail-like Circular Account Avatar Chip & Quick Popover */}
+          <div ref={accountMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setAccountPopoverOpen((v) => !v);
+                setLayoutMenuOpen(false);
+              }}
+              aria-label="メールアカウント情報"
+              title={account?.emailAddress || 'アカウント情報'}
+              className={`w-9 h-9 rounded-full text-white text-[13px] font-bold flex items-center justify-center cursor-pointer transition-shadow ${
+                accountPopoverOpen ? 'ring-2 ring-[var(--brand)] ring-offset-1' : 'hover:opacity-90'
+              }`}
+              style={{
+                backgroundColor: getAvatarBg(account?.emailAddress || account?.displayName || 'mail'),
+              }}
+            >
+              {getInitial(account?.displayName || '', account?.emailAddress || 'M')}
+            </button>
+
+            {accountPopoverOpen && (
+              <div className="absolute right-0 top-full mt-1.5 w-[280px] bg-white border border-[#9FB0A8] rounded-[3px] shadow-xl z-40 p-3.5 space-y-3 text-[12px] text-[#222222]">
+                <div className="flex items-center gap-3 pb-3 border-b border-[#DCE3DF]">
+                  <div
+                    className="w-11 h-11 rounded-full text-white text-[16px] font-bold flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor: getAvatarBg(
+                        account?.emailAddress || account?.displayName || 'mail'
+                      ),
+                    }}
+                    aria-hidden="true"
+                  >
+                    {getInitial(account?.displayName || '', account?.emailAddress || 'M')}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="font-bold text-[13px] text-[#111111] truncate">
+                      {account?.displayName || 'メールアカウント'}
+                    </div>
+                    <div className="text-[11px] text-[#555555] truncate">
+                      {account?.emailAddress || '未設定'}
+                    </div>
+                    <div className="text-[10px] font-semibold text-[var(--brand)]">
+                      {account?.imapConfigured && account?.smtpConfigured
+                        ? 'IMAP / SMTP 接続済み'
+                        : account?.imapConfigured
+                          ? 'IMAP 受信のみ接続済み'
+                          : account?.smtpConfigured
+                            ? 'SMTP 送信のみ接続済み'
+                            : '未接続'}
+                    </div>
+                  </div>
+                </div>
+
+                {account?.emailAddress && (
+                  <button
+                    type="button"
+                    onClick={() => void copyTextWithFeedback(account.emailAddress, 'account-email')}
+                    className="w-full h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-[#F8FAF9] hover:bg-[#EEF2F0] text-[12px] font-semibold text-[#222222] inline-flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="truncate">{account.emailAddress}</span>
+                    {copiedKey === 'account-email' ? (
+                      <Check className="w-3.5 h-3.5 text-[#0F7B4D] shrink-0" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5 text-[#555555] shrink-0" />
+                    )}
+                  </button>
+                )}
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={syncing}
+                    onClick={() => {
+                      setAccountPopoverOpen(false);
+                      void handleSync();
+                    }}
+                    className="h-8 px-2 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[var(--brand-tint-soft)] text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                    受信同期
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountPopoverOpen(false);
+                      setContactsOpen(true);
+                    }}
+                    className="h-8 px-2 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[var(--brand-tint-soft)] text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    連絡先
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountPopoverOpen(false);
+                      setTemplatesOpen(true);
+                    }}
+                    className="h-8 px-2 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[var(--brand-tint-soft)] text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    定型文
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountPopoverOpen(false);
+                      setSettingsOpen(true);
+                    }}
+                    className="h-8 px-2 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[var(--brand-tint-soft)] text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                    メール設定
+                  </button>
+                </div>
+
+                {account?.lastSyncedAt && (
+                  <div className="pt-1.5 border-t border-[#DCE3DF] text-[10px] text-[#666666] tabular-nums">
+                    最終同期: {formatMailDateTime(account.lastSyncedAt)}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -2327,150 +2936,226 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
           </div>
         </div>
       ) : (
-        /* MAIN 3-PANE WORKSPACE (Desktop: exact viewport-fit, Mobile: clean single-pane drilldown) */
-        <div className="flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden bg-white">
-          {/* Left Folder Rail (Desktop) / Horizontal Scroll Tabs (Mobile) */}
-          <aside className="shrink-0 lg:w-[196px] border-b lg:border-b-0 lg:border-r border-[#C4D0CA] bg-[#F8FAF9] lg:flex lg:flex-col lg:overflow-y-auto">
-            <div className="flex lg:flex-col gap-1 p-2 overflow-x-auto lg:overflow-visible">
-              {FOLDER_ITEMS.map((item) => {
-                const active = folder === item.key && !activeLabel;
-                const badge = getFolderCount(item.key);
-                const dropKey = `folder:${item.key}`;
-                const isDropTarget = dropTargetKey === dropKey;
-                const canDrop =
-                  item.key === 'inbox' ||
-                  item.key === 'unread' ||
-                  item.key === 'starred' ||
-                  item.key === 'archive' ||
-                  item.key === 'trash';
-                return (
+        /* MAIN 3-PANE WORKSPACE (Responsive + manual split/stacked/list modes, resizable split bar) */
+        <div
+          className={`flex-1 min-h-0 flex flex-col lg:overflow-hidden bg-white ${
+            layoutPrefs.layoutMode === 'stacked' ? 'lg:flex-col' : 'lg:flex-row'
+          }`}
+        >
+          {/* Left Folder Rail (Desktop collapsible full/icon-only, Mobile horizontal tabs) */}
+          {!(readingFullscreen && selectedMessage) && (
+            <aside
+              className={`shrink-0 border-b border-[#C4D0CA] bg-[#F8FAF9] lg:flex lg:flex-col lg:overflow-y-auto transition-[width] duration-150 ${
+                layoutPrefs.layoutMode === 'stacked'
+                  ? 'lg:border-b lg:border-r-0 lg:w-full'
+                  : `lg:border-b-0 lg:border-r ${
+                      layoutPrefs.sidebarCollapsed ? 'lg:w-[58px]' : 'lg:w-[196px]'
+                    }`
+              }`}
+            >
+              <div
+                className={`flex gap-1 p-2 overflow-x-auto lg:overflow-visible ${
+                  layoutPrefs.layoutMode === 'stacked' ? 'lg:flex-row lg:items-center' : 'lg:flex-col'
+                }`}
+              >
+                {layoutPrefs.layoutMode !== 'stacked' && (
                   <button
-                    key={item.key}
                     type="button"
-                    onClick={() => {
-                      setFolder(item.key);
-                      setActiveLabel('');
-                      setSelectedId(null);
-                      setCheckedIds([]);
-                    }}
-                    onDragOver={(e) => {
-                      if (!canDrop || draggingIds.length === 0) return;
-                      e.preventDefault();
-                      e.dataTransfer.dropEffect = 'move';
-                      if (dropTargetKey !== dropKey) setDropTargetKey(dropKey);
-                    }}
-                    onDragLeave={() => {
-                      if (dropTargetKey === dropKey) setDropTargetKey(null);
-                    }}
-                    onDrop={(e) => {
-                      if (!canDrop) return;
-                      void handleDropOnFolder(e, item.key);
-                    }}
-                    className={`h-9 px-3 rounded-[3px] text-[12px] font-bold flex items-center justify-between gap-2 whitespace-nowrap cursor-pointer shrink-0 transition-colors ${
-                      isDropTarget
-                        ? 'bg-[var(--brand-tint)] text-[var(--brand)] outline-2 outline-dashed outline-[var(--brand)] -outline-offset-2'
-                        : active
-                          ? 'bg-[var(--brand)] text-white'
-                          : 'text-[#222222] hover:bg-[var(--brand-tint)]'
+                    onClick={() =>
+                      setLayoutPrefs((p) => ({ ...p, sidebarCollapsed: !p.sidebarCollapsed }))
+                    }
+                    title={layoutPrefs.sidebarCollapsed ? 'サイドバーを展開' : 'サイドバーを折りたたむ'}
+                    aria-label={
+                      layoutPrefs.sidebarCollapsed ? 'サイドバーを展開' : 'サイドバーを折りたたむ'
+                    }
+                    className={`hidden lg:flex h-8 rounded-[3px] text-[#555555] hover:bg-[#E8ECEA] hover:text-[#111111] items-center cursor-pointer mb-0.5 ${
+                      layoutPrefs.sidebarCollapsed ? 'justify-center px-0' : 'justify-between px-2.5'
                     }`}
                   >
-                    <span className="inline-flex items-center gap-2">
-                      {getFolderIcon(item.key)}
-                      <span>{item.label}</span>
-                    </span>
-                    {badge > 0 && (
-                      <span
-                        className={`text-[11px] tabular-nums px-1.5 rounded-[3px] ${
-                          active && !isDropTarget ? 'bg-white/20 text-white' : 'text-[#222222]'
-                        }`}
-                      >
-                        {badge}
-                      </span>
+                    {!layoutPrefs.sidebarCollapsed && (
+                      <span className="text-[11px] font-bold">フォルダ</span>
+                    )}
+                    {layoutPrefs.sidebarCollapsed ? (
+                      <PanelLeftOpen className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <PanelLeftClose className="w-4 h-4 shrink-0" />
                     )}
                   </button>
-                );
-              })}
-
-              {/* Mobile label dropdown inline with folder tabs */}
-              <select
-                aria-label="ラベルで絞り込み"
-                value={activeLabel}
-                onChange={(e) => {
-                  setActiveLabel(e.target.value);
-                  setSelectedId(null);
-                }}
-                className="lg:hidden h-9 px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px] font-semibold text-[#222222] shrink-0"
-              >
-                <option value="">ラベル: すべて</option>
-                {allLabels.map((lbl) => (
-                  <option key={lbl} value={lbl}>
-                    {lbl}
-                    {labelCounts[lbl] ? ` (${labelCounts[lbl]})` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="hidden lg:block px-2 pt-2 pb-3 border-t border-[#DCE3DF] space-y-1">
-              <div className="px-2 pb-1 text-[11px] font-bold text-[#666666] flex items-center justify-between">
-                <span className="inline-flex items-center gap-1">
-                  <Tag className="w-3 h-3" />
-                  ラベル
-                </span>
-                {draggingIds.length > 0 && (
-                  <span className="text-[10px] font-bold text-[var(--brand)]">ドロップ可</span>
                 )}
-              </div>
-              {allLabels.map((lbl) => {
-                const active = activeLabel === lbl;
-                const cnt = labelCounts[lbl] || 0;
-                const dropKey = `label:${lbl}`;
-                const isDropTarget = dropTargetKey === dropKey;
-                return (
-                  <button
-                    key={lbl}
-                    type="button"
-                    onClick={() => {
-                      setActiveLabel(active ? '' : lbl);
-                      setSelectedId(null);
-                    }}
-                    onDragOver={(e) => {
-                      if (draggingIds.length === 0) return;
-                      e.preventDefault();
-                      e.dataTransfer.dropEffect = 'copy';
-                      if (dropTargetKey !== dropKey) setDropTargetKey(dropKey);
-                    }}
-                    onDragLeave={() => {
-                      if (dropTargetKey === dropKey) setDropTargetKey(null);
-                    }}
-                    onDrop={(e) => void handleDropOnLabel(e, lbl)}
-                    className={`w-full h-8 px-2.5 rounded-[3px] text-[12px] font-semibold flex items-center justify-between cursor-pointer transition-colors ${
-                      isDropTarget
-                        ? 'bg-[var(--brand-tint)] text-[var(--brand)] font-bold outline-2 outline-dashed outline-[var(--brand)] -outline-offset-2'
-                        : active
-                          ? 'bg-[var(--brand-tint)] text-[var(--brand)] font-bold'
-                          : 'text-[#222222] hover:bg-[#EEF2F0]'
-                    }`}
-                  >
-                    <span className="truncate">{lbl}</span>
-                    {cnt > 0 && <span className="text-[11px] tabular-nums">{cnt}</span>}
-                  </button>
-                );
-              })}
-            </div>
 
-            <div className="hidden lg:block mt-auto px-3 py-2.5 border-t border-[#DCE3DF] space-y-1.5 text-[10px] text-[#666666]">
-              <div>行を左のフォルダ・ラベルや上タブへドラッグ＆ドロップで整理できます</div>
-              {account?.lastSyncedAt && (
-                <div className="tabular-nums">最終同期: {formatMailDateTime(account.lastSyncedAt)}</div>
+                {FOLDER_ITEMS.map((item) => {
+                  const active = folder === item.key && !activeLabel;
+                  const badge = getFolderCount(item.key);
+                  const dropKey = `folder:${item.key}`;
+                  const isDropTarget = dropTargetKey === dropKey;
+                  const canDrop =
+                    item.key === 'inbox' ||
+                    item.key === 'unread' ||
+                    item.key === 'starred' ||
+                    item.key === 'archive' ||
+                    item.key === 'trash';
+                  const iconOnly =
+                    layoutPrefs.sidebarCollapsed && layoutPrefs.layoutMode !== 'stacked';
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      title={iconOnly ? `${item.label}${badge > 0 ? ` (${badge})` : ''}` : undefined}
+                      onClick={() => {
+                        setFolder(item.key);
+                        setActiveLabel('');
+                        setSelectedId(null);
+                        setCheckedIds([]);
+                        setReadingFullscreen(false);
+                      }}
+                      onDragOver={(e) => {
+                        if (!canDrop || draggingIds.length === 0) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dropTargetKey !== dropKey) setDropTargetKey(dropKey);
+                      }}
+                      onDragLeave={() => {
+                        if (dropTargetKey === dropKey) setDropTargetKey(null);
+                      }}
+                      onDrop={(e) => {
+                        if (!canDrop) return;
+                        void handleDropOnFolder(e, item.key);
+                      }}
+                      className={`relative h-9 rounded-[3px] text-[12px] font-bold flex items-center gap-2 whitespace-nowrap cursor-pointer shrink-0 transition-colors ${
+                        iconOnly ? 'lg:justify-center lg:px-0 px-3' : 'justify-between px-3'
+                      } ${
+                        isDropTarget
+                          ? 'bg-[var(--brand-tint)] text-[var(--brand)] outline-2 outline-dashed outline-[var(--brand)] -outline-offset-2'
+                          : active
+                            ? 'bg-[var(--brand)] text-white'
+                            : 'text-[#222222] hover:bg-[var(--brand-tint)]'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        {getFolderIcon(item.key)}
+                        <span className={iconOnly ? 'lg:hidden' : ''}>{item.label}</span>
+                      </span>
+                      {badge > 0 && (
+                        <span
+                          className={`text-[11px] tabular-nums px-1.5 rounded-[3px] ${
+                            iconOnly ? 'lg:hidden' : ''
+                          } ${active && !isDropTarget ? 'bg-white/20 text-white' : 'text-[#222222]'}`}
+                        >
+                          {badge}
+                        </span>
+                      )}
+                      {badge > 0 && iconOnly && (
+                        <span
+                          aria-hidden="true"
+                          className={`hidden lg:block absolute top-1 right-1 w-2 h-2 rounded-full ${
+                            active ? 'bg-white' : 'bg-[var(--brand)]'
+                          }`}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+
+                {/* Label dropdown on mobile and stacked desktop bar */}
+                <select
+                  aria-label="ラベルで絞り込み"
+                  value={activeLabel}
+                  onChange={(e) => {
+                    setActiveLabel(e.target.value);
+                    setSelectedId(null);
+                  }}
+                  className={`h-9 px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px] font-semibold text-[#222222] shrink-0 ${
+                    layoutPrefs.layoutMode === 'stacked' ? 'lg:ml-auto' : 'lg:hidden'
+                  }`}
+                >
+                  <option value="">ラベル: すべて</option>
+                  {allLabels.map((lbl) => (
+                    <option key={lbl} value={lbl}>
+                      {lbl}
+                      {labelCounts[lbl] ? ` (${labelCounts[lbl]})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {!layoutPrefs.sidebarCollapsed && layoutPrefs.layoutMode !== 'stacked' && (
+                <div className="hidden lg:block px-2 pt-2 pb-3 border-t border-[#DCE3DF] space-y-1">
+                  <div className="px-2 pb-1 text-[11px] font-bold text-[#666666] flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1">
+                      <Tag className="w-3 h-3" />
+                      ラベル
+                    </span>
+                    {draggingIds.length > 0 && (
+                      <span className="text-[10px] font-bold text-[var(--brand)]">ドロップ可</span>
+                    )}
+                  </div>
+                  {allLabels.map((lbl) => {
+                    const active = activeLabel === lbl;
+                    const cnt = labelCounts[lbl] || 0;
+                    const dropKey = `label:${lbl}`;
+                    const isDropTarget = dropTargetKey === dropKey;
+                    return (
+                      <button
+                        key={lbl}
+                        type="button"
+                        onClick={() => {
+                          setActiveLabel(active ? '' : lbl);
+                          setSelectedId(null);
+                        }}
+                        onDragOver={(e) => {
+                          if (draggingIds.length === 0) return;
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'copy';
+                          if (dropTargetKey !== dropKey) setDropTargetKey(dropKey);
+                        }}
+                        onDragLeave={() => {
+                          if (dropTargetKey === dropKey) setDropTargetKey(null);
+                        }}
+                        onDrop={(e) => void handleDropOnLabel(e, lbl)}
+                        className={`w-full h-8 px-2.5 rounded-[3px] text-[12px] font-semibold flex items-center justify-between cursor-pointer transition-colors ${
+                          isDropTarget
+                            ? 'bg-[var(--brand-tint)] text-[var(--brand)] font-bold outline-2 outline-dashed outline-[var(--brand)] -outline-offset-2'
+                            : active
+                              ? 'bg-[var(--brand-tint)] text-[var(--brand)] font-bold'
+                              : 'text-[#222222] hover:bg-[#EEF2F0]'
+                        }`}
+                      >
+                        <span className="truncate">{lbl}</span>
+                        {cnt > 0 && <span className="text-[11px] tabular-nums">{cnt}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
               )}
-            </div>
-          </aside>
+
+              {!layoutPrefs.sidebarCollapsed && layoutPrefs.layoutMode !== 'stacked' && (
+                <div className="hidden lg:block mt-auto px-3 py-2.5 border-t border-[#DCE3DF] space-y-1.5 text-[10px] text-[#666666]">
+                  <div>行を左のフォルダ・ラベルや上タブへドラッグ＆ドロップで整理できます</div>
+                  {account?.lastSyncedAt && (
+                    <div className="tabular-nums">最終同期: {formatMailDateTime(account.lastSyncedAt)}</div>
+                  )}
+                </div>
+              )}
+            </aside>
+          )}
 
           {/* Center Message List Pane */}
           <section
-            className={`lg:w-[356px] xl:w-[412px] shrink-0 lg:min-h-0 lg:border-r border-[#C4D0CA] flex flex-col min-w-0 bg-white ${
-              selectedMessage ? 'hidden lg:flex' : 'flex flex-1 lg:flex-none'
+            ref={listPaneRef}
+            className={`shrink-0 lg:min-h-0 flex flex-col min-w-0 bg-white ${
+              readingFullscreen && selectedMessage
+                ? 'hidden'
+                : layoutPrefs.layoutMode === 'stacked'
+                  ? selectedMessage
+                    ? 'hidden lg:flex lg:max-h-[42%] lg:border-b border-[#C4D0CA]'
+                    : 'flex flex-1 lg:max-h-none'
+                  : layoutPrefs.layoutMode === 'list'
+                    ? selectedMessage
+                      ? 'hidden'
+                      : 'flex flex-1'
+                    : selectedMessage
+                      ? 'hidden lg:flex lg:w-[var(--mail-list-w,376px)] lg:border-r border-[#C4D0CA]'
+                      : 'flex flex-1 lg:flex-none lg:w-[var(--mail-list-w,376px)] lg:border-r border-[#C4D0CA]'
             }`}
           >
             {/* Gmail-style Main / Updates / All Tabs for Inbox */}
@@ -2802,7 +3487,13 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                           void handleSelectMessage(msg);
                         }
                       }}
-                      className={`group relative px-2.5 sm:px-3 py-3 cursor-pointer transition-colors flex gap-2 border-l-[3px] ${
+                      className={`group relative px-2.5 sm:px-3 cursor-pointer transition-colors flex gap-2 border-l-[3px] ${
+                        layoutPrefs.listDensity === 'compact'
+                          ? 'py-1.5'
+                          : layoutPrefs.listDensity === 'comfortable'
+                            ? 'py-3.5'
+                            : 'py-2.5'
+                      } ${
                         isBeingDragged
                           ? 'opacity-45 bg-[#EEF2F0] border-l-[var(--brand)]'
                           : isSelected
@@ -2827,10 +3518,12 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                           }}
                           className="w-4 h-4 sm:w-3.5 sm:h-3.5 accent-[var(--brand)] cursor-pointer"
                         />
-                        <GripVertical
-                          className="hidden sm:block w-3.5 h-3.5 text-[#C4D0CA] group-hover:text-[#666666] cursor-grab"
-                          aria-hidden="true"
-                        />
+                        {layoutPrefs.listDensity !== 'compact' && (
+                          <GripVertical
+                            className="hidden sm:block w-3.5 h-3.5 text-[#C4D0CA] group-hover:text-[#666666] cursor-grab"
+                            aria-hidden="true"
+                          />
+                        )}
                       </div>
 
                       <SenderAvatar
@@ -2842,7 +3535,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                         }
                         seed={avatarSeed}
                         securityMeta={folder === 'sent' || folder === 'drafts' ? null : msg.securityMeta}
-                        size="md"
+                        size={layoutPrefs.listDensity === 'compact' ? 'sm' : 'md'}
                       />
 
                       <div className="min-w-0 flex-1">
@@ -2905,10 +3598,12 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                         >
                           {msg.subject}
                         </div>
-                        <div className="mt-0.5 text-[12px] text-[#666666] line-clamp-1">
-                          {msg.snippet}
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                        {layoutPrefs.listDensity !== 'compact' && (
+                          <div className="mt-0.5 text-[12px] text-[#666666] line-clamp-1">
+                            {msg.snippet}
+                          </div>
+                        )}
+                        <div className={`${layoutPrefs.listDensity === 'compact' ? 'mt-0.5' : 'mt-1'} flex flex-wrap items-center gap-1`}>
                           {folder === 'inbox' && inboxTab === 'all' && (
                             <span
                               className={`px-1.5 py-0.5 rounded-[3px] border text-[10px] font-bold ${
@@ -3021,10 +3716,32 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
             </div>
           </section>
 
+          {/* Manual Drag Resizer (Split Mode Desktop Only) */}
+          {layoutPrefs.layoutMode === 'split' && !(readingFullscreen && selectedMessage) && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="メール一覧の幅を調整"
+              title="ドラッグして一覧と本文の幅を調整"
+              onPointerDown={handleStartListResize}
+              className="hidden lg:flex w-[6px] -ml-[3px] -mr-[3px] z-10 shrink-0 cursor-col-resize items-center justify-center group hover:bg-[var(--brand)]/20 active:bg-[var(--brand)]/35 transition-colors"
+            >
+              <div className="w-[1px] h-10 bg-[#C4D0CA] group-hover:bg-[var(--brand)] transition-colors" />
+            </div>
+          )}
+
           {/* Right Reading Pane */}
           <section
             className={`flex-1 min-w-0 lg:min-h-0 flex flex-col bg-white lg:overflow-hidden ${
-              selectedMessage ? 'flex' : 'hidden lg:flex'
+              readingFullscreen && selectedMessage
+                ? 'flex'
+                : layoutPrefs.layoutMode === 'list'
+                  ? selectedMessage
+                    ? 'flex'
+                    : 'hidden'
+                  : selectedMessage
+                    ? 'flex'
+                    : 'hidden lg:flex'
             }`}
           >
             {!selectedMessage ? (
@@ -3042,14 +3759,21 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setSelectedId(null)}
-                      className="lg:hidden h-10 px-3 rounded-[3px] border border-[#9FB0A8] text-[12px] font-bold text-[#222222] bg-white inline-flex items-center gap-1 cursor-pointer"
+                      onClick={() => {
+                        setReadingFullscreen(false);
+                        setSelectedId(null);
+                      }}
+                      className={`h-9 px-3 rounded-[3px] border border-[#9FB0A8] text-[12px] font-bold text-[#222222] bg-white hover:bg-[#F5F6F6] inline-flex items-center gap-1 cursor-pointer ${
+                        layoutPrefs.layoutMode === 'list' || readingFullscreen
+                          ? 'inline-flex'
+                          : 'lg:hidden'
+                      }`}
                     >
                       <ArrowLeft className="w-4 h-4" />
                       一覧へ戻る
                     </button>
 
-                    <div className="flex flex-wrap items-center gap-1.5 lg:ml-0 ml-auto">
+                    <div className="flex flex-wrap items-center gap-1.5 ml-auto lg:ml-0">
                       {selectedMessage.folder === 'drafts' ? (
                         <button
                           type="button"
@@ -3156,6 +3880,66 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                         </button>
                       )}
                     </div>
+
+                    {/* Reading Zoom + Fullscreen Controls */}
+                    <div className="flex items-center gap-1.5 ml-auto">
+                      <div
+                        className="inline-flex items-center rounded-[3px] border border-[#C4D0CA] bg-white overflow-hidden"
+                        role="group"
+                        aria-label="本文の文字サイズ・拡大率"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => adjustReadZoom(-1)}
+                          disabled={layoutPrefs.readZoom <= 80}
+                          aria-label="縮小"
+                          title="本文を縮小"
+                          className="h-9 w-8 inline-flex items-center justify-center text-[#222222] hover:bg-[#F5F6F6] disabled:opacity-40 cursor-pointer"
+                        >
+                          <ZoomOut className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => adjustReadZoom(0)}
+                          title="100%に戻す"
+                          className="h-9 px-2 border-x border-[#DCE3DF] text-[11px] font-bold tabular-nums text-[#222222] hover:bg-[#F5F6F6] cursor-pointer"
+                        >
+                          {layoutPrefs.readZoom}%
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => adjustReadZoom(1)}
+                          disabled={layoutPrefs.readZoom >= 200}
+                          aria-label="拡大"
+                          title="本文を拡大"
+                          className="h-9 w-8 inline-flex items-center justify-center text-[#222222] hover:bg-[#F5F6F6] disabled:opacity-40 cursor-pointer"
+                        >
+                          <ZoomIn className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setReadingFullscreen((v) => !v)}
+                        title={readingFullscreen ? '元の3ペイン表示に戻す（Esc）' : '本文を全画面で拡大表示'}
+                        className={`hidden lg:inline-flex h-9 px-2.5 rounded-[3px] border text-[12px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap ${
+                          readingFullscreen
+                            ? 'border-[var(--brand)] bg-[var(--brand)] text-white'
+                            : 'border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[#222222]'
+                        }`}
+                      >
+                        {readingFullscreen ? (
+                          <>
+                            <Minimize2 className="w-3.5 h-3.5" />
+                            <span>元に戻す</span>
+                          </>
+                        ) : (
+                          <>
+                            <Maximize2 className="w-3.5 h-3.5" />
+                            <span>拡大表示</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="flex items-start justify-between gap-3 pb-2.5 border-b border-[#E7ECE9]">
@@ -3178,35 +3962,115 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     </button>
                   </div>
 
-                  <div className="flex items-start gap-3">
-                    <SenderAvatar
-                      name={selectedMessage.fromName}
-                      email={selectedMessage.fromEmail}
-                      seed={selectedMessage.fromEmail || selectedMessage.fromName || 'mail'}
-                      securityMeta={selectedMessage.securityMeta}
-                      size="lg"
-                    />
+                  <div className="flex items-start gap-3 relative" ref={idCardRef}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!selectedMessage.fromEmail) return;
+                        setIdCardTarget((prev) =>
+                          prev && prev.role === 'from' && prev.email === selectedMessage.fromEmail
+                            ? null
+                            : {
+                                name: selectedMessage.fromName,
+                                email: selectedMessage.fromEmail,
+                                role: 'from',
+                              }
+                        );
+                      }}
+                      title="差出人IDの詳細を開く"
+                      className="rounded-full shrink-0 cursor-pointer hover:opacity-90"
+                    >
+                      <SenderAvatar
+                        name={selectedMessage.fromName}
+                        email={selectedMessage.fromEmail}
+                        seed={selectedMessage.fromEmail || selectedMessage.fromName || 'mail'}
+                        securityMeta={selectedMessage.securityMeta}
+                        size="lg"
+                      />
+                    </button>
                     <div className="min-w-0 flex-1 space-y-1 text-[12px] text-[#222222]">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          <span className="font-bold text-[13px] text-[#111111] break-all">
-                            {selectedMessage.fromName || selectedMessage.fromEmail || '（不明）'}
-                          </span>
-                          {selectedMessage.fromName && selectedMessage.fromEmail && (
-                            <span className="text-[11px] text-[#666666] break-all">
-                              &lt;{selectedMessage.fromEmail}&gt;
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!selectedMessage.fromEmail) return;
+                              setIdCardTarget((prev) =>
+                                prev &&
+                                prev.role === 'from' &&
+                                prev.email === selectedMessage.fromEmail
+                                  ? null
+                                  : {
+                                      name: selectedMessage.fromName,
+                                      email: selectedMessage.fromEmail,
+                                      role: 'from',
+                                    }
+                              );
+                            }}
+                            className="inline-flex flex-wrap items-center gap-1.5 text-left rounded-full px-1.5 py-0.5 -ml-1.5 hover:bg-[#EEF2F0] cursor-pointer min-w-0"
+                            title="クリックしてコピー・返信・検索・連絡先追加"
+                          >
+                            <span className="font-bold text-[13px] text-[#111111] break-all">
+                              {selectedMessage.fromName || selectedMessage.fromEmail || '（不明）'}
                             </span>
-                          )}
+                            {selectedMessage.fromName && selectedMessage.fromEmail && (
+                              <span className="text-[11px] text-[#666666] break-all">
+                                &lt;{selectedMessage.fromEmail}&gt;
+                              </span>
+                            )}
+                          </button>
                         </div>
                         <span className="text-[#666666] tabular-nums shrink-0 text-[12px]">
                           {formatMailDateTime(selectedMessage.sentAt)}
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#222222]">
-                        <span className="truncate max-w-full text-[12px] text-[#555555]">
-                          宛先: {selectedMessage.toEmails.join(', ') || '（なし）'}
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[#222222]">
+                        <span className="text-[11px] font-semibold text-[#555555] shrink-0">
+                          宛先:
                         </span>
+                        {selectedMessage.toEmails.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {selectedMessage.toEmails.slice(0, 4).map((toEmail) => (
+                              <button
+                                key={toEmail}
+                                type="button"
+                                onClick={() =>
+                                  setIdCardTarget((prev) =>
+                                    prev && prev.role === 'to' && prev.email === toEmail
+                                      ? null
+                                      : { name: '', email: toEmail, role: 'to' }
+                                  )
+                                }
+                                className="px-2 py-0.5 rounded-full border border-[#DCE3DF] bg-[#F8FAF9] hover:bg-[var(--brand-tint-soft)] text-[11px] text-[#222222] max-w-[220px] truncate cursor-pointer"
+                                title={toEmail}
+                              >
+                                {toEmail}
+                              </button>
+                            ))}
+                            {selectedMessage.toEmails.length > 4 && (
+                              <span className="text-[11px] text-[#666666]">
+                                他 {selectedMessage.toEmails.length - 4} 件
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[12px] text-[#555555]">（なし）</span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowFullHeaders((v) => !v)}
+                          aria-expanded={showFullHeaders}
+                          title="詳細ヘッダー・Message-IDを表示"
+                          className="h-5 px-1.5 rounded-[3px] border border-[#DCE3DF] bg-white hover:bg-[#EEF2F0] text-[10px] font-bold text-[#444444] inline-flex items-center gap-0.5 cursor-pointer"
+                        >
+                          {showFullHeaders ? (
+                            <ChevronUp className="w-3 h-3" />
+                          ) : (
+                            <ChevronDown className="w-3 h-3" />
+                          )}
+                          詳細
+                        </button>
                         <MailSecurityBadges
                           meta={selectedMessage.securityMeta}
                           expanded={showSecurityDetails}
@@ -3233,29 +4097,101 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                               : '新着・通知 → メインへ移動'}
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => setShowFullHeaders((v) => !v)}
-                          className="text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
-                        >
-                          {showFullHeaders ? '詳細を隠す' : 'ヘッダー'}
-                        </button>
-                        {selectedMessage.fromEmail && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleQuickAddContact(
-                                selectedMessage.fromName,
-                                selectedMessage.fromEmail
-                              )
-                            }
-                            className="text-[11px] font-semibold text-[var(--brand)] hover:underline inline-flex items-center gap-0.5 cursor-pointer"
-                          >
-                            <UserPlus className="w-3 h-3" />
-                            連絡先登録
-                          </button>
-                        )}
                       </div>
+
+                      {/* Gmail-like ID Quick Card Popover */}
+                      {idCardTarget && (
+                        <div className="mt-1.5 p-3 rounded-[3px] border border-[#9FB0A8] bg-white shadow-lg max-w-sm space-y-2.5 z-20 relative">
+                          <div className="flex items-start gap-2.5">
+                            <SenderAvatar
+                              name={idCardTarget.name}
+                              email={idCardTarget.email}
+                              seed={idCardTarget.email}
+                              size="md"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[13px] font-bold text-[#111111] truncate">
+                                {idCardTarget.name || idCardTarget.email}
+                              </div>
+                              <div className="text-[11px] text-[#555555] break-all">
+                                {idCardTarget.email}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setIdCardTarget(null)}
+                              aria-label="閉じる"
+                              className="p-1 text-[#666666] hover:text-[#111111] cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void copyTextWithFeedback(
+                                  idCardTarget.email,
+                                  `id-${idCardTarget.email}`
+                                )
+                              }
+                              className="h-8 px-2 rounded-[3px] border border-[#C4D0CA] bg-[#F8FAF9] hover:bg-[#EEF2F0] text-[11px] font-bold text-[#222222] inline-flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              {copiedKey === `id-${idCardTarget.email}` ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-[#0F7B4D]" />
+                                  コピー済み
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" />
+                                  アドレスコピー
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const targetEmail = idCardTarget.email;
+                                setIdCardTarget(null);
+                                openComposeNew();
+                                setComposeTo(targetEmail);
+                              }}
+                              className="h-8 px-2 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <PenSquare className="w-3.5 h-3.5" />
+                              メールを作成
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const targetEmail = idCardTarget.email;
+                                setIdCardTarget(null);
+                                setSearchInput(targetEmail);
+                                setSearchQuery(targetEmail);
+                                setSelectedId(null);
+                                setReadingFullscreen(false);
+                              }}
+                              className="h-8 px-2 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F5F6F6] text-[11px] font-bold text-[#222222] inline-flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <Search className="w-3.5 h-3.5" />
+                              このIDを検索
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const { name, email } = idCardTarget;
+                                setIdCardTarget(null);
+                                void handleQuickAddContact(name, email);
+                              }}
+                              className="h-8 px-2 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F5F6F6] text-[11px] font-bold text-[#222222] inline-flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <UserPlus className="w-3.5 h-3.5" />
+                              連絡先に登録
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
                       {selectedMessage.labels.length > 0 && !showLabelEditor && (
                         <div className="flex flex-wrap gap-1 pt-0.5">
@@ -3275,14 +4211,61 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                       )}
 
                       {showFullHeaders && (
-                        <div className="mt-1 p-2 rounded-[3px] border border-[#DCE3DF] bg-[#F8FAF9] text-[11px] text-[#222222] space-y-0.5">
-                          {selectedMessage.ccEmails.length > 0 && (
-                            <div className="break-all">CC: {selectedMessage.ccEmails.join(', ')}</div>
-                          )}
-                          {selectedMessage.messageId && (
-                            <div className="break-all">Message-ID: {selectedMessage.messageId}</div>
-                          )}
-                          <div>フォルダ: {selectedMessage.folder}</div>
+                        <div className="mt-1 p-2.5 rounded-[3px] border border-[#DCE3DF] bg-[#F8FAF9] text-[11px] text-[#222222]">
+                          <dl className="grid grid-cols-[76px_1fr] gap-x-2 gap-y-1.5 items-baseline">
+                            <dt className="font-bold text-[#555555] text-right">差出人:</dt>
+                            <dd className="break-all">
+                              {selectedMessage.fromName
+                                ? `${selectedMessage.fromName} <${selectedMessage.fromEmail}>`
+                                : selectedMessage.fromEmail || '（不明）'}
+                            </dd>
+                            <dt className="font-bold text-[#555555] text-right">宛先:</dt>
+                            <dd className="break-all">
+                              {selectedMessage.toEmails.join(', ') || '（なし）'}
+                            </dd>
+                            {selectedMessage.ccEmails.length > 0 && (
+                              <>
+                                <dt className="font-bold text-[#555555] text-right">CC:</dt>
+                                <dd className="break-all">{selectedMessage.ccEmails.join(', ')}</dd>
+                              </>
+                            )}
+                            <dt className="font-bold text-[#555555] text-right">日時:</dt>
+                            <dd className="tabular-nums">{formatMailDateTime(selectedMessage.sentAt)}</dd>
+                            {selectedMessage.messageId && (
+                              <>
+                                <dt className="font-bold text-[#555555] text-right">Message-ID:</dt>
+                                <dd className="flex items-center gap-1.5 flex-wrap break-all">
+                                  <span className="font-mono text-[10px] text-[#333333] break-all">
+                                    {selectedMessage.messageId}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void copyTextWithFeedback(
+                                        selectedMessage.messageId || '',
+                                        `msgid-${selectedMessage.id}`
+                                      )
+                                    }
+                                    className="px-1.5 py-0.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#EEF2F0] text-[10px] font-bold inline-flex items-center gap-0.5 cursor-pointer shrink-0"
+                                  >
+                                    {copiedKey === `msgid-${selectedMessage.id}` ? (
+                                      <>
+                                        <Check className="w-2.5 h-2.5 text-[#0F7B4D]" />
+                                        コピー済み
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="w-2.5 h-2.5" />
+                                        コピー
+                                      </>
+                                    )}
+                                  </button>
+                                </dd>
+                              </>
+                            )}
+                            <dt className="font-bold text-[#555555] text-right">フォルダ:</dt>
+                            <dd>{selectedMessage.folder}</dd>
+                          </dl>
                         </div>
                       )}
                     </div>
@@ -3337,19 +4320,61 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                 </div>
 
                 {selectedMessage.attachments.length > 0 && (
-                  <div className="shrink-0 px-4 py-2 border-b border-[#DCE3DF] bg-[#F8FAF9] flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-bold text-[#222222] mr-1">
-                      添付（{selectedMessage.attachments.length}）:
-                    </span>
-                    {selectedMessage.attachments.map((att, idx) => (
-                      <span
-                        key={`${att.filename}-${idx}`}
-                        className="px-2 py-0.5 rounded-[3px] border border-[#C4D0CA] bg-white text-[11px] text-[#222222] inline-flex items-center gap-1"
-                      >
-                        <Paperclip className="w-3 h-3" />
-                        {att.filename}（{formatBytes(att.size)}）
-                      </span>
-                    ))}
+                  <div className="shrink-0 px-3 sm:px-4 py-2.5 border-b border-[#DCE3DF] bg-[#F8FAF9] space-y-2">
+                    <div className="text-[11px] font-bold text-[#222222] flex items-center gap-1.5">
+                      <Paperclip className="w-3.5 h-3.5 text-[var(--brand)]" />
+                      <span>添付ファイル（{selectedMessage.attachments.length}件）</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {selectedMessage.attachments.map((att, idx) => {
+                        const previewable = canPreviewAttachment(att.contentType, att.filename);
+                        const isDownloading = downloadingAttKey === `${selectedMessage.id}:${idx}`;
+                        return (
+                          <div
+                            key={`${att.filename}-${idx}`}
+                            className="max-w-full rounded-[3px] border border-[#C4D0CA] bg-white px-2.5 py-2 flex items-center gap-2.5"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[12px] font-bold text-[#111111] truncate max-w-[200px] sm:max-w-[260px]">
+                                {att.filename}
+                              </div>
+                              <div className="text-[10px] text-[#666666] tabular-nums">
+                                {formatBytes(att.size)}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {previewable && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handlePreviewAttachment(selectedMessage.id, idx, att)
+                                  }
+                                  className="h-7 px-2 rounded-[3px] border border-[var(--brand)] bg-[var(--brand-tint-soft)] hover:bg-[var(--brand-tint)] text-[11px] font-bold text-[var(--brand)] inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  プレビュー
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={isDownloading}
+                                onClick={() =>
+                                  void handleDownloadAttachment(
+                                    selectedMessage.id,
+                                    idx,
+                                    att.filename
+                                  )
+                                }
+                                className="h-7 px-2 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[11px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                              >
+                                <Download className="w-3 h-3" />
+                                {isDownloading ? '取得中' : '保存'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
@@ -3408,11 +4433,15 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                       html={selectedMessage.bodyHtml}
                       allowExternalImages={allowExternalImages}
                       title={selectedMessage.subject}
+                      zoomPercent={layoutPrefs.readZoom}
                     />
                   </div>
                 ) : (
                   <div className="flex-1 min-h-0 p-4 sm:p-6 overflow-y-auto pb-20 lg:pb-6">
-                    <LinkifiedPlainText text={selectedMessage.bodyText} />
+                    <LinkifiedPlainText
+                      text={selectedMessage.bodyText}
+                      zoomPercent={layoutPrefs.readZoom}
+                    />
                   </div>
                 )}
               </div>
@@ -3518,85 +4547,44 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                 </div>
               )}
 
-              <div className="shrink-0 space-y-1 relative">
-                <div className="flex items-center justify-between">
-                  <label htmlFor="compose-to" className="text-[12px] font-bold text-[#222222]">
-                    宛先（To）
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setShowCcBcc((prev) => !prev)}
-                    className="text-[12px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
-                  >
-                    {showCcBcc ? 'CC/BCCを隠す' : 'CC/BCCを追加'}
-                  </button>
-                </div>
-                <input
+              <div className="shrink-0">
+                <MailRecipientChipsInput
                   id="compose-to"
-                  type="text"
+                  label="宛先（To）"
                   value={composeTo}
-                  onFocus={() => setShowRecipientSuggest(true)}
-                  onBlur={() => setTimeout(() => setShowRecipientSuggest(false), 180)}
-                  onChange={(e) => {
-                    setComposeTo(e.target.value);
-                    setShowRecipientSuggest(true);
-                  }}
-                  placeholder="name@example.jp（複数の場合はカンマ区切り）"
-                  className="glass-input w-full h-10 sm:h-10 px-3 text-[13px] text-[#222222]"
+                  onChange={setComposeTo}
+                  suggestions={recipientSuggestions}
+                  placeholder="name@example.jp（Enter・カンマで確定）"
+                  rightSlot={
+                    <button
+                      type="button"
+                      onClick={() => setShowCcBcc((prev) => !prev)}
+                      className="text-[12px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+                    >
+                      {showCcBcc ? 'CC/BCCを隠す' : 'CC/BCCを追加'}
+                    </button>
+                  }
                 />
-                {showRecipientSuggest && recipientSuggestions.length > 0 && (
-                  <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-[#9FB0A8] rounded-[3px] shadow-md z-20 divide-y divide-[#DCE3DF]">
-                    {recipientSuggestions.map((s) => (
-                      <button
-                        key={s.email}
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          const parts = composeTo
-                            .split(/[,;]+/)
-                            .map((p) => p.trim())
-                            .filter(Boolean);
-                          parts.pop();
-                          parts.push(s.email);
-                          setComposeTo(Array.from(new Set(parts)).join(', ') + ', ');
-                          setShowRecipientSuggest(false);
-                        }}
-                        className="w-full px-3 py-2 text-left text-[12px] text-[#222222] hover:bg-[var(--brand-tint)] flex items-center justify-between gap-2 cursor-pointer"
-                      >
-                        <span className="font-bold truncate">{s.name || s.email}</span>
-                        <span className="text-[#666666] truncate">{s.email}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
               </div>
 
               {showCcBcc && (
                 <div className="shrink-0 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label htmlFor="compose-cc" className="block text-[12px] font-bold text-[#222222]">
-                      CC
-                    </label>
-                    <input
-                      id="compose-cc"
-                      type="text"
-                      value={composeCc}
-                      onChange={(e) => setComposeCc(e.target.value)}
-                      className="glass-input w-full h-10 px-3 text-[13px] text-[#222222]"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label htmlFor="compose-bcc" className="block text-[12px] font-bold text-[#222222]">
-                      BCC
-                    </label>
-                    <input
-                      id="compose-bcc"
-                      type="text"
-                      value={composeBcc}
-                      onChange={(e) => setComposeBcc(e.target.value)}
-                      className="glass-input w-full h-10 px-3 text-[13px] text-[#222222]"
-                    />
-                  </div>
+                  <MailRecipientChipsInput
+                    id="compose-cc"
+                    label="CC"
+                    value={composeCc}
+                    onChange={setComposeCc}
+                    suggestions={recipientSuggestions}
+                    placeholder="CCメールアドレス"
+                  />
+                  <MailRecipientChipsInput
+                    id="compose-bcc"
+                    label="BCC"
+                    value={composeBcc}
+                    onChange={setComposeBcc}
+                    suggestions={recipientSuggestions}
+                    placeholder="BCCメールアドレス"
+                  />
                 </div>
               )}
 
@@ -4056,6 +5044,14 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
             </div>
           </div>
         </div>
+      )}
+      {/* Attachment Preview Modal */}
+      {attachmentPreview && (
+        <MailAttachmentPreviewModal
+          preview={attachmentPreview}
+          onClose={handleCloseAttachmentPreview}
+          onDownload={(msgId, idx, fname) => void handleDownloadAttachment(msgId, idx, fname)}
+        />
       )}
     </main>
   );

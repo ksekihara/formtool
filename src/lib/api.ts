@@ -1281,6 +1281,47 @@ export const api = {
     );
   },
 
+  async fetchMailAttachmentBlob(
+    token: string | null,
+    messageId: string,
+    index: number,
+    opts?: { download?: boolean }
+  ): Promise<{ blob: Blob; contentType: string; filename: string }> {
+    const query = opts?.download ? '?download=1' : '?inline=1';
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(
+      `/api/admin/mail/messages/${encodeURIComponent(messageId)}/attachments/${index}${query}`,
+      { method: 'GET', headers, credentials: 'include' }
+    );
+    if (!res.ok) {
+      let message = '添付ファイルの取得に失敗しました。';
+      try {
+        const data = (await res.json()) as { error?: string };
+        if (data?.error) message = data.error;
+      } catch {
+        // ignore json parse error
+      }
+      throw new Error(message);
+    }
+    const contentType = res.headers.get('content-type') || 'application/octet-stream';
+    const disp = res.headers.get('content-disposition') || '';
+    let filename = 'attachment';
+    const starMatch = disp.match(/filename\*=UTF-8''([^;]+)/i);
+    if (starMatch) {
+      try {
+        filename = decodeURIComponent(starMatch[1]);
+      } catch {
+        filename = starMatch[1];
+      }
+    } else {
+      const simpleMatch = disp.match(/filename="([^"]+)"/i);
+      if (simpleMatch) filename = simpleMatch[1];
+    }
+    const blob = await res.blob();
+    return { blob, contentType, filename };
+  },
+
   getMailContacts(token: string | null) {
     return requestJson<{ contacts: import('../types/survey').PersonalContact[] }>(
       '/api/admin/mail/contacts',

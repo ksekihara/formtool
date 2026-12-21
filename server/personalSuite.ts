@@ -1989,16 +1989,18 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
                 );
               }
 
+              const rawAtts = (parsed.attachments || []).slice(0, 20);
               const fromList = extractAddresses(parsed.from);
               const fromEntry = fromList[0] ?? { name: '', address: '' };
               const rawHtmlWithCid =
                 typeof parsed.html === 'string' && parsed.html.trim()
-                  ? replaceInlineCidImages(parsed.html, parsed.attachments || [])
+                  ? replaceInlineCidImages(parsed.html, rawAtts)
                   : '';
               const bodyHtml = rawHtmlWithCid ? sanitizeEmailHtml(rawHtmlWithCid) : '';
 
-              // Backfill HTML body and BIMI/S-MIME/TLS metadata on already-synced messages
+              // Backfill HTML body, BIMI/S-MIME/TLS metadata, and attachments on already-synced messages
               if (existingDup) {
+                let didUpdate = false;
                 const needsHtml = !existingDup.body_html && Boolean(bodyHtml);
                 const needsSecMeta = !existingDup.security_meta_json || existingDup.security_meta_json === '{}';
                 if (needsHtml || needsSecMeta) {
@@ -2022,8 +2024,20 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
                       caller.id,
                     ]
                   );
-                  updated += 1;
+                  didUpdate = true;
                 }
+                if (rawAtts.length > 0) {
+                  await ensureAttachmentsTable(db);
+                  const existingAtt = await db.queryOne<{ id: string }>(
+                    'SELECT id FROM personal_mail_attachments WHERE message_id = ? AND owner_user_id = ? LIMIT 1',
+                    [existingDup.id, caller.id]
+                  );
+                  if (!existingAtt) {
+                    await saveParsedAttachments(db, caller.id, existingDup.id, rawAtts, now);
+                    didUpdate = true;
+                  }
+                }
+                if (didUpdate) updated += 1;
                 continue;
               }
 
@@ -2036,10 +2050,10 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
                 (typeof parsed.html === 'string' ? htmlToSafePlainText(parsed.html) : '')
               ).slice(0, 200000);
               const snippet = makeSnippet(bodyText || subject);
-              const attachments = (parsed.attachments || []).slice(0, 20).map((att) => ({
+              const attachments = rawAtts.map((att) => ({
                 filename: (att.filename || 'attachment').slice(0, 200),
                 contentType: (att.contentType || 'application/octet-stream').slice(0, 120),
-                size: typeof att.size === 'number' ? att.size : 0,
+                size: typeof att.size === 'number' ? att.size : (att.content?.length ?? 0),
               }));
 
               const flags = msg.flags instanceof Set ? msg.flags : new Set<string>();
@@ -2075,6 +2089,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
                 fromEmail: fromEntry.address,
               });
 
+              const newMailRowId = `mail_${crypto.randomUUID()}`;
               await db.execute(
                 `INSERT INTO personal_mail_messages (
                   id, owner_user_id, folder, message_id, imap_uid,
@@ -2084,7 +2099,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
                   security_meta_json, is_read, is_starred, sent_at, created_at, updated_at
                 ) VALUES (?, ?, 'inbox', ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?)`,
                 [
-                  `mail_${crypto.randomUUID()}`,
+                  newMailRowId,
                   caller.id,
                   messageId,
                   uid,
@@ -2108,6 +2123,9 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
                   now,
                 ]
               );
+              if (rawAtts.length > 0) {
+                await saveParsedAttachments(db, caller.id, newMailRowId, rawAtts, now);
+              }
               imported += 1;
             } catch {
               skippedErrors += 1;
@@ -2442,7 +2460,12 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         }
       }
     } else if (action === 'delete_permanent') {
+      await ensureAttachmentsTable(db);
       for (const id of ids) {
+        await db.execute(
+          'DELETE FROM personal_mail_attachments WHERE message_id = ? AND owner_user_id = ?',
+          [id, caller.id]
+        );
         const r = await db.execute(
           'DELETE FROM personal_mail_messages WHERE id = ? AND owner_user_id = ?',
           [id, caller.id]
@@ -2722,6 +2745,21 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         ]
       );
 
+      if (smtpAttachments.length > 0) {
+        await saveParsedAttachments(
+          db,
+          caller.id,
+          newId,
+          smtpAttachments.map((a) => ({
+            filename: a.filename,
+            contentType: a.contentType,
+            size: a.content.length,
+            content: a.content,
+          })),
+          now
+        );
+      }
+
       if (draftId) {
         await db.execute(
           `DELETE FROM personal_mail_messages WHERE id = ? AND owner_user_id = ? AND folder = 'drafts'`,
@@ -2783,22 +2821,266 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
   });
 
   app.delete('/api/admin/mail/messages/:id', requireAdmin, async (req, res) => {
-    const db = await getDb();
-    const caller = getCaller(req);
-    const id = String(req.params.id ?? '');
-    const existing = await db.queryOne<{ id: string }>(
-      'SELECT id FROM personal_mail_messages WHERE id = ? AND owner_user_id = ?',
-      [id, caller.id]
-    );
-    if (!existing) {
-      res.status(404).json({ error: 'メールが見つかりませんでした。' });
-      return;
+    try {
+      const db = await getDb();
+      const caller = getCaller(req);
+      const id = String(req.params.id ?? '');
+      const existing = await db.queryOne<{ id: string }>(
+        'SELECT id FROM personal_mail_messages WHERE id = ? AND owner_user_id = ?',
+        [id, caller.id]
+      );
+      if (!existing) {
+        res.status(404).json({ error: 'メールが見つかりませんでした。' });
+        return;
+      }
+      await ensureAttachmentsTable(db);
+      await db.execute(
+        'DELETE FROM personal_mail_attachments WHERE message_id = ? AND owner_user_id = ?',
+        [id, caller.id]
+      );
+      await db.execute('DELETE FROM personal_mail_messages WHERE id = ? AND owner_user_id = ?', [
+        id,
+        caller.id,
+      ]);
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Delete mail message failed:', err);
+      res.status(500).json({ error: 'メールの削除中にエラーが発生しました。' });
     }
-    await db.execute('DELETE FROM personal_mail_messages WHERE id = ? AND owner_user_id = ?', [
-      id,
-      caller.id,
-    ]);
-    res.json({ ok: true });
+  });
+
+  // --- Attachment Preview / Download (Auth + Strict MIME Allowlist + On-Demand IMAP Fallback) ---
+  const INLINE_SAFE_MIME_TYPES = new Set([
+    'image/png',
+    'image/jpeg',
+    'image/jpg',
+    'image/gif',
+    'image/webp',
+    'image/bmp',
+    'application/pdf',
+    'text/plain',
+    'text/csv',
+  ]);
+
+  const MAX_STORED_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+  const ensuredAttachmentDbs = new WeakSet<DbAdapter>();
+
+  async function ensureAttachmentsTable(db: DbAdapter): Promise<void> {
+    if (ensuredAttachmentDbs.has(db)) return;
+    const fkSuffix =
+      db.mode === 'postgres'
+        ? `message_id TEXT NOT NULL REFERENCES personal_mail_messages(id) ON DELETE CASCADE,
+           owner_user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,`
+        : `message_id TEXT NOT NULL,
+           owner_user_id TEXT NOT NULL,`;
+    const fkTrailing =
+      db.mode === 'postgres'
+        ? ''
+        : `, FOREIGN KEY (message_id) REFERENCES personal_mail_messages(id) ON DELETE CASCADE,
+             FOREIGN KEY (owner_user_id) REFERENCES admin_users(id) ON DELETE CASCADE`;
+    try {
+      await db.execute(`
+        CREATE TABLE IF NOT EXISTS personal_mail_attachments (
+          id TEXT PRIMARY KEY,
+          ${fkSuffix}
+          att_index INTEGER NOT NULL,
+          filename TEXT NOT NULL,
+          content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+          file_size INTEGER NOT NULL DEFAULT 0,
+          data_base64 TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          UNIQUE(message_id, att_index)${fkTrailing}
+        )
+      `);
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_personal_mail_att_msg ON personal_mail_attachments(message_id, owner_user_id)'
+      );
+      ensuredAttachmentDbs.add(db);
+    } catch {
+      // Ignore if table already exists or user lacks DDL privilege; caller query will report any real issue
+    }
+  }
+
+  async function saveParsedAttachments(
+    db: DbAdapter,
+    ownerUserId: string,
+    mailRowId: string,
+    atts: Array<{ filename?: string; contentType?: string; size?: number; content?: Buffer }>,
+    now: string
+  ) {
+    await ensureAttachmentsTable(db);
+    for (let i = 0; i < Math.min(atts.length, 20); i++) {
+      const att = atts[i];
+      if (!att.content || att.content.length === 0) continue;
+      if (att.content.length > MAX_STORED_ATTACHMENT_BYTES) continue;
+      const cleanName = sanitizeHeaderLine(att.filename || `attachment-${i + 1}`)
+        .replace(/[/\\]/g, '_')
+        .slice(0, 200);
+      const cleanType = sanitizeHeaderLine(att.contentType || 'application/octet-stream')
+        .split(';')[0]
+        .trim()
+        .toLowerCase()
+        .slice(0, 120);
+      const existing = await db.queryOne<{ id: string }>(
+        'SELECT id FROM personal_mail_attachments WHERE message_id = ? AND att_index = ? AND owner_user_id = ?',
+        [mailRowId, i, ownerUserId]
+      );
+      if (existing) continue;
+      await db.execute(
+        `INSERT INTO personal_mail_attachments
+          (id, message_id, owner_user_id, att_index, filename, content_type, file_size, data_base64, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          `matt_${crypto.randomUUID()}`,
+          mailRowId,
+          ownerUserId,
+          i,
+          cleanName,
+          cleanType || 'application/octet-stream',
+          att.content.length,
+          att.content.toString('base64'),
+          now,
+        ]
+      );
+    }
+  }
+
+  app.get('/api/admin/mail/messages/:id/attachments/:index', requireAdmin, async (req, res) => {
+    try {
+      const db = await getDb();
+      await ensureAttachmentsTable(db);
+      const caller = getCaller(req);
+      const mailRowId = String(req.params.id ?? '');
+      const index = Number(req.params.index);
+      const forceDownload = req.query.download === '1' || req.query.download === 'true';
+
+      if (!Number.isInteger(index) || index < 0 || index >= 20) {
+        res.status(400).json({ error: '添付ファイルの指定が不正です。' });
+        return;
+      }
+
+      const msgRow = await db.queryOne<MailMessageRow>(
+        'SELECT * FROM personal_mail_messages WHERE id = ? AND owner_user_id = ?',
+        [mailRowId, caller.id]
+      );
+      if (!msgRow) {
+        res.status(404).json({ error: 'メールが見つかりませんでした。' });
+        return;
+      }
+
+      interface StoredAttRow {
+        filename: string;
+        content_type: string;
+        file_size: number;
+        data_base64: string;
+      }
+
+      let attRow = await db.queryOne<StoredAttRow>(
+        `SELECT filename, content_type, file_size, data_base64
+         FROM personal_mail_attachments
+         WHERE message_id = ? AND owner_user_id = ? AND att_index = ?`,
+        [mailRowId, caller.id, index]
+      );
+
+      // On-demand IMAP fetch if attachment wasn't cached during an earlier sync
+      if (!attRow && msgRow.imap_uid) {
+        const account = await loadAccountRow(db, caller.id);
+        if (account?.imap_host && account.imap_user && account.imap_pass_enc) {
+          const norm = normalizeMailHost(account.imap_host, 'imap');
+          if (!isBlockedHost(norm.host)) {
+            const sessionSecret = await resolveSessionSecret(db);
+            const dec = decryptSecret(sessionSecret, account.imap_pass_enc);
+            if (dec.ok && dec.value) {
+              const conn = resolveImapConnection(
+                account.imap_port,
+                account.imap_security,
+                Boolean(Number(account.imap_secure)),
+                norm.extractedPort,
+                norm.extractedScheme
+              );
+              const client = createImapClient({
+                host: norm.host,
+                port: conn.port,
+                security: conn.security,
+                user: normalizeMailUser(account.imap_user, norm.host),
+                pass: normalizeMailPassword(dec.value, norm.host),
+              });
+              try {
+                await client.connect();
+                const lock = await client.getMailboxLock(account.imap_mailbox || 'INBOX');
+                try {
+                  const fetched = await client.fetchOne(
+                    String(msgRow.imap_uid),
+                    { source: true, uid: true },
+                    { uid: true }
+                  );
+                  if (fetched && fetched.source) {
+                    const parsed = await simpleParser(fetched.source);
+                    const rawAtts = (parsed.attachments || []).slice(0, 20);
+                    if (rawAtts.length > 0) {
+                      await saveParsedAttachments(db, caller.id, mailRowId, rawAtts, new Date().toISOString());
+                    }
+                  }
+                } finally {
+                  lock.release();
+                }
+                await client.logout();
+              } catch {
+                try {
+                  client.close();
+                } catch {
+                  // ignore
+                }
+              }
+              attRow = await db.queryOne<StoredAttRow>(
+                `SELECT filename, content_type, file_size, data_base64
+                 FROM personal_mail_attachments
+                 WHERE message_id = ? AND owner_user_id = ? AND att_index = ?`,
+                [mailRowId, caller.id, index]
+              );
+            }
+          }
+        }
+      }
+
+      if (!attRow) {
+        res.status(404).json({
+          error: '添付ファイル本体が見つかりませんでした。受信トレイの「受信同期」を実行してから再度お試しください。',
+        });
+        return;
+      }
+
+      const buf = Buffer.from(attRow.data_base64 || '', 'base64');
+      const rawMime = (attRow.content_type || 'application/octet-stream').split(';')[0].trim().toLowerCase();
+      const isSafeInline = !forceDownload && INLINE_SAFE_MIME_TYPES.has(rawMime);
+      const responseMime = isSafeInline
+        ? rawMime === 'image/jpg'
+          ? 'image/jpeg'
+          : rawMime
+        : forceDownload && INLINE_SAFE_MIME_TYPES.has(rawMime)
+          ? rawMime
+          : 'application/octet-stream';
+
+      const safeFileName = (attRow.filename || 'attachment').replace(/[\r\n"]/g, '_').slice(0, 200);
+      const asciiFallback = safeFileName.replace(/[^\x20-\x7E]/g, '_') || 'attachment';
+      const disposition = isSafeInline ? 'inline' : 'attachment';
+
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Content-Type', responseMime);
+      res.setHeader(
+        'Content-Disposition',
+        `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(safeFileName)}`
+      );
+      res.setHeader('Content-Length', String(buf.length));
+      res.send(buf);
+    } catch (err) {
+      console.error('Mail attachment fetch failed:', err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: '添付ファイルの取得中にエラーが発生しました。' });
+      }
+    }
   });
 
   // --- Personal Contacts (Address Book) ---
