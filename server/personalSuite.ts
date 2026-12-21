@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import type express from 'express';
 import { ImapFlow } from 'imapflow';
 import { simpleParser, type AddressObject } from 'mailparser';
 import nodemailer, { type Transporter } from 'nodemailer';
+import sanitizeHtml from 'sanitize-html';
 import type { DbAdapter } from './db.js';
 import type { AuthenticatedAdmin } from './security.js';
 
@@ -330,6 +332,407 @@ function htmlToSafePlainText(html: string): string {
 function makeSnippet(text: string): string {
   const collapsed = text.replace(/\s+/g, ' ').trim();
   return collapsed.length > 140 ? `${collapsed.slice(0, 140)}…` : collapsed;
+}
+
+type MailAuthStatus = 'pass' | 'fail' | 'softfail' | 'neutral' | 'skipped' | 'none';
+
+interface MailSecurityMeta {
+  spf: MailAuthStatus;
+  spfDomain?: string;
+  dkim: MailAuthStatus;
+  dkimDomain?: string;
+  dmarc: MailAuthStatus;
+  dmarcDomain?: string;
+  arc: MailAuthStatus;
+  bimi: {
+    status: MailAuthStatus;
+    logoUrl?: string;
+    authorityUrl?: string;
+    selector?: string;
+    verified: boolean;
+    hasVmc: boolean;
+    domain?: string;
+  };
+  smime: {
+    signed: boolean;
+    encrypted: boolean;
+    protocol?: string;
+  };
+  pgp: {
+    signed: boolean;
+    encrypted: boolean;
+  };
+  tls: {
+    encrypted: boolean;
+    version?: string;
+  };
+  mailedBy?: string;
+  signedBy?: string;
+}
+
+function validateSafeHttpsUrl(raw: string): string | undefined {
+  const trimmed = raw.trim().replace(/^<|>$/g, '');
+  if (!trimmed || trimmed.length > 512) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return undefined;
+    if (isBlockedHost(parsed.hostname)) return undefined;
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function sanitizeEmailHtml(rawHtml: string): string {
+  if (!rawHtml || typeof rawHtml !== 'string') return '';
+  const trimmed = rawHtml.slice(0, 450000);
+  return sanitizeHtml(trimmed, {
+    allowedTags: [
+      'html', 'body', 'div', 'span', 'p', 'br', 'hr',
+      'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+      'a', 'img', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'colgroup', 'col',
+      'ul', 'ol', 'li', 'dl', 'dt', 'dd',
+      'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'del', 'ins',
+      'sub', 'sup', 'small', 'big', 'mark', 'code', 'pre', 'blockquote',
+      'font', 'center', 'header', 'footer', 'main', 'section', 'article', 'figure', 'figcaption',
+    ],
+    allowedAttributes: {
+      a: ['href', 'title', 'target', 'rel', 'style'],
+      img: ['src', 'alt', 'title', 'width', 'height', 'style', 'border', 'align'],
+      table: ['width', 'height', 'border', 'cellpadding', 'cellspacing', 'align', 'valign', 'bgcolor', 'style', 'role'],
+      thead: ['align', 'valign', 'bgcolor', 'style'],
+      tbody: ['align', 'valign', 'bgcolor', 'style'],
+      tfoot: ['align', 'valign', 'bgcolor', 'style'],
+      tr: ['align', 'valign', 'bgcolor', 'height', 'style'],
+      th: ['width', 'height', 'colspan', 'rowspan', 'align', 'valign', 'bgcolor', 'style', 'scope'],
+      td: ['width', 'height', 'colspan', 'rowspan', 'align', 'valign', 'bgcolor', 'style'],
+      col: ['width', 'span', 'style'],
+      colgroup: ['width', 'span', 'style'],
+      font: ['color', 'size', 'face', 'style'],
+      hr: ['color', 'size', 'width', 'align', 'style'],
+      '*': ['style', 'align', 'valign', 'dir', 'lang', 'bgcolor', 'width', 'height', 'class'],
+    },
+    allowedSchemes: ['http', 'https', 'mailto', 'tel'],
+    allowedSchemesByTag: {
+      a: ['http', 'https', 'mailto', 'tel'],
+      img: ['http', 'https', 'data'],
+    },
+    allowedSchemesAppliedToAttributes: ['href', 'src'],
+    allowProtocolRelative: false,
+    allowedStyles: {
+      '*': {
+        color: [/^#[0-9a-f]{3,8}$/i, /^rgb\([\d\s.,%]+\)$/i, /^rgba\([\d\s.,%]+\)$/i, /^[a-z]+$/i],
+        'background-color': [/^#[0-9a-f]{3,8}$/i, /^rgb\([\d\s.,%]+\)$/i, /^rgba\([\d\s.,%]+\)$/i, /^[a-z]+$/i, /^transparent$/i],
+        background: [/^#[0-9a-f]{3,8}$/i, /^rgb\([\d\s.,%]+\)$/i, /^rgba\([\d\s.,%]+\)$/i, /^[a-z]+$/i, /^transparent$/i, /^none$/i],
+        'text-align': [/^(left|right|center|justify)$/i],
+        'text-decoration': [/^(none|underline|line-through|overline)$/i],
+        'text-transform': [/^(none|uppercase|lowercase|capitalize)$/i],
+        'font-size': [/^\d+(\.\d+)?(px|em|rem|pt|%)$/i, /^(small|medium|large|x-small|x-large|xx-large|smaller|larger)$/i],
+        'font-weight': [/^(normal|bold|bolder|lighter|[1-9]00)$/i],
+        'font-style': [/^(normal|italic|oblique)$/i],
+        'font-family': [/^[a-z0-9\s,'"_-]+$/i],
+        'line-height': [/^\d+(\.\d+)?(px|em|rem|pt|%)?$/i, /^normal$/i],
+        'letter-spacing': [/^-?\d+(\.\d+)?(px|em|rem|pt)$/i, /^normal$/i],
+        padding: [/^[\d.\spxemrt%auto-]+$/i],
+        'padding-top': [/^[\d.]+(px|em|rem|pt|%)$/i],
+        'padding-right': [/^[\d.]+(px|em|rem|pt|%)$/i],
+        'padding-bottom': [/^[\d.]+(px|em|rem|pt|%)$/i],
+        'padding-left': [/^[\d.]+(px|em|rem|pt|%)$/i],
+        margin: [/^[\d.\spxemrt%auto-]+$/i],
+        'margin-top': [/^-?[\d.]+(px|em|rem|pt|%|auto)$/i],
+        'margin-right': [/^-?[\d.]+(px|em|rem|pt|%|auto)$/i],
+        'margin-bottom': [/^-?[\d.]+(px|em|rem|pt|%|auto)$/i],
+        'margin-left': [/^-?[\d.]+(px|em|rem|pt|%|auto)$/i],
+        border: [/^[\w\s#(),.%-]+$/i],
+        'border-top': [/^[\w\s#(),.%-]+$/i],
+        'border-right': [/^[\w\s#(),.%-]+$/i],
+        'border-bottom': [/^[\w\s#(),.%-]+$/i],
+        'border-left': [/^[\w\s#(),.%-]+$/i],
+        'border-color': [/^#[0-9a-f]{3,8}$/i, /^rgb\([\d\s.,%]+\)$/i, /^rgba\([\d\s.,%]+\)$/i, /^[a-z\s]+$/i],
+        'border-width': [/^[\d.\spxemrt]+$/i],
+        'border-style': [/^(none|solid|dashed|dotted|double)$/i],
+        'border-radius': [/^[\d.\spxemrt%]+$/i],
+        'border-collapse': [/^(collapse|separate)$/i],
+        'border-spacing': [/^[\d.\spxemrt]+$/i],
+        width: [/^(\d+(\.\d+)?(px|em|rem|pt|%)|auto)$/i],
+        'max-width': [/^(\d+(\.\d+)?(px|em|rem|pt|%)|none)$/i],
+        'min-width': [/^(\d+(\.\d+)?(px|em|rem|pt|%)|auto)$/i],
+        height: [/^(\d+(\.\d+)?(px|em|rem|pt|%)|auto)$/i],
+        'max-height': [/^(\d+(\.\d+)?(px|em|rem|pt|%)|none)$/i],
+        display: [/^(block|inline|inline-block|table|table-row|table-cell|flex|inline-flex|none)$/i],
+        'vertical-align': [/^(top|middle|bottom|baseline|sub|super|text-top|text-bottom)$/i],
+        'white-space': [/^(normal|nowrap|pre|pre-wrap|pre-line)$/i],
+        'word-break': [/^(normal|break-all|break-word|keep-all)$/i],
+        'overflow-wrap': [/^(normal|break-word|anywhere)$/i],
+        'table-layout': [/^(auto|fixed)$/i],
+        float: [/^(left|right|none)$/i],
+        clear: [/^(left|right|both|none)$/i],
+        'list-style-type': [/^(none|disc|circle|square|decimal)$/i],
+        opacity: [/^(0(\.\d+)?|1(\.0+)?)$/],
+      },
+    },
+    transformTags: {
+      a: (tagName, attribs) => {
+        const href = (attribs.href || '').trim();
+        const isSafe = /^(https?:|mailto:|tel:)/i.test(href);
+        if (!isSafe) {
+          const fallbackAttribs: Record<string, string> = {};
+          if (attribs.style) fallbackAttribs.style = attribs.style;
+          return { tagName: 'span', attribs: fallbackAttribs };
+        }
+        return {
+          tagName,
+          attribs: {
+            ...attribs,
+            href,
+            target: '_blank',
+            rel: 'noopener noreferrer nofollow',
+          },
+        };
+      },
+      img: (tagName, attribs) => {
+        const src = (attribs.src || '').trim();
+        const isSafeHttp = /^https?:\/\//i.test(src);
+        const isSafeData = /^data:image\/(png|jpe?g|gif|webp|bmp);base64,[A-Za-z0-9+/=]+$/i.test(src);
+        if (!isSafeHttp && !isSafeData) {
+          return { tagName: 'span', attribs: {} };
+        }
+        return {
+          tagName,
+          attribs: {
+            ...attribs,
+            src,
+            referrerpolicy: 'no-referrer',
+            loading: 'lazy',
+          },
+        };
+      },
+    },
+    disallowedTagsMode: 'discard',
+  }).slice(0, 350000);
+}
+
+function replaceInlineCidImages(
+  html: string,
+  attachments: Array<{ cid?: string; contentType?: string; content?: Buffer; size?: number }>
+): string {
+  if (!html || !attachments?.length) return html;
+  const cidMap = new Map<string, string>();
+  for (const att of attachments) {
+    if (!att.cid || !att.content || !att.contentType) continue;
+    if (att.content.length > 260 * 1024) continue;
+    if (!/^image\/(png|jpe?g|gif|webp|bmp)$/i.test(att.contentType)) continue;
+    const key = att.cid.replace(/^<|>$/g, '').trim().toLowerCase();
+    cidMap.set(key, `data:${att.contentType};base64,${att.content.toString('base64')}`);
+  }
+  if (cidMap.size === 0) return html;
+  return html.replace(/src=(["'])cid:([^"']+)\1/gi, (match, quote, rawCid) => {
+    const key = String(rawCid).replace(/^<|>$/g, '').trim().toLowerCase();
+    const dataUrl = cidMap.get(key);
+    return dataUrl ? `src=${quote}${dataUrl}${quote}` : match;
+  });
+}
+
+function normalizeAuthStatus(raw: string | undefined): MailAuthStatus {
+  const v = (raw || '').toLowerCase();
+  if (v === 'pass') return 'pass';
+  if (v === 'fail' || v === 'hardfail' || v === 'temperror' || v === 'permerror') return 'fail';
+  if (v === 'softfail') return 'softfail';
+  if (v === 'neutral') return 'neutral';
+  if (v === 'skipped') return 'skipped';
+  return 'none';
+}
+
+const bimiDnsCache = new Map<string, { expires: number; logoUrl?: string; authorityUrl?: string }>();
+
+async function lookupBimiDns(domain: string, selector = 'default'): Promise<{ logoUrl?: string; authorityUrl?: string }> {
+  const cleanDomain = domain.trim().toLowerCase();
+  const cleanSel = selector.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'default';
+  if (!cleanDomain || !cleanDomain.includes('.') || isBlockedHost(cleanDomain)) return {};
+  const cacheKey = `${cleanSel}._bimi.${cleanDomain}`;
+  const cached = bimiDnsCache.get(cacheKey);
+  if (cached && cached.expires > Date.now()) {
+    return { logoUrl: cached.logoUrl, authorityUrl: cached.authorityUrl };
+  }
+  try {
+    const records = await Promise.race([
+      dns.resolveTxt(cacheKey),
+      new Promise<string[][]>((_res, rej) => setTimeout(() => rej(new Error('dns timeout')), 1500)),
+    ]);
+    for (const chunks of records) {
+      const txt = chunks.join('');
+      if (!/v=BIMI1/i.test(txt)) continue;
+      const lMatch = txt.match(/\bl\s*=\s*([^;\s]+)/i);
+      const aMatch = txt.match(/\ba\s*=\s*([^;\s]+)/i);
+      const logoUrl = lMatch ? validateSafeHttpsUrl(lMatch[1]) : undefined;
+      const authorityUrl = aMatch ? validateSafeHttpsUrl(aMatch[1]) : undefined;
+      bimiDnsCache.set(cacheKey, { expires: Date.now() + 30 * 60 * 1000, logoUrl, authorityUrl });
+      return { logoUrl, authorityUrl };
+    }
+    bimiDnsCache.set(cacheKey, { expires: Date.now() + 10 * 60 * 1000 });
+    return {};
+  } catch {
+    bimiDnsCache.set(cacheKey, { expires: Date.now() + 5 * 60 * 1000 });
+    return {};
+  }
+}
+
+async function extractSecurityMeta(input: {
+  headers?: unknown;
+  headerLines?: readonly { key: string; line: string }[];
+  fromEmail: string;
+}): Promise<MailSecurityMeta> {
+  const meta: MailSecurityMeta = {
+    spf: 'none',
+    dkim: 'none',
+    dmarc: 'none',
+    arc: 'none',
+    bimi: {
+      status: 'none',
+      verified: false,
+      hasVmc: false,
+    },
+    smime: {
+      signed: false,
+      encrypted: false,
+    },
+    pgp: {
+      signed: false,
+      encrypted: false,
+    },
+    tls: {
+      encrypted: false,
+    },
+  };
+
+  const lines = input.headerLines || [];
+  const getAllLines = (key: string): string[] => {
+    const lk = key.toLowerCase();
+    return lines
+      .filter((h) => h.key.toLowerCase() === lk)
+      .map((h) => h.line.replace(/^[^:]+:\s*/, '').replace(/\r?\n[ \t]+/g, ' ').trim());
+  };
+
+  const authResults = [
+    ...getAllLines('authentication-results'),
+    ...getAllLines('arc-authentication-results'),
+  ];
+  const combinedAuth = authResults.join(' ; ');
+
+  if (combinedAuth) {
+    const spfMatch = combinedAuth.match(/\bspf=(pass|fail|softfail|neutral|temperror|permerror|none)/i);
+    if (spfMatch) meta.spf = normalizeAuthStatus(spfMatch[1]);
+    const spfDomainMatch = combinedAuth.match(/\bsmtp\.mailfrom=([^\s;<>]+@)?([^\s;<>]+)/i);
+    if (spfDomainMatch) meta.spfDomain = spfDomainMatch[2].replace(/[)>]+$/, '').toLowerCase();
+
+    const dkimMatch = combinedAuth.match(/\bdkim=(pass|fail|neutral|temperror|permerror|none)/i);
+    if (dkimMatch) meta.dkim = normalizeAuthStatus(dkimMatch[1]);
+    const dkimDomainMatch = combinedAuth.match(/\bheader\.d=([^\s;<>]+)/i) || combinedAuth.match(/\bheader\.i=@([^\s;<>]+)/i);
+    if (dkimDomainMatch) meta.dkimDomain = dkimDomainMatch[1].replace(/[)>]+$/, '').toLowerCase();
+
+    const dmarcMatch = combinedAuth.match(/\bdmarc=(pass|fail|bestguesspass|temperror|permerror|none)/i);
+    if (dmarcMatch) {
+      meta.dmarc = dmarcMatch[1].toLowerCase() === 'bestguesspass' ? 'neutral' : normalizeAuthStatus(dmarcMatch[1]);
+    }
+    const dmarcDomainMatch = combinedAuth.match(/\bheader\.from=([^\s;<>]+)/i);
+    if (dmarcDomainMatch) meta.dmarcDomain = dmarcDomainMatch[1].replace(/[)>]+$/, '').toLowerCase();
+
+    const arcMatch = combinedAuth.match(/\barc=(pass|fail|none)/i);
+    if (arcMatch) meta.arc = normalizeAuthStatus(arcMatch[1]);
+
+    const bimiMatch = combinedAuth.match(/\bbimi=(pass|fail|skipped|neutral|temperror|permerror|none)/i);
+    if (bimiMatch) meta.bimi.status = normalizeAuthStatus(bimiMatch[1]);
+    const bimiDomainMatch = combinedAuth.match(/\bbimi=[^\n;]*header\.d=([^\s;<>]+)/i);
+    if (bimiDomainMatch) meta.bimi.domain = bimiDomainMatch[1].replace(/[)>]+$/, '').toLowerCase();
+  }
+
+  // Fallback header map reads for SPF/return-path
+  const returnPath = getHeaderString(input.headers, 'return-path');
+  if (!meta.spfDomain && returnPath.includes('@')) {
+    meta.spfDomain = returnPath.split('@')[1].replace(/[>\s]/g, '').toLowerCase();
+  }
+  const fromDomain = (input.fromEmail || '').split('@')[1]?.toLowerCase() || '';
+  meta.mailedBy = meta.spfDomain || fromDomain || undefined;
+  meta.signedBy = meta.dkimDomain || undefined;
+
+  // BIMI headers (BIMI-Location / BIMI-Selector / BIMI-Indicator)
+  const bimiLoc = getAllLines('bimi-location')[0] || getHeaderString(input.headers, 'bimi-location');
+  if (bimiLoc) {
+    const lMatch = bimiLoc.match(/\bl\s*=\s*([^;\s]+)/i);
+    const aMatch = bimiLoc.match(/\ba\s*=\s*([^;\s]+)/i);
+    if (lMatch) meta.bimi.logoUrl = validateSafeHttpsUrl(lMatch[1]);
+    if (aMatch) meta.bimi.authorityUrl = validateSafeHttpsUrl(aMatch[1]);
+    if (meta.bimi.authorityUrl) meta.bimi.hasVmc = true;
+  }
+  const bimiSel = getAllLines('bimi-selector')[0] || getHeaderString(input.headers, 'bimi-selector');
+  if (bimiSel) {
+    const sMatch = bimiSel.match(/\bs\s*=\s*([^;\s]+)/i);
+    if (sMatch) meta.bimi.selector = sMatch[1].trim().slice(0, 40);
+  }
+  const bimiInd = getAllLines('bimi-indicator')[0] || getHeaderString(input.headers, 'bimi-indicator');
+  if (!meta.bimi.logoUrl && bimiInd && bimiInd.length < 48000) {
+    const compact = bimiInd.replace(/\s+/g, '');
+    if (/^[A-Za-z0-9+/=]+$/.test(compact)) {
+      meta.bimi.logoUrl = `data:image/svg+xml;base64,${compact}`;
+    }
+  }
+
+  // If DMARC passed and no BIMI header URL was attached, perform a quick DNS TXT lookup for default._bimi.<domain>
+  const bimiTargetDomain = meta.bimi.domain || meta.dmarcDomain || fromDomain;
+  if (!meta.bimi.logoUrl && bimiTargetDomain && (meta.dmarc === 'pass' || meta.bimi.status === 'pass')) {
+    const dnsRes = await lookupBimiDns(bimiTargetDomain, meta.bimi.selector || 'default');
+    if (dnsRes.logoUrl) meta.bimi.logoUrl = dnsRes.logoUrl;
+    if (dnsRes.authorityUrl) {
+      meta.bimi.authorityUrl = dnsRes.authorityUrl;
+      meta.bimi.hasVmc = true;
+    }
+    if (meta.bimi.logoUrl && !meta.bimi.domain) meta.bimi.domain = bimiTargetDomain;
+  }
+
+  if (meta.bimi.status === 'pass' || (meta.bimi.hasVmc && meta.dmarc === 'pass' && Boolean(meta.bimi.logoUrl))) {
+    meta.bimi.verified = true;
+  }
+
+  // S/MIME & PGP/MIME detection from top-level Content-Type
+  const contentTypeLines = getAllLines('content-type').join(' ; ').toLowerCase();
+  if (/application\/(x-)?pkcs7-signature/i.test(contentTypeLines) || /smime-type\s*=\s*signed-data/i.test(contentTypeLines)) {
+    meta.smime.signed = true;
+    meta.smime.protocol = 'S/MIME (PKCS#7)';
+  }
+  if (/application\/(x-)?pkcs7-mime/i.test(contentTypeLines) && /smime-type\s*=\s*enveloped-data/i.test(contentTypeLines)) {
+    meta.smime.encrypted = true;
+    meta.smime.protocol = 'S/MIME (PKCS#7)';
+  }
+  if (/application\/pgp-signature/i.test(contentTypeLines)) {
+    meta.pgp.signed = true;
+  }
+  if (/application\/pgp-encrypted/i.test(contentTypeLines)) {
+    meta.pgp.encrypted = true;
+  }
+
+  // TLS transport encryption detection from Received headers
+  const receivedLines = getAllLines('received').join(' ; ');
+  const tlsVerMatch = receivedLines.match(/\b(TLSv1\.[23]|TLS1_[23])\b/i);
+  if (tlsVerMatch || /\bwith\s+ESMTPSA?\b/i.test(receivedLines)) {
+    meta.tls.encrypted = true;
+    if (tlsVerMatch) {
+      meta.tls.version = tlsVerMatch[1].replace('1_', 'v1.');
+    }
+  }
+
+  return meta;
+}
+
+function safeJsonSecurityMeta(raw: string | null | undefined): MailSecurityMeta | null {
+  if (!raw || raw === '{}') return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (!('spf' in parsed) && !('bimi' in parsed) && !('smime' in parsed)) return null;
+    return parsed as MailSecurityMeta;
+  } catch {
+    return null;
+  }
 }
 
 function safeJsonStringArray(raw: string | null | undefined): string[] {
@@ -710,10 +1113,12 @@ interface MailMessageRow {
   bcc_emails_json: string;
   subject: string;
   body_text: string;
+  body_html?: string;
   snippet: string;
   attachments_json: string;
   labels_json?: string;
   inbox_category?: string;
+  security_meta_json?: string;
   is_read: number;
   is_starred: number;
   sent_at: string;
@@ -903,9 +1308,11 @@ function mapMailMessageRow(row: MailMessageRow) {
     bccEmails: safeJsonStringArray(row.bcc_emails_json),
     subject: row.subject || '(件名なし)',
     bodyText: row.body_text || '',
+    bodyHtml: row.body_html || '',
     snippet: row.snippet || '',
     attachments: safeJsonAttachments(row.attachments_json),
     labels: safeJsonStringArray(row.labels_json),
+    securityMeta: safeJsonSecurityMeta(row.security_meta_json),
     isRead: Boolean(Number(row.is_read)),
     isStarred: Boolean(Number(row.is_starred)),
     sentAt: row.sent_at,
@@ -1536,6 +1943,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     });
 
     let imported = 0;
+    let updated = 0;
     let skippedErrors = 0;
     const now = new Date().toISOString();
 
@@ -1568,22 +1976,57 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
               const messageId = (parsed.messageId || '').trim().slice(0, 300) || null;
               const uid = typeof msg.uid === 'number' ? msg.uid : null;
 
+              let existingDup: { id: string; body_html?: string; security_meta_json?: string } | undefined;
               if (messageId) {
-                const dup = await db.queryOne<{ id: string }>(
-                  'SELECT id FROM personal_mail_messages WHERE owner_user_id = ? AND message_id = ? LIMIT 1',
+                existingDup = await db.queryOne<{ id: string; body_html?: string; security_meta_json?: string }>(
+                  'SELECT id, body_html, security_meta_json FROM personal_mail_messages WHERE owner_user_id = ? AND message_id = ? LIMIT 1',
                   [caller.id, messageId]
                 );
-                if (dup) continue;
               } else if (uid !== null) {
-                const dup = await db.queryOne<{ id: string }>(
-                  'SELECT id FROM personal_mail_messages WHERE owner_user_id = ? AND imap_uid = ? LIMIT 1',
+                existingDup = await db.queryOne<{ id: string; body_html?: string; security_meta_json?: string }>(
+                  'SELECT id, body_html, security_meta_json FROM personal_mail_messages WHERE owner_user_id = ? AND imap_uid = ? LIMIT 1',
                   [caller.id, uid]
                 );
-                if (dup) continue;
               }
 
               const fromList = extractAddresses(parsed.from);
               const fromEntry = fromList[0] ?? { name: '', address: '' };
+              const rawHtmlWithCid =
+                typeof parsed.html === 'string' && parsed.html.trim()
+                  ? replaceInlineCidImages(parsed.html, parsed.attachments || [])
+                  : '';
+              const bodyHtml = rawHtmlWithCid ? sanitizeEmailHtml(rawHtmlWithCid) : '';
+
+              // Backfill HTML body and BIMI/S-MIME/TLS metadata on already-synced messages
+              if (existingDup) {
+                const needsHtml = !existingDup.body_html && Boolean(bodyHtml);
+                const needsSecMeta = !existingDup.security_meta_json || existingDup.security_meta_json === '{}';
+                if (needsHtml || needsSecMeta) {
+                  const secMeta = await extractSecurityMeta({
+                    headers: parsed.headers,
+                    headerLines: parsed.headerLines,
+                    fromEmail: fromEntry.address,
+                  });
+                  await db.execute(
+                    `UPDATE personal_mail_messages
+                     SET body_html = CASE WHEN ? != '' THEN ? ELSE body_html END,
+                         security_meta_json = ?,
+                         updated_at = ?
+                     WHERE id = ? AND owner_user_id = ?`,
+                    [
+                      needsHtml ? bodyHtml : '',
+                      needsHtml ? bodyHtml : '',
+                      JSON.stringify(secMeta),
+                      now,
+                      existingDup.id,
+                      caller.id,
+                    ]
+                  );
+                  updated += 1;
+                }
+                continue;
+              }
+
               const toEmails = extractAddresses(parsed.to).map((a) => a.address);
               const ccEmails = extractAddresses(parsed.cc).map((a) => a.address);
               const subject = (parsed.subject || '').trim().slice(0, 300) || '(件名なし)';
@@ -1626,14 +2069,20 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
                 contactEmails,
               });
 
+              const secMeta = await extractSecurityMeta({
+                headers: parsed.headers,
+                headerLines: parsed.headerLines,
+                fromEmail: fromEntry.address,
+              });
+
               await db.execute(
                 `INSERT INTO personal_mail_messages (
                   id, owner_user_id, folder, message_id, imap_uid,
                   in_reply_to, references_header,
                   from_name, from_email, to_emails_json, cc_emails_json, bcc_emails_json,
-                  subject, body_text, snippet, attachments_json, labels_json, inbox_category,
-                  is_read, is_starred, sent_at, created_at, updated_at
-                ) VALUES (?, ?, 'inbox', ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?)`,
+                  subject, body_text, body_html, snippet, attachments_json, labels_json, inbox_category,
+                  security_meta_json, is_read, is_starred, sent_at, created_at, updated_at
+                ) VALUES (?, ?, 'inbox', ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?)`,
                 [
                   `mail_${crypto.randomUUID()}`,
                   caller.id,
@@ -1647,9 +2096,11 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
                   JSON.stringify(ccEmails),
                   subject,
                   bodyText,
+                  bodyHtml,
                   snippet,
                   JSON.stringify(attachments),
                   inboxCategory,
+                  JSON.stringify(secMeta),
                   isRead,
                   isStarred,
                   sentAt,
@@ -1672,7 +2123,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         'UPDATE personal_mail_accounts SET last_synced_at = ?, last_sync_error = NULL, updated_at = ? WHERE user_id = ?',
         [now, now, caller.id]
       );
-      res.json({ ok: true, imported, skippedErrors, syncedAt: now, mailbox });
+      res.json({ ok: true, imported, updated, skippedErrors, syncedAt: now, mailbox });
     } catch (err) {
       try {
         client.close();
@@ -2018,6 +2469,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     const bccEmails = parseEmailList(body.bcc);
     const subject = typeof body.subject === 'string' ? sanitizeHeaderLine(body.subject).slice(0, 300) : '';
     const bodyText = typeof body.bodyText === 'string' ? body.bodyText.slice(0, 200000) : '';
+    const bodyHtml = typeof body.bodyHtml === 'string' && body.bodyHtml.trim() ? sanitizeEmailHtml(body.bodyHtml) : '';
     const inReplyTo = typeof body.inReplyTo === 'string' ? body.inReplyTo.trim().slice(0, 300) : null;
     const snippet = makeSnippet(bodyText || subject);
     const now = new Date().toISOString();
@@ -2035,7 +2487,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         await db.execute(
           `UPDATE personal_mail_messages
            SET to_emails_json = ?, cc_emails_json = ?, bcc_emails_json = ?,
-               subject = ?, body_text = ?, snippet = ?, in_reply_to = ?, updated_at = ?
+               subject = ?, body_text = ?, body_html = ?, snippet = ?, in_reply_to = ?, updated_at = ?
            WHERE id = ? AND owner_user_id = ?`,
           [
             JSON.stringify(toEmails),
@@ -2043,6 +2495,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
             JSON.stringify(bccEmails),
             subject,
             bodyText,
+            bodyHtml,
             snippet,
             inReplyTo,
             now,
@@ -2064,9 +2517,9 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       `INSERT INTO personal_mail_messages (
         id, owner_user_id, folder, message_id, imap_uid, in_reply_to, references_header,
         from_name, from_email, to_emails_json, cc_emails_json, bcc_emails_json,
-        subject, body_text, snippet, attachments_json, labels_json,
+        subject, body_text, body_html, snippet, attachments_json, labels_json,
         is_read, is_starred, sent_at, created_at, updated_at
-      ) VALUES (?, ?, 'drafts', NULL, NULL, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', 1, 0, ?, ?, ?)`,
+      ) VALUES (?, ?, 'drafts', NULL, NULL, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', 1, 0, ?, ?, ?)`,
       [
         newId,
         caller.id,
@@ -2078,6 +2531,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         JSON.stringify(bccEmails),
         subject,
         bodyText,
+        bodyHtml,
         snippet,
         now,
         now,
@@ -2104,6 +2558,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     const bccEmails = parseEmailList(body.bcc);
     const subject = typeof body.subject === 'string' ? sanitizeHeaderLine(body.subject).slice(0, 300) : '';
     const bodyText = typeof body.bodyText === 'string' ? body.bodyText.slice(0, 200000) : '';
+    const bodyHtml = typeof body.bodyHtml === 'string' && body.bodyHtml.trim() ? sanitizeEmailHtml(body.bodyHtml) : '';
     const inReplyTo = typeof body.inReplyTo === 'string' ? body.inReplyTo.trim().slice(0, 300) : undefined;
     const draftId = typeof body.draftId === 'string' && body.draftId.trim() ? body.draftId.trim() : null;
 
@@ -2228,6 +2683,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         bcc: bccEmails.length > 0 ? bccEmails.join(', ') : undefined,
         subject,
         text: bodyText,
+        html: bodyHtml || undefined,
         inReplyTo: inReplyTo || undefined,
         references: inReplyTo || undefined,
         attachments: smtpAttachments.length > 0 ? smtpAttachments : undefined,
@@ -2241,9 +2697,9 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         `INSERT INTO personal_mail_messages (
           id, owner_user_id, folder, message_id, imap_uid, in_reply_to, references_header,
           from_name, from_email, to_emails_json, cc_emails_json, bcc_emails_json,
-          subject, body_text, snippet, attachments_json, labels_json,
+          subject, body_text, body_html, snippet, attachments_json, labels_json,
           is_read, is_starred, sent_at, created_at, updated_at
-        ) VALUES (?, ?, 'sent', ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 1, 0, ?, ?, ?)`,
+        ) VALUES (?, ?, 'sent', ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 1, 0, ?, ?, ?)`,
         [
           newId,
           caller.id,
@@ -2257,6 +2713,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
           JSON.stringify(bccEmails),
           subject,
           bodyText,
+          bodyHtml,
           makeSnippet(bodyText || subject),
           JSON.stringify(attachmentMeta),
           now,

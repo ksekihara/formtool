@@ -806,6 +806,42 @@ export interface PersonalMailOutgoingAttachment {
   contentBase64: string;
 }
 
+export type PersonalMailAuthStatus = 'pass' | 'fail' | 'softfail' | 'neutral' | 'skipped' | 'none';
+
+export interface PersonalMailSecurityMeta {
+  spf: PersonalMailAuthStatus;
+  spfDomain?: string;
+  dkim: PersonalMailAuthStatus;
+  dkimDomain?: string;
+  dmarc: PersonalMailAuthStatus;
+  dmarcDomain?: string;
+  arc: PersonalMailAuthStatus;
+  bimi: {
+    status: PersonalMailAuthStatus;
+    logoUrl?: string;
+    authorityUrl?: string;
+    selector?: string;
+    verified: boolean;
+    hasVmc: boolean;
+    domain?: string;
+  };
+  smime: {
+    signed: boolean;
+    encrypted: boolean;
+    protocol?: string;
+  };
+  pgp: {
+    signed: boolean;
+    encrypted: boolean;
+  };
+  tls: {
+    encrypted: boolean;
+    version?: string;
+  };
+  mailedBy?: string;
+  signedBy?: string;
+}
+
 export interface PersonalMailMessage {
   id: string;
   folder: PersonalMailStorageFolder;
@@ -819,9 +855,11 @@ export interface PersonalMailMessage {
   bccEmails: string[];
   subject: string;
   bodyText: string;
+  bodyHtml: string;
   snippet: string;
   attachments: PersonalMailAttachmentMeta[];
   labels: string[];
+  securityMeta: PersonalMailSecurityMeta | null;
   isRead: boolean;
   isStarred: boolean;
   sentAt: string;

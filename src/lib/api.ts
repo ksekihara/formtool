@@ -1140,6 +1140,7 @@ export const api = {
     return requestJson<{
       ok: boolean;
       imported: number;
+      updated?: number;
       skippedErrors?: number;
       syncedAt: string;
       mailbox?: string;
@@ -1221,6 +1222,7 @@ export const api = {
       bcc?: string;
       subject: string;
       bodyText: string;
+      bodyHtml?: string;
       inReplyTo?: string;
       draftId?: string;
       attachments?: import('../types/survey').PersonalMailOutgoingAttachment[];
@@ -1242,6 +1244,7 @@ export const api = {
       bcc?: string;
       subject: string;
       bodyText: string;
+      bodyHtml?: string;
       inReplyTo?: string;
     }
   ) {
