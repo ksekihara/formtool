@@ -39,6 +39,12 @@ const SurveyResultsPage = lazy(() =>
 const QrVerifyPage = lazy(() =>
   import('./components/QrVerifyPage').then((m) => ({ default: m.QrVerifyPage }))
 );
+const PersonalMailPage = lazy(() =>
+  import('./components/PersonalMailPage').then((m) => ({ default: m.PersonalMailPage }))
+);
+const PersonalCalendarPage = lazy(() =>
+  import('./components/PersonalCalendarPage').then((m) => ({ default: m.PersonalCalendarPage }))
+);
 
 const VALID_SETTINGS_TABS: AdminSettingsTab[] = [
   'appearance',
@@ -66,6 +72,8 @@ type RouteMatch =
   | { view: 'admin_new'; formMode: SurveyFormMode }
   | { view: 'admin_settings'; tab: AdminSettingsTab }
   | { view: 'admin_verify'; code?: string }
+  | { view: 'admin_mail' }
+  | { view: 'admin_calendar' }
   | { view: 'admin_edit'; id: string }
   | { view: 'admin_results'; id: string };
 
@@ -95,6 +103,8 @@ function matchRoute(locationPath: string): RouteMatch {
     const code = new URLSearchParams(rawQuery).get('code')?.trim() || undefined;
     return { view: 'admin_verify', code };
   }
+  if (clean === '/admin/mail') return { view: 'admin_mail' };
+  if (clean === '/admin/calendar') return { view: 'admin_calendar' };
 
   const editMatch = clean.match(/^\/admin\/surveys\/([^/]+)\/edit$/);
   if (editMatch) return { view: 'admin_edit', id: decodeURIComponent(editMatch[1]) };
@@ -266,6 +276,8 @@ export default function App() {
     route.view === 'admin_new' ||
     route.view === 'admin_settings' ||
     route.view === 'admin_verify' ||
+    route.view === 'admin_mail' ||
+    route.view === 'admin_calendar' ||
     route.view === 'admin_edit' ||
     route.view === 'admin_results';
 
@@ -394,6 +406,30 @@ export default function App() {
           <span>PDF・QRコード照合</span>
         </button>
 
+        <button
+          type="button"
+          onClick={() => navigate('/admin/mail')}
+          className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
+            route.view === 'admin_mail'
+              ? 'bg-[var(--brand-active)] font-bold text-white'
+              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
+          }`}
+        >
+          <span>個人メール</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/admin/calendar')}
+          className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
+            route.view === 'admin_calendar'
+              ? 'bg-[var(--brand-active)] font-bold text-white'
+              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
+          }`}
+        >
+          <span>カレンダー</span>
+        </button>
+
         <div>
           <button
             type="button"
@@ -473,6 +509,16 @@ export default function App() {
       label: 'QR照合',
       path: '/admin/verify',
       active: route.view === 'admin_verify',
+    },
+    {
+      label: 'メール',
+      path: '/admin/mail',
+      active: route.view === 'admin_mail',
+    },
+    {
+      label: 'カレンダー',
+      path: '/admin/calendar',
+      active: route.view === 'admin_calendar',
     },
     {
       label: '各種設定',
@@ -759,6 +805,16 @@ export default function App() {
                       initialCode={route.code}
                       onNavigate={navigate}
                     />
+                  </Suspense>
+                )}
+                {route.view === 'admin_mail' && (
+                  <Suspense fallback={<AdminDashboardSkeleton />}>
+                    <PersonalMailPage token={adminToken} onNavigate={navigate} />
+                  </Suspense>
+                )}
+                {route.view === 'admin_calendar' && (
+                  <Suspense fallback={<AdminDashboardSkeleton />}>
+                    <PersonalCalendarPage token={adminToken} onNavigate={navigate} />
                   </Suspense>
                 )}
                 {route.view === 'admin_results' && (

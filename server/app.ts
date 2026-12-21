@@ -128,6 +128,7 @@ import {
   type AdminUserRow,
   type AuthenticatedAdmin,
 } from './security.js';
+import { registerPersonalSuiteRoutes } from './personalSuite.js';
 
 interface SurveyRow {
   id: string;
@@ -7029,6 +7030,18 @@ export function createApiApp(): express.Express {
     res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}-report.xlsx"`);
     res.setHeader('Cache-Control', 'no-store');
     res.send(Buffer.from(xlsxBytes));
+  });
+
+  registerPersonalSuiteRoutes(app, {
+    getDb,
+    requireAdmin,
+    resolveSessionSecret,
+    encryptSecret: encryptSecretAesGcm,
+    decryptSecret: decryptSecretResult,
+    loadSystemSmtpConfig: loadStoredSmtpConfig,
+    buildSystemTransport: buildNodemailerTransport,
+    sanitizeHeaderLine,
+    formatSmtpError: formatSmtpErrorMessage,
   });
 
   app.use('/api', (_req, res) => {

@@ -679,3 +679,116 @@ export interface AdminPasskeyView {
   createdAt: string;
   lastUsedAt: string | null;
 }
+
+export type PersonalMailFolder = 'inbox' | 'sent' | 'drafts' | 'starred' | 'trash';
+
+export interface PersonalMailAccountView {
+  displayName: string;
+  emailAddress: string;
+  imapHost: string;
+  imapPort: number;
+  imapSecure: boolean;
+  imapUser: string;
+  hasImapPassword: boolean;
+  smtpUseSystem: boolean;
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecure: boolean;
+  smtpUser: string;
+  hasSmtpPassword: boolean;
+  signature: string;
+  lastSyncedAt: string | null;
+  lastSyncError: string | null;
+  updatedAt: string | null;
+  systemSmtpReady: boolean;
+  systemFromEmail: string;
+  imapConfigured: boolean;
+  smtpConfigured: boolean;
+}
+
+export interface PersonalMailAccountUpdatePayload {
+  displayName?: string;
+  emailAddress?: string;
+  imapHost?: string;
+  imapPort?: number;
+  imapSecure?: boolean;
+  imapUser?: string;
+  imapPassword?: string;
+  clearImapPassword?: boolean;
+  smtpUseSystem?: boolean;
+  smtpHost?: string;
+  smtpPort?: number;
+  smtpSecure?: boolean;
+  smtpUser?: string;
+  smtpPassword?: string;
+  clearSmtpPassword?: boolean;
+  signature?: string;
+}
+
+export interface PersonalMailAttachmentMeta {
+  filename: string;
+  contentType: string;
+  size: number;
+}
+
+export interface PersonalMailMessage {
+  id: string;
+  folder: 'inbox' | 'sent' | 'drafts' | 'trash';
+  messageId: string | null;
+  inReplyTo: string | null;
+  fromName: string;
+  fromEmail: string;
+  toEmails: string[];
+  ccEmails: string[];
+  bccEmails: string[];
+  subject: string;
+  bodyText: string;
+  snippet: string;
+  attachments: PersonalMailAttachmentMeta[];
+  isRead: boolean;
+  isStarred: boolean;
+  sentAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PersonalMailCounts {
+  inbox: number;
+  inboxUnread: number;
+  sent: number;
+  drafts: number;
+  trash: number;
+  starred: number;
+}
+
+export interface CalendarEventItem {
+  id: string;
+  title: string;
+  description: string;
+  location: string;
+  startAt: string;
+  endAt: string;
+  allDay: boolean;
+  color: string;
+  sourceMailId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CalendarFormDeadline {
+  surveyId: string;
+  title: string;
+  status: string;
+  closesAt: string;
+}
+
+export interface CalendarEventPayload {
+  title: string;
+  description: string;
+  location: string;
+  startAt: string;
+  endAt: string;
+  allDay: boolean;
+  color: string;
+  sourceMailId?: string | null;
+}

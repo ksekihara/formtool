@@ -1055,4 +1055,179 @@ export const api = {
     a.remove();
     URL.revokeObjectURL(objectUrl);
   },
+
+  // Personal Mail APIs
+  getMailAccount(token: string | null) {
+    return requestJson<{ account: import('../types/survey').PersonalMailAccountView }>(
+      '/api/admin/mail/account',
+      { method: 'GET' },
+      token
+    );
+  },
+
+  saveMailAccount(
+    token: string | null,
+    payload: import('../types/survey').PersonalMailAccountUpdatePayload
+  ) {
+    return requestJson<{ account: import('../types/survey').PersonalMailAccountView }>(
+      '/api/admin/mail/account',
+      { method: 'PUT', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  testMailImap(
+    token: string | null,
+    payload: { imapHost?: string; imapPort?: number; imapSecure?: boolean; imapUser?: string; imapPassword?: string }
+  ) {
+    return requestJson<{ ok: boolean; messageCount: number }>(
+      '/api/admin/mail/account/test-imap',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  syncMailInbox(token: string | null) {
+    return requestJson<{ ok: boolean; imported: number; syncedAt: string }>(
+      '/api/admin/mail/sync',
+      { method: 'POST' },
+      token
+    );
+  },
+
+  getMailMessages(
+    token: string | null,
+    folder: import('../types/survey').PersonalMailFolder,
+    q?: string
+  ) {
+    const params = new URLSearchParams({ folder });
+    if (q && q.trim()) params.set('q', q.trim());
+    return requestJson<{
+      messages: import('../types/survey').PersonalMailMessage[];
+      counts: import('../types/survey').PersonalMailCounts;
+    }>(`/api/admin/mail/messages?${params.toString()}`, { method: 'GET' }, token);
+  },
+
+  sendMailMessage(
+    token: string | null,
+    payload: {
+      to: string;
+      cc?: string;
+      bcc?: string;
+      subject: string;
+      bodyText: string;
+      inReplyTo?: string;
+      draftId?: string;
+    }
+  ) {
+    return requestJson<{ ok: boolean; message: import('../types/survey').PersonalMailMessage | null }>(
+      '/api/admin/mail/messages/send',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  saveMailDraft(
+    token: string | null,
+    payload: {
+      draftId?: string;
+      to: string;
+      cc?: string;
+      bcc?: string;
+      subject: string;
+      bodyText: string;
+      inReplyTo?: string;
+    }
+  ) {
+    return requestJson<{ message: import('../types/survey').PersonalMailMessage | null }>(
+      '/api/admin/mail/messages/draft',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  updateMailMessage(
+    token: string | null,
+    id: string,
+    payload: {
+      isRead?: boolean;
+      isStarred?: boolean;
+      folder?: 'inbox' | 'sent' | 'drafts' | 'trash';
+    }
+  ) {
+    return requestJson<{ message: import('../types/survey').PersonalMailMessage | null }>(
+      `/api/admin/mail/messages/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  deleteMailMessage(token: string | null, id: string) {
+    return requestJson<{ ok: boolean }>(
+      `/api/admin/mail/messages/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      token
+    );
+  },
+
+  // Personal Calendar APIs
+  getCalendarEvents(token: string | null) {
+    return requestJson<{
+      events: import('../types/survey').CalendarEventItem[];
+      formDeadlines: import('../types/survey').CalendarFormDeadline[];
+    }>('/api/admin/calendar/events', { method: 'GET' }, token);
+  },
+
+  createCalendarEvent(
+    token: string | null,
+    payload: import('../types/survey').CalendarEventPayload
+  ) {
+    return requestJson<{ event: import('../types/survey').CalendarEventItem }>(
+      '/api/admin/calendar/events',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  updateCalendarEvent(
+    token: string | null,
+    id: string,
+    payload: import('../types/survey').CalendarEventPayload
+  ) {
+    return requestJson<{ event: import('../types/survey').CalendarEventItem }>(
+      `/api/admin/calendar/events/${encodeURIComponent(id)}`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  deleteCalendarEvent(token: string | null, id: string) {
+    return requestJson<{ ok: boolean }>(
+      `/api/admin/calendar/events/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      token
+    );
+  },
+
+  async downloadCalendarIcs(token: string | null) {
+    const headers = new Headers();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    const res = await fetch('/api/admin/calendar/export.ics', {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers,
+    });
+    if (!res.ok) {
+      throw new ApiError('iCalendarエクスポートに失敗しました。', res.status);
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = 'personal-calendar.ics';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(objectUrl);
+  },
 };

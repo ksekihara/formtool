@@ -166,6 +166,69 @@ CREATE TABLE IF NOT EXISTS webauthn_challenges (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_expires ON webauthn_challenges(expires_at);
+
+CREATE TABLE IF NOT EXISTS personal_mail_accounts (
+  user_id TEXT PRIMARY KEY REFERENCES admin_users(id) ON DELETE CASCADE,
+  display_name TEXT NOT NULL DEFAULT '',
+  email_address TEXT NOT NULL DEFAULT '',
+  imap_host TEXT NOT NULL DEFAULT '',
+  imap_port INTEGER NOT NULL DEFAULT 993,
+  imap_secure INTEGER NOT NULL DEFAULT 1,
+  imap_user TEXT NOT NULL DEFAULT '',
+  imap_pass_enc TEXT NOT NULL DEFAULT '',
+  smtp_use_system INTEGER NOT NULL DEFAULT 1,
+  smtp_host TEXT NOT NULL DEFAULT '',
+  smtp_port INTEGER NOT NULL DEFAULT 587,
+  smtp_secure INTEGER NOT NULL DEFAULT 0,
+  smtp_user TEXT NOT NULL DEFAULT '',
+  smtp_pass_enc TEXT NOT NULL DEFAULT '',
+  signature TEXT NOT NULL DEFAULT '',
+  last_synced_at TEXT,
+  last_sync_error TEXT,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS personal_mail_messages (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+  folder TEXT NOT NULL DEFAULT 'inbox' CHECK (folder IN ('inbox', 'sent', 'drafts', 'trash')),
+  message_id TEXT,
+  imap_uid INTEGER,
+  in_reply_to TEXT,
+  references_header TEXT,
+  from_name TEXT NOT NULL DEFAULT '',
+  from_email TEXT NOT NULL DEFAULT '',
+  to_emails_json TEXT NOT NULL DEFAULT '[]',
+  cc_emails_json TEXT NOT NULL DEFAULT '[]',
+  bcc_emails_json TEXT NOT NULL DEFAULT '[]',
+  subject TEXT NOT NULL DEFAULT '',
+  body_text TEXT NOT NULL DEFAULT '',
+  snippet TEXT NOT NULL DEFAULT '',
+  attachments_json TEXT NOT NULL DEFAULT '[]',
+  is_read INTEGER NOT NULL DEFAULT 0,
+  is_starred INTEGER NOT NULL DEFAULT 0,
+  sent_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_personal_mail_folder ON personal_mail_messages(owner_user_id, folder, sent_at DESC);
+CREATE INDEX IF NOT EXISTS idx_personal_mail_msgid ON personal_mail_messages(owner_user_id, message_id);
+
+CREATE TABLE IF NOT EXISTS calendar_events (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
+  start_at TEXT NOT NULL,
+  end_at TEXT NOT NULL,
+  all_day INTEGER NOT NULL DEFAULT 0,
+  color TEXT NOT NULL DEFAULT '#004B34',
+  source_mail_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_calendar_events_owner_start ON calendar_events(owner_user_id, start_at);
 `;
 
 const SQLITE_SCHEMA_SQL = `
@@ -330,6 +393,72 @@ CREATE TABLE IF NOT EXISTS webauthn_challenges (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_expires ON webauthn_challenges(expires_at);
+
+CREATE TABLE IF NOT EXISTS personal_mail_accounts (
+  user_id TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL DEFAULT '',
+  email_address TEXT NOT NULL DEFAULT '',
+  imap_host TEXT NOT NULL DEFAULT '',
+  imap_port INTEGER NOT NULL DEFAULT 993,
+  imap_secure INTEGER NOT NULL DEFAULT 1,
+  imap_user TEXT NOT NULL DEFAULT '',
+  imap_pass_enc TEXT NOT NULL DEFAULT '',
+  smtp_use_system INTEGER NOT NULL DEFAULT 1,
+  smtp_host TEXT NOT NULL DEFAULT '',
+  smtp_port INTEGER NOT NULL DEFAULT 587,
+  smtp_secure INTEGER NOT NULL DEFAULT 0,
+  smtp_user TEXT NOT NULL DEFAULT '',
+  smtp_pass_enc TEXT NOT NULL DEFAULT '',
+  signature TEXT NOT NULL DEFAULT '',
+  last_synced_at TEXT,
+  last_sync_error TEXT,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES admin_users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS personal_mail_messages (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL,
+  folder TEXT NOT NULL DEFAULT 'inbox' CHECK (folder IN ('inbox', 'sent', 'drafts', 'trash')),
+  message_id TEXT,
+  imap_uid INTEGER,
+  in_reply_to TEXT,
+  references_header TEXT,
+  from_name TEXT NOT NULL DEFAULT '',
+  from_email TEXT NOT NULL DEFAULT '',
+  to_emails_json TEXT NOT NULL DEFAULT '[]',
+  cc_emails_json TEXT NOT NULL DEFAULT '[]',
+  bcc_emails_json TEXT NOT NULL DEFAULT '[]',
+  subject TEXT NOT NULL DEFAULT '',
+  body_text TEXT NOT NULL DEFAULT '',
+  snippet TEXT NOT NULL DEFAULT '',
+  attachments_json TEXT NOT NULL DEFAULT '[]',
+  is_read INTEGER NOT NULL DEFAULT 0,
+  is_starred INTEGER NOT NULL DEFAULT 0,
+  sent_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (owner_user_id) REFERENCES admin_users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_personal_mail_folder ON personal_mail_messages(owner_user_id, folder, sent_at DESC);
+CREATE INDEX IF NOT EXISTS idx_personal_mail_msgid ON personal_mail_messages(owner_user_id, message_id);
+
+CREATE TABLE IF NOT EXISTS calendar_events (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
+  start_at TEXT NOT NULL,
+  end_at TEXT NOT NULL,
+  all_day INTEGER NOT NULL DEFAULT 0,
+  color TEXT NOT NULL DEFAULT '#004B34',
+  source_mail_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (owner_user_id) REFERENCES admin_users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_calendar_events_owner_start ON calendar_events(owner_user_id, start_at);
 `;
 
 export type DbInitErrorCode =
