@@ -144,9 +144,11 @@ function trimTrailingPunctuation(raw: string): { url: string; trailing: string }
 export function LinkifiedPlainText({
   text,
   zoomPercent = 100,
+  onEmailClick,
 }: {
   text: string;
   zoomPercent?: number;
+  onEmailClick?: (email: string) => void;
 }) {
   const nodes = useMemo<ReactNode[]>(() => {
     if (!text) return ['（本文なし）'];
@@ -187,6 +189,18 @@ export function LinkifiedPlainText({
         } else {
           result.push(raw);
         }
+      } else if (onEmailClick) {
+        result.push(
+          <button
+            key={`em-${key++}`}
+            type="button"
+            onClick={() => onEmailClick(raw)}
+            title="クリックしてコピー・メール作成・検索・連絡先登録"
+            className="inline text-[#0B57D0] hover:text-[#0842A0] underline underline-offset-2 break-all cursor-pointer bg-transparent border-0 p-0 font-inherit"
+          >
+            {raw}
+          </button>
+        );
       } else {
         result.push(
           <a
@@ -204,7 +218,7 @@ export function LinkifiedPlainText({
       result.push(text.slice(lastIdx));
     }
     return result;
-  }, [text]);
+  }, [text, onEmailClick]);
 
   const fontSizePx = Math.max(11, Math.round((14 * zoomPercent) / 100));
   return (
@@ -245,7 +259,7 @@ export function SafeHtmlEmailFrame({
     const cleaned = defenseInDepthCleanHtml(html);
     const imgPolicy = allowExternalImages ? 'https: http: data:' : 'data:';
     const csp = `default-src 'none'; img-src ${imgPolicy}; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none';`;
-    const scale = Math.max(0.75, Math.min(2.2, zoomPercent / 100));
+    const scale = Math.max(0.75, Math.min(2.5, zoomPercent / 100));
     return `<!doctype html>
 <html lang="ja">
 <head>
@@ -265,6 +279,7 @@ export function SafeHtmlEmailFrame({
     line-height: 1.72;
     overflow-wrap: anywhere;
     word-break: break-word;
+    overflow-x: auto;
   }
   body {
     padding: 16px 20px 32px;

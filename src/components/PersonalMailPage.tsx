@@ -9,6 +9,8 @@ import {
   Check,
   CheckCheck,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Code2,
   Columns2,
@@ -17,6 +19,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  File,
   FileText,
   Forward,
   GripVertical,
@@ -70,6 +73,7 @@ import {
   MailAttachmentPreviewModal,
   canPreviewAttachment,
   formatAttachmentBytes,
+  isTextPreviewAttachment,
   type MailAttachmentPreviewState,
 } from './MailAttachmentPreviewModal';
 import { MailRecipientChipsInput } from './MailRecipientChipsInput';
@@ -269,7 +273,7 @@ function formatMailDateTime(iso: string): string {
 }
 
 const LAYOUT_STORAGE_KEY = 'kikuform_mail_layout_v1';
-const ZOOM_STEPS = [80, 90, 100, 115, 130, 150, 175, 200] as const;
+const ZOOM_STEPS = [80, 90, 100, 115, 130, 150, 175, 200, 225, 250] as const;
 
 type MailLayoutMode = 'split' | 'stacked' | 'list';
 type MailListDensity = 'compact' | 'normal' | 'comfortable';
@@ -278,6 +282,7 @@ interface MailLayoutPrefs {
   sidebarCollapsed: boolean;
   layoutMode: MailLayoutMode;
   listPaneWidth: number;
+  listPaneHeightPct: number;
   listDensity: MailListDensity;
   readZoom: number;
 }
@@ -286,6 +291,7 @@ const DEFAULT_LAYOUT_PREFS: MailLayoutPrefs = {
   sidebarCollapsed: false,
   layoutMode: 'split',
   listPaneWidth: 376,
+  listPaneHeightPct: 42,
   listDensity: 'normal',
   readZoom: 100,
 };
@@ -305,14 +311,19 @@ function loadLayoutPrefs(): MailLayoutPrefs {
     const listPaneWidth = Number.isFinite(widthNum)
       ? Math.min(620, Math.max(260, Math.round(widthNum)))
       : DEFAULT_LAYOUT_PREFS.listPaneWidth;
+    const heightNum = Number(parsed.listPaneHeightPct);
+    const listPaneHeightPct = Number.isFinite(heightNum)
+      ? Math.min(72, Math.max(24, Math.round(heightNum)))
+      : DEFAULT_LAYOUT_PREFS.listPaneHeightPct;
     const zoomNum = Number(parsed.readZoom);
     const readZoom = Number.isFinite(zoomNum)
-      ? Math.min(200, Math.max(80, Math.round(zoomNum)))
+      ? Math.min(250, Math.max(80, Math.round(zoomNum)))
       : 100;
     return {
       sidebarCollapsed: Boolean(parsed.sidebarCollapsed),
       layoutMode: mode,
       listPaneWidth,
+      listPaneHeightPct,
       listDensity: density,
       readZoom,
     };
@@ -498,6 +509,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composeTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
   const listPaneRef = useRef<HTMLElement | null>(null);
   const layoutMenuRef = useRef<HTMLDivElement | null>(null);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
@@ -513,12 +525,19 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
     }
   }, [layoutPrefs]);
 
-  // Apply resizable list pane width via CSS custom property (responsive on lg+)
+  // Apply resizable list pane width & stacked height via CSS custom properties (responsive on md+)
   useEffect(() => {
     if (listPaneRef.current) {
       listPaneRef.current.style.setProperty('--mail-list-w', `${layoutPrefs.listPaneWidth}px`);
+      listPaneRef.current.style.setProperty('--mail-list-h', `${layoutPrefs.listPaneHeightPct}%`);
     }
-  }, [layoutPrefs.listPaneWidth, layoutPrefs.layoutMode, readingFullscreen, settingsOpen]);
+  }, [
+    layoutPrefs.listPaneWidth,
+    layoutPrefs.listPaneHeightPct,
+    layoutPrefs.layoutMode,
+    readingFullscreen,
+    settingsOpen,
+  ]);
 
   // Close popovers on outside click
   useEffect(() => {
@@ -594,8 +613,11 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
       document.body.style.userSelect = 'none';
 
       const onMove = (ev: PointerEvent) => {
-        const maxAllowed = Math.min(620, Math.max(300, Math.floor(window.innerWidth * 0.56)));
-        const nextWidth = Math.min(maxAllowed, Math.max(260, Math.round(startWidth + (ev.clientX - startX))));
+        const maxAllowed = Math.min(620, Math.max(280, Math.floor(window.innerWidth * 0.54)));
+        const nextWidth = Math.min(
+          maxAllowed,
+          Math.max(260, Math.round(startWidth + (ev.clientX - startX)))
+        );
         if (listPaneRef.current) {
           listPaneRef.current.style.setProperty('--mail-list-w', `${nextWidth}px`);
         }
@@ -613,6 +635,42 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
       window.addEventListener('pointerup', onUp);
     },
     [layoutPrefs.listPaneWidth]
+  );
+
+  const handleStartStackedResize = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const startY = e.clientY;
+      const startPct = layoutPrefs.listPaneHeightPct;
+      const containerHeight = Math.max(
+        320,
+        workspaceRef.current?.getBoundingClientRect().height || window.innerHeight - 160
+      );
+      const prevCursor = document.body.style.cursor;
+      const prevSelect = document.body.style.userSelect;
+      document.body.style.cursor = 'row-resize';
+      document.body.style.userSelect = 'none';
+
+      const onMove = (ev: PointerEvent) => {
+        const deltaPct = ((ev.clientY - startY) / containerHeight) * 100;
+        const nextPct = Math.min(72, Math.max(24, Math.round(startPct + deltaPct)));
+        if (listPaneRef.current) {
+          listPaneRef.current.style.setProperty('--mail-list-h', `${nextPct}%`);
+        }
+        setLayoutPrefs((prev) => ({ ...prev, listPaneHeightPct: nextPct }));
+      };
+
+      const onUp = () => {
+        document.body.style.cursor = prevCursor;
+        document.body.style.userSelect = prevSelect;
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    },
+    [layoutPrefs.listPaneHeightPct]
   );
 
   const handleCloseAttachmentPreview = useCallback(() => {
@@ -650,6 +708,15 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
     [token]
   );
 
+  const handleDownloadAllAttachments = useCallback(
+    async (msg: PersonalMailMessage) => {
+      for (let i = 0; i < msg.attachments.length; i++) {
+        await handleDownloadAttachment(msg.id, i, msg.attachments[i].filename);
+      }
+    },
+    [handleDownloadAttachment]
+  );
+
   const handlePreviewAttachment = useCallback(
     async (
       messageId: string,
@@ -682,8 +749,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
           { download: false }
         );
         const mime = (contentType || att.contentType || '').split(';')[0].trim().toLowerCase();
-        const ext = (filename || att.filename || '').split('.').pop()?.toLowerCase() || '';
-        const isText = mime === 'text/plain' || mime === 'text/csv' || ['txt', 'csv', 'log'].includes(ext);
+        const isText = isTextPreviewAttachment(mime, filename || att.filename);
         if (isText) {
           const textContent = await blob.text();
           setAttachmentPreview((prev) =>
@@ -724,6 +790,112 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
       }
     },
     [token, handleDownloadAttachment]
+  );
+
+  const base64ToBlob = useCallback((base64: string, contentType: string): Blob => {
+    const bin = window.atob(base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: contentType || 'application/octet-stream' });
+  }, []);
+
+  const handleDownloadComposeAttachment = useCallback(
+    (att: PersonalMailOutgoingAttachment) => {
+      const blob = base64ToBlob(att.contentBase64, att.contentType);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = att.filename || 'attachment';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+    [base64ToBlob]
+  );
+
+  const handlePreviewComposeAttachment = useCallback(
+    async (att: PersonalMailOutgoingAttachment, idx: number) => {
+      const blob = base64ToBlob(att.contentBase64, att.contentType);
+      if (!canPreviewAttachment(att.contentType, att.filename)) {
+        handleDownloadComposeAttachment(att);
+        return;
+      }
+      const isText = isTextPreviewAttachment(att.contentType, att.filename);
+      if (isText) {
+        const textContent = await blob.text();
+        setAttachmentPreview((prev) => {
+          if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
+          return {
+            messageId: '__compose__',
+            index: idx,
+            filename: att.filename,
+            contentType: att.contentType,
+            size: blob.size,
+            blobUrl: null,
+            textContent,
+            loading: false,
+            error: null,
+            isLocalDraft: true,
+          };
+        });
+      } else {
+        const blobUrl = URL.createObjectURL(blob);
+        setAttachmentPreview((prev) => {
+          if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
+          return {
+            messageId: '__compose__',
+            index: idx,
+            filename: att.filename,
+            contentType: att.contentType,
+            size: blob.size,
+            blobUrl,
+            textContent: null,
+            loading: false,
+            error: null,
+            isLocalDraft: true,
+          };
+        });
+      }
+    },
+    [base64ToBlob, handleDownloadComposeAttachment]
+  );
+
+  const handleMoveRecipientChip = useCallback(
+    (email: string, fromId: string, toId: string) => {
+      if (fromId === toId) return;
+      const removeFrom = (raw: string) =>
+        raw
+          .split(/[,;\n、]+/)
+          .map((s) => s.trim())
+          .filter((s) => {
+            if (!s) return false;
+            const m = s.match(/<([^<>]+)>/);
+            const clean = (m ? m[1] : s).trim().toLowerCase();
+            return clean !== email.toLowerCase();
+          })
+          .join(', ');
+      const addTo = (raw: string) => {
+        const existing = raw
+          .split(/[,;\n、]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (existing.some((s) => s.toLowerCase() === email.toLowerCase())) {
+          return existing.join(', ');
+        }
+        return [...existing, email].join(', ');
+      };
+      if (fromId === 'compose-to') setComposeTo((prev) => removeFrom(prev));
+      else if (fromId === 'compose-cc') setComposeCc((prev) => removeFrom(prev));
+      else if (fromId === 'compose-bcc') setComposeBcc((prev) => removeFrom(prev));
+
+      if (toId === 'compose-to') setComposeTo((prev) => addTo(prev));
+      else if (toId === 'compose-cc') setComposeCc((prev) => addTo(prev));
+      else if (toId === 'compose-bcc') setComposeBcc((prev) => addTo(prev));
+    },
+    []
   );
 
   const hydrateAccountForm = useCallback((acc: PersonalMailAccountView) => {
@@ -866,7 +1038,15 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
     });
   }, [folder, inboxTab, searchQuery, activeLabel, filterUnread, filterAttachment, loadMessages]);
 
-  const selectedMessage = messages.find((m) => m.id === selectedId) ?? null;
+  const selectedMessageIndex = useMemo(
+    () => (selectedId ? messages.findIndex((m) => m.id === selectedId) : -1),
+    [messages, selectedId]
+  );
+  const selectedMessage = selectedMessageIndex >= 0 ? messages[selectedMessageIndex] : null;
+  const contactEmailSet = useMemo(
+    () => new Set(contacts.map((c) => c.email.toLowerCase())),
+    [contacts]
+  );
 
   const handleSelectMessage = useCallback(
     async (msg: PersonalMailMessage) => {
@@ -2000,11 +2180,11 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                 }`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden xl:inline">表示</span>
+                <span className="hidden sm:inline">表示</span>
               </button>
 
               {layoutMenuOpen && (
-                <div className="absolute right-0 top-full mt-1.5 w-[276px] bg-white border border-[#9FB0A8] rounded-[3px] shadow-xl z-40 p-3 space-y-3 text-[12px] text-[#222222]">
+                <div className="absolute right-0 top-full mt-1.5 w-[290px] max-w-[calc(100vw-1.5rem)] bg-white border border-[#9FB0A8] rounded-[3px] shadow-xl z-40 p-3 space-y-3 text-[12px] text-[#222222]">
                   <div className="flex items-center justify-between pb-1.5 border-b border-[#DCE3DF]">
                     <span className="font-bold text-[#111111]">表示と配置のカスタマイズ</span>
                     <button
@@ -2050,6 +2230,51 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     </div>
                   </div>
 
+                  {layoutPrefs.layoutMode === 'split' && (
+                    <div className="hidden md:block space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-[#555555]">
+                        <span>一覧ペインの幅（手動調整）</span>
+                        <span className="tabular-nums text-[#111111]">{layoutPrefs.listPaneWidth}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={260}
+                        max={600}
+                        step={8}
+                        value={layoutPrefs.listPaneWidth}
+                        onChange={(e) =>
+                          setLayoutPrefs((p) => ({ ...p, listPaneWidth: Number(e.target.value) }))
+                        }
+                        aria-label="メール一覧ペインの幅"
+                        className="w-full accent-[var(--brand)] cursor-pointer"
+                      />
+                    </div>
+                  )}
+
+                  {layoutPrefs.layoutMode === 'stacked' && (
+                    <div className="hidden md:block space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-[#555555]">
+                        <span>一覧ペインの高さ（手動調整）</span>
+                        <span className="tabular-nums text-[#111111]">{layoutPrefs.listPaneHeightPct}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={24}
+                        max={72}
+                        step={2}
+                        value={layoutPrefs.listPaneHeightPct}
+                        onChange={(e) =>
+                          setLayoutPrefs((p) => ({
+                            ...p,
+                            listPaneHeightPct: Number(e.target.value),
+                          }))
+                        }
+                        aria-label="メール一覧ペインの高さ"
+                        className="w-full accent-[var(--brand)] cursor-pointer"
+                      />
+                    </div>
+                  )}
+
                   <div className="space-y-1.5">
                     <div className="text-[11px] font-bold text-[#555555]">一覧の表示密度</div>
                     <div className="grid grid-cols-3 gap-1">
@@ -2083,6 +2308,18 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                       <span>本文の拡大率</span>
                       <span className="tabular-nums text-[#111111]">{layoutPrefs.readZoom}%</span>
                     </div>
+                    <input
+                      type="range"
+                      min={80}
+                      max={250}
+                      step={5}
+                      value={layoutPrefs.readZoom}
+                      onChange={(e) =>
+                        setLayoutPrefs((p) => ({ ...p, readZoom: Number(e.target.value) }))
+                      }
+                      aria-label="本文の拡大率スライダー"
+                      className="w-full accent-[var(--brand)] cursor-pointer"
+                    />
                     <div className="grid grid-cols-3 gap-1">
                       <button
                         type="button"
@@ -2110,8 +2347,8 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     </div>
                   </div>
 
-                  <div className="hidden lg:flex items-center justify-between pt-2 border-t border-[#DCE3DF]">
-                    <span className="text-[11px] font-bold text-[#555555]">左サイドバー</span>
+                  <div className="hidden md:flex items-center justify-between pt-2 border-t border-[#DCE3DF]">
+                    <span className="text-[11px] font-bold text-[#555555]">フォルダサイドバー</span>
                     <button
                       type="button"
                       onClick={() =>
@@ -2936,26 +3173,27 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
           </div>
         </div>
       ) : (
-        /* MAIN 3-PANE WORKSPACE (Responsive + manual split/stacked/list modes, resizable split bar) */
+        /* MAIN 3-PANE WORKSPACE (Responsive from md+, manual split/stacked/list modes, resizable split bars) */
         <div
-          className={`flex-1 min-h-0 flex flex-col lg:overflow-hidden bg-white ${
-            layoutPrefs.layoutMode === 'stacked' ? 'lg:flex-col' : 'lg:flex-row'
+          ref={workspaceRef}
+          className={`flex-1 min-h-0 flex flex-col md:overflow-hidden bg-white ${
+            layoutPrefs.layoutMode === 'stacked' ? 'md:flex-col' : 'md:flex-row'
           }`}
         >
-          {/* Left Folder Rail (Desktop collapsible full/icon-only, Mobile horizontal tabs) */}
+          {/* Left Folder Rail (Desktop/Tablet collapsible full/icon-only, Mobile horizontal tabs) */}
           {!(readingFullscreen && selectedMessage) && (
             <aside
-              className={`shrink-0 border-b border-[#C4D0CA] bg-[#F8FAF9] lg:flex lg:flex-col lg:overflow-y-auto transition-[width] duration-150 ${
+              className={`shrink-0 border-b border-[#C4D0CA] bg-[#F8FAF9] md:flex md:flex-col md:overflow-y-auto transition-[width] duration-150 ${
                 layoutPrefs.layoutMode === 'stacked'
-                  ? 'lg:border-b lg:border-r-0 lg:w-full'
-                  : `lg:border-b-0 lg:border-r ${
-                      layoutPrefs.sidebarCollapsed ? 'lg:w-[58px]' : 'lg:w-[196px]'
+                  ? 'md:border-b md:border-r-0 md:w-full'
+                  : `md:border-b-0 md:border-r ${
+                      layoutPrefs.sidebarCollapsed ? 'md:w-[58px]' : 'md:w-[172px] xl:w-[196px]'
                     }`
               }`}
             >
               <div
-                className={`flex gap-1 p-2 overflow-x-auto lg:overflow-visible ${
-                  layoutPrefs.layoutMode === 'stacked' ? 'lg:flex-row lg:items-center' : 'lg:flex-col'
+                className={`flex gap-1 p-2 overflow-x-auto md:overflow-visible ${
+                  layoutPrefs.layoutMode === 'stacked' ? 'md:flex-row md:items-center' : 'md:flex-col'
                 }`}
               >
                 {layoutPrefs.layoutMode !== 'stacked' && (
@@ -2968,7 +3206,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     aria-label={
                       layoutPrefs.sidebarCollapsed ? 'サイドバーを展開' : 'サイドバーを折りたたむ'
                     }
-                    className={`hidden lg:flex h-8 rounded-[3px] text-[#555555] hover:bg-[#E8ECEA] hover:text-[#111111] items-center cursor-pointer mb-0.5 ${
+                    className={`hidden md:flex h-8 rounded-[3px] text-[#555555] hover:bg-[#E8ECEA] hover:text-[#111111] items-center cursor-pointer mb-0.5 ${
                       layoutPrefs.sidebarCollapsed ? 'justify-center px-0' : 'justify-between px-2.5'
                     }`}
                   >
@@ -3022,7 +3260,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                         void handleDropOnFolder(e, item.key);
                       }}
                       className={`relative h-9 rounded-[3px] text-[12px] font-bold flex items-center gap-2 whitespace-nowrap cursor-pointer shrink-0 transition-colors ${
-                        iconOnly ? 'lg:justify-center lg:px-0 px-3' : 'justify-between px-3'
+                        iconOnly ? 'md:justify-center md:px-0 px-3' : 'justify-between px-3'
                       } ${
                         isDropTarget
                           ? 'bg-[var(--brand-tint)] text-[var(--brand)] outline-2 outline-dashed outline-[var(--brand)] -outline-offset-2'
@@ -3033,12 +3271,12 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     >
                       <span className="inline-flex items-center gap-2">
                         {getFolderIcon(item.key)}
-                        <span className={iconOnly ? 'lg:hidden' : ''}>{item.label}</span>
+                        <span className={iconOnly ? 'md:hidden' : ''}>{item.label}</span>
                       </span>
                       {badge > 0 && (
                         <span
                           className={`text-[11px] tabular-nums px-1.5 rounded-[3px] ${
-                            iconOnly ? 'lg:hidden' : ''
+                            iconOnly ? 'md:hidden' : ''
                           } ${active && !isDropTarget ? 'bg-white/20 text-white' : 'text-[#222222]'}`}
                         >
                           {badge}
@@ -3047,7 +3285,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                       {badge > 0 && iconOnly && (
                         <span
                           aria-hidden="true"
-                          className={`hidden lg:block absolute top-1 right-1 w-2 h-2 rounded-full ${
+                          className={`hidden md:block absolute top-1 right-1 w-2 h-2 rounded-full ${
                             active ? 'bg-white' : 'bg-[var(--brand)]'
                           }`}
                         />
@@ -3065,7 +3303,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     setSelectedId(null);
                   }}
                   className={`h-9 px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px] font-semibold text-[#222222] shrink-0 ${
-                    layoutPrefs.layoutMode === 'stacked' ? 'lg:ml-auto' : 'lg:hidden'
+                    layoutPrefs.layoutMode === 'stacked' ? 'md:ml-auto' : 'md:hidden'
                   }`}
                 >
                   <option value="">ラベル: すべて</option>
@@ -3079,7 +3317,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
               </div>
 
               {!layoutPrefs.sidebarCollapsed && layoutPrefs.layoutMode !== 'stacked' && (
-                <div className="hidden lg:block px-2 pt-2 pb-3 border-t border-[#DCE3DF] space-y-1">
+                <div className="hidden md:block px-2 pt-2 pb-3 border-t border-[#DCE3DF] space-y-1">
                   <div className="px-2 pb-1 text-[11px] font-bold text-[#666666] flex items-center justify-between">
                     <span className="inline-flex items-center gap-1">
                       <Tag className="w-3 h-3" />
@@ -3129,7 +3367,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
               )}
 
               {!layoutPrefs.sidebarCollapsed && layoutPrefs.layoutMode !== 'stacked' && (
-                <div className="hidden lg:block mt-auto px-3 py-2.5 border-t border-[#DCE3DF] space-y-1.5 text-[10px] text-[#666666]">
+                <div className="hidden md:block mt-auto px-3 py-2.5 border-t border-[#DCE3DF] space-y-1.5 text-[10px] text-[#666666]">
                   <div>行を左のフォルダ・ラベルや上タブへドラッグ＆ドロップで整理できます</div>
                   {account?.lastSyncedAt && (
                     <div className="tabular-nums">最終同期: {formatMailDateTime(account.lastSyncedAt)}</div>
@@ -3142,20 +3380,20 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
           {/* Center Message List Pane */}
           <section
             ref={listPaneRef}
-            className={`shrink-0 lg:min-h-0 flex flex-col min-w-0 bg-white ${
+            className={`shrink-0 md:min-h-0 flex flex-col min-w-0 bg-white ${
               readingFullscreen && selectedMessage
                 ? 'hidden'
                 : layoutPrefs.layoutMode === 'stacked'
                   ? selectedMessage
-                    ? 'hidden lg:flex lg:max-h-[42%] lg:border-b border-[#C4D0CA]'
-                    : 'flex flex-1 lg:max-h-none'
+                    ? 'hidden md:flex md:h-[var(--mail-list-h,42%)] md:border-b border-[#C4D0CA]'
+                    : 'flex flex-1 md:h-auto'
                   : layoutPrefs.layoutMode === 'list'
                     ? selectedMessage
                       ? 'hidden'
                       : 'flex flex-1'
                     : selectedMessage
-                      ? 'hidden lg:flex lg:w-[var(--mail-list-w,376px)] lg:border-r border-[#C4D0CA]'
-                      : 'flex flex-1 lg:flex-none lg:w-[var(--mail-list-w,376px)] lg:border-r border-[#C4D0CA]'
+                      ? 'hidden md:flex md:w-[min(var(--mail-list-w,376px),46vw)] md:border-r border-[#C4D0CA]'
+                      : 'flex flex-1 md:flex-none md:w-[min(var(--mail-list-w,376px),46vw)] md:border-r border-[#C4D0CA]'
             }`}
           >
             {/* Gmail-style Main / Updates / All Tabs for Inbox */}
@@ -3716,33 +3954,51 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
             </div>
           </section>
 
-          {/* Manual Drag Resizer (Split Mode Desktop Only) */}
+          {/* Manual Vertical Drag Resizer (Split Mode md+) */}
           {layoutPrefs.layoutMode === 'split' && !(readingFullscreen && selectedMessage) && (
             <div
               role="separator"
               aria-orientation="vertical"
               aria-label="メール一覧の幅を調整"
-              title="ドラッグして一覧と本文の幅を調整"
+              title="左右にドラッグして一覧と本文の幅を調整"
               onPointerDown={handleStartListResize}
-              className="hidden lg:flex w-[6px] -ml-[3px] -mr-[3px] z-10 shrink-0 cursor-col-resize items-center justify-center group hover:bg-[var(--brand)]/20 active:bg-[var(--brand)]/35 transition-colors"
+              className="hidden md:flex w-[8px] -ml-[4px] -mr-[4px] z-10 shrink-0 cursor-col-resize items-center justify-center group hover:bg-[var(--brand)]/20 active:bg-[var(--brand)]/35 transition-colors"
             >
-              <div className="w-[1px] h-10 bg-[#C4D0CA] group-hover:bg-[var(--brand)] transition-colors" />
+              <div className="w-[2px] h-12 rounded-full bg-[#C4D0CA] group-hover:bg-[var(--brand)] transition-colors" />
             </div>
           )}
 
-          {/* Right Reading Pane */}
+          {/* Manual Horizontal Drag Resizer (Stacked Mode md+) */}
+          {layoutPrefs.layoutMode === 'stacked' &&
+            selectedMessage &&
+            !(readingFullscreen && selectedMessage) && (
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="メール一覧の高さを調整"
+                title="上下にドラッグして一覧と本文の高さを調整"
+                onPointerDown={handleStartStackedResize}
+                className="hidden md:flex h-[8px] -mt-[4px] -mb-[4px] z-10 shrink-0 cursor-row-resize items-center justify-center group hover:bg-[var(--brand)]/20 active:bg-[var(--brand)]/35 transition-colors"
+              >
+                <div className="h-[2px] w-14 rounded-full bg-[#C4D0CA] group-hover:bg-[var(--brand)] transition-colors" />
+              </div>
+            )}
+
+          {/* Right Reading Pane (expands to full-viewport overlay on ALL screens when 拡大表示 is active) */}
           <section
-            className={`flex-1 min-w-0 lg:min-h-0 flex flex-col bg-white lg:overflow-hidden ${
+            className={
               readingFullscreen && selectedMessage
-                ? 'flex'
-                : layoutPrefs.layoutMode === 'list'
-                  ? selectedMessage
-                    ? 'flex'
-                    : 'hidden'
-                  : selectedMessage
-                    ? 'flex'
-                    : 'hidden lg:flex'
-            }`}
+                ? 'fixed inset-0 z-50 flex flex-col bg-white overflow-hidden'
+                : `flex-1 min-w-0 md:min-h-0 flex flex-col bg-white md:overflow-hidden ${
+                    layoutPrefs.layoutMode === 'list'
+                      ? selectedMessage
+                        ? 'flex'
+                        : 'hidden'
+                      : selectedMessage
+                        ? 'flex'
+                        : 'hidden md:flex'
+                  }`
+            }
           >
             {!selectedMessage ? (
               <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-[13px] text-[#666666] space-y-2">
@@ -3753,27 +4009,62 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                 </div>
               </div>
             ) : (
-              <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                 {/* Action Bar + Header */}
                 <div className="shrink-0 p-3 sm:p-4 border-b border-[#DCE3DF] space-y-3 bg-white">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => {
-                        setReadingFullscreen(false);
-                        setSelectedId(null);
+                        if (readingFullscreen) {
+                          setReadingFullscreen(false);
+                        } else {
+                          setSelectedId(null);
+                        }
                       }}
-                      className={`h-9 px-3 rounded-[3px] border border-[#9FB0A8] text-[12px] font-bold text-[#222222] bg-white hover:bg-[#F5F6F6] inline-flex items-center gap-1 cursor-pointer ${
+                      className={`h-9 px-2.5 sm:px-3 rounded-[3px] border border-[#9FB0A8] text-[12px] font-bold text-[#222222] bg-white hover:bg-[#F5F6F6] items-center gap-1 cursor-pointer ${
                         layoutPrefs.layoutMode === 'list' || readingFullscreen
                           ? 'inline-flex'
-                          : 'lg:hidden'
+                          : 'inline-flex md:hidden'
                       }`}
                     >
                       <ArrowLeft className="w-4 h-4" />
-                      一覧へ戻る
+                      <span>{readingFullscreen ? '通常表示へ' : '一覧へ戻る'}</span>
                     </button>
 
-                    <div className="flex flex-wrap items-center gap-1.5 ml-auto lg:ml-0">
+                    {/* Prev / Next Message Navigation */}
+                    {messages.length > 1 && selectedMessageIndex >= 0 && (
+                      <div className="inline-flex items-center rounded-[3px] border border-[#C4D0CA] bg-white overflow-hidden">
+                        <button
+                          type="button"
+                          disabled={selectedMessageIndex <= 0}
+                          onClick={() => {
+                            const prevMsg = messages[selectedMessageIndex - 1];
+                            if (prevMsg) void handleSelectMessage(prevMsg);
+                          }}
+                          aria-label="前のメール"
+                          title="前のメール（k）"
+                          className="h-9 w-8 inline-flex items-center justify-center text-[#222222] hover:bg-[#F5F6F6] disabled:opacity-35 cursor-pointer"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={selectedMessageIndex >= messages.length - 1}
+                          onClick={() => {
+                            const nextMsg = messages[selectedMessageIndex + 1];
+                            if (nextMsg) void handleSelectMessage(nextMsg);
+                          }}
+                          aria-label="次のメール"
+                          title="次のメール（j）"
+                          className="h-9 w-8 inline-flex items-center justify-center text-[#222222] hover:bg-[#F5F6F6] border-l border-[#DCE3DF] disabled:opacity-35 cursor-pointer"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {selectedMessage.folder === 'drafts' ? (
                         <button
                           type="button"
@@ -3881,7 +4172,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                       )}
                     </div>
 
-                    {/* Reading Zoom + Fullscreen Controls */}
+                    {/* Reading Zoom + Full-Viewport Expand Controls (available on ALL screen sizes) */}
                     <div className="flex items-center gap-1.5 ml-auto">
                       <div
                         className="inline-flex items-center rounded-[3px] border border-[#C4D0CA] bg-white overflow-hidden"
@@ -3909,9 +4200,9 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                         <button
                           type="button"
                           onClick={() => adjustReadZoom(1)}
-                          disabled={layoutPrefs.readZoom >= 200}
+                          disabled={layoutPrefs.readZoom >= 250}
                           aria-label="拡大"
-                          title="本文を拡大"
+                          title="本文を拡大（最大250%）"
                           className="h-9 w-8 inline-flex items-center justify-center text-[#222222] hover:bg-[#F5F6F6] disabled:opacity-40 cursor-pointer"
                         >
                           <ZoomIn className="w-3.5 h-3.5" />
@@ -3920,8 +4211,12 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                       <button
                         type="button"
                         onClick={() => setReadingFullscreen((v) => !v)}
-                        title={readingFullscreen ? '元の3ペイン表示に戻す（Esc）' : '本文を全画面で拡大表示'}
-                        className={`hidden lg:inline-flex h-9 px-2.5 rounded-[3px] border text-[12px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap ${
+                        title={
+                          readingFullscreen
+                            ? '元の表示に戻す（Esc）'
+                            : 'メールを画面いっぱいに拡大表示'
+                        }
+                        className={`inline-flex h-9 px-2.5 rounded-[3px] border text-[12px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap ${
                           readingFullscreen
                             ? 'border-[var(--brand)] bg-[var(--brand)] text-white'
                             : 'border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[#222222]'
@@ -3935,7 +4230,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                         ) : (
                           <>
                             <Maximize2 className="w-3.5 h-3.5" />
-                            <span>拡大表示</span>
+                            <span className="hidden xs:inline sm:inline">拡大表示</span>
                           </>
                         )}
                       </button>
@@ -4099,6 +4394,38 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                         )}
                       </div>
 
+                      {selectedMessage.ccEmails.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[#222222]">
+                          <span className="text-[11px] font-semibold text-[#555555] shrink-0">
+                            CC:
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {selectedMessage.ccEmails.slice(0, 4).map((ccEmail) => (
+                              <button
+                                key={ccEmail}
+                                type="button"
+                                onClick={() =>
+                                  setIdCardTarget((prev) =>
+                                    prev && prev.role === 'cc' && prev.email === ccEmail
+                                      ? null
+                                      : { name: '', email: ccEmail, role: 'cc' }
+                                  )
+                                }
+                                className="px-2 py-0.5 rounded-full border border-[#DCE3DF] bg-[#F8FAF9] hover:bg-[var(--brand-tint-soft)] text-[11px] text-[#222222] max-w-[220px] truncate cursor-pointer"
+                                title={ccEmail}
+                              >
+                                {ccEmail}
+                              </button>
+                            ))}
+                            {selectedMessage.ccEmails.length > 4 && (
+                              <span className="text-[11px] text-[#666666]">
+                                他 {selectedMessage.ccEmails.length - 4} 件
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
                       {/* Gmail-like ID Quick Card Popover */}
                       {idCardTarget && (
                         <div className="mt-1.5 p-3 rounded-[3px] border border-[#9FB0A8] bg-white shadow-lg max-w-sm space-y-2.5 z-20 relative">
@@ -4110,8 +4437,15 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                               size="md"
                             />
                             <div className="min-w-0 flex-1">
-                              <div className="text-[13px] font-bold text-[#111111] truncate">
-                                {idCardTarget.name || idCardTarget.email}
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-[13px] font-bold text-[#111111] truncate">
+                                  {idCardTarget.name || idCardTarget.email}
+                                </span>
+                                {contactEmailSet.has(idCardTarget.email.toLowerCase()) && (
+                                  <span className="px-1.5 py-0.5 rounded-full border border-[#86EFAC] bg-[#F0FDF4] text-[#0F7B4D] text-[10px] font-bold shrink-0">
+                                    連絡先登録済
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[11px] text-[#555555] break-all">
                                 {idCardTarget.email}
@@ -4179,15 +4513,25 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                             </button>
                             <button
                               type="button"
+                              disabled={contactEmailSet.has(idCardTarget.email.toLowerCase())}
                               onClick={() => {
                                 const { name, email } = idCardTarget;
                                 setIdCardTarget(null);
                                 void handleQuickAddContact(name, email);
                               }}
-                              className="h-8 px-2 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F5F6F6] text-[11px] font-bold text-[#222222] inline-flex items-center justify-center gap-1 cursor-pointer"
+                              className="h-8 px-2 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F5F6F6] disabled:opacity-55 text-[11px] font-bold text-[#222222] inline-flex items-center justify-center gap-1 cursor-pointer"
                             >
-                              <UserPlus className="w-3.5 h-3.5" />
-                              連絡先に登録
+                              {contactEmailSet.has(idCardTarget.email.toLowerCase()) ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-[#0F7B4D]" />
+                                  登録済み
+                                </>
+                              ) : (
+                                <>
+                                  <UserPlus className="w-3.5 h-3.5" />
+                                  連絡先に登録
+                                </>
+                              )}
                             </button>
                           </div>
                         </div>
@@ -4321,27 +4665,76 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
 
                 {selectedMessage.attachments.length > 0 && (
                   <div className="shrink-0 px-3 sm:px-4 py-2.5 border-b border-[#DCE3DF] bg-[#F8FAF9] space-y-2">
-                    <div className="text-[11px] font-bold text-[#222222] flex items-center gap-1.5">
-                      <Paperclip className="w-3.5 h-3.5 text-[var(--brand)]" />
-                      <span>添付ファイル（{selectedMessage.attachments.length}件）</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[11px] font-bold text-[#222222] flex items-center gap-1.5">
+                        <Paperclip className="w-3.5 h-3.5 text-[var(--brand)]" />
+                        <span>添付ファイル（{selectedMessage.attachments.length}件）</span>
+                      </div>
+                      {selectedMessage.attachments.length >= 2 && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadAllAttachments(selectedMessage)}
+                          className="h-6 px-2 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[11px] font-bold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Download className="w-3 h-3" />
+                          すべて保存
+                        </button>
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {selectedMessage.attachments.map((att, idx) => {
                         const previewable = canPreviewAttachment(att.contentType, att.filename);
                         const isDownloading = downloadingAttKey === `${selectedMessage.id}:${idx}`;
+                        const mime = (att.contentType || '').split(';')[0].trim().toLowerCase();
+                        const ext = (att.filename || '').split('.').pop()?.toLowerCase() || '';
+                        const isImg =
+                          (mime.startsWith('image/') && mime !== 'image/svg+xml') ||
+                          ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'].includes(ext);
+                        const isDoc =
+                          mime === 'application/pdf' ||
+                          ext === 'pdf' ||
+                          isTextPreviewAttachment(mime, att.filename);
                         return (
                           <div
                             key={`${att.filename}-${idx}`}
-                            className="max-w-full rounded-[3px] border border-[#C4D0CA] bg-white px-2.5 py-2 flex items-center gap-2.5"
+                            className="max-w-full rounded-[3px] border border-[#C4D0CA] hover:border-[var(--brand)] bg-white px-2.5 py-2 flex items-center gap-2.5 transition-colors"
                           >
-                            <div className="min-w-0">
-                              <div className="text-[12px] font-bold text-[#111111] truncate max-w-[200px] sm:max-w-[260px]">
-                                {att.filename}
-                              </div>
-                              <div className="text-[10px] text-[#666666] tabular-nums">
-                                {formatBytes(att.size)}
-                              </div>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                previewable
+                                  ? void handlePreviewAttachment(selectedMessage.id, idx, att)
+                                  : void handleDownloadAttachment(
+                                      selectedMessage.id,
+                                      idx,
+                                      att.filename
+                                    )
+                              }
+                              title={
+                                previewable
+                                  ? `${att.filename} をプレビュー`
+                                  : `${att.filename} をダウンロード`
+                              }
+                              className="min-w-0 flex items-center gap-2 text-left cursor-pointer group"
+                            >
+                              <span className="w-7 h-7 rounded-[3px] bg-[#F4F8F6] border border-[#DCE3DF] flex items-center justify-center shrink-0">
+                                {isImg ? (
+                                  <ImageIcon className="w-3.5 h-3.5 text-[var(--brand)]" />
+                                ) : isDoc ? (
+                                  <FileText className="w-3.5 h-3.5 text-[var(--brand)]" />
+                                ) : (
+                                  <File className="w-3.5 h-3.5 text-[#666666]" />
+                                )}
+                              </span>
+                              <span className="min-w-0">
+                                <span className="block text-[12px] font-bold text-[#111111] group-hover:text-[var(--brand)] truncate max-w-[180px] sm:max-w-[240px]">
+                                  {att.filename}
+                                </span>
+                                <span className="block text-[10px] text-[#666666] tabular-nums">
+                                  {formatBytes(att.size)}
+                                </span>
+                              </span>
+                            </button>
                             <div className="flex items-center gap-1 shrink-0">
                               {previewable && (
                                 <button
@@ -4437,10 +4830,13 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     />
                   </div>
                 ) : (
-                  <div className="flex-1 min-h-0 p-4 sm:p-6 overflow-y-auto pb-20 lg:pb-6">
+                  <div className="flex-1 min-h-0 p-4 sm:p-6 overflow-y-auto pb-20 md:pb-6">
                     <LinkifiedPlainText
                       text={selectedMessage.bodyText}
                       zoomPercent={layoutPrefs.readZoom}
+                      onEmailClick={(email) =>
+                        setIdCardTarget({ name: '', email, role: 'to' })
+                      }
                     />
                   </div>
                 )}
@@ -4555,6 +4951,9 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                   onChange={setComposeTo}
                   suggestions={recipientSuggestions}
                   placeholder="name@example.jp（Enter・カンマで確定）"
+                  onReceiveDroppedChip={(email, fromId) =>
+                    handleMoveRecipientChip(email, fromId, 'compose-to')
+                  }
                   rightSlot={
                     <button
                       type="button"
@@ -4576,6 +4975,9 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     onChange={setComposeCc}
                     suggestions={recipientSuggestions}
                     placeholder="CCメールアドレス"
+                    onReceiveDroppedChip={(email, fromId) =>
+                      handleMoveRecipientChip(email, fromId, 'compose-cc')
+                    }
                   />
                   <MailRecipientChipsInput
                     id="compose-bcc"
@@ -4584,6 +4986,9 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     onChange={setComposeBcc}
                     suggestions={recipientSuggestions}
                     placeholder="BCCメールアドレス"
+                    onReceiveDroppedChip={(email, fromId) =>
+                      handleMoveRecipientChip(email, fromId, 'compose-bcc')
+                    }
                   />
                 </div>
               )}
@@ -4756,25 +5161,39 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     <Paperclip className="w-3.5 h-3.5" />
                     ファイルを添付（最大5件・5MB）
                   </button>
-                  {composeAttachments.map((att, idx) => (
-                    <span
-                      key={`${att.filename}-${idx}`}
-                      className="px-2 py-1 rounded-[3px] border border-[#C4D0CA] bg-[#F8FAF9] text-[11px] text-[#222222] inline-flex items-center gap-1.5"
-                    >
-                      <Paperclip className="w-3 h-3" />
-                      <span>{att.filename}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setComposeAttachments((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        className="text-[#B02020] cursor-pointer font-bold"
-                        aria-label="添付解除"
+                  {composeAttachments.map((att, idx) => {
+                    const previewable = canPreviewAttachment(att.contentType, att.filename);
+                    return (
+                      <span
+                        key={`${att.filename}-${idx}`}
+                        className="px-2 py-1 rounded-[3px] border border-[#C4D0CA] bg-[#F8FAF9] text-[11px] text-[#222222] inline-flex items-center gap-1.5"
                       >
-                        ×
-                      </button>
-                    </span>
-                  ))}
+                        <button
+                          type="button"
+                          onClick={() => void handlePreviewComposeAttachment(att, idx)}
+                          title={previewable ? '送信前にプレビュー' : 'ダウンロードして確認'}
+                          className="inline-flex items-center gap-1 hover:text-[var(--brand)] cursor-pointer font-semibold"
+                        >
+                          {previewable ? (
+                            <Eye className="w-3 h-3 text-[var(--brand)]" />
+                          ) : (
+                            <Paperclip className="w-3 h-3" />
+                          )}
+                          <span className="max-w-[180px] truncate">{att.filename}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setComposeAttachments((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="text-[#B02020] cursor-pointer font-bold pl-0.5"
+                          aria-label="添付解除"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -5049,8 +5468,32 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
       {attachmentPreview && (
         <MailAttachmentPreviewModal
           preview={attachmentPreview}
+          totalCount={
+            attachmentPreview.isLocalDraft
+              ? composeAttachments.length
+              : selectedMessage && selectedMessage.id === attachmentPreview.messageId
+                ? selectedMessage.attachments.length
+                : undefined
+          }
+          currentIndex={attachmentPreview.index}
+          onNavigateIndex={(nextIdx) => {
+            if (attachmentPreview.isLocalDraft) {
+              const nextAtt = composeAttachments[nextIdx];
+              if (nextAtt) void handlePreviewComposeAttachment(nextAtt, nextIdx);
+            } else if (selectedMessage && selectedMessage.id === attachmentPreview.messageId) {
+              const nextAtt = selectedMessage.attachments[nextIdx];
+              if (nextAtt) void handlePreviewAttachment(selectedMessage.id, nextIdx, nextAtt);
+            }
+          }}
           onClose={handleCloseAttachmentPreview}
-          onDownload={(msgId, idx, fname) => void handleDownloadAttachment(msgId, idx, fname)}
+          onDownload={(msgId, idx, fname) => {
+            if (attachmentPreview.isLocalDraft) {
+              const localAtt = composeAttachments[idx];
+              if (localAtt) handleDownloadComposeAttachment(localAtt);
+            } else {
+              void handleDownloadAttachment(msgId, idx, fname);
+            }
+          }}
         />
       )}
     </main>

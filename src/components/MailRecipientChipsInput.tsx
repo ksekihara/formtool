@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, X } from 'lucide-react';
 import { getAvatarBg, getInitial } from './MailRichContent';
 
 export interface RecipientSuggestionItem {
@@ -8,6 +8,7 @@ export interface RecipientSuggestionItem {
 }
 
 const SIMPLE_EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+const CHIP_DRAG_MIME = 'application/x-kikuform-recipient';
 
 function parseTokens(value: string): string[] {
   return Array.from(
@@ -32,6 +33,7 @@ interface MailRecipientChipsInputProps {
   suggestions: RecipientSuggestionItem[];
   placeholder?: string;
   rightSlot?: React.ReactNode;
+  onReceiveDroppedChip?: (email: string, fromId: string) => void;
 }
 
 export function MailRecipientChipsInput({
@@ -42,9 +44,13 @@ export function MailRecipientChipsInput({
   suggestions,
   placeholder = 'メールアドレスを入力してEnter',
   rightSlot,
+  onReceiveDroppedChip,
 }: MailRecipientChipsInputProps) {
   const [draft, setDraft] = useState('');
   const [focused, setFocused] = useState(false);
+  const [activeIdx, setActiveIdx] = useState(-1);
+  const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
+  const [dragOverField, setDragOverField] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const tokens = useMemo(() => parseTokens(value), [value]);
@@ -71,17 +77,41 @@ export function MailRecipientChipsInput({
       .slice(0, 6);
   }, [draft, tokens, suggestions]);
 
+  useEffect(() => {
+    setActiveIdx(-1);
+  }, [draft, focused]);
+
   const commitTokens = (raw: string) => {
     const added = parseTokens(raw);
     if (added.length === 0) return;
     const next = Array.from(new Set([...tokens, ...added]));
     onChange(next.join(', '));
     setDraft('');
+    setActiveIdx(-1);
   };
 
   const removeToken = (target: string) => {
     const next = tokens.filter((t) => t !== target);
     onChange(next.join(', '));
+  };
+
+  const handleCopyChip = (email: string) => {
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(email).catch(() => undefined);
+    }
+    setCopiedEmail(email);
+    window.setTimeout(() => {
+      setCopiedEmail((prev) => (prev === email ? null : prev));
+    }, 1400);
+  };
+
+  const handleEditChip = (email: string) => {
+    removeToken(email);
+    setDraft(email);
+    window.setTimeout(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }, 0);
   };
 
   return (
@@ -95,32 +125,83 @@ export function MailRecipientChipsInput({
 
       <div
         onClick={() => inputRef.current?.focus()}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes(CHIP_DRAG_MIME)) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            if (!dragOverField) setDragOverField(true);
+          }
+        }}
+        onDragLeave={() => {
+          if (dragOverField) setDragOverField(false);
+        }}
+        onDrop={(e) => {
+          const raw = e.dataTransfer.getData(CHIP_DRAG_MIME);
+          setDragOverField(false);
+          if (!raw) return;
+          e.preventDefault();
+          e.stopPropagation();
+          try {
+            const payload = JSON.parse(raw) as { email?: string; fromId?: string };
+            if (!payload.email) return;
+            if (payload.fromId === id) return;
+            if (onReceiveDroppedChip && payload.fromId) {
+              onReceiveDroppedChip(payload.email, payload.fromId);
+            } else {
+              commitTokens(payload.email);
+            }
+          } catch {
+            // ignore malformed payload
+          }
+        }}
         className={`glass-input min-h-10 px-2 py-1.5 flex flex-wrap items-center gap-1.5 cursor-text transition-colors ${
-          focused ? 'border-[var(--brand)] ring-1 ring-[var(--brand)]/25' : ''
+          dragOverField
+            ? 'border-[var(--brand)] bg-[var(--brand-tint-soft)] ring-2 ring-[var(--brand)]/35'
+            : focused
+              ? 'border-[var(--brand)] ring-1 ring-[var(--brand)]/25'
+              : ''
         }`}
       >
         {tokens.map((email) => {
           const valid = SIMPLE_EMAIL_RE.test(email);
           const displayName = nameByEmail.get(email.toLowerCase());
+          const isCopied = copiedEmail === email;
           return (
             <span
               key={email}
-              title={email}
-              className={`inline-flex items-center gap-1.5 pl-0.5 pr-1.5 py-0.5 rounded-full border text-[12px] max-w-full ${
-                valid
-                  ? 'border-[#C4D0CA] bg-[#F4F8F6] text-[#111111]'
-                  : 'border-[#C83232] bg-[#FEF2F2] text-[#B02020]'
+              draggable
+              onDragStart={(e) => {
+                e.stopPropagation();
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData(CHIP_DRAG_MIME, JSON.stringify({ email, fromId: id }));
+                e.dataTransfer.setData('text/plain', email);
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleCopyChip(email);
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                handleEditChip(email);
+              }}
+              title={`${email}（クリックでコピー／ダブルクリックで編集／ドラッグで宛先移動）`}
+              className={`inline-flex items-center gap-1.5 pl-0.5 pr-1.5 py-0.5 rounded-full border text-[12px] max-w-full cursor-grab active:cursor-grabbing select-none transition-colors ${
+                isCopied
+                  ? 'border-[#0F7B4D] bg-[#ECFDF5] text-[#0F7B4D]'
+                  : valid
+                    ? 'border-[#C4D0CA] bg-[#F4F8F6] hover:bg-[#E9F1ED] text-[#111111]'
+                    : 'border-[#C83232] bg-[#FEF2F2] text-[#B02020]'
               }`}
             >
               <span
                 className="w-5 h-5 rounded-full text-white text-[10px] font-bold flex items-center justify-center shrink-0"
-                style={{ backgroundColor: valid ? getAvatarBg(email) : '#B02020' }}
+                style={{ backgroundColor: isCopied ? '#0F7B4D' : valid ? getAvatarBg(email) : '#B02020' }}
                 aria-hidden="true"
               >
-                {getInitial(displayName || '', email)}
+                {isCopied ? <Check className="w-3 h-3" /> : getInitial(displayName || '', email)}
               </span>
               <span className="truncate max-w-[180px] font-medium">
-                {displayName || email}
+                {isCopied ? 'コピー済' : displayName || email}
               </span>
               <button
                 type="button"
@@ -158,9 +239,25 @@ export function MailRecipientChipsInput({
             }
           }}
           onKeyDown={(e) => {
-            if ((e.key === 'Enter' || e.key === 'Tab') && draft.trim()) {
+            if (e.key === 'ArrowDown' && focused && filteredSuggestions.length > 0) {
               e.preventDefault();
-              commitTokens(draft);
+              setActiveIdx((prev) => (prev + 1) % filteredSuggestions.length);
+            } else if (e.key === 'ArrowUp' && focused && filteredSuggestions.length > 0) {
+              e.preventDefault();
+              setActiveIdx((prev) =>
+                prev <= 0 ? filteredSuggestions.length - 1 : prev - 1
+              );
+            } else if (e.key === 'Escape') {
+              setFocused(false);
+              setActiveIdx(-1);
+            } else if (e.key === 'Enter' || e.key === 'Tab') {
+              if (activeIdx >= 0 && activeIdx < filteredSuggestions.length) {
+                e.preventDefault();
+                commitTokens(filteredSuggestions[activeIdx].email);
+              } else if (draft.trim()) {
+                e.preventDefault();
+                commitTokens(draft);
+              }
             } else if (e.key === 'Backspace' && !draft && tokens.length > 0) {
               removeToken(tokens[tokens.length - 1]);
             }
@@ -178,17 +275,25 @@ export function MailRecipientChipsInput({
       </div>
 
       {focused && filteredSuggestions.length > 0 && (
-        <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-[#9FB0A8] rounded-[3px] shadow-lg z-30 divide-y divide-[#DCE3DF] overflow-hidden">
-          {filteredSuggestions.map((s) => (
+        <div
+          role="listbox"
+          className="absolute left-0 right-0 top-full mt-1 bg-white border border-[#9FB0A8] rounded-[3px] shadow-lg z-30 divide-y divide-[#DCE3DF] overflow-hidden"
+        >
+          {filteredSuggestions.map((s, idx) => (
             <button
               key={s.email}
               type="button"
+              role="option"
+              aria-selected={idx === activeIdx}
+              onMouseEnter={() => setActiveIdx(idx)}
               onMouseDown={(e) => {
                 e.preventDefault();
                 commitTokens(s.email);
                 inputRef.current?.focus();
               }}
-              className="w-full px-3 py-2 text-left text-[12px] text-[#222222] hover:bg-[var(--brand-tint)] flex items-center gap-2.5 cursor-pointer"
+              className={`w-full px-3 py-2 text-left text-[12px] text-[#222222] flex items-center gap-2.5 cursor-pointer ${
+                idx === activeIdx ? 'bg-[var(--brand-tint)]' : 'hover:bg-[var(--brand-tint)]'
+              }`}
             >
               <span
                 className="w-7 h-7 rounded-full text-white text-[11px] font-bold flex items-center justify-center shrink-0"

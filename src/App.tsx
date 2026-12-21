@@ -1,5 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { MotionConfig } from 'motion/react';
+import {
+  CalendarDays,
+  Check,
+  Copy,
+  LogOut,
+  Mail,
+  PanelLeftClose,
+  PanelLeftOpen,
+  QrCode,
+  Settings,
+  UserCog,
+} from 'lucide-react';
 import { AccountProfileModal } from './components/AccountProfileModal';
 import { AdminAuthGate } from './components/AdminAuthGate';
 import type { AdminSettingsTab } from './components/AdminSettingsPage';
@@ -169,8 +181,16 @@ export default function App() {
   const [inPlaceCreatedId, setInPlaceCreatedId] = useState<string | null>(null);
   const [newEditorNonce, setNewEditorNonce] = useState(0);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [accountIdCopied, setAccountIdCopied] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('kikuform_admin_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [settingsExpanded, setSettingsExpanded] = useState(true);
   const [appearance, setAppearance] = useState<AppearanceSettingsView>(() => {
     const cached = readCachedAppearance();
@@ -182,6 +202,35 @@ export default function App() {
     return cached;
   });
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const toggleDesktopSidebar = useCallback(() => {
+    setDesktopSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('kikuform_admin_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const handleCopyAccountEmail = useCallback(async (email: string) => {
+    if (!email) return;
+    try {
+      await navigator.clipboard.writeText(email);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = email;
+      ta.className = 'sr-only';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    setAccountIdCopied(true);
+    window.setTimeout(() => setAccountIdCopied(false), 1800);
+  }, []);
 
   const route = matchRoute(pathname);
   const activeCachedFormTheme =
@@ -532,19 +581,40 @@ export default function App() {
       <div className={`min-h-dvh flex flex-col text-[#222222] ${route.view === 'public_survey' ? 'font-form ' : ''}${isAdminRoute && isAdminAuthenticated ? 'bg-white' : 'bg-[#F4F6F5]'}`}>
         {isAdminRoute ? (
           <header className="sticky top-0 z-40 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 flex items-center">
-            {/* Left Brand Column aligned with Sidebar (no icon next to title) */}
-            <div className="h-full px-3 sm:px-4 lg:w-[224px] lg:shrink-0 lg:border-r lg:border-[#DCE3DF] flex items-center gap-2.5 min-w-0">
+            {/* Left Brand Column aligned with Sidebar */}
+            <div
+              className={`h-full px-3 sm:px-4 flex items-center gap-2 min-w-0 transition-[width] duration-150 ${
+                isAdminAuthenticated && !desktopSidebarCollapsed
+                  ? 'lg:w-[224px] lg:shrink-0 lg:border-r lg:border-[#DCE3DF]'
+                  : 'lg:w-auto lg:shrink-0 lg:border-r lg:border-[#DCE3DF]'
+              }`}
+            >
               {isAdminAuthenticated && (
-                <button
-                  type="button"
-                  onClick={() => setSidebarOpen(true)}
-                  aria-label="メニューを開く"
-                  className="lg:hidden h-8 w-8 rounded-[3px] border border-[var(--brand)] bg-[var(--brand)] text-white inline-flex flex-col items-center justify-center gap-1 shrink-0 cursor-pointer"
-                >
-                  <span className="w-4 h-[1.5px] bg-white block" />
-                  <span className="w-4 h-[1.5px] bg-white block" />
-                  <span className="w-4 h-[1.5px] bg-white block" />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setSidebarOpen(true)}
+                    aria-label="メニューを開く"
+                    className="lg:hidden h-8 w-8 rounded-[3px] border border-[var(--brand)] bg-[var(--brand)] text-white inline-flex flex-col items-center justify-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <span className="w-4 h-[1.5px] bg-white block" />
+                    <span className="w-4 h-[1.5px] bg-white block" />
+                    <span className="w-4 h-[1.5px] bg-white block" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleDesktopSidebar}
+                    aria-label={desktopSidebarCollapsed ? '左メニューを表示' : '左メニューを折りたたむ'}
+                    title={desktopSidebarCollapsed ? '左メニューを表示（元の幅に戻す）' : '左メニューを折りたたんで作業領域を広げる'}
+                    className="hidden lg:inline-flex h-8 w-8 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[var(--brand-tint-soft)] text-[#222222] items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  >
+                    {desktopSidebarCollapsed ? (
+                      <PanelLeftOpen className="w-4 h-4" />
+                    ) : (
+                      <PanelLeftClose className="w-4 h-4" />
+                    )}
+                  </button>
+                </>
               )}
 
               <a
@@ -588,12 +658,19 @@ export default function App() {
                     システム設定
                   </button>
 
+                  {/* Gmail-like Circular Account ID Trigger & Popover */}
                   <div ref={accountMenuRef} className="relative flex items-center shrink-0">
                     <button
                       type="button"
                       onClick={() => setAccountMenuOpen((prev) => !prev)}
                       aria-expanded={accountMenuOpen}
-                      className="h-9 pl-1.5 pr-2.5 inline-flex items-center gap-2 rounded-[3px] border border-[#B8C6BF] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-semibold text-[#222222] whitespace-nowrap cursor-pointer transition-colors"
+                      aria-label={`アカウント: ${authStatus?.displayName || authStatus?.userEmail || ''}`}
+                      title={`${authStatus?.displayName || ''}${authStatus?.userEmail ? ` (${authStatus.userEmail})` : ''}`}
+                      className={`h-9 pl-1 pr-1 sm:pr-2.5 inline-flex items-center gap-2 rounded-full border transition-all cursor-pointer ${
+                        accountMenuOpen
+                          ? 'border-[var(--brand)] bg-[var(--brand-tint-soft)] ring-2 ring-[var(--brand)]/25'
+                          : 'border-[#C4D0CA] bg-white hover:bg-[var(--brand-tint-soft)]'
+                      }`}
                     >
                       <UserAvatar
                         displayName={authStatus?.displayName || authStatus?.userEmail}
@@ -601,43 +678,103 @@ export default function App() {
                         avatarUrl={authStatus?.avatarUrl ?? null}
                         size="xs"
                       />
-                      <span className="hidden sm:inline-block max-w-[128px] truncate align-middle">
+                      <span className="hidden sm:inline-block max-w-[140px] truncate text-[12px] font-semibold text-[#222222] align-middle">
                         {authStatus?.displayName || authStatus?.userEmail || 'アカウント'}
-                      </span>
-                      <span className="text-[10px] text-[#222222]" aria-hidden="true">
-                        ▼
                       </span>
                     </button>
 
                     {accountMenuOpen && (
-                      <div className="absolute right-0 top-full mt-1 w-64 max-w-[calc(100vw-2rem)] bg-white rounded-[3px] border border-[#9FB0A8] shadow-[0_6px_18px_rgba(0,0,0,0.12)] z-50 text-[#222222] overflow-hidden">
-                        <div className="px-3.5 py-3 border-b border-[#D6DFDB] bg-[var(--brand-tint)] flex items-center gap-2.5">
+                      <div className="absolute right-0 top-full mt-1.5 w-[296px] max-w-[calc(100vw-1.5rem)] bg-white rounded-[3px] border border-[#9FB0A8] shadow-[0_10px_28px_rgba(0,0,0,0.16)] z-50 text-[#222222] overflow-hidden">
+                        {/* Gmail-style Top ID & Centered Profile Card */}
+                        <div className="px-4 pt-3.5 pb-4 border-b border-[#D6DFDB] bg-[#F4F8F6] flex flex-col items-center text-center">
+                          <div className="w-full flex items-center justify-center gap-1.5 mb-2.5">
+                            <span className="text-[11px] font-semibold text-[#333333] truncate max-w-[205px]">
+                              {authStatus?.userEmail}
+                            </span>
+                            {authStatus?.userEmail && (
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyAccountEmail(authStatus.userEmail || '')}
+                                title="ログインID（メールアドレス）をコピー"
+                                className="h-6 px-1.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#EEF2F0] text-[10px] font-bold text-[#222222] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                              >
+                                {accountIdCopied ? (
+                                  <>
+                                    <Check className="w-3 h-3 text-[#0F7B4D]" />
+                                    <span className="text-[#0F7B4D]">コピー済</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3 h-3" />
+                                    <span>コピー</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
+
                           <UserAvatar
                             displayName={authStatus?.displayName || authStatus?.userEmail}
                             email={authStatus?.userEmail}
                             avatarUrl={authStatus?.avatarUrl ?? null}
-                            size="sm"
+                            size="lg"
                           />
-                          <div className="min-w-0 flex-1">
-                            <div className="text-[13px] font-bold text-[#222222] truncate">
-                              {authStatus?.displayName || authStatus?.userEmail}
-                            </div>
-                            <div className="text-[11px] text-[#222222] font-notosans truncate mt-0.5">
-                              {authStatus?.userEmail}
-                            </div>
+
+                          <div className="mt-2 text-[14px] font-bold text-[#111111] truncate max-w-full">
+                            {authStatus?.displayName || authStatus?.userEmail}
                           </div>
+                          {authStatus?.userRole && (
+                            <span className="mt-1 px-2 py-0.5 rounded-full border border-[#C4D0CA] bg-white text-[10px] font-bold text-[var(--brand)]">
+                              {authStatus.userRole === 'owner' ? 'オーナー管理者' : '管理者アカウント'}
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAccountMenuOpen(false);
+                              setProfileModalOpen(true);
+                            }}
+                            className="mt-3 h-8 px-4 rounded-full border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint)] hover:border-[var(--brand)] hover:text-[var(--brand)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <UserCog className="w-3.5 h-3.5" />
+                            アカウント情報を管理
+                          </button>
                         </div>
 
-                        <div className="py-1">
+                        <div className="p-1.5 grid grid-cols-2 gap-1 border-b border-[#DCE3DF]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAccountMenuOpen(false);
+                              navigate('/admin/mail');
+                            }}
+                            className="px-2.5 py-2 rounded-[3px] text-left text-[12px] font-semibold text-[#222222] hover:bg-[var(--brand-tint)] hover:text-[var(--brand)] inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Mail className="w-3.5 h-3.5 shrink-0" />
+                            メール
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAccountMenuOpen(false);
+                              navigate('/admin/calendar');
+                            }}
+                            className="px-2.5 py-2 rounded-[3px] text-left text-[12px] font-semibold text-[#222222] hover:bg-[var(--brand-tint)] hover:text-[var(--brand)] inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+                            カレンダー
+                          </button>
                           <button
                             type="button"
                             onClick={() => {
                               setAccountMenuOpen(false);
                               navigate('/admin/verify');
                             }}
-                            className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-[#222222] hover:bg-[var(--brand-tint)] hover:text-[var(--brand)] cursor-pointer"
+                            className="px-2.5 py-2 rounded-[3px] text-left text-[12px] font-semibold text-[#222222] hover:bg-[var(--brand-tint)] hover:text-[var(--brand)] inline-flex items-center gap-1.5 cursor-pointer"
                           >
-                            QRコード照合
+                            <QrCode className="w-3.5 h-3.5 shrink-0" />
+                            QR照合
                           </button>
                           <button
                             type="button"
@@ -645,29 +782,23 @@ export default function App() {
                               setAccountMenuOpen(false);
                               navigate('/admin/settings');
                             }}
-                            className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-[#222222] hover:bg-[var(--brand-tint)] hover:text-[var(--brand)] cursor-pointer"
+                            className="px-2.5 py-2 rounded-[3px] text-left text-[12px] font-semibold text-[#222222] hover:bg-[var(--brand-tint)] hover:text-[var(--brand)] inline-flex items-center gap-1.5 cursor-pointer"
                           >
+                            <Settings className="w-3.5 h-3.5 shrink-0" />
                             システム設定
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAccountMenuOpen(false);
-                              setProfileModalOpen(true);
-                            }}
-                            className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-[#222222] hover:bg-[var(--brand-tint)] hover:text-[var(--brand)] cursor-pointer"
-                          >
-                            アカウント設定
-                          </button>
-                          <div className="my-1 border-t border-[#DCE3DF]" />
+                        </div>
+
+                        <div className="p-1.5">
                           <button
                             type="button"
                             onClick={() => {
                               setAccountMenuOpen(false);
                               handleLogout();
                             }}
-                            className="w-full px-3.5 py-2.5 text-left text-[13px] font-bold text-[#C83232] hover:bg-[#FDF2F2] cursor-pointer"
+                            className="w-full px-3 py-2 rounded-[3px] text-left text-[12.5px] font-bold text-[#C83232] hover:bg-[#FDF2F2] inline-flex items-center gap-2 cursor-pointer"
                           >
+                            <LogOut className="w-3.5 h-3.5 shrink-0" />
                             ログアウト
                           </button>
                         </div>
@@ -691,12 +822,14 @@ export default function App() {
         {/* Authenticated Admin Shell: Dynamic Theme Left Sidebar + Process Step Bar + White Workspace */}
         {isAdminRoute && isAdminAuthenticated ? (
           <div className="flex-1 flex min-w-0 w-full">
-            {/* Desktop fixed left sidebar */}
-            <aside className="hidden lg:block w-[224px] shrink-0 bg-[var(--brand)] border-r border-[var(--brand-dark)]">
-              <div className="sticky top-14 h-[calc(100dvh-3.5rem)]">
-                {renderSidebarContent()}
-              </div>
-            </aside>
+            {/* Desktop collapsible left sidebar */}
+            {!desktopSidebarCollapsed && (
+              <aside className="hidden lg:block w-[224px] shrink-0 bg-[var(--brand)] border-r border-[var(--brand-dark)]">
+                <div className="sticky top-14 h-[calc(100dvh-3.5rem)]">
+                  {renderSidebarContent()}
+                </div>
+              </aside>
+            )}
 
             {/* Mobile slide-over drawer */}
             {sidebarOpen && (
@@ -716,12 +849,12 @@ export default function App() {
             <div
               className={`flex-1 min-w-0 flex flex-col bg-white ${
                 route.view === 'admin_mail' || route.view === 'admin_calendar'
-                  ? 'lg:h-[calc(100dvh-3.5rem)] lg:overflow-hidden'
+                  ? 'md:h-[calc(100dvh-3.5rem)] md:overflow-hidden'
                   : ''
               }`}
             >
               {/* Slanted Corporate Banking Process Bar */}
-              <div className="hidden sm:flex shrink-0 h-8 bg-[#9AA39F] border-b border-[#87918C] overflow-x-auto select-none">
+              <div className="hidden md:flex shrink-0 h-8 bg-[#9AA39F] border-b border-[#87918C] overflow-x-auto select-none">
                 {stepItems.map((step) => (
                   <button
                     key={step.label}
@@ -747,7 +880,7 @@ export default function App() {
                 }
                 className={`flex-1 min-w-0 w-full overflow-x-clip bg-white ${
                   route.view === 'admin_mail' || route.view === 'admin_calendar'
-                    ? 'lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden'
+                    ? 'md:min-h-0 md:flex md:flex-col md:overflow-hidden'
                     : ''
                 }`}
               >
