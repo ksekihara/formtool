@@ -32,12 +32,15 @@ export interface PersonalSuiteDeps<TSmtp extends SystemSmtpConfigBase = SystemSm
   formatSmtpError: (err: unknown) => string;
 }
 
-type MailFolder = 'inbox' | 'sent' | 'drafts' | 'trash';
-type MailFolderQuery = MailFolder | 'starred';
+type MailFolder = 'inbox' | 'sent' | 'drafts' | 'archive' | 'trash';
+type MailFolderQuery = MailFolder | 'starred' | 'unread';
+type MailSecurityMode = 'tls' | 'starttls' | 'none';
+type CalendarRepeatRule = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
-const HOSTNAME_RE = /^[a-zA-Z0-9.-]+$/;
+const HOSTNAME_RE = /^[a-zA-Z0-9.-]{1,253}$/;
+const MAX_OUTGOING_ATTACHMENT_BYTES = 5 * 1024 * 1024; // 5MB total cap
 
 const ALLOWED_EVENT_COLORS = new Set([
   '#004B34',
@@ -49,27 +52,70 @@ const ALLOWED_EVENT_COLORS = new Set([
   '#B45309',
 ]);
 
+const ALLOWED_REPEAT_RULES = new Set<CalendarRepeatRule>([
+  'none',
+  'daily',
+  'weekly',
+  'monthly',
+  'yearly',
+]);
+
+const VALID_FOLDERS = new Set<MailFolder>(['inbox', 'sent', 'drafts', 'archive', 'trash']);
+
+function normalizeMailHost(raw: string): { host: string; extractedPort: number | null; extractedScheme: string | null } {
+  let s = raw.trim();
+  let extractedScheme: string | null = null;
+  let extractedPort: number | null = null;
+  const schemeMatch = s.match(/^(imaps?|smtps?|https?):\/\//i);
+  if (schemeMatch) {
+    extractedScheme = schemeMatch[1].toLowerCase();
+    s = s.slice(schemeMatch[0].length);
+  }
+  s = s.split('/')[0].split('?')[0].split('#')[0].trim();
+  const portMatch = s.match(/^([^:]+):(\d{1,5})$/);
+  if (portMatch) {
+    const p = Number(portMatch[2]);
+    if (Number.isInteger(p) && p >= 1 && p <= 65535) {
+      s = portMatch[1].trim();
+      extractedPort = p;
+    }
+  }
+  s = s.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  return { host: s, extractedPort, extractedScheme };
+}
+
 function isBlockedHost(rawHost: string): boolean {
   const host = rawHost.trim().toLowerCase().replace(/^\[|\]$/g, '');
-  if (!host || !HOSTNAME_RE.test(host)) return true;
+  if (!host || !HOSTNAME_RE.test(host) || !host.includes('.')) {
+    // Require FQDN or valid IPv4 (no bare internal names like "metadata" or "localhost")
+    if (!host.match(/^\d{1,3}(\.\d{1,3}){3}$/)) {
+      return true;
+    }
+  }
   if (
     host === 'localhost' ||
     host.endsWith('.localhost') ||
     host.endsWith('.local') ||
+    host.endsWith('.internal') ||
     host === 'metadata.google.internal' ||
     host === '0.0.0.0' ||
-    host === '::1'
+    host === '::1' ||
+    host.startsWith('fe80:') ||
+    host.startsWith('fc00:') ||
+    host.startsWith('fd')
   ) {
     return true;
   }
   const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (ipv4) {
-    const a = Number(ipv4[1]);
-    const b = Number(ipv4[2]);
+    const parts = [Number(ipv4[1]), Number(ipv4[2]), Number(ipv4[3]), Number(ipv4[4])];
+    if (parts.some((n) => n < 0 || n > 255)) return true;
+    const [a, b] = parts;
     if (
       a === 0 ||
       a === 10 ||
       a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
       (a === 169 && b === 254) ||
       (a === 172 && b >= 16 && b <= 31) ||
       (a === 192 && b === 168) ||
@@ -87,22 +133,98 @@ function parsePort(raw: unknown, fallback: number): number {
   return n;
 }
 
+function parseSecurityMode(raw: unknown, fallback: MailSecurityMode): MailSecurityMode {
+  if (raw === 'tls' || raw === 'starttls' || raw === 'none') return raw;
+  return fallback;
+}
+
+function resolveImapConnection(
+  rawPort: unknown,
+  rawSecurity: unknown,
+  rawSecureFlag: unknown,
+  extractedPort: number | null,
+  extractedScheme: string | null
+): { port: number; security: MailSecurityMode; secure: boolean; doSTARTTLS?: boolean; note?: string } {
+  const defaultPort = extractedScheme === 'imap' ? 143 : 993;
+  const port = extractedPort ?? parsePort(rawPort, defaultPort);
+  let security: MailSecurityMode;
+  if (rawSecurity === 'tls' || rawSecurity === 'starttls' || rawSecurity === 'none') {
+    security = rawSecurity;
+  } else if (rawSecureFlag === true) {
+    security = 'tls';
+  } else if (rawSecureFlag === false) {
+    security = port === 993 ? 'tls' : 'starttls';
+  } else {
+    security = port === 143 ? 'starttls' : 'tls';
+  }
+
+  let note: string | undefined;
+  if (port === 143 && security === 'tls') {
+    security = 'starttls';
+    note = 'ポート143のため、暗号化方式をSTARTTLSに自動調整しました。';
+  } else if (port === 993 && security !== 'tls') {
+    security = 'tls';
+    note = 'ポート993のため、暗号化方式をSSL/TLSに自動調整しました。';
+  }
+
+  return {
+    port,
+    security,
+    secure: security === 'tls',
+    doSTARTTLS: security === 'starttls' ? true : undefined,
+    note,
+  };
+}
+
+function resolveSmtpConnection(
+  rawPort: unknown,
+  rawSecurity: unknown,
+  rawSecureFlag: unknown,
+  extractedPort: number | null,
+  extractedScheme: string | null
+): { port: number; security: MailSecurityMode; secure: boolean; note?: string } {
+  const defaultPort = extractedScheme === 'smtps' ? 465 : 587;
+  const port = extractedPort ?? parsePort(rawPort, defaultPort);
+  let security: MailSecurityMode;
+  if (rawSecurity === 'tls' || rawSecurity === 'starttls' || rawSecurity === 'none') {
+    security = rawSecurity;
+  } else if (rawSecureFlag === true) {
+    security = 'tls';
+  } else if (rawSecureFlag === false) {
+    security = port === 465 ? 'tls' : 'starttls';
+  } else {
+    security = port === 465 ? 'tls' : 'starttls';
+  }
+
+  let note: string | undefined;
+  if (port === 465 && security !== 'tls') {
+    security = 'tls';
+    note = 'ポート465のため、暗号化方式をSSL/TLSに自動調整しました。';
+  } else if ((port === 587 || port === 2525) && security === 'tls') {
+    security = 'starttls';
+    note = `ポート${port}のため、暗号化方式をSTARTTLSに自動調整しました。`;
+  }
+
+  return { port, security, secure: security === 'tls', note };
+}
+
 function parseEmailList(raw: unknown): string[] {
   const parts: string[] = [];
-  if (Array.isArray(raw)) {
-    for (const item of raw) {
-      if (typeof item === 'string') {
-        for (const sub of item.split(/[,;\n]+/)) {
-          const clean = sub.trim().toLowerCase();
-          if (clean) parts.push(clean);
-        }
-      }
-    }
-  } else if (typeof raw === 'string') {
-    for (const sub of raw.split(/[,;\n]+/)) {
-      const clean = sub.trim().toLowerCase();
+  const pushFrom = (text: string) => {
+    for (const sub of text.split(/[,;\n、]+/)) {
+      let clean = sub.trim();
+      const angle = clean.match(/<([^<>]+)>/);
+      if (angle) clean = angle[1].trim();
+      clean = clean.toLowerCase();
       if (clean) parts.push(clean);
     }
+  };
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (typeof item === 'string') pushFrom(item);
+    }
+  } else if (typeof raw === 'string') {
+    pushFrom(raw);
   }
   return Array.from(new Set(parts));
 }
@@ -124,6 +246,32 @@ function extractAddresses(
   return out;
 }
 
+function htmlToSafePlainText(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<head[\s\S]*?<\/head>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<\s*br\s*\/?>/gi, '\n')
+    .replace(/<\/\s*(p|div|tr|li|h[1-6]|blockquote)\s*>/gi, '\n')
+    .replace(/<\s*li[^>]*>/gi, '・')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&#(\d+);/g, (_m, code) => {
+      const n = Number(code);
+      return Number.isFinite(n) && n > 0 && n < 65536 ? String.fromCharCode(n) : '';
+    })
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 function makeSnippet(text: string): string {
   const collapsed = text.replace(/\s+/g, ' ').trim();
   return collapsed.length > 140 ? `${collapsed.slice(0, 140)}…` : collapsed;
@@ -137,6 +285,18 @@ function safeJsonStringArray(raw: string | null | undefined): string[] {
   } catch {
     return [];
   }
+}
+
+function sanitizeLabels(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim().slice(0, 24);
+    if (clean && !out.includes(clean)) out.push(clean);
+    if (out.length >= 10) break;
+  }
+  return out;
 }
 
 function safeJsonAttachments(
@@ -158,25 +318,128 @@ function safeJsonAttachments(
   }
 }
 
-function formatImapError(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err ?? '');
-  const lower = raw.toLowerCase();
-  if (lower.includes('authentication') || lower.includes('invalid credentials') || lower.includes('login')) {
-    return 'IMAP認証に失敗しました。ユーザー名とパスワード（アプリパスワード等）を確認してください。';
+function collectErrorDiagnostics(err: unknown): {
+  code: string;
+  responseText: string;
+  message: string;
+  authFailed: boolean;
+  reason: string;
+} {
+  const e = err && typeof err === 'object' ? (err as Record<string, unknown>) : {};
+  const cause = e.cause && typeof e.cause === 'object' ? (e.cause as Record<string, unknown>) : {};
+  const code = String(e.code || cause.code || '').trim();
+  const responseText = String(e.responseText || '').trim();
+  const message =
+    err instanceof Error ? err.message : typeof e.message === 'string' ? e.message : String(err ?? '');
+  const reason = String(e.reason || cause.reason || '').trim();
+  const authFailed = Boolean(e.authenticationFailed);
+  return { code, responseText, message, authFailed, reason };
+}
+
+function formatImapError(err: unknown, host?: string, port?: number): string {
+  const d = collectErrorDiagnostics(err);
+  const combined = `${d.code} ${d.responseText} ${d.reason} ${d.message}`.toLowerCase();
+  const hostInfo = host ? `${host}${port ? `:${port}` : ''}` : '';
+
+  if (
+    d.authFailed ||
+    combined.includes('authenticationfailed') ||
+    combined.includes('authentication failed') ||
+    combined.includes('invalid credentials') ||
+    combined.includes('login failed') ||
+    combined.includes('bad login') ||
+    combined.includes('application-specific password') ||
+    combined.includes('app password')
+  ) {
+    return `IMAP認証に失敗しました${hostInfo ? `（${hostInfo}）` : ''}。ユーザー名（通常はメールアドレス全体）とパスワードを確認してください。Gmail・Yahoo!・iCloud等の場合は「アプリパスワード」が必要です。${d.responseText ? ` [詳細: ${d.responseText.slice(0, 100)}]` : ''}`;
   }
-  if (lower.includes('enotfound') || lower.includes('getaddrinfo')) {
-    return 'IMAPサーバーのホスト名が見つかりません。接続先を確認してください。';
+  if (
+    combined.includes('err_tls_cert_altname_invalid') ||
+    combined.includes('hostname/ip does not match') ||
+    combined.includes('altnames')
+  ) {
+    return `IMAPサーバーのSSL証明書とホスト名（${host || '指定ホスト'}）が一致しません。レンタルサーバー（Xserver・さくら等）の場合は、独自ドメインではなくサーバー公式の初期ホスト名（例: svXXXX.xserver.jp / XXX.sakura.ne.jp）を入力してください。`;
   }
-  if (lower.includes('timeout') || lower.includes('etimedout')) {
-    return 'IMAPサーバーへの接続がタイムアウトしました。ホスト名・ポート・SSL設定を確認してください。';
+  if (
+    combined.includes('self signed') ||
+    combined.includes('self_signed') ||
+    combined.includes('unable to verify') ||
+    combined.includes('certificate')
+  ) {
+    return `IMAPのSSL/TLS証明書検証に失敗しました${hostInfo ? `（${hostInfo}）` : ''}。公式メールサーバーホスト名とポート設定（SSL/TLS: 993 / STARTTLS: 143）を確認してください。${d.code ? ` [${d.code}]` : ''}`;
   }
-  if (lower.includes('econnrefused')) {
-    return 'IMAPサーバーへの接続が拒否されました。ポート番号とTLS設定を確認してください。';
+  if (
+    combined.includes('wrong version number') ||
+    combined.includes('ssl3_get_record') ||
+    combined.includes('packet length too long') ||
+    combined.includes('eproto')
+  ) {
+    return `ポート番号と暗号化方式の組み合わせが一致しません${hostInfo ? `（${hostInfo}）` : ''}。ポート993では「SSL/TLS」、ポート143では「STARTTLS」を選択してください。`;
   }
-  if (lower.includes('certificate') || lower.includes('tls')) {
-    return 'IMAPのTLS/SSL証明書検証に失敗しました。ポートとSSL設定を確認してください。';
+  if (combined.includes('enotfound') || combined.includes('eai_again') || combined.includes('getaddrinfo')) {
+    return `IMAPサーバーのホスト名が見つかりません${host ? `（${host}）` : ''}。スペルや「imap://」等の余計な文字がないか確認してください。`;
   }
-  return raw ? `IMAP接続エラー: ${raw.slice(0, 180)}` : 'IMAP接続に失敗しました。';
+  if (combined.includes('etimedout') || combined.includes('timeout')) {
+    return `IMAPサーバーへの接続がタイムアウトしました${hostInfo ? `（${hostInfo}）` : ''}。ホスト名・ポート番号・暗号化方式（993 SSL/TLS または 143 STARTTLS）を確認してください。サーバー側のファイアウォールや海外IP制限（Xserver・さくら等の「IMAP海外アクセス制限」等）が有効になっていないかもご確認ください。`;
+  }
+  if (combined.includes('econnrefused')) {
+    return `IMAPサーバーへの接続が拒否されました${hostInfo ? `（${hostInfo}）` : ''}。ポート番号（通常993または143）とIMAP有効化設定を確認してください。`;
+  }
+  if (combined.includes('econnreset') || combined.includes('socket closed') || combined.includes('connection closed')) {
+    return `IMAPサーバーとの接続が途中で切断されました${hostInfo ? `（${hostInfo}）` : ''}。暗号化方式（SSL/TLS ↔ STARTTLS）を切り替えるか、サーバー側のIMAP接続許可・海外IP制限をご確認ください。`;
+  }
+  if (combined.includes('mailbox') && combined.includes('not')) {
+    return `指定したIMAPフォルダが見つかりませんでした。フォルダ名を「INBOX」にして再試行してください。`;
+  }
+  const detail = d.responseText || d.message || d.code;
+  return detail ? `IMAP接続エラー: ${detail.slice(0, 180)}` : 'IMAP接続に失敗しました。';
+}
+
+function createImapClient(opts: {
+  host: string;
+  port: number;
+  security: MailSecurityMode;
+  user: string;
+  pass: string;
+}): ImapFlow {
+  const isTls = opts.security === 'tls';
+  const client = new ImapFlow({
+    host: opts.host,
+    port: opts.port,
+    secure: isTls,
+    doSTARTTLS: opts.security === 'starttls' ? true : undefined,
+    auth: { user: opts.user, pass: opts.pass },
+    logger: false,
+    disableAutoIdle: true,
+    tls:
+      opts.security === 'none'
+        ? undefined
+        : {
+            minVersion: 'TLSv1.2',
+            rejectUnauthorized: true,
+            servername: opts.host,
+          },
+    connectionTimeout: 20000,
+    greetingTimeout: 20000,
+    socketTimeout: 30000,
+  });
+  // Prevent unhandled EventEmitter errors from crashing the process on network reset
+  client.on('error', () => {
+    // Handled via try/catch on awaited operations
+  });
+  return client;
+}
+
+function formatEnhancedSmtpError(err: unknown, baseFormatter: (e: unknown) => string, host?: string, port?: number): string {
+  const d = collectErrorDiagnostics(err);
+  const combined = `${d.code} ${d.reason} ${d.message}`.toLowerCase();
+  if (combined.includes('err_tls_cert_altname_invalid') || combined.includes('hostname/ip does not match')) {
+    return `SMTPサーバーのSSL証明書とホスト名（${host || '指定ホスト'}）が一致しません。レンタルサーバー公式の初期ホスト名（例: svXXXX.xserver.jp / XXX.sakura.ne.jp）を入力してください。`;
+  }
+  if (combined.includes('etimedout') || combined.includes('econnreset')) {
+    return `SMTPサーバーへの接続がタイムアウトまたは切断されました${host ? `（${host}${port ? `:${port}` : ''}）` : ''}。ポート番号（465 SSL/TLS または 587 STARTTLS）およびメールサーバー側の送信制限をご確認ください。`;
+  }
+  return baseFormatter(err);
 }
 
 function escapeIcsText(value: string): string {
@@ -185,6 +448,14 @@ function escapeIcsText(value: string): string {
     .replace(/\r\n|\r|\n/g, '\\n')
     .replace(/,/g, '\\,')
     .replace(/;/g, '\\;');
+}
+
+function unescapeIcsText(value: string): string {
+  return value
+    .replace(/\\n/gi, '\n')
+    .replace(/\\,/g, ',')
+    .replace(/\\;/g, ';')
+    .replace(/\\\\/g, '\\');
 }
 
 function formatIcsDateOnly(dateStr: string): string {
@@ -204,6 +475,104 @@ function addDaysYmd(ymd: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+function parseIcsDateValue(raw: string): { value: string; allDay: boolean } | null {
+  const clean = raw.trim();
+  const dateOnly = clean.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (dateOnly) {
+    return { value: `${dateOnly[1]}-${dateOnly[2]}-${dateOnly[3]}`, allDay: true };
+  }
+  const dtMatch = clean.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/);
+  if (dtMatch) {
+    const iso = `${dtMatch[1]}-${dtMatch[2]}-${dtMatch[3]}T${dtMatch[4]}:${dtMatch[5]}:${dtMatch[6]}${dtMatch[7] || ''}`;
+    const d = new Date(iso);
+    if (!Number.isNaN(d.getTime())) {
+      return { value: d.toISOString(), allDay: false };
+    }
+  }
+  return null;
+}
+
+interface ParsedIcsEvent {
+  title: string;
+  description: string;
+  location: string;
+  startAt: string;
+  endAt: string;
+  allDay: boolean;
+  repeatRule: CalendarRepeatRule;
+  repeatUntil: string | null;
+}
+
+function parseIcsContent(rawIcs: string): ParsedIcsEvent[] {
+  // Unfold RFC 5545 folded lines
+  const unfolded = rawIcs.replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '').replace(/\r\n/g, '\n');
+  const lines = unfolded.split('\n');
+  const results: ParsedIcsEvent[] = [];
+  let current: Record<string, string> | null = null;
+
+  for (const line of lines) {
+    if (line === 'BEGIN:VEVENT') {
+      current = {};
+      continue;
+    }
+    if (line === 'END:VEVENT' && current) {
+      const title = unescapeIcsText(current.SUMMARY || '').trim().slice(0, 120);
+      const rawStart = current.DTSTART || '';
+      const rawEnd = current.DTEND || '';
+      const parsedStart = parseIcsDateValue(rawStart);
+      if (title && parsedStart) {
+        let endAt = parsedStart.value;
+        const parsedEnd = rawEnd ? parseIcsDateValue(rawEnd) : null;
+        if (parsedEnd) {
+          if (parsedStart.allDay && parsedEnd.allDay && parsedEnd.value > parsedStart.value) {
+            // RFC 5545 all-day DTEND is exclusive
+            endAt = addDaysYmd(parsedEnd.value, -1);
+          } else {
+            endAt = parsedEnd.value;
+          }
+        } else if (!parsedStart.allDay) {
+          endAt = new Date(Date.parse(parsedStart.value) + 60 * 60 * 1000).toISOString();
+        }
+
+        let repeatRule: CalendarRepeatRule = 'none';
+        let repeatUntil: string | null = null;
+        if (current.RRULE) {
+          const freqMatch = current.RRULE.match(/FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)/i);
+          if (freqMatch) {
+            repeatRule = freqMatch[1].toLowerCase() as CalendarRepeatRule;
+          }
+          const untilMatch = current.RRULE.match(/UNTIL=([0-9TZ]+)/i);
+          if (untilMatch) {
+            const parsedUntil = parseIcsDateValue(untilMatch[1]);
+            if (parsedUntil) repeatUntil = parsedUntil.value.slice(0, 10);
+          }
+        }
+
+        results.push({
+          title,
+          description: unescapeIcsText(current.DESCRIPTION || '').trim().slice(0, 4000),
+          location: unescapeIcsText(current.LOCATION || '').trim().slice(0, 200),
+          startAt: parsedStart.value,
+          endAt,
+          allDay: parsedStart.allDay,
+          repeatRule,
+          repeatUntil,
+        });
+      }
+      current = null;
+      continue;
+    }
+    if (!current) continue;
+    const colonIdx = line.indexOf(':');
+    if (colonIdx <= 0) continue;
+    const keyPart = line.slice(0, colonIdx);
+    const valPart = line.slice(colonIdx + 1);
+    const keyName = keyPart.split(';')[0].toUpperCase();
+    current[keyName] = valPart;
+  }
+  return results.slice(0, 300);
+}
+
 interface MailAccountRow {
   user_id: string;
   display_name: string;
@@ -211,12 +580,15 @@ interface MailAccountRow {
   imap_host: string;
   imap_port: number;
   imap_secure: number;
+  imap_security?: string;
+  imap_mailbox?: string;
   imap_user: string;
   imap_pass_enc: string;
   smtp_use_system: number;
   smtp_host: string;
   smtp_port: number;
   smtp_secure: number;
+  smtp_security?: string;
   smtp_user: string;
   smtp_pass_enc: string;
   signature: string;
@@ -242,9 +614,31 @@ interface MailMessageRow {
   body_text: string;
   snippet: string;
   attachments_json: string;
+  labels_json?: string;
   is_read: number;
   is_starred: number;
   sent_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface ContactRow {
+  id: string;
+  owner_user_id: string;
+  name: string;
+  email: string;
+  company: string;
+  note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface MailTemplateRow {
+  id: string;
+  owner_user_id: string;
+  title: string;
+  subject: string;
+  body_text: string;
   created_at: string;
   updated_at: string;
 }
@@ -259,6 +653,10 @@ interface CalendarEventRow {
   end_at: string;
   all_day: number;
   color: string;
+  category?: string;
+  repeat_rule?: string;
+  repeat_until?: string | null;
+  reminder_minutes?: number | null;
   source_mail_id: string | null;
   created_at: string;
   updated_at: string;
@@ -279,6 +677,7 @@ function mapMailMessageRow(row: MailMessageRow) {
     bodyText: row.body_text || '',
     snippet: row.snippet || '',
     attachments: safeJsonAttachments(row.attachments_json),
+    labels: safeJsonStringArray(row.labels_json),
     isRead: Boolean(Number(row.is_read)),
     isStarred: Boolean(Number(row.is_starred)),
     sentAt: row.sent_at,
@@ -288,6 +687,7 @@ function mapMailMessageRow(row: MailMessageRow) {
 }
 
 function mapCalendarEventRow(row: CalendarEventRow) {
+  const rawRepeat = String(row.repeat_rule || 'none') as CalendarRepeatRule;
   return {
     id: row.id,
     title: row.title,
@@ -297,7 +697,37 @@ function mapCalendarEventRow(row: CalendarEventRow) {
     endAt: row.end_at,
     allDay: Boolean(Number(row.all_day)),
     color: HEX_COLOR_RE.test(row.color || '') ? row.color.toUpperCase() : '#004B34',
+    category: row.category || '',
+    repeatRule: ALLOWED_REPEAT_RULES.has(rawRepeat) ? rawRepeat : 'none',
+    repeatUntil: row.repeat_until || null,
+    reminderMinutes:
+      row.reminder_minutes !== null && row.reminder_minutes !== undefined
+        ? Number(row.reminder_minutes)
+        : null,
     sourceMailId: row.source_mail_id || null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapContactRow(row: ContactRow) {
+  return {
+    id: row.id,
+    name: row.name || '',
+    email: row.email,
+    company: row.company || '',
+    note: row.note || '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapTemplateRow(row: MailTemplateRow) {
+  return {
+    id: row.id,
+    title: row.title,
+    subject: row.subject || '',
+    bodyText: row.body_text || '',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -344,12 +774,15 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         imapHost: '',
         imapPort: 993,
         imapSecure: true,
+        imapSecurity: 'tls' as MailSecurityMode,
+        imapMailbox: 'INBOX',
         imapUser: caller.email || '',
         hasImapPassword: false,
         smtpUseSystem: true,
         smtpHost: '',
         smtpPort: 587,
         smtpSecure: false,
+        smtpSecurity: 'starttls' as MailSecurityMode,
         smtpUser: caller.email || '',
         hasSmtpPassword: false,
         signature: '',
@@ -362,6 +795,16 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         smtpConfigured: systemSmtpReady,
       };
     }
+    const imapPort = Number(row.imap_port) || 993;
+    const imapSecurity = parseSecurityMode(
+      row.imap_security,
+      Number(row.imap_secure) ? 'tls' : imapPort === 993 ? 'tls' : 'starttls'
+    );
+    const smtpPort = Number(row.smtp_port) || 587;
+    const smtpSecurity = parseSecurityMode(
+      row.smtp_security,
+      Number(row.smtp_secure) ? 'tls' : smtpPort === 465 ? 'tls' : 'starttls'
+    );
     const imapConfigured = Boolean(row.imap_host && row.imap_user && row.imap_pass_enc);
     const smtpConfigured = row.smtp_use_system
       ? systemSmtpReady
@@ -370,14 +813,17 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       displayName: row.display_name || caller.displayName || '',
       emailAddress: row.email_address || caller.email || '',
       imapHost: row.imap_host || '',
-      imapPort: Number(row.imap_port) || 993,
-      imapSecure: Boolean(Number(row.imap_secure)),
+      imapPort,
+      imapSecure: imapSecurity === 'tls',
+      imapSecurity,
+      imapMailbox: (row.imap_mailbox || 'INBOX').trim() || 'INBOX',
       imapUser: row.imap_user || '',
       hasImapPassword: Boolean(row.imap_pass_enc),
       smtpUseSystem: Boolean(Number(row.smtp_use_system)),
       smtpHost: row.smtp_host || '',
-      smtpPort: Number(row.smtp_port) || 587,
-      smtpSecure: Boolean(Number(row.smtp_secure)),
+      smtpPort,
+      smtpSecure: smtpSecurity === 'tls',
+      smtpSecurity,
       smtpUser: row.smtp_user || '',
       hasSmtpPassword: Boolean(row.smtp_pass_enc),
       signature: row.signature || '',
@@ -426,19 +872,26 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       return;
     }
 
-    const imapHost =
-      typeof body.imapHost === 'string' ? body.imapHost.trim() : existing?.imap_host ?? '';
-    if (imapHost && isBlockedHost(imapHost)) {
-      res.status(400).json({ error: 'IMAPサーバーホスト名が不正、または許可されていない接続先です。' });
+    const rawImapHost =
+      typeof body.imapHost === 'string' ? body.imapHost : existing?.imap_host ?? '';
+    const normImap = normalizeMailHost(rawImapHost);
+    if (normImap.host && isBlockedHost(normImap.host)) {
+      res.status(400).json({
+        error: 'IMAPサーバーホスト名が不正です。ドメイン形式（例: imap.example.jp）で入力してください。',
+      });
       return;
     }
-    const imapPort = parsePort(body.imapPort ?? existing?.imap_port ?? 993, 993);
-    const imapSecure =
-      body.imapSecure === undefined
-        ? existing
-          ? Boolean(Number(existing.imap_secure))
-          : true
-        : Boolean(body.imapSecure);
+    const imapConn = resolveImapConnection(
+      body.imapPort ?? existing?.imap_port ?? 993,
+      body.imapSecurity,
+      body.imapSecure,
+      normImap.extractedPort,
+      normImap.extractedScheme
+    );
+    const imapMailbox =
+      typeof body.imapMailbox === 'string' && body.imapMailbox.trim()
+        ? sanitizeHeaderLine(body.imapMailbox).slice(0, 120)
+        : existing?.imap_mailbox || 'INBOX';
     const imapUser =
       typeof body.imapUser === 'string'
         ? sanitizeHeaderLine(body.imapUser).slice(0, 160)
@@ -457,19 +910,22 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
           ? Boolean(Number(existing.smtp_use_system))
           : true
         : Boolean(body.smtpUseSystem);
-    const smtpHost =
-      typeof body.smtpHost === 'string' ? body.smtpHost.trim() : existing?.smtp_host ?? '';
-    if (!smtpUseSystem && smtpHost && isBlockedHost(smtpHost)) {
-      res.status(400).json({ error: 'SMTPサーバーホスト名が不正、または許可されていない接続先です。' });
+    const rawSmtpHost =
+      typeof body.smtpHost === 'string' ? body.smtpHost : existing?.smtp_host ?? '';
+    const normSmtp = normalizeMailHost(rawSmtpHost);
+    if (!smtpUseSystem && normSmtp.host && isBlockedHost(normSmtp.host)) {
+      res.status(400).json({
+        error: 'SMTPサーバーホスト名が不正です。ドメイン形式（例: smtp.example.jp）で入力してください。',
+      });
       return;
     }
-    const smtpPort = parsePort(body.smtpPort ?? existing?.smtp_port ?? 587, 587);
-    const smtpSecure =
-      body.smtpSecure === undefined
-        ? existing
-          ? Boolean(Number(existing.smtp_secure))
-          : false
-        : Boolean(body.smtpSecure);
+    const smtpConn = resolveSmtpConnection(
+      body.smtpPort ?? existing?.smtp_port ?? 587,
+      body.smtpSecurity,
+      body.smtpSecure,
+      normSmtp.extractedPort,
+      normSmtp.extractedScheme
+    );
     const smtpUser =
       typeof body.smtpUser === 'string'
         ? sanitizeHeaderLine(body.smtpUser).slice(0, 160)
@@ -491,22 +947,25 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     await db.execute(
       `INSERT INTO personal_mail_accounts (
         user_id, display_name, email_address,
-        imap_host, imap_port, imap_secure, imap_user, imap_pass_enc,
-        smtp_use_system, smtp_host, smtp_port, smtp_secure, smtp_user, smtp_pass_enc,
+        imap_host, imap_port, imap_secure, imap_security, imap_mailbox, imap_user, imap_pass_enc,
+        smtp_use_system, smtp_host, smtp_port, smtp_secure, smtp_security, smtp_user, smtp_pass_enc,
         signature, last_synced_at, last_sync_error, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET
         display_name = excluded.display_name,
         email_address = excluded.email_address,
         imap_host = excluded.imap_host,
         imap_port = excluded.imap_port,
         imap_secure = excluded.imap_secure,
+        imap_security = excluded.imap_security,
+        imap_mailbox = excluded.imap_mailbox,
         imap_user = excluded.imap_user,
         imap_pass_enc = excluded.imap_pass_enc,
         smtp_use_system = excluded.smtp_use_system,
         smtp_host = excluded.smtp_host,
         smtp_port = excluded.smtp_port,
         smtp_secure = excluded.smtp_secure,
+        smtp_security = excluded.smtp_security,
         smtp_user = excluded.smtp_user,
         smtp_pass_enc = excluded.smtp_pass_enc,
         signature = excluded.signature,
@@ -515,15 +974,18 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         caller.id,
         displayName,
         emailAddress,
-        imapHost,
-        imapPort,
-        imapSecure ? 1 : 0,
+        normImap.host,
+        imapConn.port,
+        imapConn.secure ? 1 : 0,
+        imapConn.security,
+        imapMailbox,
         imapUser,
         imapPassEnc,
         smtpUseSystem ? 1 : 0,
-        smtpHost,
-        smtpPort,
-        smtpSecure ? 1 : 0,
+        normSmtp.host,
+        smtpConn.port,
+        smtpConn.secure ? 1 : 0,
+        smtpConn.security,
         smtpUser,
         smtpPassEnc,
         signature,
@@ -540,6 +1002,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     const sysReady = Boolean(sysSmtp.enabled && sysSmtp.host && sysSmtp.fromEmail);
     res.json({
       account: toAccountView(caller, updated, sysReady, sysSmtp.fromEmail || ''),
+      note: [imapConn.note, smtpConn.note].filter(Boolean).join(' ') || undefined,
     });
   });
 
@@ -551,21 +1014,26 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     const body =
       req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
 
-    const host =
+    const rawHost =
       typeof body.imapHost === 'string' && body.imapHost.trim()
-        ? body.imapHost.trim()
+        ? body.imapHost
         : existing?.imap_host ?? '';
-    const port = parsePort(body.imapPort ?? existing?.imap_port ?? 993, 993);
-    const secure =
-      body.imapSecure === undefined
-        ? existing
-          ? Boolean(Number(existing.imap_secure))
-          : true
-        : Boolean(body.imapSecure);
+    const norm = normalizeMailHost(rawHost);
+    const conn = resolveImapConnection(
+      body.imapPort ?? existing?.imap_port ?? 993,
+      body.imapSecurity,
+      body.imapSecure ?? (existing ? Boolean(Number(existing.imap_secure)) : undefined),
+      norm.extractedPort,
+      norm.extractedScheme
+    );
     const user =
       typeof body.imapUser === 'string' && body.imapUser.trim()
         ? body.imapUser.trim()
         : existing?.imap_user ?? '';
+    const mailbox =
+      typeof body.imapMailbox === 'string' && body.imapMailbox.trim()
+        ? sanitizeHeaderLine(body.imapMailbox).slice(0, 120)
+        : existing?.imap_mailbox || 'INBOX';
 
     let pass = '';
     if (typeof body.imapPassword === 'string' && body.imapPassword.length > 0) {
@@ -579,41 +1047,156 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       pass = dec.value;
     }
 
-    if (!host || !user || !pass) {
+    if (!norm.host || !user || !pass) {
       res.status(400).json({ error: 'IMAPホスト・ユーザー名・パスワードをすべて入力してください。' });
       return;
     }
-    if (isBlockedHost(host)) {
-      res.status(400).json({ error: '許可されていないIMAPホスト名です。' });
+    if (isBlockedHost(norm.host)) {
+      res.status(400).json({
+        error: '許可されていないIMAPホスト名です。ドメイン形式（例: imap.example.jp）で入力してください。',
+      });
       return;
     }
 
-    const client = new ImapFlow({
-      host,
-      port,
-      secure,
-      auth: { user, pass },
-      logger: false,
-      tls: { minVersion: 'TLSv1.2', rejectUnauthorized: true },
-      connectionTimeout: 12000,
-      greetingTimeout: 12000,
-      socketTimeout: 15000,
+    const client = createImapClient({
+      host: norm.host,
+      port: conn.port,
+      security: conn.security,
+      user,
+      pass,
     });
 
     try {
       await client.connect();
-      const lock = await client.getMailboxLock('INBOX');
+      let mailboxes: string[] = ['INBOX'];
+      try {
+        const list = await client.list();
+        const names = list.map((m) => m.path).filter(Boolean);
+        if (names.length > 0) mailboxes = Array.from(new Set(names)).slice(0, 40);
+      } catch {
+        // Ignore list failures on restricted IMAP servers
+      }
+      const targetMailbox = mailboxes.includes(mailbox) ? mailbox : 'INBOX';
+      const lock = await client.getMailboxLock(targetMailbox);
       const total = client.mailbox ? client.mailbox.exists : 0;
       lock.release();
       await client.logout();
-      res.json({ ok: true, messageCount: total });
+      res.json({
+        ok: true,
+        messageCount: total,
+        mailboxes,
+        resolvedHost: norm.host,
+        resolvedPort: conn.port,
+        resolvedSecurity: conn.security,
+        note: conn.note,
+      });
     } catch (err) {
       try {
         client.close();
       } catch {
         // ignore
       }
-      res.status(400).json({ error: formatImapError(err) });
+      res.status(400).json({ error: formatImapError(err, norm.host, conn.port) });
+    }
+  });
+
+  app.post('/api/admin/mail/account/test-smtp', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = getCaller(req);
+    const sessionSecret = await resolveSessionSecret(db);
+    const existing = await loadAccountRow(db, caller.id);
+    const body =
+      req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+
+    const useSystem =
+      body.smtpUseSystem === undefined
+        ? !existing || Boolean(Number(existing.smtp_use_system))
+        : Boolean(body.smtpUseSystem);
+
+    if (useSystem) {
+      const sysCfg = await loadSystemSmtpConfig(db);
+      if (!sysCfg.enabled || !sysCfg.host || !sysCfg.fromEmail) {
+        res.status(400).json({
+          error:
+            'システム共通SMTPがまだ設定されていません。「各種設定 → メール通知（SMTP）」を設定するか、「個人用SMTPサーバーを指定」を選んでください。',
+        });
+        return;
+      }
+      try {
+        const transporter = buildSystemTransport(sessionSecret, sysCfg);
+        await transporter.verify();
+        res.json({ ok: true, mode: 'system', host: sysCfg.host, port: sysCfg.port });
+      } catch (err) {
+        res.status(400).json({ error: formatEnhancedSmtpError(err, formatSmtpError, sysCfg.host, sysCfg.port) });
+      }
+      return;
+    }
+
+    const rawHost =
+      typeof body.smtpHost === 'string' && body.smtpHost.trim()
+        ? body.smtpHost
+        : existing?.smtp_host ?? '';
+    const norm = normalizeMailHost(rawHost);
+    const conn = resolveSmtpConnection(
+      body.smtpPort ?? existing?.smtp_port ?? 587,
+      body.smtpSecurity,
+      body.smtpSecure ?? (existing ? Boolean(Number(existing.smtp_secure)) : undefined),
+      norm.extractedPort,
+      norm.extractedScheme
+    );
+    const user =
+      typeof body.smtpUser === 'string' && body.smtpUser.trim()
+        ? body.smtpUser.trim()
+        : existing?.smtp_user ?? '';
+
+    let pass = '';
+    if (typeof body.smtpPassword === 'string' && body.smtpPassword.length > 0) {
+      pass = body.smtpPassword;
+    } else if (existing?.smtp_pass_enc) {
+      const dec = decryptSecret(sessionSecret, existing.smtp_pass_enc);
+      if (!dec.ok) {
+        res.status(400).json({ error: '保存済みSMTPパスワードを復号できませんでした。再入力してください。' });
+        return;
+      }
+      pass = dec.value;
+    }
+
+    if (!norm.host || !user || !pass) {
+      res.status(400).json({ error: 'SMTPホスト・ユーザー名・パスワードをすべて入力してください。' });
+      return;
+    }
+    if (isBlockedHost(norm.host)) {
+      res.status(400).json({
+        error: '許可されていないSMTPホスト名です。ドメイン形式（例: smtp.example.jp）で入力してください。',
+      });
+      return;
+    }
+
+    const transporter = nodemailer.createTransport({
+      host: norm.host,
+      port: conn.port,
+      secure: conn.security === 'tls',
+      requireTLS: conn.security === 'starttls',
+      ignoreTLS: conn.security === 'none',
+      tls: { minVersion: 'TLSv1.2', rejectUnauthorized: true, servername: norm.host },
+      auth: { user, pass },
+      connectionTimeout: 15000,
+      greetingTimeout: 15000,
+      socketTimeout: 20000,
+    });
+
+    try {
+      await transporter.verify();
+      res.json({
+        ok: true,
+        mode: 'personal',
+        host: norm.host,
+        port: conn.port,
+        security: conn.security,
+        note: conn.note,
+      });
+    } catch (err) {
+      res.status(400).json({ error: formatEnhancedSmtpError(err, formatSmtpError, norm.host, conn.port) });
     }
   });
 
@@ -627,7 +1210,8 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       res.status(400).json({ error: '受信メール（IMAP）設定が未完了です。「メール設定」から登録してください。' });
       return;
     }
-    if (isBlockedHost(account.imap_host)) {
+    const norm = normalizeMailHost(account.imap_host);
+    if (isBlockedHost(norm.host)) {
       res.status(400).json({ error: '許可されていないIMAPホスト名です。' });
       return;
     }
@@ -637,28 +1221,40 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       return;
     }
 
-    const client = new ImapFlow({
-      host: account.imap_host,
-      port: Number(account.imap_port) || 993,
-      secure: Boolean(Number(account.imap_secure)),
-      auth: { user: account.imap_user, pass: dec.value },
-      logger: false,
-      tls: { minVersion: 'TLSv1.2', rejectUnauthorized: true },
-      connectionTimeout: 12000,
-      greetingTimeout: 12000,
-      socketTimeout: 25000,
+    const body =
+      req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const mailbox =
+      typeof body.mailbox === 'string' && body.mailbox.trim()
+        ? sanitizeHeaderLine(body.mailbox).slice(0, 120)
+        : account.imap_mailbox || 'INBOX';
+
+    const conn = resolveImapConnection(
+      account.imap_port,
+      account.imap_security,
+      Boolean(Number(account.imap_secure)),
+      norm.extractedPort,
+      norm.extractedScheme
+    );
+
+    const client = createImapClient({
+      host: norm.host,
+      port: conn.port,
+      security: conn.security,
+      user: account.imap_user,
+      pass: dec.value,
     });
 
     let imported = 0;
+    let skippedErrors = 0;
     const now = new Date().toISOString();
 
     try {
       await client.connect();
-      const lock = await client.getMailboxLock('INBOX');
+      const lock = await client.getMailboxLock(mailbox);
       try {
         const exists = client.mailbox ? client.mailbox.exists : 0;
         if (exists > 0) {
-          const fetchLimit = 40;
+          const fetchLimit = 50;
           const startSeq = Math.max(1, exists - fetchLimit + 1);
           const range = `${startSeq}:${exists}`;
 
@@ -668,85 +1264,92 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
             source: true,
             internalDate: true,
           })) {
-            if (!msg.source) continue;
-            const parsed = await simpleParser(msg.source);
-            const messageId = (parsed.messageId || '').trim().slice(0, 300) || null;
-            const uid = typeof msg.uid === 'number' ? msg.uid : null;
+            try {
+              if (!msg.source) continue;
+              const parsed = await simpleParser(msg.source);
+              const messageId = (parsed.messageId || '').trim().slice(0, 300) || null;
+              const uid = typeof msg.uid === 'number' ? msg.uid : null;
 
-            // Deduplicate by message_id or imap_uid for this user
-            if (messageId) {
-              const dup = await db.queryOne<{ id: string }>(
-                'SELECT id FROM personal_mail_messages WHERE owner_user_id = ? AND message_id = ? LIMIT 1',
-                [caller.id, messageId]
+              if (messageId) {
+                const dup = await db.queryOne<{ id: string }>(
+                  'SELECT id FROM personal_mail_messages WHERE owner_user_id = ? AND message_id = ? LIMIT 1',
+                  [caller.id, messageId]
+                );
+                if (dup) continue;
+              } else if (uid !== null) {
+                const dup = await db.queryOne<{ id: string }>(
+                  'SELECT id FROM personal_mail_messages WHERE owner_user_id = ? AND imap_uid = ? LIMIT 1',
+                  [caller.id, uid]
+                );
+                if (dup) continue;
+              }
+
+              const fromList = extractAddresses(parsed.from);
+              const fromEntry = fromList[0] ?? { name: '', address: '' };
+              const toEmails = extractAddresses(parsed.to).map((a) => a.address);
+              const ccEmails = extractAddresses(parsed.cc).map((a) => a.address);
+              const subject = (parsed.subject || '').trim().slice(0, 300) || '(件名なし)';
+              const rawText = (parsed.text || '').replace(/\r\n/g, '\n').trim();
+              const bodyText = (
+                rawText ||
+                (typeof parsed.html === 'string' ? htmlToSafePlainText(parsed.html) : '')
+              ).slice(0, 200000);
+              const snippet = makeSnippet(bodyText || subject);
+              const attachments = (parsed.attachments || []).slice(0, 20).map((att) => ({
+                filename: (att.filename || 'attachment').slice(0, 200),
+                contentType: (att.contentType || 'application/octet-stream').slice(0, 120),
+                size: typeof att.size === 'number' ? att.size : 0,
+              }));
+
+              const flags = msg.flags instanceof Set ? msg.flags : new Set<string>();
+              const isRead = flags.has('\\Seen') ? 1 : 0;
+              const isStarred = flags.has('\\Flagged') ? 1 : 0;
+              const rawDate = parsed.date || msg.internalDate;
+              const sentAt =
+                rawDate instanceof Date && !Number.isNaN(rawDate.getTime())
+                  ? rawDate.toISOString()
+                  : now;
+
+              const refs = Array.isArray(parsed.references)
+                ? parsed.references.join(' ').slice(0, 500)
+                : typeof parsed.references === 'string'
+                  ? parsed.references.slice(0, 500)
+                  : null;
+
+              await db.execute(
+                `INSERT INTO personal_mail_messages (
+                  id, owner_user_id, folder, message_id, imap_uid,
+                  in_reply_to, references_header,
+                  from_name, from_email, to_emails_json, cc_emails_json, bcc_emails_json,
+                  subject, body_text, snippet, attachments_json, labels_json,
+                  is_read, is_starred, sent_at, created_at, updated_at
+                ) VALUES (?, ?, 'inbox', ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?)`,
+                [
+                  `mail_${crypto.randomUUID()}`,
+                  caller.id,
+                  messageId,
+                  uid,
+                  typeof parsed.inReplyTo === 'string' ? parsed.inReplyTo.slice(0, 300) : null,
+                  refs,
+                  fromEntry.name.slice(0, 160),
+                  fromEntry.address.slice(0, 200),
+                  JSON.stringify(toEmails),
+                  JSON.stringify(ccEmails),
+                  subject,
+                  bodyText,
+                  snippet,
+                  JSON.stringify(attachments),
+                  isRead,
+                  isStarred,
+                  sentAt,
+                  now,
+                  now,
+                ]
               );
-              if (dup) continue;
-            } else if (uid !== null) {
-              const dup = await db.queryOne<{ id: string }>(
-                'SELECT id FROM personal_mail_messages WHERE owner_user_id = ? AND imap_uid = ? LIMIT 1',
-                [caller.id, uid]
-              );
-              if (dup) continue;
+              imported += 1;
+            } catch {
+              skippedErrors += 1;
             }
-
-            const fromList = extractAddresses(parsed.from);
-            const fromEntry = fromList[0] ?? { name: '', address: '' };
-            const toEmails = extractAddresses(parsed.to).map((a) => a.address);
-            const ccEmails = extractAddresses(parsed.cc).map((a) => a.address);
-            const subject = (parsed.subject || '').trim().slice(0, 300) || '(件名なし)';
-            const bodyText = (parsed.text || '').replace(/\r\n/g, '\n').slice(0, 200000);
-            const snippet = makeSnippet(bodyText || subject);
-            const attachments = (parsed.attachments || []).slice(0, 20).map((att) => ({
-              filename: (att.filename || 'attachment').slice(0, 200),
-              contentType: (att.contentType || 'application/octet-stream').slice(0, 120),
-              size: typeof att.size === 'number' ? att.size : 0,
-            }));
-
-            const flags = msg.flags instanceof Set ? msg.flags : new Set<string>();
-            const isRead = flags.has('\\Seen') ? 1 : 0;
-            const isStarred = flags.has('\\Flagged') ? 1 : 0;
-            const rawDate = parsed.date || msg.internalDate;
-            const sentAt =
-              rawDate instanceof Date && !Number.isNaN(rawDate.getTime())
-                ? rawDate.toISOString()
-                : now;
-
-            const refs = Array.isArray(parsed.references)
-              ? parsed.references.join(' ').slice(0, 500)
-              : typeof parsed.references === 'string'
-                ? parsed.references.slice(0, 500)
-                : null;
-
-            await db.execute(
-              `INSERT INTO personal_mail_messages (
-                id, owner_user_id, folder, message_id, imap_uid,
-                in_reply_to, references_header,
-                from_name, from_email, to_emails_json, cc_emails_json, bcc_emails_json,
-                subject, body_text, snippet, attachments_json,
-                is_read, is_starred, sent_at, created_at, updated_at
-              ) VALUES (?, ?, 'inbox', ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-              [
-                `mail_${crypto.randomUUID()}`,
-                caller.id,
-                messageId,
-                uid,
-                typeof parsed.inReplyTo === 'string' ? parsed.inReplyTo.slice(0, 300) : null,
-                refs,
-                fromEntry.name.slice(0, 160),
-                fromEntry.address.slice(0, 200),
-                JSON.stringify(toEmails),
-                JSON.stringify(ccEmails),
-                subject,
-                bodyText,
-                snippet,
-                JSON.stringify(attachments),
-                isRead,
-                isStarred,
-                sentAt,
-                now,
-                now,
-              ]
-            );
-            imported += 1;
           }
         }
       } finally {
@@ -758,14 +1361,14 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         'UPDATE personal_mail_accounts SET last_synced_at = ?, last_sync_error = NULL, updated_at = ? WHERE user_id = ?',
         [now, now, caller.id]
       );
-      res.json({ ok: true, imported, syncedAt: now });
+      res.json({ ok: true, imported, skippedErrors, syncedAt: now, mailbox });
     } catch (err) {
       try {
         client.close();
       } catch {
         // ignore
       }
-      const msg = formatImapError(err);
+      const msg = formatImapError(err, norm.host, conn.port);
       await db.execute(
         'UPDATE personal_mail_accounts SET last_sync_error = ?, updated_at = ? WHERE user_id = ?',
         [msg, now, caller.id]
@@ -782,82 +1385,108 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     const folder: MailFolderQuery =
       rawFolder === 'sent' ||
       rawFolder === 'drafts' ||
+      rawFolder === 'archive' ||
       rawFolder === 'trash' ||
-      rawFolder === 'starred'
+      rawFolder === 'starred' ||
+      rawFolder === 'unread'
         ? rawFolder
         : 'inbox';
     const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+    const labelFilter = typeof req.query.label === 'string' ? req.query.label.trim() : '';
+    const hasAttachmentOnly = req.query.hasAttachment === '1' || req.query.hasAttachment === 'true';
+    const unreadOnly = req.query.unreadOnly === '1' || req.query.unreadOnly === 'true';
 
     let rows: MailMessageRow[];
     if (folder === 'starred') {
       rows = await db.queryAll<MailMessageRow>(
         `SELECT * FROM personal_mail_messages
          WHERE owner_user_id = ? AND is_starred = 1 AND folder != 'trash'
-         ORDER BY sent_at DESC LIMIT 200`,
+         ORDER BY sent_at DESC LIMIT 300`,
+        [caller.id]
+      );
+    } else if (folder === 'unread') {
+      rows = await db.queryAll<MailMessageRow>(
+        `SELECT * FROM personal_mail_messages
+         WHERE owner_user_id = ? AND is_read = 0 AND folder != 'trash'
+         ORDER BY sent_at DESC LIMIT 300`,
         [caller.id]
       );
     } else {
       rows = await db.queryAll<MailMessageRow>(
         `SELECT * FROM personal_mail_messages
          WHERE owner_user_id = ? AND folder = ?
-         ORDER BY sent_at DESC LIMIT 200`,
+         ORDER BY sent_at DESC LIMIT 300`,
         [caller.id, folder]
       );
     }
 
     if (q) {
       rows = rows.filter((r) => {
-        const hay = `${r.subject} ${r.from_name} ${r.from_email} ${r.to_emails_json} ${r.body_text}`.toLowerCase();
+        const hay = `${r.subject} ${r.from_name} ${r.from_email} ${r.to_emails_json} ${r.body_text} ${r.labels_json || ''}`.toLowerCase();
         return hay.includes(q);
       });
     }
+    if (labelFilter) {
+      rows = rows.filter((r) => safeJsonStringArray(r.labels_json).includes(labelFilter));
+    }
+    if (hasAttachmentOnly) {
+      rows = rows.filter((r) => safeJsonAttachments(r.attachments_json).length > 0);
+    }
+    if (unreadOnly) {
+      rows = rows.filter((r) => !Number(r.is_read));
+    }
 
-    const countRows = await db.queryAll<{
+    const allMetaRows = await db.queryAll<{
       folder: string;
-      cnt: number | string;
-      unread_cnt: number | string;
-      starred_cnt: number | string;
+      is_read: number;
+      is_starred: number;
+      labels_json: string | null;
     }>(
-      `SELECT folder,
-              COUNT(*) AS cnt,
-              SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END) AS unread_cnt,
-              SUM(CASE WHEN is_starred = 1 THEN 1 ELSE 0 END) AS starred_cnt
+      `SELECT folder, is_read, is_starred, labels_json
        FROM personal_mail_messages
-       WHERE owner_user_id = ?
-       GROUP BY folder`,
+       WHERE owner_user_id = ?`,
       [caller.id]
     );
 
     const counts = {
       inbox: 0,
       inboxUnread: 0,
+      unreadTotal: 0,
       sent: 0,
       drafts: 0,
+      archive: 0,
       trash: 0,
       starred: 0,
     };
-    for (const cr of countRows) {
-      const n = Number(cr.cnt) || 0;
-      const u = Number(cr.unread_cnt) || 0;
-      const s = Number(cr.starred_cnt) || 0;
-      if (cr.folder === 'inbox') {
-        counts.inbox = n;
-        counts.inboxUnread = u;
-        counts.starred += s;
-      } else if (cr.folder === 'sent') {
-        counts.sent = n;
-        counts.starred += s;
-      } else if (cr.folder === 'drafts') {
-        counts.drafts = n;
-        counts.starred += s;
-      } else if (cr.folder === 'trash') {
-        counts.trash = n;
+    const labelCounts: Record<string, number> = {};
+    for (const r of allMetaRows) {
+      const isUnread = !Number(r.is_read);
+      const isStar = Boolean(Number(r.is_starred));
+      if (r.folder === 'inbox') {
+        counts.inbox += 1;
+        if (isUnread) counts.inboxUnread += 1;
+      } else if (r.folder === 'sent') {
+        counts.sent += 1;
+      } else if (r.folder === 'drafts') {
+        counts.drafts += 1;
+      } else if (r.folder === 'archive') {
+        counts.archive += 1;
+      } else if (r.folder === 'trash') {
+        counts.trash += 1;
+      }
+      if (r.folder !== 'trash') {
+        if (isStar) counts.starred += 1;
+        if (isUnread) counts.unreadTotal += 1;
+        for (const lbl of safeJsonStringArray(r.labels_json)) {
+          labelCounts[lbl] = (labelCounts[lbl] || 0) + 1;
+        }
       }
     }
 
     res.json({
       messages: rows.map(mapMailMessageRow),
       counts,
+      labelCounts,
     });
   });
 
@@ -874,6 +1503,66 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       return;
     }
     res.json({ message: mapMailMessageRow(row) });
+  });
+
+  // --- Bulk Message Actions ---
+  app.post('/api/admin/mail/messages/bulk', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = getCaller(req);
+    const body =
+      req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const ids = Array.isArray(body.ids)
+      ? Array.from(new Set(body.ids.filter((x): x is string => typeof x === 'string' && x.length > 0))).slice(0, 200)
+      : [];
+    const action = String(body.action ?? '');
+    if (ids.length === 0) {
+      res.status(400).json({ error: '対象のメールが選択されていません。' });
+      return;
+    }
+    const now = new Date().toISOString();
+    let affected = 0;
+
+    if (action === 'mark_read' || action === 'mark_unread') {
+      const val = action === 'mark_read' ? 1 : 0;
+      for (const id of ids) {
+        const r = await db.execute(
+          'UPDATE personal_mail_messages SET is_read = ?, updated_at = ? WHERE id = ? AND owner_user_id = ?',
+          [val, now, id, caller.id]
+        );
+        affected += r.changes;
+      }
+    } else if (action === 'star' || action === 'unstar') {
+      const val = action === 'star' ? 1 : 0;
+      for (const id of ids) {
+        const r = await db.execute(
+          'UPDATE personal_mail_messages SET is_starred = ?, updated_at = ? WHERE id = ? AND owner_user_id = ?',
+          [val, now, id, caller.id]
+        );
+        affected += r.changes;
+      }
+    } else if (action === 'move' && VALID_FOLDERS.has(body.folder as MailFolder)) {
+      const target = body.folder as MailFolder;
+      for (const id of ids) {
+        const r = await db.execute(
+          'UPDATE personal_mail_messages SET folder = ?, updated_at = ? WHERE id = ? AND owner_user_id = ?',
+          [target, now, id, caller.id]
+        );
+        affected += r.changes;
+      }
+    } else if (action === 'delete_permanent') {
+      for (const id of ids) {
+        const r = await db.execute(
+          'DELETE FROM personal_mail_messages WHERE id = ? AND owner_user_id = ?',
+          [id, caller.id]
+        );
+        affected += r.changes;
+      }
+    } else {
+      res.status(400).json({ error: '不正な一括操作です。' });
+      return;
+    }
+
+    res.json({ ok: true, affected });
   });
 
   // --- Save Draft ---
@@ -934,9 +1623,9 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       `INSERT INTO personal_mail_messages (
         id, owner_user_id, folder, message_id, imap_uid, in_reply_to, references_header,
         from_name, from_email, to_emails_json, cc_emails_json, bcc_emails_json,
-        subject, body_text, snippet, attachments_json,
+        subject, body_text, snippet, attachments_json, labels_json,
         is_read, is_starred, sent_at, created_at, updated_at
-      ) VALUES (?, ?, 'drafts', NULL, NULL, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 1, 0, ?, ?, ?)`,
+      ) VALUES (?, ?, 'drafts', NULL, NULL, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', 1, 0, ?, ?, ?)`,
       [
         newId,
         caller.id,
@@ -961,7 +1650,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     res.status(201).json({ message: created ? mapMailMessageRow(created) : null });
   });
 
-  // --- Send Email (Real SMTP via Personal or System SMTP) ---
+  // --- Send Email (Real SMTP via Personal or System SMTP + optional attachments) ---
   app.post('/api/admin/mail/messages/send', requireAdmin, async (req, res) => {
     const db = await getDb();
     const caller = getCaller(req);
@@ -992,6 +1681,29 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       return;
     }
 
+    // Validate optional outgoing attachments (max 5 files, 5MB total)
+    const smtpAttachments: Array<{ filename: string; content: Buffer; contentType: string }> = [];
+    const attachmentMeta: Array<{ filename: string; contentType: string; size: number }> = [];
+    if (Array.isArray(body.attachments)) {
+      let totalBytes = 0;
+      for (const rawAtt of body.attachments.slice(0, 5)) {
+        if (!rawAtt || typeof rawAtt !== 'object') continue;
+        const a = rawAtt as Record<string, unknown>;
+        const filename = sanitizeHeaderLine(String(a.filename || 'attachment')).replace(/[/\\]/g, '_').slice(0, 120);
+        const contentType = sanitizeHeaderLine(String(a.contentType || 'application/octet-stream')).slice(0, 100);
+        const base64Data = typeof a.contentBase64 === 'string' ? a.contentBase64.replace(/^data:[^;]+;base64,/, '') : '';
+        if (!base64Data) continue;
+        const buf = Buffer.from(base64Data, 'base64');
+        totalBytes += buf.length;
+        if (totalBytes > MAX_OUTGOING_ATTACHMENT_BYTES) {
+          res.status(400).json({ error: '添付ファイルの合計サイズは5MB以下にしてください。' });
+          return;
+        }
+        smtpAttachments.push({ filename, content: buf, contentType });
+        attachmentMeta.push({ filename, contentType, size: buf.length });
+      }
+    }
+
     const account = await loadAccountRow(db, caller.id);
     const useSystem = !account || Boolean(Number(account.smtp_use_system));
     const displayName = sanitizeHeaderLine(account?.display_name || caller.displayName || '').replace(/"/g, '');
@@ -1001,6 +1713,8 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     let fromHeader: string;
     let fromEmail: string;
     let replyTo: string | undefined;
+    let resolvedHost: string | undefined;
+    let resolvedPort: number | undefined;
 
     if (useSystem) {
       const sysCfg = await loadSystemSmtpConfig(db);
@@ -1013,6 +1727,8 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       }
       transporter = buildSystemTransport(sessionSecret, sysCfg);
       fromEmail = sysCfg.fromEmail;
+      resolvedHost = sysCfg.host;
+      resolvedPort = sysCfg.port;
       fromHeader = displayName ? `"${displayName}" <${sysCfg.fromEmail}>` : sysCfg.fromEmail;
       if (userEmail && userEmail.toLowerCase() !== sysCfg.fromEmail.toLowerCase()) {
         replyTo = userEmail;
@@ -1022,7 +1738,8 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         res.status(400).json({ error: '個人SMTP設定が未完了です。「メール設定」で入力してください。' });
         return;
       }
-      if (isBlockedHost(account.smtp_host)) {
+      const norm = normalizeMailHost(account.smtp_host);
+      if (isBlockedHost(norm.host)) {
         res.status(400).json({ error: '許可されていないSMTPホスト名です。' });
         return;
       }
@@ -1031,16 +1748,26 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         res.status(400).json({ error: '保存済みSMTPパスワードを復号できませんでした。再入力してください。' });
         return;
       }
+      const conn = resolveSmtpConnection(
+        account.smtp_port,
+        account.smtp_security,
+        Boolean(Number(account.smtp_secure)),
+        norm.extractedPort,
+        norm.extractedScheme
+      );
+      resolvedHost = norm.host;
+      resolvedPort = conn.port;
       transporter = nodemailer.createTransport({
-        host: account.smtp_host,
-        port: Number(account.smtp_port) || 587,
-        secure: Boolean(Number(account.smtp_secure)),
-        requireTLS: !Boolean(Number(account.smtp_secure)),
-        tls: { minVersion: 'TLSv1.2', rejectUnauthorized: true },
+        host: norm.host,
+        port: conn.port,
+        secure: conn.security === 'tls',
+        requireTLS: conn.security === 'starttls',
+        ignoreTLS: conn.security === 'none',
+        tls: { minVersion: 'TLSv1.2', rejectUnauthorized: true, servername: norm.host },
         auth: { user: account.smtp_user, pass: dec.value },
-        connectionTimeout: 12000,
-        greetingTimeout: 12000,
-        socketTimeout: 20000,
+        connectionTimeout: 15000,
+        greetingTimeout: 15000,
+        socketTimeout: 25000,
       });
       fromEmail = userEmail;
       fromHeader = displayName ? `"${displayName}" <${userEmail}>` : userEmail;
@@ -1057,6 +1784,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         text: bodyText,
         inReplyTo: inReplyTo || undefined,
         references: inReplyTo || undefined,
+        attachments: smtpAttachments.length > 0 ? smtpAttachments : undefined,
       });
 
       const now = new Date().toISOString();
@@ -1067,9 +1795,9 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         `INSERT INTO personal_mail_messages (
           id, owner_user_id, folder, message_id, imap_uid, in_reply_to, references_header,
           from_name, from_email, to_emails_json, cc_emails_json, bcc_emails_json,
-          subject, body_text, snippet, attachments_json,
+          subject, body_text, snippet, attachments_json, labels_json,
           is_read, is_starred, sent_at, created_at, updated_at
-        ) VALUES (?, ?, 'sent', ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 1, 0, ?, ?, ?)`,
+        ) VALUES (?, ?, 'sent', ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 1, 0, ?, ?, ?)`,
         [
           newId,
           caller.id,
@@ -1084,6 +1812,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
           subject,
           bodyText,
           makeSnippet(bodyText || subject),
+          JSON.stringify(attachmentMeta),
           now,
           now,
           now,
@@ -1103,7 +1832,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       );
       res.json({ ok: true, message: created ? mapMailMessageRow(created) : null });
     } catch (err) {
-      res.status(400).json({ error: formatSmtpError(err) });
+      res.status(400).json({ error: formatEnhancedSmtpError(err, formatSmtpError, resolvedHost, resolvedPort) });
     }
   });
 
@@ -1125,22 +1854,17 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     const nextRead = body.isRead === undefined ? Number(existing.is_read) : body.isRead ? 1 : 0;
     const nextStarred =
       body.isStarred === undefined ? Number(existing.is_starred) : body.isStarred ? 1 : 0;
-    let nextFolder: MailFolder = existing.folder;
-    if (
-      body.folder === 'inbox' ||
-      body.folder === 'sent' ||
-      body.folder === 'drafts' ||
-      body.folder === 'trash'
-    ) {
-      nextFolder = body.folder;
-    }
+    const nextFolder: MailFolder =
+      VALID_FOLDERS.has(body.folder as MailFolder) ? (body.folder as MailFolder) : existing.folder;
+    const nextLabels =
+      body.labels === undefined ? safeJsonStringArray(existing.labels_json) : sanitizeLabels(body.labels);
 
     const now = new Date().toISOString();
     await db.execute(
       `UPDATE personal_mail_messages
-       SET is_read = ?, is_starred = ?, folder = ?, updated_at = ?
+       SET is_read = ?, is_starred = ?, folder = ?, labels_json = ?, updated_at = ?
        WHERE id = ? AND owner_user_id = ?`,
-      [nextRead, nextStarred, nextFolder, now, id, caller.id]
+      [nextRead, nextStarred, nextFolder, JSON.stringify(nextLabels), now, id, caller.id]
     );
 
     const updated = await db.queryOne<MailMessageRow>(
@@ -1169,6 +1893,119 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     res.json({ ok: true });
   });
 
+  // --- Personal Contacts (Address Book) ---
+  app.get('/api/admin/mail/contacts', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = getCaller(req);
+    const rows = await db.queryAll<ContactRow>(
+      'SELECT * FROM personal_contacts WHERE owner_user_id = ? ORDER BY name ASC, email ASC',
+      [caller.id]
+    );
+    res.json({ contacts: rows.map(mapContactRow) });
+  });
+
+  app.post('/api/admin/mail/contacts', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = getCaller(req);
+    const body =
+      req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const name = typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '';
+    const company = typeof body.company === 'string' ? body.company.trim().slice(0, 120) : '';
+    const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
+    if (!email || !EMAIL_RE.test(email)) {
+      res.status(400).json({ error: '有効なメールアドレスを入力してください。' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const existing = await db.queryOne<ContactRow>(
+      'SELECT * FROM personal_contacts WHERE owner_user_id = ? AND email = ?',
+      [caller.id, email]
+    );
+    if (existing) {
+      await db.execute(
+        'UPDATE personal_contacts SET name = ?, company = ?, note = ?, updated_at = ? WHERE id = ? AND owner_user_id = ?',
+        [name || existing.name, company, note, now, existing.id, caller.id]
+      );
+      const updated = await db.queryOne<ContactRow>(
+        'SELECT * FROM personal_contacts WHERE id = ? AND owner_user_id = ?',
+        [existing.id, caller.id]
+      );
+      res.json({ contact: updated ? mapContactRow(updated) : null });
+      return;
+    }
+    const id = `cnt_${crypto.randomUUID()}`;
+    await db.execute(
+      `INSERT INTO personal_contacts (id, owner_user_id, name, email, company, note, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, caller.id, name, email, company, note, now, now]
+    );
+    const created = await db.queryOne<ContactRow>(
+      'SELECT * FROM personal_contacts WHERE id = ? AND owner_user_id = ?',
+      [id, caller.id]
+    );
+    res.status(201).json({ contact: created ? mapContactRow(created) : null });
+  });
+
+  app.delete('/api/admin/mail/contacts/:id', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = getCaller(req);
+    const id = String(req.params.id ?? '');
+    await db.execute('DELETE FROM personal_contacts WHERE id = ? AND owner_user_id = ?', [
+      id,
+      caller.id,
+    ]);
+    res.json({ ok: true });
+  });
+
+  // --- Personal Mail Templates ---
+  app.get('/api/admin/mail/templates', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = getCaller(req);
+    const rows = await db.queryAll<MailTemplateRow>(
+      'SELECT * FROM personal_mail_templates WHERE owner_user_id = ? ORDER BY updated_at DESC',
+      [caller.id]
+    );
+    res.json({ templates: rows.map(mapTemplateRow) });
+  });
+
+  app.post('/api/admin/mail/templates', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = getCaller(req);
+    const body =
+      req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 80) : '';
+    const subject = typeof body.subject === 'string' ? body.subject.trim().slice(0, 200) : '';
+    const bodyText = typeof body.bodyText === 'string' ? body.bodyText.slice(0, 20000) : '';
+    if (!title) {
+      res.status(400).json({ error: 'テンプレート名を入力してください。' });
+      return;
+    }
+    const id = `tpl_${crypto.randomUUID()}`;
+    const now = new Date().toISOString();
+    await db.execute(
+      `INSERT INTO personal_mail_templates (id, owner_user_id, title, subject, body_text, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [id, caller.id, title, subject, bodyText, now, now]
+    );
+    const created = await db.queryOne<MailTemplateRow>(
+      'SELECT * FROM personal_mail_templates WHERE id = ? AND owner_user_id = ?',
+      [id, caller.id]
+    );
+    res.status(201).json({ template: created ? mapTemplateRow(created) : null });
+  });
+
+  app.delete('/api/admin/mail/templates/:id', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = getCaller(req);
+    const id = String(req.params.id ?? '');
+    await db.execute('DELETE FROM personal_mail_templates WHERE id = ? AND owner_user_id = ?', [
+      id,
+      caller.id,
+    ]);
+    res.json({ ok: true });
+  });
+
   // --- Personal Calendar Routes ---
   app.get('/api/admin/calendar/events', requireAdmin, async (req, res) => {
     const db = await getDb();
@@ -1178,7 +2015,6 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       [caller.id]
     );
 
-    // Optional read-only survey deadlines accessible to the user
     const surveyRows =
       caller.role === 'owner'
         ? await db.queryAll<{ id: string; title: string; status: string; closes_at: string }>(
@@ -1219,6 +2055,17 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     const endAt = typeof body.endAt === 'string' ? body.endAt.trim() : startAt;
     const rawColor = typeof body.color === 'string' ? body.color.trim().toUpperCase() : '#004B34';
     const color = ALLOWED_EVENT_COLORS.has(rawColor) ? rawColor : '#004B34';
+    const category = typeof body.category === 'string' ? body.category.trim().slice(0, 40) : '';
+    const rawRepeat = String(body.repeatRule || 'none') as CalendarRepeatRule;
+    const repeatRule: CalendarRepeatRule = ALLOWED_REPEAT_RULES.has(rawRepeat) ? rawRepeat : 'none';
+    const repeatUntil =
+      typeof body.repeatUntil === 'string' && /^\d{4}-\d{2}-\d{2}/.test(body.repeatUntil.trim())
+        ? body.repeatUntil.trim().slice(0, 10)
+        : null;
+    const reminderMinutes =
+      body.reminderMinutes !== undefined && body.reminderMinutes !== null && body.reminderMinutes !== ''
+        ? Math.max(0, Math.min(10080, Math.round(Number(body.reminderMinutes))))
+        : null;
     const sourceMailId =
       typeof body.sourceMailId === 'string' && body.sourceMailId.trim()
         ? body.sourceMailId.trim().slice(0, 120)
@@ -1252,8 +2099,9 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     await db.execute(
       `INSERT INTO calendar_events (
         id, owner_user_id, title, description, location,
-        start_at, end_at, all_day, color, source_mail_id, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        start_at, end_at, all_day, color, category, repeat_rule, repeat_until, reminder_minutes,
+        source_mail_id, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         caller.id,
@@ -1264,6 +2112,10 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         normEnd,
         allDay ? 1 : 0,
         color,
+        category,
+        repeatRule,
+        repeatUntil,
+        Number.isFinite(reminderMinutes) ? reminderMinutes : null,
         sourceMailId,
         now,
         now,
@@ -1305,6 +2157,22 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     const rawColor =
       typeof body.color === 'string' ? body.color.trim().toUpperCase() : existing.color;
     const color = ALLOWED_EVENT_COLORS.has(rawColor) ? rawColor : '#004B34';
+    const category =
+      typeof body.category === 'string' ? body.category.trim().slice(0, 40) : existing.category || '';
+    const rawRepeat = String(body.repeatRule ?? existing.repeat_rule ?? 'none') as CalendarRepeatRule;
+    const repeatRule: CalendarRepeatRule = ALLOWED_REPEAT_RULES.has(rawRepeat) ? rawRepeat : 'none';
+    const repeatUntil =
+      body.repeatUntil === null
+        ? null
+        : typeof body.repeatUntil === 'string' && /^\d{4}-\d{2}-\d{2}/.test(body.repeatUntil.trim())
+          ? body.repeatUntil.trim().slice(0, 10)
+          : existing.repeat_until ?? null;
+    const reminderMinutes =
+      body.reminderMinutes === null
+        ? null
+        : body.reminderMinutes !== undefined && body.reminderMinutes !== ''
+          ? Math.max(0, Math.min(10080, Math.round(Number(body.reminderMinutes))))
+          : existing.reminder_minutes ?? null;
 
     if (!title) {
       res.status(400).json({ error: '予定のタイトルを入力してください。' });
@@ -1329,9 +2197,26 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     await db.execute(
       `UPDATE calendar_events
        SET title = ?, description = ?, location = ?,
-           start_at = ?, end_at = ?, all_day = ?, color = ?, updated_at = ?
+           start_at = ?, end_at = ?, all_day = ?, color = ?,
+           category = ?, repeat_rule = ?, repeat_until = ?, reminder_minutes = ?,
+           updated_at = ?
        WHERE id = ? AND owner_user_id = ?`,
-      [title, description, location, normStart, normEnd, allDay ? 1 : 0, color, now, id, caller.id]
+      [
+        title,
+        description,
+        location,
+        normStart,
+        normEnd,
+        allDay ? 1 : 0,
+        color,
+        category,
+        repeatRule,
+        repeatUntil,
+        Number.isFinite(reminderMinutes) ? reminderMinutes : null,
+        now,
+        id,
+        caller.id,
+      ]
     );
 
     const updated = await db.queryOne<CalendarEventRow>(
@@ -1360,6 +2245,61 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     res.json({ ok: true });
   });
 
+  // --- ICS Import ---
+  app.post('/api/admin/calendar/import-ics', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = getCaller(req);
+    const body =
+      req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const content = typeof body.icsContent === 'string' ? body.icsContent : '';
+    if (!content.trim() || !content.includes('BEGIN:VEVENT')) {
+      res.status(400).json({ error: '有効なiCalendar（.ics）データが見つかりませんでした。' });
+      return;
+    }
+    const parsed = parseIcsContent(content.slice(0, 2 * 1024 * 1024));
+    if (parsed.length === 0) {
+      res.status(400).json({ error: '読み込める予定がありませんでした。' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    let imported = 0;
+    let skipped = 0;
+    for (const ev of parsed) {
+      const dup = await db.queryOne<{ id: string }>(
+        'SELECT id FROM calendar_events WHERE owner_user_id = ? AND title = ? AND start_at = ? LIMIT 1',
+        [caller.id, ev.title, ev.startAt]
+      );
+      if (dup) {
+        skipped += 1;
+        continue;
+      }
+      await db.execute(
+        `INSERT INTO calendar_events (
+          id, owner_user_id, title, description, location,
+          start_at, end_at, all_day, color, category, repeat_rule, repeat_until, reminder_minutes,
+          source_mail_id, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '#003366', 'インポート', ?, ?, NULL, NULL, ?, ?)`,
+        [
+          `evt_${crypto.randomUUID()}`,
+          caller.id,
+          ev.title,
+          ev.description,
+          ev.location,
+          ev.startAt,
+          ev.endAt,
+          ev.allDay ? 1 : 0,
+          ev.repeatRule,
+          ev.repeatUntil,
+          now,
+          now,
+        ]
+      );
+      imported += 1;
+    }
+    res.json({ ok: true, imported, skipped });
+  });
+
   app.get('/api/admin/calendar/export.ics', requireAdmin, async (req, res) => {
     const db = await getDb();
     const caller = getCaller(req);
@@ -1386,9 +2326,18 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
         lines.push(`DTSTART:${formatIcsUtcTimestamp(ev.start_at)}`);
         lines.push(`DTEND:${formatIcsUtcTimestamp(ev.end_at)}`);
       }
+      const repeat = String(ev.repeat_rule || 'none') as CalendarRepeatRule;
+      if (repeat !== 'none' && ALLOWED_REPEAT_RULES.has(repeat)) {
+        let rrule = `RRULE:FREQ=${repeat.toUpperCase()}`;
+        if (ev.repeat_until && /^\d{4}-\d{2}-\d{2}/.test(ev.repeat_until)) {
+          rrule += `;UNTIL=${formatIcsDateOnly(ev.repeat_until)}T235959Z`;
+        }
+        lines.push(rrule);
+      }
       lines.push(`SUMMARY:${escapeIcsText(ev.title)}`);
       if (ev.description) lines.push(`DESCRIPTION:${escapeIcsText(ev.description)}`);
       if (ev.location) lines.push(`LOCATION:${escapeIcsText(ev.location)}`);
+      if (ev.category) lines.push(`CATEGORIES:${escapeIcsText(ev.category)}`);
       lines.push('END:VEVENT');
     }
     lines.push('END:VCALENDAR');

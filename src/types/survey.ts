@@ -680,7 +680,10 @@ export interface AdminPasskeyView {
   lastUsedAt: string | null;
 }
 
-export type PersonalMailFolder = 'inbox' | 'sent' | 'drafts' | 'starred' | 'trash';
+export type MailSecurityMode = 'tls' | 'starttls' | 'none';
+export type PersonalMailFolder = 'inbox' | 'unread' | 'starred' | 'sent' | 'drafts' | 'archive' | 'trash';
+export type PersonalMailStorageFolder = 'inbox' | 'sent' | 'drafts' | 'archive' | 'trash';
+export type CalendarRepeatRule = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 export interface PersonalMailAccountView {
   displayName: string;
@@ -688,12 +691,15 @@ export interface PersonalMailAccountView {
   imapHost: string;
   imapPort: number;
   imapSecure: boolean;
+  imapSecurity: MailSecurityMode;
+  imapMailbox: string;
   imapUser: string;
   hasImapPassword: boolean;
   smtpUseSystem: boolean;
   smtpHost: string;
   smtpPort: number;
   smtpSecure: boolean;
+  smtpSecurity: MailSecurityMode;
   smtpUser: string;
   hasSmtpPassword: boolean;
   signature: string;
@@ -712,6 +718,8 @@ export interface PersonalMailAccountUpdatePayload {
   imapHost?: string;
   imapPort?: number;
   imapSecure?: boolean;
+  imapSecurity?: MailSecurityMode;
+  imapMailbox?: string;
   imapUser?: string;
   imapPassword?: string;
   clearImapPassword?: boolean;
@@ -719,6 +727,7 @@ export interface PersonalMailAccountUpdatePayload {
   smtpHost?: string;
   smtpPort?: number;
   smtpSecure?: boolean;
+  smtpSecurity?: MailSecurityMode;
   smtpUser?: string;
   smtpPassword?: string;
   clearSmtpPassword?: boolean;
@@ -731,9 +740,15 @@ export interface PersonalMailAttachmentMeta {
   size: number;
 }
 
+export interface PersonalMailOutgoingAttachment {
+  filename: string;
+  contentType: string;
+  contentBase64: string;
+}
+
 export interface PersonalMailMessage {
   id: string;
-  folder: 'inbox' | 'sent' | 'drafts' | 'trash';
+  folder: PersonalMailStorageFolder;
   messageId: string | null;
   inReplyTo: string | null;
   fromName: string;
@@ -745,6 +760,7 @@ export interface PersonalMailMessage {
   bodyText: string;
   snippet: string;
   attachments: PersonalMailAttachmentMeta[];
+  labels: string[];
   isRead: boolean;
   isStarred: boolean;
   sentAt: string;
@@ -755,10 +771,31 @@ export interface PersonalMailMessage {
 export interface PersonalMailCounts {
   inbox: number;
   inboxUnread: number;
+  unreadTotal: number;
   sent: number;
   drafts: number;
+  archive: number;
   trash: number;
   starred: number;
+}
+
+export interface PersonalContact {
+  id: string;
+  name: string;
+  email: string;
+  company: string;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PersonalMailTemplate {
+  id: string;
+  title: string;
+  subject: string;
+  bodyText: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface CalendarEventItem {
@@ -770,6 +807,10 @@ export interface CalendarEventItem {
   endAt: string;
   allDay: boolean;
   color: string;
+  category: string;
+  repeatRule: CalendarRepeatRule;
+  repeatUntil: string | null;
+  reminderMinutes: number | null;
   sourceMailId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -790,5 +831,9 @@ export interface CalendarEventPayload {
   endAt: string;
   allDay: boolean;
   color: string;
+  category?: string;
+  repeatRule?: CalendarRepeatRule;
+  repeatUntil?: string | null;
+  reminderMinutes?: number | null;
   sourceMailId?: string | null;
 }

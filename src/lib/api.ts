@@ -1069,7 +1069,7 @@ export const api = {
     token: string | null,
     payload: import('../types/survey').PersonalMailAccountUpdatePayload
   ) {
-    return requestJson<{ account: import('../types/survey').PersonalMailAccountView }>(
+    return requestJson<{ account: import('../types/survey').PersonalMailAccountView; note?: string }>(
       '/api/admin/mail/account',
       { method: 'PUT', body: JSON.stringify(payload) },
       token
@@ -1078,19 +1078,67 @@ export const api = {
 
   testMailImap(
     token: string | null,
-    payload: { imapHost?: string; imapPort?: number; imapSecure?: boolean; imapUser?: string; imapPassword?: string }
+    payload: {
+      imapHost?: string;
+      imapPort?: number;
+      imapSecure?: boolean;
+      imapSecurity?: import('../types/survey').MailSecurityMode;
+      imapMailbox?: string;
+      imapUser?: string;
+      imapPassword?: string;
+    }
   ) {
-    return requestJson<{ ok: boolean; messageCount: number }>(
+    return requestJson<{
+      ok: boolean;
+      messageCount: number;
+      mailboxes: string[];
+      resolvedHost: string;
+      resolvedPort: number;
+      resolvedSecurity: import('../types/survey').MailSecurityMode;
+      note?: string;
+    }>(
       '/api/admin/mail/account/test-imap',
       { method: 'POST', body: JSON.stringify(payload) },
       token
     );
   },
 
-  syncMailInbox(token: string | null) {
-    return requestJson<{ ok: boolean; imported: number; syncedAt: string }>(
+  testMailSmtp(
+    token: string | null,
+    payload: {
+      smtpUseSystem?: boolean;
+      smtpHost?: string;
+      smtpPort?: number;
+      smtpSecure?: boolean;
+      smtpSecurity?: import('../types/survey').MailSecurityMode;
+      smtpUser?: string;
+      smtpPassword?: string;
+    }
+  ) {
+    return requestJson<{
+      ok: boolean;
+      mode: 'system' | 'personal';
+      host: string;
+      port: number;
+      security?: import('../types/survey').MailSecurityMode;
+      note?: string;
+    }>(
+      '/api/admin/mail/account/test-smtp',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  syncMailInbox(token: string | null, mailbox?: string) {
+    return requestJson<{
+      ok: boolean;
+      imported: number;
+      skippedErrors?: number;
+      syncedAt: string;
+      mailbox?: string;
+    }>(
       '/api/admin/mail/sync',
-      { method: 'POST' },
+      { method: 'POST', body: JSON.stringify(mailbox ? { mailbox } : {}) },
       token
     );
   },
@@ -1098,14 +1146,37 @@ export const api = {
   getMailMessages(
     token: string | null,
     folder: import('../types/survey').PersonalMailFolder,
-    q?: string
+    opts?: { q?: string; label?: string; hasAttachment?: boolean; unreadOnly?: boolean } | string
   ) {
     const params = new URLSearchParams({ folder });
-    if (q && q.trim()) params.set('q', q.trim());
+    if (typeof opts === 'string') {
+      if (opts.trim()) params.set('q', opts.trim());
+    } else if (opts) {
+      if (opts.q?.trim()) params.set('q', opts.q.trim());
+      if (opts.label?.trim()) params.set('label', opts.label.trim());
+      if (opts.hasAttachment) params.set('hasAttachment', '1');
+      if (opts.unreadOnly) params.set('unreadOnly', '1');
+    }
     return requestJson<{
       messages: import('../types/survey').PersonalMailMessage[];
       counts: import('../types/survey').PersonalMailCounts;
+      labelCounts: Record<string, number>;
     }>(`/api/admin/mail/messages?${params.toString()}`, { method: 'GET' }, token);
+  },
+
+  bulkMailAction(
+    token: string | null,
+    payload: {
+      ids: string[];
+      action: 'mark_read' | 'mark_unread' | 'star' | 'unstar' | 'move' | 'delete_permanent';
+      folder?: import('../types/survey').PersonalMailStorageFolder;
+    }
+  ) {
+    return requestJson<{ ok: boolean; affected: number }>(
+      '/api/admin/mail/messages/bulk',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
   },
 
   sendMailMessage(
@@ -1118,6 +1189,7 @@ export const api = {
       bodyText: string;
       inReplyTo?: string;
       draftId?: string;
+      attachments?: import('../types/survey').PersonalMailOutgoingAttachment[];
     }
   ) {
     return requestJson<{ ok: boolean; message: import('../types/survey').PersonalMailMessage | null }>(
@@ -1152,7 +1224,8 @@ export const api = {
     payload: {
       isRead?: boolean;
       isStarred?: boolean;
-      folder?: 'inbox' | 'sent' | 'drafts' | 'trash';
+      folder?: import('../types/survey').PersonalMailStorageFolder;
+      labels?: string[];
     }
   ) {
     return requestJson<{ message: import('../types/survey').PersonalMailMessage | null }>(
@@ -1165,6 +1238,60 @@ export const api = {
   deleteMailMessage(token: string | null, id: string) {
     return requestJson<{ ok: boolean }>(
       `/api/admin/mail/messages/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      token
+    );
+  },
+
+  getMailContacts(token: string | null) {
+    return requestJson<{ contacts: import('../types/survey').PersonalContact[] }>(
+      '/api/admin/mail/contacts',
+      { method: 'GET' },
+      token
+    );
+  },
+
+  saveMailContact(
+    token: string | null,
+    payload: { name?: string; email: string; company?: string; note?: string }
+  ) {
+    return requestJson<{ contact: import('../types/survey').PersonalContact | null }>(
+      '/api/admin/mail/contacts',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  deleteMailContact(token: string | null, id: string) {
+    return requestJson<{ ok: boolean }>(
+      `/api/admin/mail/contacts/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      token
+    );
+  },
+
+  getMailTemplates(token: string | null) {
+    return requestJson<{ templates: import('../types/survey').PersonalMailTemplate[] }>(
+      '/api/admin/mail/templates',
+      { method: 'GET' },
+      token
+    );
+  },
+
+  saveMailTemplate(
+    token: string | null,
+    payload: { title: string; subject?: string; bodyText: string }
+  ) {
+    return requestJson<{ template: import('../types/survey').PersonalMailTemplate | null }>(
+      '/api/admin/mail/templates',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  deleteMailTemplate(token: string | null, id: string) {
+    return requestJson<{ ok: boolean }>(
+      `/api/admin/mail/templates/${encodeURIComponent(id)}`,
       { method: 'DELETE' },
       token
     );
@@ -1192,7 +1319,7 @@ export const api = {
   updateCalendarEvent(
     token: string | null,
     id: string,
-    payload: import('../types/survey').CalendarEventPayload
+    payload: Partial<import('../types/survey').CalendarEventPayload>
   ) {
     return requestJson<{ event: import('../types/survey').CalendarEventItem }>(
       `/api/admin/calendar/events/${encodeURIComponent(id)}`,
@@ -1205,6 +1332,14 @@ export const api = {
     return requestJson<{ ok: boolean }>(
       `/api/admin/calendar/events/${encodeURIComponent(id)}`,
       { method: 'DELETE' },
+      token
+    );
+  },
+
+  importCalendarIcs(token: string | null, icsContent: string) {
+    return requestJson<{ ok: boolean; imported: number; skipped: number }>(
+      '/api/admin/calendar/import-ics',
+      { method: 'POST', body: JSON.stringify({ icsContent }) },
       token
     );
   },

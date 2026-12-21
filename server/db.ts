@@ -174,12 +174,15 @@ CREATE TABLE IF NOT EXISTS personal_mail_accounts (
   imap_host TEXT NOT NULL DEFAULT '',
   imap_port INTEGER NOT NULL DEFAULT 993,
   imap_secure INTEGER NOT NULL DEFAULT 1,
+  imap_security TEXT NOT NULL DEFAULT 'tls',
+  imap_mailbox TEXT NOT NULL DEFAULT 'INBOX',
   imap_user TEXT NOT NULL DEFAULT '',
   imap_pass_enc TEXT NOT NULL DEFAULT '',
   smtp_use_system INTEGER NOT NULL DEFAULT 1,
   smtp_host TEXT NOT NULL DEFAULT '',
   smtp_port INTEGER NOT NULL DEFAULT 587,
   smtp_secure INTEGER NOT NULL DEFAULT 0,
+  smtp_security TEXT NOT NULL DEFAULT 'starttls',
   smtp_user TEXT NOT NULL DEFAULT '',
   smtp_pass_enc TEXT NOT NULL DEFAULT '',
   signature TEXT NOT NULL DEFAULT '',
@@ -191,7 +194,7 @@ CREATE TABLE IF NOT EXISTS personal_mail_accounts (
 CREATE TABLE IF NOT EXISTS personal_mail_messages (
   id TEXT PRIMARY KEY,
   owner_user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
-  folder TEXT NOT NULL DEFAULT 'inbox' CHECK (folder IN ('inbox', 'sent', 'drafts', 'trash')),
+  folder TEXT NOT NULL DEFAULT 'inbox' CHECK (folder IN ('inbox', 'sent', 'drafts', 'archive', 'trash')),
   message_id TEXT,
   imap_uid INTEGER,
   in_reply_to TEXT,
@@ -205,6 +208,7 @@ CREATE TABLE IF NOT EXISTS personal_mail_messages (
   body_text TEXT NOT NULL DEFAULT '',
   snippet TEXT NOT NULL DEFAULT '',
   attachments_json TEXT NOT NULL DEFAULT '[]',
+  labels_json TEXT NOT NULL DEFAULT '[]',
   is_read INTEGER NOT NULL DEFAULT 0,
   is_starred INTEGER NOT NULL DEFAULT 0,
   sent_at TEXT NOT NULL,
@@ -213,6 +217,29 @@ CREATE TABLE IF NOT EXISTS personal_mail_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_personal_mail_folder ON personal_mail_messages(owner_user_id, folder, sent_at DESC);
 CREATE INDEX IF NOT EXISTS idx_personal_mail_msgid ON personal_mail_messages(owner_user_id, message_id);
+
+CREATE TABLE IF NOT EXISTS personal_contacts (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL,
+  company TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_personal_contacts_owner_email ON personal_contacts(owner_user_id, email);
+
+CREATE TABLE IF NOT EXISTS personal_mail_templates (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  subject TEXT NOT NULL DEFAULT '',
+  body_text TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_personal_mail_tpl_owner ON personal_mail_templates(owner_user_id);
 
 CREATE TABLE IF NOT EXISTS calendar_events (
   id TEXT PRIMARY KEY,
@@ -224,6 +251,10 @@ CREATE TABLE IF NOT EXISTS calendar_events (
   end_at TEXT NOT NULL,
   all_day INTEGER NOT NULL DEFAULT 0,
   color TEXT NOT NULL DEFAULT '#004B34',
+  category TEXT NOT NULL DEFAULT '',
+  repeat_rule TEXT NOT NULL DEFAULT 'none',
+  repeat_until TEXT,
+  reminder_minutes INTEGER,
   source_mail_id TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -401,12 +432,15 @@ CREATE TABLE IF NOT EXISTS personal_mail_accounts (
   imap_host TEXT NOT NULL DEFAULT '',
   imap_port INTEGER NOT NULL DEFAULT 993,
   imap_secure INTEGER NOT NULL DEFAULT 1,
+  imap_security TEXT NOT NULL DEFAULT 'tls',
+  imap_mailbox TEXT NOT NULL DEFAULT 'INBOX',
   imap_user TEXT NOT NULL DEFAULT '',
   imap_pass_enc TEXT NOT NULL DEFAULT '',
   smtp_use_system INTEGER NOT NULL DEFAULT 1,
   smtp_host TEXT NOT NULL DEFAULT '',
   smtp_port INTEGER NOT NULL DEFAULT 587,
   smtp_secure INTEGER NOT NULL DEFAULT 0,
+  smtp_security TEXT NOT NULL DEFAULT 'starttls',
   smtp_user TEXT NOT NULL DEFAULT '',
   smtp_pass_enc TEXT NOT NULL DEFAULT '',
   signature TEXT NOT NULL DEFAULT '',
@@ -419,7 +453,7 @@ CREATE TABLE IF NOT EXISTS personal_mail_accounts (
 CREATE TABLE IF NOT EXISTS personal_mail_messages (
   id TEXT PRIMARY KEY,
   owner_user_id TEXT NOT NULL,
-  folder TEXT NOT NULL DEFAULT 'inbox' CHECK (folder IN ('inbox', 'sent', 'drafts', 'trash')),
+  folder TEXT NOT NULL DEFAULT 'inbox',
   message_id TEXT,
   imap_uid INTEGER,
   in_reply_to TEXT,
@@ -433,6 +467,7 @@ CREATE TABLE IF NOT EXISTS personal_mail_messages (
   body_text TEXT NOT NULL DEFAULT '',
   snippet TEXT NOT NULL DEFAULT '',
   attachments_json TEXT NOT NULL DEFAULT '[]',
+  labels_json TEXT NOT NULL DEFAULT '[]',
   is_read INTEGER NOT NULL DEFAULT 0,
   is_starred INTEGER NOT NULL DEFAULT 0,
   sent_at TEXT NOT NULL,
@@ -442,6 +477,31 @@ CREATE TABLE IF NOT EXISTS personal_mail_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_personal_mail_folder ON personal_mail_messages(owner_user_id, folder, sent_at DESC);
 CREATE INDEX IF NOT EXISTS idx_personal_mail_msgid ON personal_mail_messages(owner_user_id, message_id);
+
+CREATE TABLE IF NOT EXISTS personal_contacts (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL,
+  company TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (owner_user_id) REFERENCES admin_users(id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_personal_contacts_owner_email ON personal_contacts(owner_user_id, email);
+
+CREATE TABLE IF NOT EXISTS personal_mail_templates (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  subject TEXT NOT NULL DEFAULT '',
+  body_text TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (owner_user_id) REFERENCES admin_users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_personal_mail_tpl_owner ON personal_mail_templates(owner_user_id);
 
 CREATE TABLE IF NOT EXISTS calendar_events (
   id TEXT PRIMARY KEY,
@@ -453,6 +513,10 @@ CREATE TABLE IF NOT EXISTS calendar_events (
   end_at TEXT NOT NULL,
   all_day INTEGER NOT NULL DEFAULT 0,
   color TEXT NOT NULL DEFAULT '#004B34',
+  category TEXT NOT NULL DEFAULT '',
+  repeat_rule TEXT NOT NULL DEFAULT 'none',
+  repeat_until TEXT,
+  reminder_minutes INTEGER,
   source_mail_id TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
@@ -780,6 +844,20 @@ async function buildAdapter(): Promise<DbAdapter> {
           await pool.query('ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS avatar_url TEXT');
           await pool.query('ALTER TABLE survey_collaborators ADD COLUMN IF NOT EXISTS permissions_json TEXT');
           await pool.query('ALTER TABLE survey_payments ADD COLUMN IF NOT EXISTS receipt_email_sent_at TEXT');
+          await pool.query("ALTER TABLE personal_mail_accounts ADD COLUMN IF NOT EXISTS imap_security TEXT NOT NULL DEFAULT 'tls'");
+          await pool.query("ALTER TABLE personal_mail_accounts ADD COLUMN IF NOT EXISTS imap_mailbox TEXT NOT NULL DEFAULT 'INBOX'");
+          await pool.query("ALTER TABLE personal_mail_accounts ADD COLUMN IF NOT EXISTS smtp_security TEXT NOT NULL DEFAULT 'starttls'");
+          await pool.query("ALTER TABLE personal_mail_messages ADD COLUMN IF NOT EXISTS labels_json TEXT NOT NULL DEFAULT '[]'");
+          await pool.query("ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT ''");
+          await pool.query("ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS repeat_rule TEXT NOT NULL DEFAULT 'none'");
+          await pool.query('ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS repeat_until TEXT');
+          await pool.query('ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS reminder_minutes INTEGER');
+          try {
+            await pool.query('ALTER TABLE personal_mail_messages DROP CONSTRAINT IF EXISTS personal_mail_messages_folder_check');
+            await pool.query("ALTER TABLE personal_mail_messages ADD CONSTRAINT personal_mail_messages_folder_check CHECK (folder IN ('inbox', 'sent', 'drafts', 'archive', 'trash'))");
+          } catch {
+            // ignore if constraint already updated
+          }
         },
       };
       await adapter.execSchema();
@@ -834,6 +912,33 @@ async function buildAdapter(): Promise<DbAdapter> {
           const hasReceiptSentAt = payCols.rows.some((r) => String(r.name) === 'receipt_email_sent_at');
           if (!hasReceiptSentAt) {
             await client.execute('ALTER TABLE survey_payments ADD COLUMN receipt_email_sent_at TEXT');
+          }
+          const mailAccCols = await client.execute('PRAGMA table_info(personal_mail_accounts)');
+          if (!mailAccCols.rows.some((r) => String(r.name) === 'imap_security')) {
+            await client.execute("ALTER TABLE personal_mail_accounts ADD COLUMN imap_security TEXT NOT NULL DEFAULT 'tls'");
+          }
+          if (!mailAccCols.rows.some((r) => String(r.name) === 'imap_mailbox')) {
+            await client.execute("ALTER TABLE personal_mail_accounts ADD COLUMN imap_mailbox TEXT NOT NULL DEFAULT 'INBOX'");
+          }
+          if (!mailAccCols.rows.some((r) => String(r.name) === 'smtp_security')) {
+            await client.execute("ALTER TABLE personal_mail_accounts ADD COLUMN smtp_security TEXT NOT NULL DEFAULT 'starttls'");
+          }
+          const mailMsgCols = await client.execute('PRAGMA table_info(personal_mail_messages)');
+          if (!mailMsgCols.rows.some((r) => String(r.name) === 'labels_json')) {
+            await client.execute("ALTER TABLE personal_mail_messages ADD COLUMN labels_json TEXT NOT NULL DEFAULT '[]'");
+          }
+          const calCols = await client.execute('PRAGMA table_info(calendar_events)');
+          if (!calCols.rows.some((r) => String(r.name) === 'category')) {
+            await client.execute("ALTER TABLE calendar_events ADD COLUMN category TEXT NOT NULL DEFAULT ''");
+          }
+          if (!calCols.rows.some((r) => String(r.name) === 'repeat_rule')) {
+            await client.execute("ALTER TABLE calendar_events ADD COLUMN repeat_rule TEXT NOT NULL DEFAULT 'none'");
+          }
+          if (!calCols.rows.some((r) => String(r.name) === 'repeat_until')) {
+            await client.execute('ALTER TABLE calendar_events ADD COLUMN repeat_until TEXT');
+          }
+          if (!calCols.rows.some((r) => String(r.name) === 'reminder_minutes')) {
+            await client.execute('ALTER TABLE calendar_events ADD COLUMN reminder_minutes INTEGER');
           }
         },
       };
@@ -923,6 +1028,81 @@ async function buildAdapter(): Promise<DbAdapter> {
         }>;
         if (!payCols.some((c) => c.name === 'receipt_email_sent_at')) {
           sqliteDb.exec('ALTER TABLE survey_payments ADD COLUMN receipt_email_sent_at TEXT');
+        }
+        const mailAccCols = sqliteDb.prepare('PRAGMA table_info(personal_mail_accounts)').all() as Array<{ name?: string }>;
+        if (!mailAccCols.some((c) => c.name === 'imap_security')) {
+          sqliteDb.exec("ALTER TABLE personal_mail_accounts ADD COLUMN imap_security TEXT NOT NULL DEFAULT 'tls'");
+        }
+        if (!mailAccCols.some((c) => c.name === 'imap_mailbox')) {
+          sqliteDb.exec("ALTER TABLE personal_mail_accounts ADD COLUMN imap_mailbox TEXT NOT NULL DEFAULT 'INBOX'");
+        }
+        if (!mailAccCols.some((c) => c.name === 'smtp_security')) {
+          sqliteDb.exec("ALTER TABLE personal_mail_accounts ADD COLUMN smtp_security TEXT NOT NULL DEFAULT 'starttls'");
+        }
+        const mailMsgCols = sqliteDb.prepare('PRAGMA table_info(personal_mail_messages)').all() as Array<{ name?: string }>;
+        if (!mailMsgCols.some((c) => c.name === 'labels_json')) {
+          sqliteDb.exec("ALTER TABLE personal_mail_messages ADD COLUMN labels_json TEXT NOT NULL DEFAULT '[]'");
+        }
+        const calCols = sqliteDb.prepare('PRAGMA table_info(calendar_events)').all() as Array<{ name?: string }>;
+        if (!calCols.some((c) => c.name === 'category')) {
+          sqliteDb.exec("ALTER TABLE calendar_events ADD COLUMN category TEXT NOT NULL DEFAULT ''");
+        }
+        if (!calCols.some((c) => c.name === 'repeat_rule')) {
+          sqliteDb.exec("ALTER TABLE calendar_events ADD COLUMN repeat_rule TEXT NOT NULL DEFAULT 'none'");
+        }
+        if (!calCols.some((c) => c.name === 'repeat_until')) {
+          sqliteDb.exec('ALTER TABLE calendar_events ADD COLUMN repeat_until TEXT');
+        }
+        if (!calCols.some((c) => c.name === 'reminder_minutes')) {
+          sqliteDb.exec('ALTER TABLE calendar_events ADD COLUMN reminder_minutes INTEGER');
+        }
+        // Check if existing SQLite personal_mail_messages table has old CHECK without 'archive'
+        const tableSqlRow = sqliteDb
+          .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='personal_mail_messages'")
+          .get() as { sql?: string } | undefined;
+        if (tableSqlRow?.sql && tableSqlRow.sql.includes("CHECK (folder IN ('inbox', 'sent', 'drafts', 'trash'))")) {
+          sqliteDb.exec(`
+            PRAGMA foreign_keys = OFF;
+            CREATE TABLE personal_mail_messages_new (
+              id TEXT PRIMARY KEY,
+              owner_user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+              folder TEXT NOT NULL DEFAULT 'inbox',
+              message_id TEXT,
+              imap_uid INTEGER,
+              in_reply_to TEXT,
+              references_header TEXT,
+              from_name TEXT NOT NULL DEFAULT '',
+              from_email TEXT NOT NULL DEFAULT '',
+              to_emails_json TEXT NOT NULL DEFAULT '[]',
+              cc_emails_json TEXT NOT NULL DEFAULT '[]',
+              bcc_emails_json TEXT NOT NULL DEFAULT '[]',
+              subject TEXT NOT NULL DEFAULT '',
+              body_text TEXT NOT NULL DEFAULT '',
+              snippet TEXT NOT NULL DEFAULT '',
+              attachments_json TEXT NOT NULL DEFAULT '[]',
+              labels_json TEXT NOT NULL DEFAULT '[]',
+              is_read INTEGER NOT NULL DEFAULT 0,
+              is_starred INTEGER NOT NULL DEFAULT 0,
+              sent_at TEXT NOT NULL,
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL
+            );
+            INSERT INTO personal_mail_messages_new
+              (id, owner_user_id, folder, message_id, imap_uid, in_reply_to, references_header,
+               from_name, from_email, to_emails_json, cc_emails_json, bcc_emails_json,
+               subject, body_text, snippet, attachments_json, labels_json,
+               is_read, is_starred, sent_at, created_at, updated_at)
+            SELECT id, owner_user_id, folder, message_id, imap_uid, in_reply_to, references_header,
+                   from_name, from_email, to_emails_json, cc_emails_json, bcc_emails_json,
+                   subject, body_text, snippet, attachments_json, COALESCE(labels_json, '[]'),
+                   is_read, is_starred, sent_at, created_at, updated_at
+            FROM personal_mail_messages;
+            DROP TABLE personal_mail_messages;
+            ALTER TABLE personal_mail_messages_new RENAME TO personal_mail_messages;
+            CREATE INDEX IF NOT EXISTS idx_personal_mail_folder ON personal_mail_messages(owner_user_id, folder, sent_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_personal_mail_msgid ON personal_mail_messages(owner_user_id, message_id);
+            PRAGMA foreign_keys = ON;
+          `);
         }
       },
     };
