@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   Bell,
   Calendar as CalendarIcon,
@@ -71,7 +71,147 @@ const REMINDER_OPTIONS: Array<{ value: string; label: string }> = [
 
 const CATEGORY_PRESETS = ['会議', '打ち合わせ', '締切', '出張・外出', '研修', '個人'];
 
-const DAY_HOURS = Array.from({ length: 16 }, (_, i) => i + 7); // 07:00..22:00
+const GRID_START_HOUR = 6;
+const GRID_END_HOUR = 23; // 06:00 .. 23:00
+const HOUR_HEIGHT_PX = 48; // 24px per 30 minutes
+const SNAP_MINUTES = 30;
+const DAY_HOURS = Array.from({ length: GRID_END_HOUR - GRID_START_HOUR }, (_, i) => i + GRID_START_HOUR);
+const GRID_START_MIN = GRID_START_HOUR * 60;
+const GRID_END_MIN = GRID_END_HOUR * 60;
+const GRID_TOTAL_HEIGHT = DAY_HOURS.length * HOUR_HEIGHT_PX;
+
+function minutesToHm(totalMinutes: number): string {
+  const clamped = Math.max(0, Math.min(24 * 60 - 1, Math.round(totalMinutes)));
+  const hh = Math.floor(clamped / 60);
+  const mm = clamped % 60;
+  return `${pad2(hh)}:${pad2(mm)}`;
+}
+
+function hmToMinutes(hm: string): number {
+  const [hStr, mStr] = hm.split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return 9 * 60;
+  return h * 60 + m;
+}
+
+function formatDurationJa(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes));
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  if (h > 0 && r > 0) return `${h}時間${r}分`;
+  if (h > 0) return `${h}時間`;
+  return `${r}分`;
+}
+
+function snapMinutesFloor(rawMin: number): number {
+  const clamped = Math.max(GRID_START_MIN, Math.min(GRID_END_MIN - SNAP_MINUTES, rawMin));
+  return Math.floor(clamped / SNAP_MINUTES) * SNAP_MINUTES;
+}
+
+function snapMinutesRound(rawMin: number): number {
+  const clamped = Math.max(GRID_START_MIN, Math.min(GRID_END_MIN, rawMin));
+  return Math.round(clamped / SNAP_MINUTES) * SNAP_MINUTES;
+}
+
+function yOffsetToMinutes(offsetY: number): number {
+  const raw = GRID_START_MIN + (offsetY / HOUR_HEIGHT_PX) * 60;
+  return snapMinutesFloor(raw);
+}
+
+interface PositionedTimedOcc {
+  occ: ExpandedOccurrence;
+  startMin: number;
+  endMin: number;
+  col: number;
+  totalCols: number;
+}
+
+function computeOverlapLayout(occs: ExpandedOccurrence[]): PositionedTimedOcc[] {
+  const items = occs
+    .map((occ) => {
+      const startMin = hmToMinutes(occ.startTimeHm);
+      let endMin = hmToMinutes(occ.endTimeHm);
+      if (occ.endYmd > occ.startYmd) endMin = 24 * 60;
+      if (endMin <= startMin) endMin = startMin + 30;
+      return { occ, startMin, endMin };
+    })
+    .filter((it) => it.endMin > GRID_START_MIN && it.startMin < GRID_END_MIN)
+    .sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
+
+  const clusters: Array<Array<{ occ: ExpandedOccurrence; startMin: number; endMin: number }>> = [];
+  let currentCluster: Array<{ occ: ExpandedOccurrence; startMin: number; endMin: number }> = [];
+  let clusterEnd = -1;
+
+  for (const item of items) {
+    if (currentCluster.length === 0 || item.startMin < clusterEnd) {
+      currentCluster.push(item);
+      clusterEnd = Math.max(clusterEnd, item.endMin);
+    } else {
+      clusters.push(currentCluster);
+      currentCluster = [item];
+      clusterEnd = item.endMin;
+    }
+  }
+  if (currentCluster.length > 0) clusters.push(currentCluster);
+
+  const result: PositionedTimedOcc[] = [];
+  for (const cluster of clusters) {
+    const colEnds: number[] = [];
+    const placed: Array<{ occ: ExpandedOccurrence; startMin: number; endMin: number; col: number }> = [];
+    for (const item of cluster) {
+      let col = colEnds.findIndex((end) => end <= item.startMin);
+      if (col === -1) {
+        col = colEnds.length;
+        colEnds.push(item.endMin);
+      } else {
+        colEnds[col] = item.endMin;
+      }
+      placed.push({ ...item, col });
+    }
+    const totalCols = Math.max(1, colEnds.length);
+    for (const p of placed) {
+      result.push({ ...p, totalCols });
+    }
+  }
+  return result;
+}
+
+type TimeDragState =
+  | {
+      kind: 'create';
+      ymd: string;
+      anchorMin: number;
+      currentMin: number;
+      startY: number;
+      moved: boolean;
+    }
+  | {
+      kind: 'move';
+      event: CalendarEventItem;
+      originYmd: string;
+      targetYmd: string;
+      grabOffsetMin: number;
+      durationMin: number;
+      targetStartMin: number;
+      startX: number;
+      startY: number;
+      moved: boolean;
+    }
+  | {
+      kind: 'resize';
+      event: CalendarEventItem;
+      ymd: string;
+      startMin: number;
+      targetEndMin: number;
+      moved: boolean;
+    };
+
+interface MonthRangeDragState {
+  anchorYmd: string;
+  currentYmd: string;
+  moved: boolean;
+}
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -289,6 +429,33 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
   const [draggingEventId, setDraggingEventId] = useState<string | null>(null);
   const [dragOverYmd, setDragOverYmd] = useState<string | null>(null);
 
+  // Google Calendar-style drag-to-create / move / resize
+  const [timeDrag, setTimeDrag] = useState<TimeDragState | null>(null);
+  const timeDragRef = useRef<TimeDragState | null>(null);
+  timeDragRef.current = timeDrag;
+  const [monthRangeDrag, setMonthRangeDrag] = useState<MonthRangeDragState | null>(null);
+  const monthRangeDragRef = useRef<MonthRangeDragState | null>(null);
+  monthRangeDragRef.current = monthRangeDrag;
+  const timeGridScrollRef = useRef<HTMLDivElement | null>(null);
+  const weekGridBodyRef = useRef<HTMLDivElement | null>(null);
+  const dayGridBodyRef = useRef<HTMLDivElement | null>(null);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const suppressNextClickRef = useRef(false);
+
+  // Live current time indicator
+  const [nowMinutes, setNowMinutes] = useState<number>(() => {
+    const d = new Date();
+    return d.getHours() * 60 + d.getMinutes();
+  });
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const d = new Date();
+      setNowMinutes(d.getHours() * 60 + d.getMinutes());
+    }, 60000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -378,27 +545,47 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
     }
   }, [todayYmd]);
 
-  const openNewEventModal = (dateYmd: string, startHour?: number) => {
-    const startH = startHour !== undefined ? pad2(startHour) : '09';
-    const endH = startHour !== undefined ? pad2(Math.min(23, startHour + 1)) : '10';
-    setEditingId(null);
-    setFormTitle('');
-    setFormAllDay(false);
-    setFormStartDate(dateYmd);
-    setFormEndDate(dateYmd);
-    setFormStartTime(`${startH}:00`);
-    setFormEndTime(`${endH}:00`);
-    setFormLocation('');
-    setFormDescription('');
-    setFormColor('#004B34');
-    setFormCategory('');
-    setFormRepeatRule('none');
-    setFormRepeatUntil('');
-    setFormReminderMinutes('');
-    setFormSourceMailId(null);
-    setModalError(null);
-    setModalOpen(true);
-  };
+  const openNewEventModal = useCallback(
+    (
+      dateYmd: string,
+      opts?: {
+        startHour?: number;
+        startTime?: string;
+        endTime?: string;
+        endDate?: string;
+        allDay?: boolean;
+      }
+    ) => {
+      const allDay = Boolean(opts?.allDay);
+      const startTime =
+        opts?.startTime ??
+        (opts?.startHour !== undefined ? `${pad2(opts.startHour)}:00` : '09:00');
+      const endTime =
+        opts?.endTime ??
+        (opts?.startHour !== undefined
+          ? `${pad2(Math.min(23, opts.startHour + 1))}:00`
+          : '10:00');
+      setEditingId(null);
+      setFormTitle('');
+      setFormAllDay(allDay);
+      setFormStartDate(dateYmd);
+      setFormEndDate(opts?.endDate || dateYmd);
+      setFormStartTime(startTime);
+      setFormEndTime(endTime);
+      setFormLocation('');
+      setFormDescription('');
+      setFormColor('#004B34');
+      setFormCategory('');
+      setFormRepeatRule('none');
+      setFormRepeatUntil('');
+      setFormReminderMinutes('');
+      setFormSourceMailId(null);
+      setModalError(null);
+      setModalOpen(true);
+      window.setTimeout(() => titleInputRef.current?.focus(), 40);
+    },
+    []
+  );
 
   const openEditEventModal = (ev: CalendarEventItem) => {
     setEditingId(ev.id);
@@ -635,6 +822,279 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
     setCursorDate(now);
     setSelectedYmd(toYmd(now));
   };
+
+  // Auto-scroll time grid to ~08:30 when switching into week or day view
+  useEffect(() => {
+    if (viewMode === 'week' || viewMode === 'day') {
+      const el = timeGridScrollRef.current;
+      if (el) {
+        const target = Math.max(0, (8 - GRID_START_HOUR) * HOUR_HEIGHT_PX - 12);
+        el.scrollTop = target;
+      }
+    }
+  }, [viewMode]);
+
+  // Helper to update an event's start/end time optimistically and persist
+  const commitEventSchedule = useCallback(
+    async (ev: CalendarEventItem, startDateYmd: string, startMin: number, endMin: number) => {
+      const clampedStart = Math.max(0, Math.min(24 * 60 - 30, startMin));
+      const clampedEnd = Math.max(clampedStart + 30, Math.min(24 * 60 - 1, endMin));
+      const newStartAt = new Date(`${startDateYmd}T${minutesToHm(clampedStart)}:00`).toISOString();
+      const newEndAt = new Date(`${startDateYmd}T${minutesToHm(clampedEnd)}:00`).toISOString();
+      setEvents((prev) =>
+        prev.map((item) =>
+          item.id === ev.id ? { ...item, startAt: newStartAt, endAt: newEndAt } : item
+        )
+      );
+      try {
+        await api.updateCalendarEvent(token, ev.id, { startAt: newStartAt, endAt: newEndAt });
+        setNotice(
+          `「${ev.title}」を ${startDateYmd.slice(5)} ${minutesToHm(clampedStart)}〜${minutesToHm(clampedEnd)} へ変更しました。`
+        );
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '予定の更新に失敗しました。');
+        await loadData();
+      }
+    },
+    [token, loadData]
+  );
+
+  // Global pointer tracking for time-grid drag-to-create / move / resize
+  useEffect(() => {
+    if (!timeDrag) return;
+    const onPointerMove = (e: PointerEvent) => {
+      const cur = timeDragRef.current;
+      if (!cur) return;
+      const container =
+        viewMode === 'week' ? weekGridBodyRef.current : dayGridBodyRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      const relY = e.clientY - rect.top;
+
+      if (cur.kind === 'create') {
+        const nextMin = yOffsetToMinutes(relY);
+        const moved = cur.moved || Math.abs(e.clientY - cur.startY) > 6 || nextMin !== cur.anchorMin;
+        setTimeDrag({ ...cur, currentMin: nextMin, moved });
+      } else if (cur.kind === 'resize') {
+        const rawEnd = GRID_START_MIN + (relY / HOUR_HEIGHT_PX) * 60;
+        const snappedEnd = Math.max(cur.startMin + 30, snapMinutesRound(rawEnd));
+        setTimeDrag({ ...cur, targetEndMin: snappedEnd, moved: true });
+      } else if (cur.kind === 'move') {
+        const rawStart = GRID_START_MIN + (relY / HOUR_HEIGHT_PX) * 60 - cur.grabOffsetMin;
+        const snappedStart = Math.max(
+          GRID_START_MIN,
+          Math.min(GRID_END_MIN - cur.durationMin, snapMinutesFloor(rawStart))
+        );
+        let targetYmd = cur.originYmd;
+        if (viewMode === 'week') {
+          const dayEls = container.querySelectorAll<HTMLElement>('[data-day-ymd]');
+          dayEls.forEach((el) => {
+            const r = el.getBoundingClientRect();
+            if (e.clientX >= r.left && e.clientX <= r.right) {
+              const attr = el.getAttribute('data-day-ymd');
+              if (attr) targetYmd = attr;
+            }
+          });
+        }
+        const moved =
+          cur.moved ||
+          Math.abs(e.clientY - cur.startY) > 5 ||
+          Math.abs(e.clientX - cur.startX) > 5;
+        setTimeDrag({ ...cur, targetYmd, targetStartMin: snappedStart, moved });
+      }
+    };
+
+    const onPointerUp = () => {
+      const cur = timeDragRef.current;
+      setTimeDrag(null);
+      if (!cur) return;
+
+      if (cur.kind === 'create') {
+        const startMin = Math.min(cur.anchorMin, cur.currentMin);
+        const endMin = cur.moved
+          ? Math.max(cur.anchorMin, cur.currentMin) + SNAP_MINUTES
+          : startMin + 60;
+        openNewEventModal(cur.ymd, {
+          startTime: minutesToHm(startMin),
+          endTime: minutesToHm(Math.min(24 * 60 - 1, endMin)),
+        });
+      } else if (cur.kind === 'resize') {
+        if (cur.moved) {
+          suppressNextClickRef.current = true;
+          void commitEventSchedule(cur.event, cur.ymd, cur.startMin, cur.targetEndMin);
+        }
+      } else if (cur.kind === 'move') {
+        if (cur.moved) {
+          suppressNextClickRef.current = true;
+          const origStartMin = hmToMinutes(formatTimeHm(cur.event.startAt));
+          if (cur.targetYmd !== cur.originYmd || cur.targetStartMin !== origStartMin) {
+            void commitEventSchedule(
+              cur.event,
+              cur.targetYmd,
+              cur.targetStartMin,
+              cur.targetStartMin + cur.durationMin
+            );
+          }
+        }
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+  }, [timeDrag, viewMode, openNewEventModal, commitEventSchedule]);
+
+  // Global pointer tracking for Month view multi-day drag-to-create
+  useEffect(() => {
+    if (!monthRangeDrag) return;
+    const onPointerMove = (e: PointerEvent) => {
+      const target = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+      const cellEl = target?.closest<HTMLElement>('[data-month-ymd]');
+      const hoverYmd = cellEl?.getAttribute('data-month-ymd');
+      if (!hoverYmd) return;
+      const cur = monthRangeDragRef.current;
+      if (!cur || cur.currentYmd === hoverYmd) return;
+      setMonthRangeDrag({ ...cur, currentYmd: hoverYmd, moved: true });
+    };
+    const onPointerUp = () => {
+      const cur = monthRangeDragRef.current;
+      setMonthRangeDrag(null);
+      if (!cur) return;
+      const [startYmd, endYmd] =
+        cur.anchorYmd <= cur.currentYmd
+          ? [cur.anchorYmd, cur.currentYmd]
+          : [cur.currentYmd, cur.anchorYmd];
+      if (startYmd === endYmd) {
+        openNewEventModal(startYmd);
+      } else {
+        openNewEventModal(startYmd, { endDate: endYmd, allDay: true });
+      }
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+  }, [monthRangeDrag, openNewEventModal]);
+
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const handleTimeColumnPointerDown = (
+    e: ReactPointerEvent<HTMLDivElement>,
+    ymd: string
+  ) => {
+    if (e.target !== e.currentTarget && !(e.target as HTMLElement).hasAttribute('data-slot-bg')) {
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relY = e.clientY - rect.top;
+    const anchorMin = yOffsetToMinutes(relY);
+
+    if (e.pointerType === 'mouse') {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      setTimeDrag({
+        kind: 'create',
+        ymd,
+        anchorMin,
+        currentMin: anchorMin,
+        startY: e.clientY,
+        moved: false,
+      });
+    } else if (e.pointerType === 'touch') {
+      const startY = e.clientY;
+      cancelLongPress();
+      longPressTimerRef.current = window.setTimeout(() => {
+        longPressTimerRef.current = null;
+        setTimeDrag({
+          kind: 'create',
+          ymd,
+          anchorMin,
+          currentMin: anchorMin,
+          startY,
+          moved: true,
+        });
+      }, 220);
+    } else {
+      e.preventDefault();
+      setTimeDrag({
+        kind: 'create',
+        ymd,
+        anchorMin,
+        currentMin: anchorMin,
+        startY: e.clientY,
+        moved: false,
+      });
+    }
+  };
+
+  const handleEventPointerDown = (
+    e: ReactPointerEvent<HTMLElement>,
+    occ: ExpandedOccurrence,
+    startMin: number,
+    endMin: number
+  ) => {
+    e.stopPropagation();
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (occ.isRecurringInstance) return;
+    const colEl = (e.currentTarget.closest('[data-day-ymd]') ||
+      e.currentTarget.parentElement) as HTMLElement | null;
+    if (!colEl) return;
+    const colRect = colEl.getBoundingClientRect();
+    const pointerMin = GRID_START_MIN + ((e.clientY - colRect.top) / HOUR_HEIGHT_PX) * 60;
+    const grabOffsetMin = Math.max(0, pointerMin - startMin);
+    setTimeDrag({
+      kind: 'move',
+      event: occ.event,
+      originYmd: occ.startYmd,
+      targetYmd: occ.startYmd,
+      grabOffsetMin,
+      durationMin: Math.max(30, endMin - startMin),
+      targetStartMin: startMin,
+      startX: e.clientX,
+      startY: e.clientY,
+      moved: false,
+    });
+  };
+
+  const handleResizePointerDown = (
+    e: ReactPointerEvent<HTMLDivElement>,
+    occ: ExpandedOccurrence,
+    startMin: number,
+    endMin: number
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (occ.isRecurringInstance) return;
+    setTimeDrag({
+      kind: 'resize',
+      event: occ.event,
+      ymd: occ.startYmd,
+      startMin,
+      targetEndMin: endMin,
+      moved: false,
+    });
+  };
+
+  const monthDragBounds = useMemo(() => {
+    if (!monthRangeDrag) return null;
+    return monthRangeDrag.anchorYmd <= monthRangeDrag.currentYmd
+      ? { start: monthRangeDrag.anchorYmd, end: monthRangeDrag.currentYmd }
+      : { start: monthRangeDrag.currentYmd, end: monthRangeDrag.anchorYmd };
+  }, [monthRangeDrag]);
 
   const filteredEvents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1169,8 +1629,8 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
             </div>
           ) : viewMode === 'month' ? (
             <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
-              {/* Desktop/Tablet: Equal-height 6-row viewport-fit Month Grid */}
-              <div className="hidden sm:flex flex-1 min-h-0 flex-col overflow-hidden">
+              {/* Desktop/Tablet: Equal-height 6-row viewport-fit Month Grid with multi-day drag-to-create */}
+              <div className="hidden sm:flex flex-1 min-h-0 flex-col overflow-hidden select-none">
                 <div className="shrink-0 grid grid-cols-7 border-b border-[#C4D0CA] bg-[var(--brand-tint-header)]">
                   {WEEKDAYS_JA.map((w, idx) => (
                     <div
@@ -1191,12 +1651,34 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                     const dayDeadlines = getDeadlinesForDay(cell.ymd);
                     const isToday = cell.ymd === todayYmd;
                     const isDragTarget = dragOverYmd === cell.ymd;
+                    const inMonthRange = Boolean(
+                      monthDragBounds &&
+                        cell.ymd >= monthDragBounds.start &&
+                        cell.ymd <= monthDragBounds.end
+                    );
+                    const isRangeStart = monthDragBounds?.start === cell.ymd;
+                    const isRangeEnd = monthDragBounds?.end === cell.ymd;
+                    const rangeDays = monthDragBounds
+                      ? diffDaysYmd(monthDragBounds.start, monthDragBounds.end) + 1
+                      : 0;
                     const dow = cell.date.getDay();
                     const totalItems = dayOccs.length + dayDeadlines.length;
                     return (
                       <div
                         key={cell.ymd}
-                        onClick={() => openNewEventModal(cell.ymd)}
+                        data-month-ymd={cell.ymd}
+                        onPointerDown={(e) => {
+                          if (e.pointerType === 'mouse' && e.button !== 0) return;
+                          if (e.target !== e.currentTarget && !(e.target as HTMLElement).hasAttribute('data-month-cell-bg')) {
+                            return;
+                          }
+                          e.preventDefault();
+                          setMonthRangeDrag({
+                            anchorYmd: cell.ymd,
+                            currentYmd: cell.ymd,
+                            moved: false,
+                          });
+                        }}
                         onDragOver={(e) => {
                           e.preventDefault();
                           if (dragOverYmd !== cell.ymd) setDragOverYmd(cell.ymd);
@@ -1208,18 +1690,21 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                           e.preventDefault();
                           void handleDropOnDay(cell.ymd);
                         }}
-                        className={`min-h-[82px] lg:min-h-0 p-1 overflow-hidden flex flex-col gap-0.5 cursor-pointer transition-colors border-b border-[#DCE3DF] ${
+                        className={`relative min-h-[82px] lg:min-h-0 p-1 overflow-hidden flex flex-col gap-0.5 cursor-pointer transition-colors border-b border-[#DCE3DF] ${
                           i % 7 > 0 ? 'border-l border-[#DCE3DF]' : ''
                         } ${
-                          isDragTarget
+                          inMonthRange
                             ? 'bg-[var(--brand-tint)] outline-2 outline-dashed outline-[var(--brand)] -outline-offset-2'
-                            : cell.inMonth
-                              ? 'bg-white hover:bg-[#F8FAF9]'
-                              : 'bg-[#F5F6F6] hover:bg-[#ECEFED]'
+                            : isDragTarget
+                              ? 'bg-[var(--brand-tint)] outline-2 outline-dashed outline-[var(--brand)] -outline-offset-2'
+                              : cell.inMonth
+                                ? 'bg-white hover:bg-[#F8FAF9]'
+                                : 'bg-[#F5F6F6] hover:bg-[#ECEFED]'
                         }`}
                       >
-                        <div className="shrink-0 flex items-center justify-between">
+                        <div data-month-cell-bg="1" className="shrink-0 flex items-center justify-between">
                           <span
+                            data-month-cell-bg="1"
                             className={`inline-flex items-center justify-center min-w-[20px] h-[20px] px-1 rounded-[3px] text-[11px] font-bold tabular-nums ${
                               isToday
                                 ? 'bg-[var(--brand)] text-white'
@@ -1232,18 +1717,23 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                           >
                             {cell.date.getDate()}
                           </span>
-                          {totalItems > 3 && (
+                          {inMonthRange && (isRangeEnd || isRangeStart) && rangeDays > 1 ? (
+                            <span className="px-1 rounded-[2px] bg-[var(--brand)] text-white text-[9px] font-bold tabular-nums">
+                              {isRangeStart && isRangeEnd ? '新規' : isRangeEnd ? `${rangeDays}日間` : '開始'}
+                            </span>
+                          ) : totalItems > 3 ? (
                             <span className="text-[10px] font-bold text-[#666666] tabular-nums pr-0.5">
                               +{totalItems - 3}
                             </span>
-                          )}
+                          ) : null}
                         </div>
-                        <div className="flex-1 min-h-0 overflow-hidden space-y-0.5">
+                        <div data-month-cell-bg="1" className="flex-1 min-h-0 overflow-hidden space-y-0.5">
                           {dayOccs.slice(0, 3).map((occ) => (
                             <button
                               key={occ.occKey}
                               type="button"
                               draggable={!occ.isRecurringInstance}
+                              onPointerDown={(e) => e.stopPropagation()}
                               onDragStart={(e) => {
                                 e.stopPropagation();
                                 setDraggingEventId(occ.event.id);
@@ -1273,6 +1763,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                             <button
                               key={dl.surveyId}
                               type="button"
+                              onPointerDown={(e) => e.stopPropagation()}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 onNavigate(`/admin/surveys/${dl.surveyId}/edit`);
@@ -1287,6 +1778,10 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                       </div>
                     );
                   })}
+                </div>
+                <div className="shrink-0 px-3 py-1 border-t border-[#DCE3DF] bg-[#F8FAF9] flex items-center justify-between text-[10px] text-[#666666]">
+                  <span>日付をクリックで予定作成 ／ 複数の日付をなぞって連続予定を作成</span>
+                  <span>既存の予定はドラッグして別の日へ移動可能</span>
                 </div>
               </div>
 
@@ -1488,9 +1983,9 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                 </div>
               </div>
 
-              {/* Desktop/Tablet: Fixed Header + All-day + Scrollable Hourly Grid */}
-              <div className="hidden sm:flex flex-1 min-h-0 flex-col overflow-hidden">
-                <div className="shrink-0 grid grid-cols-[48px_repeat(7,minmax(0,1fr))] border-b border-[#C4D0CA] bg-[var(--brand-tint-header)]">
+              {/* Desktop/Tablet: Fixed Header + All-day + Google Calendar-style Time Grid */}
+              <div className="hidden sm:flex flex-1 min-h-0 flex-col overflow-hidden select-none">
+                <div className="shrink-0 grid grid-cols-[52px_repeat(7,minmax(0,1fr))] border-b border-[#C4D0CA] bg-[var(--brand-tint-header)]">
                   <div className="p-1.5 text-[10px] font-bold text-[#666666] flex items-end justify-center">
                     終日
                   </div>
@@ -1513,11 +2008,18 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                         }`}
                       >
                         <div
-                          className={`text-[11px] font-bold ${
+                          className={`text-[11px] font-bold inline-flex items-center justify-center gap-1 ${
                             dow === 0 ? 'text-[#B02020]' : dow === 6 ? 'text-[#1B4965]' : 'text-[#222222]'
                           }`}
                         >
-                          {WEEKDAYS_JA[dow]} {day.date.getDate()}
+                          <span>{WEEKDAYS_JA[dow]}</span>
+                          <span
+                            className={`inline-flex items-center justify-center min-w-[20px] h-[20px] px-1 rounded-[3px] tabular-nums ${
+                              isToday ? 'bg-[var(--brand)] text-white' : ''
+                            }`}
+                          >
+                            {day.date.getDate()}
+                          </span>
                         </div>
                         <div className="mt-0.5 space-y-0.5">
                           {getOccurrencesForDay(day.ymd)
@@ -1549,67 +2051,234 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                   })}
                 </div>
 
-                <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#DCE3DF]">
-                  {DAY_HOURS.map((hour) => (
-                    <div key={hour} className="grid grid-cols-[48px_repeat(7,minmax(0,1fr))] min-h-[46px]">
-                      <div className="pr-1.5 pt-1 text-right text-[10px] text-[#666666] tabular-nums bg-[#F8FAF9]">
-                        {pad2(hour)}:00
-                      </div>
-                      {weekDays.map((day) => {
-                        const slotOccs = getOccurrencesForDay(day.ymd).filter((occ) => {
-                          if (occ.event.allDay) return false;
-                          const h = Number(occ.startTimeHm.slice(0, 2));
-                          return h === hour;
-                        });
-                        return (
-                          <div
-                            key={`${day.ymd}-${hour}`}
-                            onClick={() => openNewEventModal(day.ymd, hour)}
-                            onDragOver={(e) => e.preventDefault()}
-                            onDrop={(e) => {
-                              e.preventDefault();
-                              void handleDropOnDay(day.ymd);
-                            }}
-                            className="border-l border-[#DCE3DF] p-0.5 space-y-0.5 hover:bg-[#F8FAF9] cursor-pointer"
-                          >
-                            {slotOccs.map((occ) => (
-                              <button
-                                key={occ.occKey}
-                                type="button"
-                                draggable={!occ.isRecurringInstance}
-                                onDragStart={(e) => {
-                                  e.stopPropagation();
-                                  setDraggingEventId(occ.event.id);
-                                }}
+                <div ref={timeGridScrollRef} className="flex-1 min-h-0 overflow-y-auto relative">
+                  <div
+                    ref={weekGridBodyRef}
+                    className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] relative"
+                    style={{ height: `${GRID_TOTAL_HEIGHT}px` }}
+                  >
+                    {/* Left Hour Labels */}
+                    <div className="relative bg-[#F8FAF9] border-r border-[#DCE3DF]">
+                      {DAY_HOURS.map((hour, idx) => (
+                        <div
+                          key={hour}
+                          className="absolute right-1.5 text-[10px] text-[#666666] tabular-nums -translate-y-1/2"
+                          style={{ top: `${idx === 0 ? 8 : idx * HOUR_HEIGHT_PX}px` }}
+                        >
+                          {pad2(hour)}:00
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* 7 Day Columns */}
+                    {weekDays.map((day) => {
+                      const isToday = day.ymd === todayYmd;
+                      const timedOccs = getOccurrencesForDay(day.ymd).filter(
+                        (occ) => !occ.event.allDay
+                      );
+                      const laidOut = computeOverlapLayout(timedOccs);
+                      const createPreview =
+                        timeDrag?.kind === 'create' && timeDrag.ymd === day.ymd
+                          ? {
+                              startMin: Math.min(timeDrag.anchorMin, timeDrag.currentMin),
+                              endMin: timeDrag.moved
+                                ? Math.max(timeDrag.anchorMin, timeDrag.currentMin) + SNAP_MINUTES
+                                : Math.min(timeDrag.anchorMin, timeDrag.currentMin) + 60,
+                            }
+                          : null;
+                      const moveGhost =
+                        timeDrag?.kind === 'move' &&
+                        timeDrag.moved &&
+                        timeDrag.targetYmd === day.ymd
+                          ? {
+                              event: timeDrag.event,
+                              startMin: timeDrag.targetStartMin,
+                              endMin: timeDrag.targetStartMin + timeDrag.durationMin,
+                            }
+                          : null;
+                      const showNowLine =
+                        isToday && nowMinutes >= GRID_START_MIN && nowMinutes <= GRID_END_MIN;
+                      const nowTopPx = ((nowMinutes - GRID_START_MIN) / 60) * HOUR_HEIGHT_PX;
+
+                      return (
+                        <div
+                          key={day.ymd}
+                          data-day-ymd={day.ymd}
+                          onPointerDown={(e) => handleTimeColumnPointerDown(e, day.ymd)}
+                          onPointerMove={cancelLongPress}
+                          onPointerUp={cancelLongPress}
+                          className={`relative border-l border-[#DCE3DF] cursor-crosshair ${
+                            isToday ? 'bg-[#FAFDFB]' : 'bg-white'
+                          }`}
+                        >
+                          {/* Hour & half-hour grid lines */}
+                          {DAY_HOURS.map((hour, idx) => (
+                            <div
+                              key={hour}
+                              data-slot-bg="1"
+                              className="absolute inset-x-0 border-t border-[#DCE3DF]"
+                              style={{
+                                top: `${idx * HOUR_HEIGHT_PX}px`,
+                                height: `${HOUR_HEIGHT_PX}px`,
+                              }}
+                            >
+                              <div
+                                data-slot-bg="1"
+                                className="absolute inset-x-0 border-t border-dashed border-[#EDF1EE]"
+                                style={{ top: `${HOUR_HEIGHT_PX / 2}px` }}
+                              />
+                            </div>
+                          ))}
+
+                          {/* Current time line */}
+                          {showNowLine && (
+                            <div
+                              className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
+                              style={{ top: `${nowTopPx}px` }}
+                            >
+                              <span className="w-2 h-2 rounded-full bg-[#C83232] -ml-1 shrink-0" />
+                              <span className="flex-1 h-[2px] bg-[#C83232]" />
+                            </div>
+                          )}
+
+                          {/* Positioned timed events */}
+                          {laidOut.map((item) => {
+                            const isResizing =
+                              timeDrag?.kind === 'resize' &&
+                              timeDrag.event.id === item.occ.event.id;
+                            const isMoving =
+                              timeDrag?.kind === 'move' &&
+                              timeDrag.moved &&
+                              timeDrag.event.id === item.occ.event.id;
+                            const dispStartMin = Math.max(GRID_START_MIN, item.startMin);
+                            const dispEndMin = Math.min(
+                              GRID_END_MIN,
+                              isResizing ? timeDrag.targetEndMin : item.endMin
+                            );
+                            const topPx = ((dispStartMin - GRID_START_MIN) / 60) * HOUR_HEIGHT_PX;
+                            const heightPx = Math.max(
+                              20,
+                              ((dispEndMin - dispStartMin) / 60) * HOUR_HEIGHT_PX - 1
+                            );
+                            const widthPct = 100 / item.totalCols;
+                            const leftPct = item.col * widthPct;
+
+                            return (
+                              <div
+                                key={item.occ.occKey}
+                                onPointerDown={(e) =>
+                                  handleEventPointerDown(e, item.occ, item.startMin, item.endMin)
+                                }
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  openEditEventModal(occ.event);
+                                  if (suppressNextClickRef.current) {
+                                    suppressNextClickRef.current = false;
+                                    return;
+                                  }
+                                  openEditEventModal(item.occ.event);
                                 }}
-                                className="w-full text-left px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold text-white truncate block cursor-pointer"
-                                style={{ backgroundColor: occ.event.color }}
+                                style={{
+                                  top: `${topPx}px`,
+                                  height: `${heightPx}px`,
+                                  left: `calc(${leftPct}% + 1px)`,
+                                  width: `calc(${widthPct}% - 3px)`,
+                                  backgroundColor: item.occ.event.color,
+                                }}
+                                title={`${item.occ.event.title}（${minutesToHm(dispStartMin)}〜${minutesToHm(dispEndMin)}）`}
+                                className={`absolute z-10 rounded-[2px] px-1.5 py-0.5 text-white overflow-hidden cursor-pointer border border-white/25 transition-opacity ${
+                                  isMoving ? 'opacity-35' : 'hover:brightness-110'
+                                }`}
                               >
-                                {occ.startTimeHm} {occ.event.title}
-                              </button>
-                            ))}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ))}
+                                <div className="text-[10px] font-bold leading-tight truncate">
+                                  {item.occ.event.repeatRule !== 'none' ? '↻ ' : ''}
+                                  {item.occ.event.title}
+                                </div>
+                                {heightPx >= 32 && (
+                                  <div className="text-[9px] leading-tight opacity-90 tabular-nums truncate">
+                                    {minutesToHm(dispStartMin)}〜{minutesToHm(dispEndMin)}
+                                  </div>
+                                )}
+                                {!item.occ.isRecurringInstance && (
+                                  <div
+                                    onPointerDown={(e) =>
+                                      handleResizePointerDown(e, item.occ, item.startMin, item.endMin)
+                                    }
+                                    title="下端をドラッグして時間を変更"
+                                    className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize hover:bg-white/25"
+                                  />
+                                )}
+                              </div>
+                            );
+                          })}
+
+                          {/* Drag-to-move Ghost Preview */}
+                          {moveGhost && (
+                            <div
+                              className="pointer-events-none absolute inset-x-1 z-30 rounded-[2px] px-1.5 py-0.5 text-white border-2 border-white shadow-md opacity-90"
+                              style={{
+                                top: `${((moveGhost.startMin - GRID_START_MIN) / 60) * HOUR_HEIGHT_PX}px`,
+                                height: `${Math.max(22, ((moveGhost.endMin - moveGhost.startMin) / 60) * HOUR_HEIGHT_PX)}px`,
+                                backgroundColor: moveGhost.event.color,
+                              }}
+                            >
+                              <div className="text-[10px] font-bold truncate">
+                                {moveGhost.event.title}
+                              </div>
+                              <div className="text-[9px] tabular-nums">
+                                {minutesToHm(moveGhost.startMin)}〜{minutesToHm(moveGhost.endMin)}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Drag-to-create Preview Block */}
+                          {createPreview && (
+                            <div
+                              className="pointer-events-none absolute inset-x-1 z-30 rounded-[3px] border-2 border-dashed border-[var(--brand)] bg-[var(--brand-tint)]/90 px-1.5 py-1 text-[var(--brand)] shadow-sm"
+                              style={{
+                                top: `${((createPreview.startMin - GRID_START_MIN) / 60) * HOUR_HEIGHT_PX}px`,
+                                height: `${Math.max(22, ((createPreview.endMin - createPreview.startMin) / 60) * HOUR_HEIGHT_PX)}px`,
+                              }}
+                            >
+                              <div className="text-[10px] font-bold leading-tight truncate">
+                                （新規予定）
+                              </div>
+                              <div className="text-[10px] font-semibold tabular-nums leading-tight truncate">
+                                {minutesToHm(createPreview.startMin)}〜{minutesToHm(createPreview.endMin)}
+                                {createPreview.endMin - createPreview.startMin >= 30 && (
+                                  <span className="ml-1 opacity-80">
+                                    ({formatDurationJa(createPreview.endMin - createPreview.startMin)})
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="shrink-0 px-3 py-1 border-t border-[#DCE3DF] bg-[#F8FAF9] flex items-center justify-between text-[10px] text-[#666666]">
+                  <span>空き時間を上下になぞって予定を作成（30分単位）</span>
+                  <span>予定をドラッグで移動 ／ 下端をドラッグして時間変更</span>
                 </div>
               </div>
             </div>
           ) : viewMode === 'day' ? (
-            <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
+            <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden select-none">
               <div className="shrink-0 px-3 sm:px-4 py-2 border-b border-[#C4D0CA] bg-[var(--brand-tint-header)] flex items-center justify-between gap-2">
-                <span className="text-[13px] font-bold text-[#222222] tabular-nums">
-                  {cursorDate.getFullYear()}年{cursorDate.getMonth() + 1}月{cursorDate.getDate()}日（
-                  {WEEKDAYS_JA[cursorDate.getDay()]}）
-                </span>
+                <div className="min-w-0">
+                  <span className="text-[13px] font-bold text-[#222222] tabular-nums">
+                    {cursorDate.getFullYear()}年{cursorDate.getMonth() + 1}月{cursorDate.getDate()}日（
+                    {WEEKDAYS_JA[cursorDate.getDay()]}）
+                  </span>
+                  <span className="hidden sm:inline ml-2 text-[11px] text-[#666666]">
+                    時間帯をなぞって予定作成
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() => openNewEventModal(cursorYmd)}
-                  className="h-8 px-2.5 rounded-[3px] border border-[var(--brand)] bg-white text-[12px] font-bold text-[var(--brand)] cursor-pointer"
+                  className="h-8 px-2.5 rounded-[3px] border border-[var(--brand)] bg-white text-[12px] font-bold text-[var(--brand)] cursor-pointer shrink-0"
                 >
                   + 予定追加
                 </button>
@@ -1644,47 +2313,215 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                   ))}
                 </div>
               )}
-              <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#DCE3DF] pb-20 lg:pb-0">
-                {DAY_HOURS.map((hour) => {
-                  const slotOccs = getOccurrencesForDay(cursorYmd).filter((occ) => {
-                    if (occ.event.allDay) return false;
-                    return Number(occ.startTimeHm.slice(0, 2)) === hour;
-                  });
+
+              <div
+                ref={timeGridScrollRef}
+                className="flex-1 min-h-0 overflow-y-auto relative pb-20 lg:pb-0"
+              >
+                {(() => {
+                  const timedOccs = getOccurrencesForDay(cursorYmd).filter(
+                    (occ) => !occ.event.allDay
+                  );
+                  const laidOut = computeOverlapLayout(timedOccs);
+                  const createPreview =
+                    timeDrag?.kind === 'create' && timeDrag.ymd === cursorYmd
+                      ? {
+                          startMin: Math.min(timeDrag.anchorMin, timeDrag.currentMin),
+                          endMin: timeDrag.moved
+                            ? Math.max(timeDrag.anchorMin, timeDrag.currentMin) + SNAP_MINUTES
+                            : Math.min(timeDrag.anchorMin, timeDrag.currentMin) + 60,
+                        }
+                      : null;
+                  const moveGhost =
+                    timeDrag?.kind === 'move' &&
+                    timeDrag.moved &&
+                    timeDrag.targetYmd === cursorYmd
+                      ? {
+                          event: timeDrag.event,
+                          startMin: timeDrag.targetStartMin,
+                          endMin: timeDrag.targetStartMin + timeDrag.durationMin,
+                        }
+                      : null;
+                  const showNowLine =
+                    cursorYmd === todayYmd &&
+                    nowMinutes >= GRID_START_MIN &&
+                    nowMinutes <= GRID_END_MIN;
+                  const nowTopPx = ((nowMinutes - GRID_START_MIN) / 60) * HOUR_HEIGHT_PX;
+
                   return (
                     <div
-                      key={hour}
-                      onClick={() => openNewEventModal(cursorYmd, hour)}
-                      className="grid grid-cols-[58px_1fr] min-h-[50px] hover:bg-[#F8FAF9] cursor-pointer"
+                      ref={dayGridBodyRef}
+                      className="grid grid-cols-[58px_1fr] relative"
+                      style={{ height: `${GRID_TOTAL_HEIGHT}px` }}
                     >
-                      <div className="pr-2 pt-1.5 text-right text-[11px] text-[#666666] tabular-nums bg-[#F8FAF9] border-r border-[#DCE3DF]">
-                        {pad2(hour)}:00
-                      </div>
-                      <div className="p-1.5 space-y-1">
-                        {slotOccs.map((occ) => (
-                          <button
-                            key={occ.occKey}
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openEditEventModal(occ.event);
-                            }}
-                            className="w-full text-left px-2.5 py-1.5 rounded-[3px] text-[12px] font-bold text-white flex items-center justify-between gap-2 cursor-pointer"
-                            style={{ backgroundColor: occ.event.color }}
+                      <div className="relative bg-[#F8FAF9] border-r border-[#DCE3DF]">
+                        {DAY_HOURS.map((hour, idx) => (
+                          <div
+                            key={hour}
+                            className="absolute right-2 text-[11px] text-[#666666] tabular-nums -translate-y-1/2"
+                            style={{ top: `${idx === 0 ? 8 : idx * HOUR_HEIGHT_PX}px` }}
                           >
-                            <span className="truncate">
-                              {occ.startTimeHm}〜{occ.endTimeHm} {occ.event.title}
-                            </span>
-                            {occ.event.location && (
-                              <span className="text-[11px] opacity-90 shrink-0 truncate max-w-[40%]">
-                                {occ.event.location}
-                              </span>
-                            )}
-                          </button>
+                            {pad2(hour)}:00
+                          </div>
                         ))}
+                      </div>
+
+                      <div
+                        data-day-ymd={cursorYmd}
+                        onPointerDown={(e) => handleTimeColumnPointerDown(e, cursorYmd)}
+                        onPointerMove={cancelLongPress}
+                        onPointerUp={cancelLongPress}
+                        className={`relative cursor-crosshair ${
+                          cursorYmd === todayYmd ? 'bg-[#FAFDFB]' : 'bg-white'
+                        }`}
+                      >
+                        {DAY_HOURS.map((hour, idx) => (
+                          <div
+                            key={hour}
+                            data-slot-bg="1"
+                            className="absolute inset-x-0 border-t border-[#DCE3DF]"
+                            style={{
+                              top: `${idx * HOUR_HEIGHT_PX}px`,
+                              height: `${HOUR_HEIGHT_PX}px`,
+                            }}
+                          >
+                            <div
+                              data-slot-bg="1"
+                              className="absolute inset-x-0 border-t border-dashed border-[#EDF1EE]"
+                              style={{ top: `${HOUR_HEIGHT_PX / 2}px` }}
+                            />
+                          </div>
+                        ))}
+
+                        {showNowLine && (
+                          <div
+                            className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
+                            style={{ top: `${nowTopPx}px` }}
+                          >
+                            <span className="w-2.5 h-2.5 rounded-full bg-[#C83232] -ml-1.5 shrink-0" />
+                            <span className="flex-1 h-[2px] bg-[#C83232]" />
+                          </div>
+                        )}
+
+                        {laidOut.map((item) => {
+                          const isResizing =
+                            timeDrag?.kind === 'resize' &&
+                            timeDrag.event.id === item.occ.event.id;
+                          const isMoving =
+                            timeDrag?.kind === 'move' &&
+                            timeDrag.moved &&
+                            timeDrag.event.id === item.occ.event.id;
+                          const dispStartMin = Math.max(GRID_START_MIN, item.startMin);
+                          const dispEndMin = Math.min(
+                            GRID_END_MIN,
+                            isResizing ? timeDrag.targetEndMin : item.endMin
+                          );
+                          const topPx = ((dispStartMin - GRID_START_MIN) / 60) * HOUR_HEIGHT_PX;
+                          const heightPx = Math.max(
+                            24,
+                            ((dispEndMin - dispStartMin) / 60) * HOUR_HEIGHT_PX - 1
+                          );
+                          const widthPct = 100 / item.totalCols;
+                          const leftPct = item.col * widthPct;
+
+                          return (
+                            <div
+                              key={item.occ.occKey}
+                              onPointerDown={(e) =>
+                                handleEventPointerDown(e, item.occ, item.startMin, item.endMin)
+                              }
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (suppressNextClickRef.current) {
+                                  suppressNextClickRef.current = false;
+                                  return;
+                                }
+                                openEditEventModal(item.occ.event);
+                              }}
+                              style={{
+                                top: `${topPx}px`,
+                                height: `${heightPx}px`,
+                                left: `calc(${leftPct}% + 4px)`,
+                                width: `calc(${widthPct}% - 8px)`,
+                                backgroundColor: item.occ.event.color,
+                              }}
+                              className={`absolute z-10 rounded-[3px] px-2.5 py-1 text-white overflow-hidden cursor-pointer border border-white/25 flex flex-col justify-between transition-opacity ${
+                                isMoving ? 'opacity-35' : 'hover:brightness-110'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 min-w-0">
+                                <span className="text-[12px] font-bold truncate">
+                                  {item.occ.event.repeatRule !== 'none' ? '↻ ' : ''}
+                                  {item.occ.event.title}
+                                </span>
+                                <span className="text-[11px] tabular-nums opacity-90 shrink-0">
+                                  {minutesToHm(dispStartMin)}〜{minutesToHm(dispEndMin)}
+                                </span>
+                              </div>
+                              {heightPx >= 42 && item.occ.event.location && (
+                                <span className="text-[11px] opacity-90 truncate">
+                                  {item.occ.event.location}
+                                </span>
+                              )}
+                              {!item.occ.isRecurringInstance && (
+                                <div
+                                  onPointerDown={(e) =>
+                                    handleResizePointerDown(e, item.occ, item.startMin, item.endMin)
+                                  }
+                                  title="下端をドラッグして時間を変更"
+                                  className="absolute inset-x-0 bottom-0 h-2.5 cursor-ns-resize hover:bg-white/25"
+                                />
+                              )}
+                            </div>
+                          );
+                        })}
+
+                        {moveGhost && (
+                          <div
+                            className="pointer-events-none absolute inset-x-1.5 z-30 rounded-[3px] px-2.5 py-1 text-white border-2 border-white shadow-md opacity-90"
+                            style={{
+                              top: `${((moveGhost.startMin - GRID_START_MIN) / 60) * HOUR_HEIGHT_PX}px`,
+                              height: `${Math.max(24, ((moveGhost.endMin - moveGhost.startMin) / 60) * HOUR_HEIGHT_PX)}px`,
+                              backgroundColor: moveGhost.event.color,
+                            }}
+                          >
+                            <div className="text-[12px] font-bold truncate">
+                              {moveGhost.event.title}
+                            </div>
+                            <div className="text-[11px] tabular-nums">
+                              {minutesToHm(moveGhost.startMin)}〜{minutesToHm(moveGhost.endMin)}
+                            </div>
+                          </div>
+                        )}
+
+                        {createPreview && (
+                          <div
+                            className="pointer-events-none absolute inset-x-1.5 z-30 rounded-[3px] border-2 border-dashed border-[var(--brand)] bg-[var(--brand-tint)]/90 px-2.5 py-1.5 text-[var(--brand)] shadow-sm"
+                            style={{
+                              top: `${((createPreview.startMin - GRID_START_MIN) / 60) * HOUR_HEIGHT_PX}px`,
+                              height: `${Math.max(24, ((createPreview.endMin - createPreview.startMin) / 60) * HOUR_HEIGHT_PX)}px`,
+                            }}
+                          >
+                            <div className="text-[12px] font-bold">（新規予定）</div>
+                            <div className="text-[11px] font-semibold tabular-nums">
+                              {minutesToHm(createPreview.startMin)}〜{minutesToHm(createPreview.endMin)}
+                              <span className="ml-1.5 opacity-80">
+                                ({formatDurationJa(createPreview.endMin - createPreview.startMin)})
+                              </span>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
-                })}
+                })()}
+              </div>
+              <div className="shrink-0 px-3 py-1 border-t border-[#DCE3DF] bg-[#F8FAF9] text-[10px] text-[#666666] flex items-center justify-between">
+                <span>
+                  <span className="hidden sm:inline">空き時間をなぞって予定作成（30分単位）</span>
+                  <span className="sm:hidden">長押ししてなぞるかタップで予定作成</span>
+                </span>
+                <span className="hidden sm:inline">予定をドラッグで時間移動 ／ 下端で長さ変更</span>
               </div>
             </div>
           ) : (
@@ -1795,6 +2632,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                   タイトル
                 </label>
                 <input
+                  ref={titleInputRef}
                   id="ev-title"
                   type="text"
                   required

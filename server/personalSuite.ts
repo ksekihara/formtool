@@ -713,11 +713,140 @@ interface MailMessageRow {
   snippet: string;
   attachments_json: string;
   labels_json?: string;
+  inbox_category?: string;
   is_read: number;
   is_starred: number;
   sent_at: string;
   created_at: string;
   updated_at: string;
+}
+
+type MailInboxCategory = 'primary' | 'updates';
+
+const VALID_INBOX_CATEGORIES = new Set<MailInboxCategory>(['primary', 'updates']);
+
+const AUTOMATED_LOCAL_PART_RE =
+  /^(no[-_.]?reply|do[-_.]?not[-_.]?reply|donotreply|reply[-_.]?no|mailer[-_.]?daemon|postmaster|bounces?|notifications?|notify|alerts?|updates?|news(letter)?|magazine|mailmag|melmaga|digest|promo(tions?)?|marketing|campaign|billing|invoice|receipts?|statements?|orders?|shipping|delivery|deliver|confirm(ation)?|automated?|auto[-_.]?(mail|reply|send|notify)?|system|daemon|robot|bot|security|accounts?|calendar[-_.]?notification|comments[-_.]?noreply|forum|community|send[-_.]?only|info[-_.]?noreply|support[-_.]?noreply|news[-_.]?letter|noreply[-_+].*)$/i;
+
+const BULK_DOMAIN_RE =
+  /(^|\.)(mailchimp\.com|sendgrid\.net|amazonses\.com|mailgun\.org|mandrillapp\.com|sparkpostmail\.com|postmarkapp\.com|klaviyo\.com|marketo\.com|hubspotemail\.net|constantcontact\.com|campaign-archive\.com|bounces?\.|em\d*\.|email\.|mail\.|news\.|mkt\.|notify\.|notifications?\.|noreply\.|accounts\.google\.com|facebookmail\.com|linkedin\.com|github\.com|gitlab\.com|stripe\.com|paypal\.com|paypal\.co\.jp|amazon\.co\.jp|amazon\.com|rakuten\.co\.jp|mercari\.jp|yahoo\.co\.jp|x\.com|twitter\.com|slack\.com|notion\.so|zoom\.us|dropbox\.com|apple\.com|id\.apple\.com|microsoft\.com|microsoftonline\.com|atlassian\.net|figma\.com|vercel\.com|cloudflare\.com|netlify\.com|linear\.app|trello\.com|asana\.com|zendesk\.com|intercom-mail\.com|salesforce\.com|shopify\.com|square\.com|squareup\.com|freee\.co\.jp|moneyforward\.com|note\.com|connpass\.com|peatix\.com|prtimes\.jp|wantedly\.com|indeed\.com|doda\.jp|rikunabi\.com|mynavi\.jp|hotpepper\.jp|tabelog\.com|jalan\.net|booking\.com|expedia\.co\.jp|airbnb\.com|uber\.com|ana\.co\.jp|jal\.co\.jp|jreast\.co\.jp|sagawa-exp\.co\.jp|kuronekoyamato\.co\.jp|post\.japanpost\.jp)$/i;
+
+const AUTOMATED_SUBJECT_RE =
+  /(【\s*(自動送信|配信専用|送信専用|お知らせ|ご案内|メルマガ|重要なお知らせ|新着|通知|決済|領収書|注文確認|発送|認証|確認)\s*】|\[(?:auto|no-?reply|newsletter|digest|alert|notification|github|gitlab|jira|slack|notion)\]|認証コード|確認コード|ワンタイムパスワード|ログイン通知|セキュリティ通知|パスワード(の)?(再設定|変更|リセット)|お支払い(完了|確認)|決済完了|領収書|請求書発行|ご?注文(確認|ありがとう|完了)|発送のお知らせ|配送完了|ご利用明細|メールマガジン|メルマガ|配信停止|verification code|one[- ]time password|security alert|sign[- ]in attempt|password reset|your receipt|your invoice|order confirmation|weekly digest|daily digest|monthly newsletter|unsubscribe|release notes|new comment on|mentioned you in)/i;
+
+const AUTOMATED_BODY_RE =
+  /(unsubscribe|manage (your )?(email )?preferences|notification settings|opt[- ]?out|this (is an )?automated (message|email)|do not reply to this email|配信停止|配信解除|購読解除|メールの配信設定|受信設定の変更|このメールは送信専用|自動(で)?送信(されてい)?ます|ご返信いただいてもお答えできません|返信できません)/i;
+
+const REPLY_SUBJECT_RE = /^\s*((re|fwd?|返信|転送)\s*[:：]|\[fwd)/i;
+
+function getHeaderString(headers: unknown, key: string): string {
+  if (!headers || typeof (headers as Map<string, unknown>).get !== 'function') return '';
+  const val = (headers as Map<string, unknown>).get(key.toLowerCase());
+  if (!val) return '';
+  if (typeof val === 'string') return val;
+  if (Array.isArray(val)) return val.map((x) => String(x)).join(' ');
+  if (typeof val === 'object' && 'value' in (val as Record<string, unknown>)) {
+    const inner = (val as Record<string, unknown>).value;
+    if (typeof inner === 'string') return inner;
+  }
+  return String(val);
+}
+
+function classifyInboxCategory(input: {
+  fromEmail: string;
+  fromName?: string;
+  subject: string;
+  bodyText: string;
+  inReplyTo?: string | null;
+  headers?: unknown;
+  contactEmails?: Set<string>;
+}): MailInboxCategory {
+  const email = (input.fromEmail || '').trim().toLowerCase();
+  const atIdx = email.indexOf('@');
+  const localPart = atIdx >= 0 ? email.slice(0, atIdx) : email;
+  const domain = atIdx >= 0 ? email.slice(atIdx + 1) : '';
+  const subject = input.subject || '';
+  const bodySample = (input.bodyText || '').slice(0, 6000);
+  const nameLower = (input.fromName || '').toLowerCase();
+
+  // 1. Definite automated local-part (even if replied to or saved)
+  if (AUTOMATED_LOCAL_PART_RE.test(localPart)) {
+    return 'updates';
+  }
+
+  // 2. Strong automated RFC headers from IMAP sync
+  if (input.headers) {
+    const listUnsub = getHeaderString(input.headers, 'list-unsubscribe');
+    const listId = getHeaderString(input.headers, 'list-id');
+    const precedence = getHeaderString(input.headers, 'precedence').toLowerCase();
+    const autoSubmitted = getHeaderString(input.headers, 'auto-submitted').toLowerCase();
+    const autoSuppress = getHeaderString(input.headers, 'x-auto-response-suppress');
+    const feedbackId = getHeaderString(input.headers, 'feedback-id');
+    const campaignId =
+      getHeaderString(input.headers, 'x-campaign-id') ||
+      getHeaderString(input.headers, 'x-mailchimp-id') ||
+      getHeaderString(input.headers, 'x-mc-user') ||
+      getHeaderString(input.headers, 'x-sg-eid');
+    const xMailer = getHeaderString(input.headers, 'x-mailer').toLowerCase();
+
+    if (
+      listUnsub ||
+      listId ||
+      /\b(bulk|list|junk)\b/.test(precedence) ||
+      (autoSubmitted && autoSubmitted !== 'no') ||
+      autoSuppress ||
+      feedbackId ||
+      campaignId ||
+      /(mailchimp|sendgrid|marketo|hubspot|klaviyo|constant contact|campaign monitor|mailerlite|brevo|sendinblue)/.test(
+        xMailer
+      )
+    ) {
+      return 'updates';
+    }
+  }
+
+  // 3. Direct saved contact -> strongly human (Primary)
+  if (email && input.contactEmails?.has(email)) {
+    return 'primary';
+  }
+
+  // 4. Direct reply thread -> strongly human (Primary), unless known bulk/automated body
+  const isReplyOrFwd = Boolean(input.inReplyTo) || REPLY_SUBJECT_RE.test(subject);
+  if (isReplyOrFwd && !BULK_DOMAIN_RE.test(domain) && !AUTOMATED_BODY_RE.test(bodySample)) {
+    return 'primary';
+  }
+
+  // 5. Known bulk/automated ESP or notification sender domain
+  if (domain && BULK_DOMAIN_RE.test(domain)) {
+    // Allow direct reply threads from normal mail providers like yahoo.co.jp unless automated cues exist
+    const isPersonalYahoo = domain === 'yahoo.co.jp';
+    if (!isPersonalYahoo || AUTOMATED_SUBJECT_RE.test(subject) || AUTOMATED_BODY_RE.test(bodySample)) {
+      return 'updates';
+    }
+  }
+
+  // 6. Display name hints (e.g. "運営事務局", "配信", "Notification", "No-Reply")
+  if (
+    /(no[- ]?reply|notification|mailer|メールマガジン|メルマガ|自動送信|配信専用|サポートセンター|カスタマーサポート|運営事務局|カスタマーサービス)/.test(
+      nameLower
+    )
+  ) {
+    return 'updates';
+  }
+
+  // 7. Subject & body automated/newsletter cues
+  if (AUTOMATED_SUBJECT_RE.test(subject)) {
+    return 'updates';
+  }
+  if (AUTOMATED_BODY_RE.test(bodySample)) {
+    return 'updates';
+  }
+
+  return 'primary';
+}
+
+function normalizeInboxCategory(raw: unknown): MailInboxCategory {
+  return raw === 'updates' ? 'updates' : 'primary';
 }
 
 interface ContactRow {
@@ -764,6 +893,7 @@ function mapMailMessageRow(row: MailMessageRow) {
   return {
     id: row.id,
     folder: row.folder,
+    inboxCategory: normalizeInboxCategory(row.inbox_category),
     messageId: row.message_id,
     inReplyTo: row.in_reply_to,
     fromName: row.from_name || '',
@@ -1413,6 +1543,13 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       await client.connect();
       const lock = await client.getMailboxLock(mailbox);
       try {
+        const contactRows = await db.queryAll<{ email: string }>(
+          'SELECT email FROM personal_contacts WHERE owner_user_id = ?',
+          [caller.id]
+        );
+        const contactEmails = new Set(
+          contactRows.map((c) => (c.email || '').trim().toLowerCase()).filter(Boolean)
+        );
         const exists = client.mailbox ? client.mailbox.exists : 0;
         if (exists > 0) {
           const fetchLimit = 50;
@@ -1471,26 +1608,38 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
                   ? rawDate.toISOString()
                   : now;
 
+              const inReplyToStr =
+                typeof parsed.inReplyTo === 'string' ? parsed.inReplyTo.slice(0, 300) : null;
               const refs = Array.isArray(parsed.references)
                 ? parsed.references.join(' ').slice(0, 500)
                 : typeof parsed.references === 'string'
                   ? parsed.references.slice(0, 500)
                   : null;
 
+              const inboxCategory = classifyInboxCategory({
+                fromEmail: fromEntry.address,
+                fromName: fromEntry.name,
+                subject,
+                bodyText,
+                inReplyTo: inReplyToStr,
+                headers: parsed.headers,
+                contactEmails,
+              });
+
               await db.execute(
                 `INSERT INTO personal_mail_messages (
                   id, owner_user_id, folder, message_id, imap_uid,
                   in_reply_to, references_header,
                   from_name, from_email, to_emails_json, cc_emails_json, bcc_emails_json,
-                  subject, body_text, snippet, attachments_json, labels_json,
+                  subject, body_text, snippet, attachments_json, labels_json, inbox_category,
                   is_read, is_starred, sent_at, created_at, updated_at
-                ) VALUES (?, ?, 'inbox', ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?)`,
+                ) VALUES (?, ?, 'inbox', ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?)`,
                 [
                   `mail_${crypto.randomUUID()}`,
                   caller.id,
                   messageId,
                   uid,
-                  typeof parsed.inReplyTo === 'string' ? parsed.inReplyTo.slice(0, 300) : null,
+                  inReplyToStr,
                   refs,
                   fromEntry.name.slice(0, 160),
                   fromEntry.address.slice(0, 200),
@@ -1500,6 +1649,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
                   bodyText,
                   snippet,
                   JSON.stringify(attachments),
+                  inboxCategory,
                   isRead,
                   isStarred,
                   sentAt,
@@ -1556,6 +1706,45 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     const labelFilter = typeof req.query.label === 'string' ? req.query.label.trim() : '';
     const hasAttachmentOnly = req.query.hasAttachment === '1' || req.query.hasAttachment === 'true';
     const unreadOnly = req.query.unreadOnly === '1' || req.query.unreadOnly === 'true';
+    const rawInboxTab = String(req.query.inboxTab ?? 'all');
+    const inboxTab: 'primary' | 'updates' | 'all' =
+      rawInboxTab === 'primary' || rawInboxTab === 'updates' ? rawInboxTab : 'all';
+
+    // Retroactively auto-classify any previously-synced messages with empty inbox_category
+    const unclassifiedRows = await db.queryAll<
+      Pick<MailMessageRow, 'id' | 'folder' | 'from_email' | 'from_name' | 'subject' | 'body_text' | 'in_reply_to'>
+    >(
+      `SELECT id, folder, from_email, from_name, subject, body_text, in_reply_to
+       FROM personal_mail_messages
+       WHERE owner_user_id = ? AND (inbox_category IS NULL OR inbox_category = '')`,
+      [caller.id]
+    );
+    if (unclassifiedRows.length > 0) {
+      const contactRows = await db.queryAll<{ email: string }>(
+        'SELECT email FROM personal_contacts WHERE owner_user_id = ?',
+        [caller.id]
+      );
+      const contactEmails = new Set(
+        contactRows.map((c) => (c.email || '').trim().toLowerCase()).filter(Boolean)
+      );
+      for (const u of unclassifiedRows) {
+        const cat: MailInboxCategory =
+          u.folder === 'sent' || u.folder === 'drafts'
+            ? 'primary'
+            : classifyInboxCategory({
+                fromEmail: u.from_email,
+                fromName: u.from_name,
+                subject: u.subject,
+                bodyText: u.body_text,
+                inReplyTo: u.in_reply_to,
+                contactEmails,
+              });
+        await db.execute(
+          'UPDATE personal_mail_messages SET inbox_category = ? WHERE id = ? AND owner_user_id = ?',
+          [cat, u.id, caller.id]
+        );
+      }
+    }
 
     let rows: MailMessageRow[];
     if (folder === 'starred') {
@@ -1581,6 +1770,9 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       );
     }
 
+    if (folder === 'inbox' && !labelFilter && inboxTab !== 'all') {
+      rows = rows.filter((r) => normalizeInboxCategory(r.inbox_category) === inboxTab);
+    }
     if (q) {
       rows = rows.filter((r) => {
         const hay = `${r.subject} ${r.from_name} ${r.from_email} ${r.to_emails_json} ${r.body_text} ${r.labels_json || ''}`.toLowerCase();
@@ -1602,8 +1794,9 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       is_read: number;
       is_starred: number;
       labels_json: string | null;
+      inbox_category: string | null;
     }>(
-      `SELECT folder, is_read, is_starred, labels_json
+      `SELECT folder, is_read, is_starred, labels_json, inbox_category
        FROM personal_mail_messages
        WHERE owner_user_id = ?`,
       [caller.id]
@@ -1612,6 +1805,10 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     const counts = {
       inbox: 0,
       inboxUnread: 0,
+      inboxPrimary: 0,
+      inboxPrimaryUnread: 0,
+      inboxUpdates: 0,
+      inboxUpdatesUnread: 0,
       unreadTotal: 0,
       sent: 0,
       drafts: 0,
@@ -1626,6 +1823,14 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       if (r.folder === 'inbox') {
         counts.inbox += 1;
         if (isUnread) counts.inboxUnread += 1;
+        const cat = normalizeInboxCategory(r.inbox_category);
+        if (cat === 'primary') {
+          counts.inboxPrimary += 1;
+          if (isUnread) counts.inboxPrimaryUnread += 1;
+        } else {
+          counts.inboxUpdates += 1;
+          if (isUnread) counts.inboxUpdatesUnread += 1;
+        }
       } else if (r.folder === 'sent') {
         counts.sent += 1;
       } else if (r.folder === 'drafts') {
@@ -1649,6 +1854,54 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       counts,
       labelCounts,
     });
+  });
+
+  // --- Re-classify Inbox Messages into Primary (human) vs Updates (automated) ---
+  app.post('/api/admin/mail/reclassify', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const caller = getCaller(req);
+    const contactRows = await db.queryAll<{ email: string }>(
+      'SELECT email FROM personal_contacts WHERE owner_user_id = ?',
+      [caller.id]
+    );
+    const contactEmails = new Set(
+      contactRows.map((c) => (c.email || '').trim().toLowerCase()).filter(Boolean)
+    );
+    const inboxRows = await db.queryAll<
+      Pick<
+        MailMessageRow,
+        'id' | 'from_email' | 'from_name' | 'subject' | 'body_text' | 'in_reply_to' | 'inbox_category'
+      >
+    >(
+      `SELECT id, from_email, from_name, subject, body_text, in_reply_to, inbox_category
+       FROM personal_mail_messages
+       WHERE owner_user_id = ? AND folder = 'inbox'`,
+      [caller.id]
+    );
+    const now = new Date().toISOString();
+    let changed = 0;
+    let primary = 0;
+    let updates = 0;
+    for (const row of inboxRows) {
+      const nextCat = classifyInboxCategory({
+        fromEmail: row.from_email,
+        fromName: row.from_name,
+        subject: row.subject,
+        bodyText: row.body_text,
+        inReplyTo: row.in_reply_to,
+        contactEmails,
+      });
+      if (nextCat === 'primary') primary += 1;
+      else updates += 1;
+      if (row.inbox_category !== nextCat) {
+        await db.execute(
+          'UPDATE personal_mail_messages SET inbox_category = ?, updated_at = ? WHERE id = ? AND owner_user_id = ?',
+          [nextCat, now, row.id, caller.id]
+        );
+        changed += 1;
+      }
+    }
+    res.json({ ok: true, changed, primary, updates });
   });
 
   app.get('/api/admin/mail/messages/:id', requireAdmin, async (req, res) => {
@@ -1709,6 +1962,33 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
           [target, now, id, caller.id]
         );
         affected += r.changes;
+      }
+    } else if (action === 'set_category' && VALID_INBOX_CATEGORIES.has(body.inboxCategory as MailInboxCategory)) {
+      const cat = body.inboxCategory as MailInboxCategory;
+      for (const id of ids) {
+        const r = await db.execute(
+          'UPDATE personal_mail_messages SET inbox_category = ?, updated_at = ? WHERE id = ? AND owner_user_id = ?',
+          [cat, now, id, caller.id]
+        );
+        affected += r.changes;
+      }
+    } else if (action === 'add_label' && typeof body.label === 'string' && body.label.trim()) {
+      const cleanLabel = body.label.trim().slice(0, 24);
+      for (const id of ids) {
+        const row = await db.queryOne<{ labels_json: string | null }>(
+          'SELECT labels_json FROM personal_mail_messages WHERE id = ? AND owner_user_id = ?',
+          [id, caller.id]
+        );
+        if (!row) continue;
+        const cur = safeJsonStringArray(row.labels_json);
+        if (!cur.includes(cleanLabel)) {
+          const next = [...cur, cleanLabel].slice(0, 10);
+          await db.execute(
+            'UPDATE personal_mail_messages SET labels_json = ?, updated_at = ? WHERE id = ? AND owner_user_id = ?',
+            [JSON.stringify(next), now, id, caller.id]
+          );
+          affected += 1;
+        }
       }
     } else if (action === 'delete_permanent') {
       for (const id of ids) {
@@ -2024,13 +2304,18 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       VALID_FOLDERS.has(body.folder as MailFolder) ? (body.folder as MailFolder) : existing.folder;
     const nextLabels =
       body.labels === undefined ? safeJsonStringArray(existing.labels_json) : sanitizeLabels(body.labels);
+    const nextInboxCategory: MailInboxCategory = VALID_INBOX_CATEGORIES.has(
+      body.inboxCategory as MailInboxCategory
+    )
+      ? (body.inboxCategory as MailInboxCategory)
+      : normalizeInboxCategory(existing.inbox_category);
 
     const now = new Date().toISOString();
     await db.execute(
       `UPDATE personal_mail_messages
-       SET is_read = ?, is_starred = ?, folder = ?, labels_json = ?, updated_at = ?
+       SET is_read = ?, is_starred = ?, folder = ?, labels_json = ?, inbox_category = ?, updated_at = ?
        WHERE id = ? AND owner_user_id = ?`,
-      [nextRead, nextStarred, nextFolder, JSON.stringify(nextLabels), now, id, caller.id]
+      [nextRead, nextStarred, nextFolder, JSON.stringify(nextLabels), nextInboxCategory, now, id, caller.id]
     );
 
     const updated = await db.queryOne<MailMessageRow>(

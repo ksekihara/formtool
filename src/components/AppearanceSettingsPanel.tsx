@@ -1,19 +1,29 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Search, Type, X } from 'lucide-react';
 import { api } from '../lib/api';
 import {
   applyAppearanceToDocument,
   computeThemePalette,
+  DEFAULT_FONT_SIZE,
   DEFAULT_FOOTER_TEXT,
   DEFAULT_FORM_FONT,
   DEFAULT_GLOBAL_FONT,
   DEFAULT_PAGE_TITLE,
   DEFAULT_THEME_COLOR,
+  ensureFontLoaded,
+  ensureFontsBatchLoaded,
+  FONT_CATEGORIES,
   FONT_OPTIONS,
+  FONT_SIZE_PRESETS,
   getFontStack,
   isValidHexColor,
+  MAX_FONT_SIZE,
+  MIN_FONT_SIZE,
   normalizeFontKey,
+  normalizeFontSize,
   THEME_COLOR_PRESETS,
   writeCachedAppearance,
+  type FontCategoryKey,
 } from '../lib/theme';
 import type { AppearanceSettingsView, GlobalFontKey } from '../types/survey';
 
@@ -34,6 +44,14 @@ export function AppearanceSettingsPanel({
   const [hexInput, setHexInput] = useState(DEFAULT_THEME_COLOR);
   const [fontFamily, setFontFamily] = useState<GlobalFontKey>(DEFAULT_GLOBAL_FONT);
   const [formFontFamily, setFormFontFamily] = useState<GlobalFontKey>(DEFAULT_FORM_FONT);
+  const [fontSize, setFontSize] = useState<number>(DEFAULT_FONT_SIZE);
+  const [formFontSize, setFormFontSize] = useState<number>(DEFAULT_FONT_SIZE);
+
+  // Visual font picker modal state
+  const [pickerTarget, setPickerTarget] = useState<'global' | 'form' | null>(null);
+  const [pickerCategory, setPickerCategory] = useState<FontCategoryKey | 'all'>('all');
+  const [pickerSearch, setPickerSearch] = useState('');
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,12 +76,18 @@ export function AppearanceSettingsPanel({
           : DEFAULT_THEME_COLOR;
         const nextFont = normalizeFontKey(res.settings.fontFamily, DEFAULT_GLOBAL_FONT);
         const nextFormFont = normalizeFontKey(res.settings.formFontFamily, DEFAULT_FORM_FONT);
+        const nextFontSize = normalizeFontSize(res.settings.fontSize, DEFAULT_FONT_SIZE);
+        const nextFormFontSize = normalizeFontSize(res.settings.formFontSize, DEFAULT_FONT_SIZE);
         setPageTitle(nextTitle);
         setFooterText(nextFooter);
         setThemeColor(nextColor);
         setHexInput(nextColor);
         setFontFamily(nextFont);
         setFormFontFamily(nextFormFont);
+        setFontSize(nextFontSize);
+        setFormFontSize(nextFormFontSize);
+        ensureFontLoaded(nextFont);
+        ensureFontLoaded(nextFormFont);
       })
       .catch((err) => {
         if (!mounted) return;
@@ -76,6 +100,33 @@ export function AppearanceSettingsPanel({
       mounted = false;
     };
   }, [active, token]);
+
+  // Lazy-load selected fonts so the live preview always displays them accurately
+  useEffect(() => {
+    ensureFontLoaded(fontFamily);
+  }, [fontFamily]);
+
+  useEffect(() => {
+    ensureFontLoaded(formFontFamily);
+  }, [formFontFamily]);
+
+  const pickerFilteredFonts = useMemo(() => {
+    const q = pickerSearch.trim().toLowerCase();
+    return FONT_OPTIONS.filter((opt) => {
+      if (pickerCategory !== 'all' && opt.category !== pickerCategory) return false;
+      if (q) {
+        const hay = `${opt.label} ${opt.description} ${opt.key}`.toLowerCase();
+        return hay.includes(q);
+      }
+      return true;
+    });
+  }, [pickerCategory, pickerSearch]);
+
+  // Load webfonts for fonts currently shown in the visual picker modal
+  useEffect(() => {
+    if (!pickerTarget) return;
+    ensureFontsBatchLoaded(pickerFilteredFonts.map((f) => f.key));
+  }, [pickerTarget, pickerFilteredFonts]);
 
   const handleSelectColor = (color: string) => {
     const normalized = color.trim().toUpperCase();
@@ -102,6 +153,8 @@ export function AppearanceSettingsPanel({
     setHexInput(DEFAULT_THEME_COLOR);
     setFontFamily(DEFAULT_GLOBAL_FONT);
     setFormFontFamily(DEFAULT_FORM_FONT);
+    setFontSize(DEFAULT_FONT_SIZE);
+    setFormFontSize(DEFAULT_FONT_SIZE);
     setNotice(null);
     setError(null);
   };
@@ -141,6 +194,8 @@ export function AppearanceSettingsPanel({
         footerText: trimmedFooter,
         fontFamily,
         formFontFamily,
+        fontSize,
+        formFontSize,
       });
       setPageTitle(res.settings.pageTitle);
       setFooterText(res.settings.footerText);
@@ -148,10 +203,12 @@ export function AppearanceSettingsPanel({
       setHexInput(res.settings.themeColor);
       setFontFamily(normalizeFontKey(res.settings.fontFamily, DEFAULT_GLOBAL_FONT));
       setFormFontFamily(normalizeFontKey(res.settings.formFontFamily, DEFAULT_FORM_FONT));
+      setFontSize(normalizeFontSize(res.settings.fontSize, DEFAULT_FONT_SIZE));
+      setFormFontSize(normalizeFontSize(res.settings.formFontSize, DEFAULT_FONT_SIZE));
       applyAppearanceToDocument(res.settings);
       writeCachedAppearance(res.settings);
       onStatusUpdated?.(res.settings);
-      setNotice('外観設定（タイトル・テーマ・フォント・フッター）を保存し、画面全体に反映しました。');
+      setNotice('外観設定（タイトル・テーマ・フォント・文字サイズ・フッター）を保存し、画面全体に反映しました。');
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存に失敗しました。');
     } finally {
@@ -162,6 +219,8 @@ export function AppearanceSettingsPanel({
   const previewPalette = computeThemePalette(themeColor);
   const previewGlobalFont = getFontStack(fontFamily, DEFAULT_GLOBAL_FONT);
   const previewFormFont = getFontStack(formFontFamily, DEFAULT_FORM_FONT);
+  const previewGlobalScale = fontSize / 100;
+  const previewFormScale = formFontSize / 100;
 
   if (loading) {
     return (
@@ -177,7 +236,7 @@ export function AppearanceSettingsPanel({
     <form onSubmit={handleSave} className="space-y-6">
       <div className="pb-2.5 border-b border-[#C4D0CA] flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-[15px] font-bold text-[#222222]">
-          <span>外観・テーマ・フォント・フッター設定</span>
+          <span>外観・テーマ・フォント・文字サイズ設定</span>
         </h2>
         <button
           type="button"
@@ -256,14 +315,17 @@ export function AppearanceSettingsPanel({
         </p>
       </div>
 
-      {/* Fonts */}
-      <div className="space-y-3">
+      {/* Fonts (52 curated options + visual preview gallery) */}
+      <div className="space-y-3 pt-2 border-t border-[#DCE3DF]">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-[13px] font-bold text-[#222222]">フォント設定</div>
+          <div className="text-[13px] font-bold text-[#222222]">
+            フォント設定（全{FONT_OPTIONS.length}種類）
+          </div>
           <button
             type="button"
             onClick={() => {
               setFormFontFamily(fontFamily);
+              setFormFontSize(fontSize);
               setNotice(null);
             }}
             className="h-8 px-2.5 rounded-[3px] text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[#F2F6F4] cursor-pointer"
@@ -273,13 +335,28 @@ export function AppearanceSettingsPanel({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Global Font */}
           <div className="space-y-1.5">
-            <label
-              htmlFor="appearance-global-font"
-              className="block text-[12px] font-bold text-[#222222]"
-            >
-              全体のフォント（管理画面・共通）
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="appearance-global-font"
+                className="text-[12px] font-bold text-[#222222]"
+              >
+                全体のフォント（管理画面・共通）
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setPickerCategory('all');
+                  setPickerSearch('');
+                  setPickerTarget('global');
+                }}
+                className="text-[11px] font-bold text-[var(--brand)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Type className="w-3.5 h-3.5" />
+                一覧で見比べる
+              </button>
+            </div>
             <select
               id="appearance-global-font"
               value={fontFamily}
@@ -289,10 +366,14 @@ export function AppearanceSettingsPanel({
               }}
               className="glass-input w-full h-10 px-3 text-[13px] text-[#222222] bg-white"
             >
-              {FONT_OPTIONS.map((opt) => (
-                <option key={opt.key} value={opt.key}>
-                  {opt.label}
-                </option>
+              {FONT_CATEGORIES.map((cat) => (
+                <optgroup key={cat.key} label={cat.label}>
+                  {FONT_OPTIONS.filter((opt) => opt.category === cat.key).map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
             <p className="text-[11px] text-[#666666]">
@@ -300,13 +381,28 @@ export function AppearanceSettingsPanel({
             </p>
           </div>
 
+          {/* Form Font */}
           <div className="space-y-1.5">
-            <label
-              htmlFor="appearance-form-font"
-              className="block text-[12px] font-bold text-[#222222]"
-            >
-              公開フォームのフォント
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="appearance-form-font"
+                className="text-[12px] font-bold text-[#222222]"
+              >
+                公開フォームのフォント
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setPickerCategory('all');
+                  setPickerSearch('');
+                  setPickerTarget('form');
+                }}
+                className="text-[11px] font-bold text-[var(--brand)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Type className="w-3.5 h-3.5" />
+                一覧で見比べる
+              </button>
+            </div>
             <select
               id="appearance-form-font"
               value={formFontFamily}
@@ -316,10 +412,14 @@ export function AppearanceSettingsPanel({
               }}
               className="glass-input w-full h-10 px-3 text-[13px] text-[#222222] bg-white"
             >
-              {FONT_OPTIONS.map((opt) => (
-                <option key={opt.key} value={opt.key}>
-                  {opt.label}
-                </option>
+              {FONT_CATEGORIES.map((cat) => (
+                <optgroup key={cat.key} label={cat.label}>
+                  {FONT_OPTIONS.filter((opt) => opt.category === cat.key).map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
             <p className="text-[11px] text-[#666666]">
@@ -329,8 +429,114 @@ export function AppearanceSettingsPanel({
         </div>
       </div>
 
+      {/* Font Size Controls */}
+      <div className="space-y-3 pt-2 border-t border-[#DCE3DF]">
+        <div className="text-[13px] font-bold text-[#222222]">
+          文字の大きさ（{MIN_FONT_SIZE}% 〜 {MAX_FONT_SIZE}%）
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Global Font Size */}
+          <div className="p-3.5 border border-[#C4D0CA] rounded-[3px] bg-white space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="appearance-global-font-size"
+                className="text-[12px] font-bold text-[#222222]"
+              >
+                全体の文字サイズ（管理画面）
+              </label>
+              <span className="text-[13px] font-bold text-[var(--brand)] tabular-nums">
+                {fontSize}%
+              </span>
+            </div>
+            <input
+              id="appearance-global-font-size"
+              type="range"
+              min={MIN_FONT_SIZE}
+              max={MAX_FONT_SIZE}
+              step={5}
+              value={fontSize}
+              onChange={(e) => {
+                setFontSize(normalizeFontSize(e.target.value, DEFAULT_FONT_SIZE));
+                setNotice(null);
+              }}
+              className="w-full accent-[var(--brand)] cursor-pointer"
+            />
+            <div className="flex flex-wrap gap-1.5">
+              {FONT_SIZE_PRESETS.map((preset) => (
+                <button
+                  key={preset.value}
+                  type="button"
+                  onClick={() => {
+                    setFontSize(preset.value);
+                    setNotice(null);
+                  }}
+                  className={`h-7 px-2 rounded-[3px] border text-[11px] font-semibold cursor-pointer ${
+                    fontSize === preset.value
+                      ? 'border-[var(--brand)] bg-[var(--brand)] text-white'
+                      : 'border-[#C4D0CA] bg-white text-[#222222] hover:bg-[#F2F6F4]'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Form Font Size */}
+          <div className="p-3.5 border border-[#C4D0CA] rounded-[3px] bg-white space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="appearance-form-font-size"
+                className="text-[12px] font-bold text-[#222222]"
+              >
+                公開フォームの文字サイズ
+              </label>
+              <span className="text-[13px] font-bold text-[var(--brand)] tabular-nums">
+                {formFontSize}%
+              </span>
+            </div>
+            <input
+              id="appearance-form-font-size"
+              type="range"
+              min={MIN_FONT_SIZE}
+              max={MAX_FONT_SIZE}
+              step={5}
+              value={formFontSize}
+              onChange={(e) => {
+                setFormFontSize(normalizeFontSize(e.target.value, DEFAULT_FONT_SIZE));
+                setNotice(null);
+              }}
+              className="w-full accent-[var(--brand)] cursor-pointer"
+            />
+            <div className="flex flex-wrap gap-1.5">
+              {FONT_SIZE_PRESETS.map((preset) => (
+                <button
+                  key={preset.value}
+                  type="button"
+                  onClick={() => {
+                    setFormFontSize(preset.value);
+                    setNotice(null);
+                  }}
+                  className={`h-7 px-2 rounded-[3px] border text-[11px] font-semibold cursor-pointer ${
+                    formFontSize === preset.value
+                      ? 'border-[var(--brand)] bg-[var(--brand)] text-white'
+                      : 'border-[#C4D0CA] bg-white text-[#222222] hover:bg-[#F2F6F4]'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <p className="text-[12px] text-[#666666]">
+          保存すると画面全体の文字サイズに反映されます（スマホの入力欄は誤拡大防止のため最小16pxを維持します）。
+        </p>
+      </div>
+
       {/* Theme Color */}
-      <div className="space-y-3">
+      <div className="space-y-3 pt-2 border-t border-[#DCE3DF]">
         <div className="text-[13px] font-bold text-[#222222]">
           テーマカラー（システム全体・標準色）
         </div>
@@ -393,26 +599,37 @@ export function AppearanceSettingsPanel({
 
       {/* Live Preview */}
       <div className="space-y-2">
-        <div className="text-[13px] font-bold text-[#222222]">表示プレビュー</div>
+        <div className="text-[13px] font-bold text-[#222222]">
+          表示プレビュー（フォント・文字サイズを即時確認）
+        </div>
         <div
           className="border border-[#B8C6BF] rounded-[3px] overflow-hidden bg-white"
           style={{ fontFamily: previewGlobalFont }}
         >
           <div className="h-11 px-4 border-b border-[#C4D0CA] bg-white flex items-center justify-between gap-3">
-            <span className="text-[14px] font-bold text-[#1A2B24] truncate">
+            <span
+              className="font-bold text-[#1A2B24] truncate"
+              style={{ fontSize: `${Math.round(14 * previewGlobalScale)}px` }}
+            >
               {pageTitle.trim() || DEFAULT_PAGE_TITLE}
             </span>
             <span
-              className="h-8 px-3 rounded-[3px] text-[11px] font-bold text-white inline-flex items-center shrink-0"
-              style={{ backgroundColor: previewPalette.brand }}
+              className="h-8 px-3 rounded-[3px] font-bold text-white inline-flex items-center shrink-0"
+              style={{
+                backgroundColor: previewPalette.brand,
+                fontSize: `${Math.round(11 * previewGlobalScale)}px`,
+              }}
             >
               システム設定
             </span>
           </div>
           <div className="flex min-h-[120px]">
             <div
-              className="w-36 shrink-0 p-2.5 text-white space-y-1 text-[11px]"
-              style={{ backgroundColor: previewPalette.brand }}
+              className="w-36 shrink-0 p-2.5 text-white space-y-1 hidden sm:block"
+              style={{
+                backgroundColor: previewPalette.brand,
+                fontSize: `${Math.round(11 * previewGlobalScale)}px`,
+              }}
             >
               <div
                 className="px-2 py-1.5 font-bold"
@@ -425,32 +642,47 @@ export function AppearanceSettingsPanel({
             </div>
             <div className="flex-1 min-w-0 p-3.5 space-y-2.5">
               <div
-                className="text-[14px] font-bold text-[#222222] pl-2"
-                style={{ borderLeft: `4px solid ${previewPalette.brand}` }}
+                className="font-bold text-[#222222] pl-2"
+                style={{
+                  borderLeft: `4px solid ${previewPalette.brand}`,
+                  fontSize: `${Math.round(14 * previewGlobalScale)}px`,
+                }}
               >
-                フォーム・決済管理（全体フォント）
+                フォーム・決済管理（全体フォント / {fontSize}%）
               </div>
               <div
                 className="px-2.5 py-2 border border-[#C4D0CA] rounded-[3px] bg-white space-y-1"
                 style={{ fontFamily: previewFormFont }}
               >
-                <div className="text-[12px] font-bold text-[#222222]">
-                  公開フォームの表示サンプル（フォームフォント）
+                <div
+                  className="font-bold text-[#222222]"
+                  style={{ fontSize: `${Math.round(13 * previewFormScale)}px` }}
+                >
+                  公開フォームの表示サンプル（フォームフォント / {formFontSize}%）
                 </div>
-                <div className="text-[11px] text-[#222222]">
-                  ご回答ありがとうございます。0123456789 / ¥12,000
+                <div
+                  className="text-[#222222]"
+                  style={{ fontSize: `${Math.round(12 * previewFormScale)}px` }}
+                >
+                  ご回答ありがとうございます。0123456789 / ¥12,000 / ABCabc
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span
-                  className="h-8 px-3 rounded-[3px] text-[11px] font-bold text-white inline-flex items-center"
-                  style={{ backgroundColor: previewPalette.brand }}
+                  className="h-8 px-3 rounded-[3px] font-bold text-white inline-flex items-center"
+                  style={{
+                    backgroundColor: previewPalette.brand,
+                    fontSize: `${Math.round(11 * previewGlobalScale)}px`,
+                  }}
                 >
                   新規アンケート作成
                 </span>
                 <span
-                  className="text-[12px] font-bold underline"
-                  style={{ color: previewPalette.link }}
+                  className="font-bold underline"
+                  style={{
+                    color: previewPalette.link,
+                    fontSize: `${Math.round(12 * previewGlobalScale)}px`,
+                  }}
                 >
                   サンプルフォーム名
                 </span>
@@ -458,7 +690,10 @@ export function AppearanceSettingsPanel({
             </div>
           </div>
           {footerText.trim() && (
-            <div className="border-t border-[#D1DAD5] bg-white py-2 px-4 text-center text-[11px] text-[#222222] truncate">
+            <div
+              className="border-t border-[#D1DAD5] bg-white py-2 px-4 text-center text-[#222222] truncate"
+              style={{ fontSize: `${Math.round(11 * previewGlobalScale)}px` }}
+            >
               {footerText.trim()}
             </div>
           )}
@@ -474,6 +709,151 @@ export function AppearanceSettingsPanel({
           {saving ? '保存中...' : '設定を保存して反映'}
         </button>
       </div>
+
+      {/* Visual Font Gallery Picker Modal */}
+      {pickerTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="フォント一覧から選択"
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center sm:p-4"
+        >
+          <div className="w-full h-dvh sm:h-auto sm:max-w-4xl sm:max-h-[88dvh] bg-white sm:border border-[#9FB0A8] sm:rounded-[3px] flex flex-col overflow-hidden">
+            <div className="shrink-0 h-12 px-4 border-b border-[#C4D0CA] flex items-center justify-between gap-2 bg-white">
+              <div className="text-[14px] font-bold text-[#222222] truncate">
+                {pickerTarget === 'global'
+                  ? `全体のフォントを選択（全${FONT_OPTIONS.length}種）`
+                  : `公開フォームのフォントを選択（全${FONT_OPTIONS.length}種）`}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPickerTarget(null)}
+                className="h-9 w-9 inline-flex items-center justify-center rounded-[3px] hover:bg-[#F5F6F6] text-[#222222] cursor-pointer"
+                aria-label="閉じる"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Filters */}
+            <div className="shrink-0 p-3 border-b border-[#DCE3DF] bg-[#F8FAF9] space-y-2.5">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[#666666] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={pickerSearch}
+                  onChange={(e) => setPickerSearch(e.target.value)}
+                  placeholder="フォント名や特徴で検索（例: 丸 / 明朝 / 筆 / ポップ）"
+                  className="glass-input w-full h-9 pl-8 pr-7 text-[13px] text-[#222222]"
+                />
+                {pickerSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setPickerSearch('')}
+                    aria-label="検索をクリア"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[#666666] cursor-pointer px-1"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setPickerCategory('all')}
+                  className={`h-8 px-2.5 rounded-[3px] border text-[12px] font-bold cursor-pointer ${
+                    pickerCategory === 'all'
+                      ? 'border-[var(--brand)] bg-[var(--brand)] text-white'
+                      : 'border-[#C4D0CA] bg-white text-[#222222] hover:bg-[#EEF2F0]'
+                  }`}
+                >
+                  すべて ({FONT_OPTIONS.length})
+                </button>
+                {FONT_CATEGORIES.map((cat) => {
+                  const count = FONT_OPTIONS.filter((o) => o.category === cat.key).length;
+                  const selected = pickerCategory === cat.key;
+                  return (
+                    <button
+                      key={cat.key}
+                      type="button"
+                      onClick={() => setPickerCategory(cat.key)}
+                      className={`h-8 px-2.5 rounded-[3px] border text-[12px] font-bold cursor-pointer ${
+                        selected
+                          ? 'border-[var(--brand)] bg-[var(--brand)] text-white'
+                          : 'border-[#C4D0CA] bg-white text-[#222222] hover:bg-[#EEF2F0]'
+                      }`}
+                    >
+                      {cat.label} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Font Cards Grid */}
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 bg-white">
+              {pickerFilteredFonts.length === 0 ? (
+                <div className="py-12 text-center text-[13px] text-[#666666]">
+                  該当するフォントが見つかりませんでした。
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {pickerFilteredFonts.map((opt) => {
+                    const currentSelected =
+                      pickerTarget === 'global'
+                        ? fontFamily === opt.key
+                        : formFontFamily === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => {
+                          ensureFontLoaded(opt.key);
+                          if (pickerTarget === 'global') setFontFamily(opt.key);
+                          else setFormFontFamily(opt.key);
+                          setNotice(null);
+                          setPickerTarget(null);
+                        }}
+                        className={`text-left p-3 rounded-[3px] border transition-colors cursor-pointer space-y-1.5 ${
+                          currentSelected
+                            ? 'border-[var(--brand)] bg-[var(--brand-tint)]'
+                            : 'border-[#C4D0CA] bg-white hover:border-[var(--brand)] hover:bg-[#F8FAF9]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-[#222222] truncate">
+                            {opt.label}
+                          </span>
+                          {currentSelected && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-[3px] bg-[var(--brand)] text-white shrink-0">
+                              選択中
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          className="text-[18px] leading-snug text-[#222222] truncate"
+                          style={{ fontFamily: opt.stack }}
+                        >
+                          あいうえお 集計123
+                        </div>
+                        <div
+                          className="text-[12px] text-[#222222] truncate"
+                          style={{ fontFamily: opt.stack }}
+                        >
+                          関原賢樹　ご回答ありがとうございます。
+                        </div>
+                        <div className="text-[10px] text-[#666666] truncate">
+                          {opt.description}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </form>
   );
 }

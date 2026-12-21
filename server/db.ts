@@ -209,6 +209,7 @@ CREATE TABLE IF NOT EXISTS personal_mail_messages (
   snippet TEXT NOT NULL DEFAULT '',
   attachments_json TEXT NOT NULL DEFAULT '[]',
   labels_json TEXT NOT NULL DEFAULT '[]',
+  inbox_category TEXT NOT NULL DEFAULT '',
   is_read INTEGER NOT NULL DEFAULT 0,
   is_starred INTEGER NOT NULL DEFAULT 0,
   sent_at TEXT NOT NULL,
@@ -468,6 +469,7 @@ CREATE TABLE IF NOT EXISTS personal_mail_messages (
   snippet TEXT NOT NULL DEFAULT '',
   attachments_json TEXT NOT NULL DEFAULT '[]',
   labels_json TEXT NOT NULL DEFAULT '[]',
+  inbox_category TEXT NOT NULL DEFAULT '',
   is_read INTEGER NOT NULL DEFAULT 0,
   is_starred INTEGER NOT NULL DEFAULT 0,
   sent_at TEXT NOT NULL,
@@ -848,6 +850,7 @@ async function buildAdapter(): Promise<DbAdapter> {
           await pool.query("ALTER TABLE personal_mail_accounts ADD COLUMN IF NOT EXISTS imap_mailbox TEXT NOT NULL DEFAULT 'INBOX'");
           await pool.query("ALTER TABLE personal_mail_accounts ADD COLUMN IF NOT EXISTS smtp_security TEXT NOT NULL DEFAULT 'starttls'");
           await pool.query("ALTER TABLE personal_mail_messages ADD COLUMN IF NOT EXISTS labels_json TEXT NOT NULL DEFAULT '[]'");
+          await pool.query("ALTER TABLE personal_mail_messages ADD COLUMN IF NOT EXISTS inbox_category TEXT NOT NULL DEFAULT ''");
           await pool.query("ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT ''");
           await pool.query("ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS repeat_rule TEXT NOT NULL DEFAULT 'none'");
           await pool.query('ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS repeat_until TEXT');
@@ -926,6 +929,9 @@ async function buildAdapter(): Promise<DbAdapter> {
           const mailMsgCols = await client.execute('PRAGMA table_info(personal_mail_messages)');
           if (!mailMsgCols.rows.some((r) => String(r.name) === 'labels_json')) {
             await client.execute("ALTER TABLE personal_mail_messages ADD COLUMN labels_json TEXT NOT NULL DEFAULT '[]'");
+          }
+          if (!mailMsgCols.rows.some((r) => String(r.name) === 'inbox_category')) {
+            await client.execute("ALTER TABLE personal_mail_messages ADD COLUMN inbox_category TEXT NOT NULL DEFAULT ''");
           }
           const calCols = await client.execute('PRAGMA table_info(calendar_events)');
           if (!calCols.rows.some((r) => String(r.name) === 'category')) {
@@ -1042,6 +1048,9 @@ async function buildAdapter(): Promise<DbAdapter> {
         const mailMsgCols = sqliteDb.prepare('PRAGMA table_info(personal_mail_messages)').all() as Array<{ name?: string }>;
         if (!mailMsgCols.some((c) => c.name === 'labels_json')) {
           sqliteDb.exec("ALTER TABLE personal_mail_messages ADD COLUMN labels_json TEXT NOT NULL DEFAULT '[]'");
+        }
+        if (!mailMsgCols.some((c) => c.name === 'inbox_category')) {
+          sqliteDb.exec("ALTER TABLE personal_mail_messages ADD COLUMN inbox_category TEXT NOT NULL DEFAULT ''");
         }
         const calCols = sqliteDb.prepare('PRAGMA table_info(calendar_events)').all() as Array<{ name?: string }>;
         if (!calCols.some((c) => c.name === 'category')) {

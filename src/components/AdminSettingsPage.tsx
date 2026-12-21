@@ -152,8 +152,8 @@ export function AdminSettingsPage({
       id: 'appearance',
       label: '外観・テーマ設定',
       meta: appearanceSummary
-        ? `${appearanceSummary.themeColor} / 書体・フッター`
-        : 'テーマ・フォント・フッター',
+        ? `${appearanceSummary.themeColor} / ${appearanceSummary.fontSize ?? 100}% / 書体`
+        : 'テーマ・フォント・サイズ',
     },
     {
       id: 'stripe',

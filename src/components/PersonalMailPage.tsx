@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import {
   Archive,
   ArrowLeft,
+  Bell,
   BookOpen,
   CalendarPlus,
   Check,
@@ -13,6 +14,7 @@ import {
   EyeOff,
   FileText,
   Forward,
+  GripVertical,
   Inbox,
   Mail,
   MailOpen,
@@ -28,6 +30,8 @@ import {
   Star,
   Tag,
   Trash2,
+  Undo2,
+  User,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -38,6 +42,8 @@ import type {
   PersonalMailAccountView,
   PersonalMailCounts,
   PersonalMailFolder,
+  PersonalMailInboxCategory,
+  PersonalMailInboxTab,
   PersonalMailMessage,
   PersonalMailOutgoingAttachment,
   PersonalMailStorageFolder,
@@ -160,6 +166,10 @@ const MAIL_PROVIDERS: Array<{
 const EMPTY_COUNTS: PersonalMailCounts = {
   inbox: 0,
   inboxUnread: 0,
+  inboxPrimary: 0,
+  inboxPrimaryUnread: 0,
+  inboxUpdates: 0,
+  inboxUpdatesUnread: 0,
   unreadTotal: 0,
   sent: 0,
   drafts: 0,
@@ -167,6 +177,24 @@ const EMPTY_COUNTS: PersonalMailCounts = {
   trash: 0,
   starred: 0,
 };
+
+const AVATAR_PALETTE = [
+  '#2E5C4E',
+  '#2E4A6B',
+  '#5A4670',
+  '#7A3E3E',
+  '#3B5962',
+  '#6B532E',
+  '#425849',
+];
+
+function getAvatarBg(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
+}
 
 const QUICK_STARTER_TEMPLATES = [
   {
@@ -271,6 +299,7 @@ function getInitial(name: string, email: string): string {
 export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
   const [account, setAccount] = useState<PersonalMailAccountView | null>(null);
   const [folder, setFolder] = useState<PersonalMailFolder>('inbox');
+  const [inboxTab, setInboxTab] = useState<PersonalMailInboxTab>('primary');
   const [activeLabel, setActiveLabel] = useState<string>('');
   const [filterUnread, setFilterUnread] = useState(false);
   const [filterAttachment, setFilterAttachment] = useState(false);
@@ -285,6 +314,18 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
   const [showFullHeaders, setShowFullHeaders] = useState(false);
   const [showLabelEditor, setShowLabelEditor] = useState(false);
   const [customLabelInput, setCustomLabelInput] = useState('');
+
+  // Drag-and-drop state
+  const [draggingIds, setDraggingIds] = useState<string[]>([]);
+  const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
+  const [composeFileDragOver, setComposeFileDragOver] = useState(false);
+
+  // Undo action state for notice toast
+  const [undoAction, setUndoAction] = useState<{
+    label: string;
+    run: () => Promise<void>;
+  } | null>(null);
+  const [reclassifying, setReclassifying] = useState(false);
 
   const [contacts, setContacts] = useState<PersonalContact[]>([]);
   const [templates, setTemplates] = useState<PersonalMailTemplate[]>([]);
@@ -412,7 +453,13 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
   const loadMessages = useCallback(
     async (
       targetFolder: PersonalMailFolder,
-      opts: { q: string; label: string; unreadOnly: boolean; hasAttachment: boolean }
+      opts: {
+        q: string;
+        label: string;
+        unreadOnly: boolean;
+        hasAttachment: boolean;
+        inboxTab: PersonalMailInboxTab;
+      }
     ) => {
       const res = await api.getMailMessages(token, targetFolder, opts);
       setMessages(res.messages);
@@ -435,6 +482,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
         label: activeLabel,
         unreadOnly: filterUnread,
         hasAttachment: filterAttachment,
+        inboxTab,
       }),
       loadExtras(),
     ])
@@ -460,10 +508,11 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
       label: activeLabel,
       unreadOnly: filterUnread,
       hasAttachment: filterAttachment,
+      inboxTab,
     }).catch((err) => {
       setError(err instanceof Error ? err.message : 'メール一覧の取得に失敗しました。');
     });
-  }, [folder, searchQuery, activeLabel, filterUnread, filterAttachment, loadMessages]);
+  }, [folder, inboxTab, searchQuery, activeLabel, filterUnread, filterAttachment, loadMessages]);
 
   // Check if navigated from calendar "メールで共有"
   useEffect(() => {
@@ -494,8 +543,9 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
       label: activeLabel,
       unreadOnly: filterUnread,
       hasAttachment: filterAttachment,
+      inboxTab,
     });
-  }, [folder, searchQuery, activeLabel, filterUnread, filterAttachment, loadMessages]);
+  }, [folder, inboxTab, searchQuery, activeLabel, filterUnread, filterAttachment, loadMessages]);
 
   const selectedMessage = messages.find((m) => m.id === selectedId) ?? null;
 
@@ -515,6 +565,14 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
             ...prev,
             inboxUnread:
               msg.folder === 'inbox' ? Math.max(0, prev.inboxUnread - 1) : prev.inboxUnread,
+            inboxPrimaryUnread:
+              msg.folder === 'inbox' && msg.inboxCategory === 'primary'
+                ? Math.max(0, prev.inboxPrimaryUnread - 1)
+                : prev.inboxPrimaryUnread,
+            inboxUpdatesUnread:
+              msg.folder === 'inbox' && msg.inboxCategory === 'updates'
+                ? Math.max(0, prev.inboxUpdatesUnread - 1)
+                : prev.inboxUpdatesUnread,
             unreadTotal: Math.max(0, prev.unreadTotal - 1),
           }));
         } catch {
@@ -548,6 +606,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
 
   const handleMoveFolder = useCallback(
     async (msg: PersonalMailMessage, target: PersonalMailStorageFolder) => {
+      const prevFolder = msg.folder;
       try {
         await api.updateMailMessage(token, msg.id, { folder: target });
         const msgLabel =
@@ -555,16 +614,79 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
             ? 'ゴミ箱へ移動しました。'
             : target === 'archive'
               ? 'アーカイブへ移動しました。'
-              : 'フォルダを移動しました。';
+              : '受信トレイへ移動しました。';
         setNotice(msgLabel);
-        setSelectedId(null);
+        setUndoAction({
+          label: '元に戻す',
+          run: async () => {
+            await api.updateMailMessage(token, msg.id, { folder: prevFolder });
+            setNotice('元のフォルダに戻しました。');
+            setUndoAction(null);
+            await refreshCurrent();
+          },
+        });
+        if (selectedId === msg.id) setSelectedId(null);
         await refreshCurrent();
       } catch (err) {
         setError(err instanceof Error ? err.message : 'メールの移動に失敗しました。');
       }
     },
-    [token, refreshCurrent]
+    [token, selectedId, refreshCurrent]
   );
+
+  const handleMoveCategory = useCallback(
+    async (ids: string[], category: PersonalMailInboxCategory) => {
+      if (ids.length === 0) return;
+      const targetItems = messages.filter((m) => ids.includes(m.id));
+      const prevCategoryMap = new Map<string, PersonalMailInboxCategory>();
+      targetItems.forEach((m) => prevCategoryMap.set(m.id, m.inboxCategory));
+      try {
+        await api.bulkMailAction(token, {
+          ids,
+          action: 'set_category',
+          inboxCategory: category,
+        });
+        setCheckedIds([]);
+        const label = category === 'primary' ? 'メイン' : '新着・通知';
+        setNotice(`${ids.length} 件のメールを「${label}」へ移動しました。`);
+        setUndoAction({
+          label: '元に戻す',
+          run: async () => {
+            for (const [id, prevCat] of prevCategoryMap.entries()) {
+              await api.updateMailMessage(token, id, { inboxCategory: prevCat });
+            }
+            setNotice('分類を元に戻しました。');
+            setUndoAction(null);
+            await refreshCurrent();
+          },
+        });
+        if (selectedId && ids.includes(selectedId) && folder === 'inbox' && inboxTab !== 'all' && inboxTab !== category) {
+          setSelectedId(null);
+        }
+        await refreshCurrent();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '分類の移動に失敗しました。');
+      }
+    },
+    [token, messages, selectedId, folder, inboxTab, refreshCurrent]
+  );
+
+  const handleReclassifyInbox = async () => {
+    setReclassifying(true);
+    setError(null);
+    try {
+      const res = await api.reclassifyMailInbox(token);
+      setNotice(
+        `受信トレイを自動振り分けしました（メイン ${res.primary} 件 ／ 新着・通知 ${res.updates} 件${res.changed > 0 ? ` ・ ${res.changed} 件更新` : ''}）。`
+      );
+      setUndoAction(null);
+      await refreshCurrent();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '自動振り分けに失敗しました。');
+    } finally {
+      setReclassifying(false);
+    }
+  };
 
   const handleToggleLabel = async (msg: PersonalMailMessage, label: string) => {
     const clean = label.trim().slice(0, 24);
@@ -582,23 +704,141 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
     }
   };
 
-  const handleBulkAction = async (
-    action: 'mark_read' | 'mark_unread' | 'star' | 'unstar' | 'move',
-    targetFolder?: PersonalMailStorageFolder
-  ) => {
-    if (checkedIds.length === 0) return;
+  const handleBulkAction = useCallback(
+    async (
+      action:
+        | 'mark_read'
+        | 'mark_unread'
+        | 'star'
+        | 'unstar'
+        | 'move'
+        | 'set_category'
+        | 'add_label',
+      opts?: {
+        ids?: string[];
+        folder?: PersonalMailStorageFolder;
+        inboxCategory?: PersonalMailInboxCategory;
+        label?: string;
+      }
+    ) => {
+      const targetIds = opts?.ids ?? checkedIds;
+      if (targetIds.length === 0) return;
+      try {
+        const res = await api.bulkMailAction(token, {
+          ids: targetIds,
+          action,
+          folder: opts?.folder,
+          inboxCategory: opts?.inboxCategory,
+          label: opts?.label,
+        });
+        setCheckedIds([]);
+        if (action === 'move' && opts?.folder) {
+          const fname =
+            opts.folder === 'archive'
+              ? 'アーカイブ'
+              : opts.folder === 'trash'
+                ? 'ゴミ箱'
+                : '受信トレイ';
+          setNotice(`${res.affected} 件のメールを「${fname}」へ移動しました。`);
+        } else if (action === 'add_label' && opts?.label) {
+          setNotice(`${targetIds.length} 件のメールにラベル「${opts.label}」を付けました。`);
+        } else if (action === 'star') {
+          setNotice(`${res.affected} 件にスターを付けました。`);
+        } else if (action === 'mark_unread') {
+          setNotice(`${res.affected} 件を未読にしました。`);
+        } else {
+          setNotice(`${res.affected} 件のメールを更新しました。`);
+        }
+        setUndoAction(null);
+        await refreshCurrent();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '一括操作に失敗しました。');
+      }
+    },
+    [token, checkedIds, refreshCurrent]
+  );
+
+  // Drag-and-drop helpers
+  const startMessageDrag = (e: DragEvent, msg: PersonalMailMessage) => {
+    const ids = checkedIds.includes(msg.id) ? checkedIds : [msg.id];
+    setDraggingIds(ids);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('application/x-kikuform-mail-ids', JSON.stringify(ids));
+    e.dataTransfer.setData('text/plain', ids.join(','));
+    // Clean custom drag badge
+    const ghost = document.createElement('div');
+    ghost.textContent =
+      ids.length > 1 ? `メール ${ids.length} 件を移動` : `移動: ${(msg.subject || '').slice(0, 22)}`;
+    ghost.style.cssText =
+      'position:fixed;top:-9999px;left:-9999px;padding:6px 12px;border-radius:3px;background:#222222;color:#fff;font-size:12px;font-weight:700;white-space:nowrap;pointer-events:none;box-shadow:0 4px 12px rgba(0,0,0,0.2);';
+    document.body.appendChild(ghost);
+    e.dataTransfer.setDragImage(ghost, 14, 14);
+    setTimeout(() => ghost.remove(), 0);
+  };
+
+  const endMessageDrag = () => {
+    setDraggingIds([]);
+    setDropTargetKey(null);
+  };
+
+  const extractDraggedIds = (e: DragEvent): string[] => {
+    if (draggingIds.length > 0) return draggingIds;
     try {
-      const res = await api.bulkMailAction(token, {
-        ids: checkedIds,
-        action,
-        folder: targetFolder,
-      });
-      setCheckedIds([]);
-      setNotice(`${res.affected} 件のメールを更新しました。`);
-      await refreshCurrent();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '一括操作に失敗しました。');
+      const raw = e.dataTransfer.getData('application/x-kikuform-mail-ids');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.filter((x): x is string => typeof x === 'string');
+      }
+    } catch {
+      // ignore
     }
+    return [];
+  };
+
+  const handleDropOnFolder = async (e: DragEvent, targetKey: PersonalMailFolder) => {
+    e.preventDefault();
+    setDropTargetKey(null);
+    const ids = extractDraggedIds(e);
+    setDraggingIds([]);
+    if (ids.length === 0) return;
+
+    if (targetKey === 'unread') {
+      await handleBulkAction('mark_unread', { ids });
+    } else if (targetKey === 'starred') {
+      await handleBulkAction('star', { ids });
+    } else if (
+      targetKey === 'inbox' ||
+      targetKey === 'archive' ||
+      targetKey === 'trash' ||
+      targetKey === 'drafts' ||
+      targetKey === 'sent'
+    ) {
+      await handleBulkAction('move', { ids, folder: targetKey });
+      if (selectedId && ids.includes(selectedId) && targetKey !== folder) {
+        setSelectedId(null);
+      }
+    }
+  };
+
+  const handleDropOnLabel = async (e: DragEvent, label: string) => {
+    e.preventDefault();
+    setDropTargetKey(null);
+    const ids = extractDraggedIds(e);
+    setDraggingIds([]);
+    if (ids.length === 0) return;
+    await handleBulkAction('add_label', { ids, label });
+  };
+
+  const handleDropOnCategoryTab = async (
+    e: DragEvent,
+    category: PersonalMailInboxCategory
+  ) => {
+    e.preventDefault();
+    setDropTargetKey(null);
+    const ids = extractDraggedIds(e);
+    setDraggingIds([]);
+    if (ids.length === 0) return;
+    await handleMoveCategory(ids, category);
   };
 
   const handleConfirmPermanentDelete = async () => {
@@ -1377,15 +1617,30 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
               role="status"
               className="px-3 py-1.5 rounded-[3px] border border-[var(--brand)] bg-[var(--brand-tint)] text-[12px] font-bold text-[var(--brand)] flex items-center justify-between gap-2"
             >
-              <span>{notice}</span>
-              <button
-                type="button"
-                onClick={() => setNotice(null)}
-                className="text-[var(--brand)] cursor-pointer px-1 shrink-0"
-                aria-label="閉じる"
-              >
-                ×
-              </button>
+              <span className="min-w-0 flex-1">{notice}</span>
+              <div className="flex items-center gap-2 shrink-0">
+                {undoAction && (
+                  <button
+                    type="button"
+                    onClick={() => void undoAction.run()}
+                    className="h-6 px-2 rounded-[3px] border border-[var(--brand)] bg-white hover:bg-[var(--brand-tint-soft)] text-[11px] font-bold text-[var(--brand)] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Undo2 className="w-3 h-3" />
+                    {undoAction.label}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotice(null);
+                    setUndoAction(null);
+                  }}
+                  className="text-[var(--brand)] cursor-pointer px-1 shrink-0"
+                  aria-label="閉じる"
+                >
+                  ×
+                </button>
+              </div>
             </div>
           )}
 
@@ -2009,11 +2264,19 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
         /* MAIN 3-PANE WORKSPACE (Desktop: exact viewport-fit, Mobile: clean single-pane drilldown) */
         <div className="flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden bg-white">
           {/* Left Folder Rail (Desktop) / Horizontal Scroll Tabs (Mobile) */}
-          <aside className="shrink-0 lg:w-[192px] border-b lg:border-b-0 lg:border-r border-[#C4D0CA] bg-[#F8FAF9] lg:flex lg:flex-col lg:overflow-y-auto">
+          <aside className="shrink-0 lg:w-[196px] border-b lg:border-b-0 lg:border-r border-[#C4D0CA] bg-[#F8FAF9] lg:flex lg:flex-col lg:overflow-y-auto">
             <div className="flex lg:flex-col gap-1 p-2 overflow-x-auto lg:overflow-visible">
               {FOLDER_ITEMS.map((item) => {
                 const active = folder === item.key && !activeLabel;
                 const badge = getFolderCount(item.key);
+                const dropKey = `folder:${item.key}`;
+                const isDropTarget = dropTargetKey === dropKey;
+                const canDrop =
+                  item.key === 'inbox' ||
+                  item.key === 'unread' ||
+                  item.key === 'starred' ||
+                  item.key === 'archive' ||
+                  item.key === 'trash';
                 return (
                   <button
                     key={item.key}
@@ -2024,10 +2287,25 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                       setSelectedId(null);
                       setCheckedIds([]);
                     }}
+                    onDragOver={(e) => {
+                      if (!canDrop || draggingIds.length === 0) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dropTargetKey !== dropKey) setDropTargetKey(dropKey);
+                    }}
+                    onDragLeave={() => {
+                      if (dropTargetKey === dropKey) setDropTargetKey(null);
+                    }}
+                    onDrop={(e) => {
+                      if (!canDrop) return;
+                      void handleDropOnFolder(e, item.key);
+                    }}
                     className={`h-9 px-3 rounded-[3px] text-[12px] font-bold flex items-center justify-between gap-2 whitespace-nowrap cursor-pointer shrink-0 transition-colors ${
-                      active
-                        ? 'bg-[var(--brand)] text-white'
-                        : 'text-[#222222] hover:bg-[var(--brand-tint)]'
+                      isDropTarget
+                        ? 'bg-[var(--brand-tint)] text-[var(--brand)] outline-2 outline-dashed outline-[var(--brand)] -outline-offset-2'
+                        : active
+                          ? 'bg-[var(--brand)] text-white'
+                          : 'text-[#222222] hover:bg-[var(--brand-tint)]'
                     }`}
                   >
                     <span className="inline-flex items-center gap-2">
@@ -2037,7 +2315,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     {badge > 0 && (
                       <span
                         className={`text-[11px] tabular-nums px-1.5 rounded-[3px] ${
-                          active ? 'bg-white/20 text-white' : 'text-[#222222]'
+                          active && !isDropTarget ? 'bg-white/20 text-white' : 'text-[#222222]'
                         }`}
                       >
                         {badge}
@@ -2068,13 +2346,20 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
             </div>
 
             <div className="hidden lg:block px-2 pt-2 pb-3 border-t border-[#DCE3DF] space-y-1">
-              <div className="px-2 pb-1 text-[11px] font-bold text-[#666666] inline-flex items-center gap-1">
-                <Tag className="w-3 h-3" />
-                ラベル
+              <div className="px-2 pb-1 text-[11px] font-bold text-[#666666] flex items-center justify-between">
+                <span className="inline-flex items-center gap-1">
+                  <Tag className="w-3 h-3" />
+                  ラベル
+                </span>
+                {draggingIds.length > 0 && (
+                  <span className="text-[10px] font-bold text-[var(--brand)]">ドロップ可</span>
+                )}
               </div>
               {allLabels.map((lbl) => {
                 const active = activeLabel === lbl;
                 const cnt = labelCounts[lbl] || 0;
+                const dropKey = `label:${lbl}`;
+                const isDropTarget = dropTargetKey === dropKey;
                 return (
                   <button
                     key={lbl}
@@ -2083,10 +2368,22 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                       setActiveLabel(active ? '' : lbl);
                       setSelectedId(null);
                     }}
-                    className={`w-full h-8 px-2.5 rounded-[3px] text-[12px] font-semibold flex items-center justify-between cursor-pointer ${
-                      active
-                        ? 'bg-[var(--brand-tint)] text-[var(--brand)] font-bold'
-                        : 'text-[#222222] hover:bg-[#EEF2F0]'
+                    onDragOver={(e) => {
+                      if (draggingIds.length === 0) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'copy';
+                      if (dropTargetKey !== dropKey) setDropTargetKey(dropKey);
+                    }}
+                    onDragLeave={() => {
+                      if (dropTargetKey === dropKey) setDropTargetKey(null);
+                    }}
+                    onDrop={(e) => void handleDropOnLabel(e, lbl)}
+                    className={`w-full h-8 px-2.5 rounded-[3px] text-[12px] font-semibold flex items-center justify-between cursor-pointer transition-colors ${
+                      isDropTarget
+                        ? 'bg-[var(--brand-tint)] text-[var(--brand)] font-bold outline-2 outline-dashed outline-[var(--brand)] -outline-offset-2'
+                        : active
+                          ? 'bg-[var(--brand-tint)] text-[var(--brand)] font-bold'
+                          : 'text-[#222222] hover:bg-[#EEF2F0]'
                     }`}
                   >
                     <span className="truncate">{lbl}</span>
@@ -2096,19 +2393,120 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
               })}
             </div>
 
-            {account?.lastSyncedAt && (
-              <div className="hidden lg:block mt-auto px-3 py-2 border-t border-[#DCE3DF] text-[10px] text-[#666666] tabular-nums">
-                最終同期: {formatMailDateTime(account.lastSyncedAt)}
-              </div>
-            )}
+            <div className="hidden lg:block mt-auto px-3 py-2.5 border-t border-[#DCE3DF] space-y-1.5 text-[10px] text-[#666666]">
+              <div>行を左のフォルダ・ラベルや上タブへドラッグ＆ドロップで整理できます</div>
+              {account?.lastSyncedAt && (
+                <div className="tabular-nums">最終同期: {formatMailDateTime(account.lastSyncedAt)}</div>
+              )}
+            </div>
           </aside>
 
           {/* Center Message List Pane */}
           <section
-            className={`lg:w-[320px] xl:w-[370px] shrink-0 lg:min-h-0 lg:border-r border-[#C4D0CA] flex flex-col min-w-0 bg-white ${
+            className={`lg:w-[356px] xl:w-[412px] shrink-0 lg:min-h-0 lg:border-r border-[#C4D0CA] flex flex-col min-w-0 bg-white ${
               selectedMessage ? 'hidden lg:flex' : 'flex flex-1 lg:flex-none'
             }`}
           >
+            {/* Gmail-style Main / Updates / All Tabs for Inbox */}
+            {folder === 'inbox' && !activeLabel && (
+              <div
+                role="tablist"
+                aria-label="受信トレイの分類"
+                className="shrink-0 grid grid-cols-3 border-b border-[#C4D0CA] bg-[#F8FAF9]"
+              >
+                {(
+                  [
+                    {
+                      key: 'primary' as const,
+                      label: 'メイン',
+                      hint: '人から届いたメール',
+                      unread: counts.inboxPrimaryUnread,
+                      total: counts.inboxPrimary,
+                    },
+                    {
+                      key: 'updates' as const,
+                      label: '新着・通知',
+                      hint: '自動送信・メルマガ・通知',
+                      unread: counts.inboxUpdatesUnread,
+                      total: counts.inboxUpdates,
+                    },
+                    {
+                      key: 'all' as const,
+                      label: 'すべて',
+                      hint: '受信トレイ全体',
+                      unread: counts.inboxUnread,
+                      total: counts.inbox,
+                    },
+                  ]
+                ).map((tab, idx) => {
+                  const active = inboxTab === tab.key;
+                  const dropKey = `tab:${tab.key}`;
+                  const isDropTarget = dropTargetKey === dropKey;
+                  const canDrop = tab.key === 'primary' || tab.key === 'updates';
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      title={tab.hint}
+                      onClick={() => {
+                        setInboxTab(tab.key);
+                        setSelectedId(null);
+                        setCheckedIds([]);
+                      }}
+                      onDragOver={(e) => {
+                        if (!canDrop || draggingIds.length === 0) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dropTargetKey !== dropKey) setDropTargetKey(dropKey);
+                      }}
+                      onDragLeave={() => {
+                        if (dropTargetKey === dropKey) setDropTargetKey(null);
+                      }}
+                      onDrop={(e) => {
+                        if (!canDrop) return;
+                        void handleDropOnCategoryTab(e, tab.key);
+                      }}
+                      className={`relative px-2 py-2.5 text-[12px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                        idx > 0 ? 'border-l border-[#DCE3DF]' : ''
+                      } ${
+                        isDropTarget
+                          ? 'bg-[var(--brand-tint)] text-[var(--brand)] outline-2 outline-dashed outline-[var(--brand)] -outline-offset-2'
+                          : active
+                            ? 'bg-white text-[var(--brand)] border-b-2 border-b-[var(--brand)]'
+                            : 'bg-[#F8FAF9] text-[#222222] hover:bg-[#EEF2F0]'
+                      }`}
+                    >
+                      {tab.key === 'primary' ? (
+                        <User className="w-3.5 h-3.5 shrink-0" />
+                      ) : tab.key === 'updates' ? (
+                        <Bell className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <Inbox className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span className="truncate">{tab.label}</span>
+                      {tab.unread > 0 ? (
+                        <span
+                          className={`px-1.5 min-w-[18px] h-[18px] rounded-[3px] text-[10px] font-bold tabular-nums inline-flex items-center justify-center ${
+                            active
+                              ? 'bg-[var(--brand)] text-white'
+                              : 'bg-[#DCE3DF] text-[#222222]'
+                          }`}
+                        >
+                          {tab.unread}
+                        </span>
+                      ) : tab.total > 0 ? (
+                        <span className="hidden sm:inline text-[10px] font-semibold text-[#666666] tabular-nums">
+                          {tab.total}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {/* Mobile Search + Filters */}
             <div className="shrink-0 p-2.5 border-b border-[#DCE3DF] space-y-2">
               <form
@@ -2163,6 +2561,17 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                   <span className="text-[#666666] tabular-nums">({messages.length})</span>
                 </label>
                 <div className="flex items-center gap-1">
+                  {folder === 'inbox' && !activeLabel && (
+                    <button
+                      type="button"
+                      disabled={reclassifying}
+                      onClick={() => void handleReclassifyInbox()}
+                      className="h-7 px-2 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F5F6F6] text-[11px] font-semibold text-[#222222] cursor-pointer disabled:opacity-60"
+                      title="人が送ったメールだけ「メイン」、自動送信・通知は「新着・通知」へ再分類します"
+                    >
+                      {reclassifying ? '振分中...' : '自動振分'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setFilterUnread((v) => !v)}
@@ -2189,6 +2598,16 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                 </div>
               </div>
 
+              {folder === 'inbox' && !activeLabel && (
+                <div className="text-[10px] text-[#666666] leading-snug">
+                  {inboxTab === 'primary'
+                    ? '人からの直接のメールのみ表示しています。自動送信やメルマガは「新着・通知」タブに分かれます。'
+                    : inboxTab === 'updates'
+                      ? '自動送信・メルマガ・通知メールです。重要な差出人はドラッグして「メイン」へ移動できます。'
+                      : '受信トレイのすべてのメールを表示しています。'}
+                </div>
+              )}
+
               {checkedIds.length > 0 && (
                 <div className="p-1.5 rounded-[3px] border border-[var(--brand)] bg-[var(--brand-tint-soft)] flex flex-wrap items-center gap-1">
                   <span className="text-[11px] font-bold text-[var(--brand)] px-1 tabular-nums">
@@ -2202,6 +2621,20 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     <CheckCheck className="w-3 h-3" />
                     既読
                   </button>
+                  {folder === 'inbox' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleMoveCategory(
+                          checkedIds,
+                          inboxTab === 'updates' ? 'primary' : 'updates'
+                        )
+                      }
+                      className="h-7 px-2 rounded-[3px] border border-[#9FB0A8] bg-white text-[11px] font-bold text-[#222222] cursor-pointer"
+                    >
+                      {inboxTab === 'updates' ? 'メインへ' : '新着へ'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void handleBulkAction('star')}
@@ -2211,7 +2644,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handleBulkAction('move', 'archive')}
+                    onClick={() => void handleBulkAction('move', { folder: 'archive' })}
                     className="h-7 px-2 rounded-[3px] border border-[#9FB0A8] bg-white text-[11px] font-bold text-[#222222] cursor-pointer"
                   >
                     保管
@@ -2227,7 +2660,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => void handleBulkAction('move', 'trash')}
+                      onClick={() => void handleBulkAction('move', { folder: 'trash' })}
                       className="h-7 px-2 rounded-[3px] border border-[#C83232] bg-white text-[11px] font-bold text-[#B02020] cursor-pointer"
                     >
                       削除
@@ -2249,26 +2682,51 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                   ))}
                 </div>
               ) : messages.length === 0 ? (
-                <div className="p-8 text-center space-y-2">
+                <div className="p-8 text-center space-y-2.5">
                   <Mail className="w-7 h-7 mx-auto text-[#8B9793]" />
-                  <p className="text-[13px] font-bold text-[#222222]">メールはありません</p>
-                  <p className="text-[12px] text-[#666666]">
-                    {folder === 'inbox'
-                      ? '「受信同期」または「新規作成」をご利用ください。'
-                      : '条件に一致するメールはありません。'}
+                  <p className="text-[13px] font-bold text-[#222222]">
+                    {folder === 'inbox' && !activeLabel && inboxTab === 'primary'
+                      ? 'メインのメールはありません'
+                      : folder === 'inbox' && !activeLabel && inboxTab === 'updates'
+                        ? '新着・通知メールはありません'
+                        : 'メールはありません'}
                   </p>
+                  <p className="text-[12px] text-[#666666]">
+                    {folder === 'inbox' && !activeLabel && inboxTab === 'primary'
+                      ? '自動送信やメルマガは「新着・通知」タブに振り分けられています。'
+                      : folder === 'inbox'
+                        ? '「受信同期」または「新規作成」をご利用ください。'
+                        : '条件に一致するメールはありません。'}
+                  </p>
+                  {folder === 'inbox' && !activeLabel && inboxTab === 'primary' && counts.inboxUpdates > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setInboxTab('updates')}
+                      className="h-8 px-3 rounded-[3px] border border-[var(--brand)] bg-white text-[12px] font-bold text-[var(--brand)] cursor-pointer"
+                    >
+                      新着・通知を見る（{counts.inboxUpdates}件）
+                    </button>
+                  )}
                 </div>
               ) : (
                 messages.map((msg) => {
                   const isSelected = msg.id === selectedId;
                   const isChecked = checkedIds.includes(msg.id);
+                  const isBeingDragged = draggingIds.includes(msg.id);
                   const displayParty =
                     folder === 'sent' || folder === 'drafts'
                       ? msg.toEmails.join(', ') || '(宛先未設定)'
                       : msg.fromName || msg.fromEmail || '(差出人不明)';
+                  const avatarSeed =
+                    folder === 'sent' || folder === 'drafts'
+                      ? msg.toEmails[0] || displayParty
+                      : msg.fromEmail || displayParty;
                   return (
                     <div
                       key={msg.id}
+                      draggable
+                      onDragStart={(e) => startMessageDrag(e, msg)}
+                      onDragEnd={endMessageDrag}
                       onClick={() => void handleSelectMessage(msg)}
                       role="button"
                       tabIndex={0}
@@ -2278,24 +2736,50 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                           void handleSelectMessage(msg);
                         }
                       }}
-                      className={`px-3 py-3 cursor-pointer transition-colors flex gap-2.5 ${
-                        isSelected ? 'bg-[var(--brand-tint)]' : 'bg-white hover:bg-[#F8FAF9]'
+                      className={`group relative px-2.5 sm:px-3 py-3 cursor-pointer transition-colors flex gap-2 border-l-[3px] ${
+                        isBeingDragged
+                          ? 'opacity-45 bg-[#EEF2F0] border-l-[var(--brand)]'
+                          : isSelected
+                            ? 'bg-[var(--brand-tint)] border-l-[var(--brand)]'
+                            : !msg.isRead
+                              ? 'bg-[#F4F8F6] hover:bg-[#ECF3EF] border-l-[var(--brand)]'
+                              : 'bg-white hover:bg-[#F8FAF9] border-l-transparent'
                       }`}
                     >
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        aria-label={`${msg.subject}を選択`}
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => {
-                          setCheckedIds((prev) =>
-                            e.target.checked
-                              ? [...prev, msg.id]
-                              : prev.filter((id) => id !== msg.id)
-                          );
-                        }}
-                        className="w-4 h-4 sm:w-3.5 sm:h-3.5 mt-0.5 shrink-0 accent-[var(--brand)] cursor-pointer"
-                      />
+                      <div className="flex flex-col items-center gap-1.5 pt-0.5 shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          aria-label={`${msg.subject}を選択`}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => {
+                            setCheckedIds((prev) =>
+                              e.target.checked
+                                ? [...prev, msg.id]
+                                : prev.filter((id) => id !== msg.id)
+                            );
+                          }}
+                          className="w-4 h-4 sm:w-3.5 sm:h-3.5 accent-[var(--brand)] cursor-pointer"
+                        />
+                        <GripVertical
+                          className="hidden sm:block w-3.5 h-3.5 text-[#C4D0CA] group-hover:text-[#666666] cursor-grab"
+                          aria-hidden="true"
+                        />
+                      </div>
+
+                      <div
+                        className="w-8 h-8 rounded-[3px] text-white text-[12px] font-bold flex items-center justify-center shrink-0 mt-0.5"
+                        style={{ backgroundColor: getAvatarBg(avatarSeed) }}
+                        aria-hidden="true"
+                      >
+                        {getInitial(
+                          folder === 'sent' || folder === 'drafts' ? displayParty : msg.fromName,
+                          folder === 'sent' || folder === 'drafts'
+                            ? msg.toEmails[0] || ''
+                            : msg.fromEmail
+                        )}
+                      </div>
+
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <span
@@ -2303,15 +2787,9 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                               !msg.isRead ? 'font-bold text-[#222222]' : 'font-medium text-[#222222]'
                             }`}
                           >
-                            {!msg.isRead && (
-                              <span
-                                className="inline-block w-2 h-2 rounded-full bg-[var(--brand)] mr-1.5 align-middle"
-                                aria-label="未読"
-                              />
-                            )}
                             {displayParty}
                           </span>
-                          <div className="flex items-center gap-1 shrink-0">
+                          <div className="flex items-center gap-1 shrink-0 group-hover:opacity-0 sm:group-hover:opacity-0 transition-opacity">
                             {msg.attachments.length > 0 && (
                               <Paperclip className="w-3 h-3 text-[#666666]" aria-label="添付ファイルあり" />
                             )}
@@ -2344,18 +2822,108 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                         >
                           {msg.subject}
                         </div>
-                        <div className="mt-0.5 text-[12px] text-[#666666] truncate">{msg.snippet}</div>
-                        {msg.labels.length > 0 && (
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {msg.labels.map((lbl) => (
-                              <span
-                                key={lbl}
-                                className="px-1.5 py-0.5 rounded-[3px] border border-[#C4D0CA] bg-[#F8FAF9] text-[10px] font-semibold text-[#222222]"
-                              >
-                                {lbl}
-                              </span>
-                            ))}
-                          </div>
+                        <div className="mt-0.5 text-[12px] text-[#666666] line-clamp-1">
+                          {msg.snippet}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          {folder === 'inbox' && inboxTab === 'all' && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-[3px] border text-[10px] font-bold ${
+                                msg.inboxCategory === 'primary'
+                                  ? 'border-[var(--brand)] bg-[var(--brand-tint-soft)] text-[var(--brand)]'
+                                  : 'border-[#C4D0CA] bg-[#F5F6F6] text-[#666666]'
+                              }`}
+                            >
+                              {msg.inboxCategory === 'primary' ? 'メイン' : '新着'}
+                            </span>
+                          )}
+                          {msg.labels.map((lbl) => (
+                            <span
+                              key={lbl}
+                              className="px-1.5 py-0.5 rounded-[3px] border border-[#C4D0CA] bg-[#F8FAF9] text-[10px] font-semibold text-[#222222]"
+                            >
+                              {lbl}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Desktop Hover Quick Actions */}
+                      <div
+                        className="hidden sm:flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity absolute right-2 top-2 items-center gap-0.5 bg-white/95 border border-[#C4D0CA] rounded-[3px] p-0.5 shadow-sm"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleStar(msg)}
+                          title={msg.isStarred ? 'スター解除' : 'スター'}
+                          aria-label={msg.isStarred ? 'スター解除' : 'スター'}
+                          className="h-7 w-7 rounded-[2px] hover:bg-[#F5F6F6] inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <Star
+                            className={`w-3.5 h-3.5 ${
+                              msg.isStarred ? 'fill-[#D97706] text-[#D97706]' : 'text-[#222222]'
+                            }`}
+                          />
+                        </button>
+                        {folder === 'inbox' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleMoveCategory(
+                                [msg.id],
+                                msg.inboxCategory === 'primary' ? 'updates' : 'primary'
+                              )
+                            }
+                            title={
+                              msg.inboxCategory === 'primary'
+                                ? '新着・通知へ移動'
+                                : 'メインへ移動'
+                            }
+                            aria-label={
+                              msg.inboxCategory === 'primary'
+                                ? '新着・通知へ移動'
+                                : 'メインへ移動'
+                            }
+                            className="h-7 px-1.5 rounded-[2px] hover:bg-[#F5F6F6] text-[10px] font-bold text-[#222222] cursor-pointer whitespace-nowrap"
+                          >
+                            {msg.inboxCategory === 'primary' ? '新着' : 'メイン'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleRead(msg)}
+                          title={msg.isRead ? '未読にする' : '既読にする'}
+                          aria-label={msg.isRead ? '未読にする' : '既読にする'}
+                          className="h-7 w-7 rounded-[2px] hover:bg-[#F5F6F6] inline-flex items-center justify-center text-[#222222] cursor-pointer"
+                        >
+                          {msg.isRead ? (
+                            <Mail className="w-3.5 h-3.5" />
+                          ) : (
+                            <MailOpen className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                        {msg.folder !== 'archive' && msg.folder !== 'trash' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleMoveFolder(msg, 'archive')}
+                            title="アーカイブ"
+                            aria-label="アーカイブ"
+                            className="h-7 w-7 rounded-[2px] hover:bg-[#F5F6F6] inline-flex items-center justify-center text-[#222222] cursor-pointer"
+                          >
+                            <Archive className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {msg.folder !== 'trash' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleMoveFolder(msg, 'trash')}
+                            title="ゴミ箱へ"
+                            aria-label="ゴミ箱へ"
+                            className="h-7 w-7 rounded-[2px] hover:bg-[#FDF2F2] hover:text-[#B02020] inline-flex items-center justify-center text-[#222222] cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         )}
                       </div>
                     </div>
@@ -2508,7 +3076,12 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
 
                   <div className="flex items-start gap-2.5">
                     <div
-                      className="w-9 h-9 rounded-[3px] bg-[var(--brand)] text-white text-[14px] font-bold flex items-center justify-center shrink-0"
+                      className="w-9 h-9 rounded-[3px] text-white text-[14px] font-bold flex items-center justify-center shrink-0"
+                      style={{
+                        backgroundColor: getAvatarBg(
+                          selectedMessage.fromEmail || selectedMessage.fromName || 'mail'
+                        ),
+                      }}
                       aria-hidden="true"
                     >
                       {getInitial(selectedMessage.fromName, selectedMessage.fromEmail)}
@@ -2528,6 +3101,27 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                         <span className="truncate max-w-full">
                           宛先: {selectedMessage.toEmails.join(', ') || '（なし）'}
                         </span>
+                        {selectedMessage.folder === 'inbox' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleMoveCategory(
+                                [selectedMessage.id],
+                                selectedMessage.inboxCategory === 'primary' ? 'updates' : 'primary'
+                              )
+                            }
+                            className={`px-1.5 py-0.5 rounded-[3px] border text-[10px] font-bold cursor-pointer ${
+                              selectedMessage.inboxCategory === 'primary'
+                                ? 'border-[var(--brand)] bg-[var(--brand-tint-soft)] text-[var(--brand)]'
+                                : 'border-[#C4D0CA] bg-[#F5F6F6] text-[#222222]'
+                            }`}
+                            title="クリックでメイン／新着・通知を切り替え"
+                          >
+                            {selectedMessage.inboxCategory === 'primary'
+                              ? 'メイン → 新着へ移動'
+                              : '新着・通知 → メインへ移動'}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setShowFullHeaders((v) => !v)}
@@ -2674,8 +3268,34 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
         >
           <form
             onSubmit={handleSendMail}
-            className="w-full h-dvh sm:h-auto sm:max-w-2xl sm:max-h-[90dvh] bg-white sm:border border-[#9FB0A8] sm:rounded-[3px] flex flex-col overflow-hidden"
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes('Files')) {
+                e.preventDefault();
+                setComposeFileDragOver(true);
+              }
+            }}
+            onDragLeave={(e) => {
+              if (e.currentTarget === e.target) setComposeFileDragOver(false);
+            }}
+            onDrop={(e) => {
+              if (e.dataTransfer.files?.length) {
+                e.preventDefault();
+                setComposeFileDragOver(false);
+                void handleAttachFiles(e.dataTransfer.files);
+              }
+            }}
+            className={`w-full h-dvh sm:h-auto sm:max-w-2xl sm:max-h-[90dvh] bg-white sm:border sm:rounded-[3px] flex flex-col overflow-hidden relative ${
+              composeFileDragOver ? 'border-2 border-dashed border-[var(--brand)]' : 'border-[#9FB0A8]'
+            }`}
           >
+            {composeFileDragOver && (
+              <div className="pointer-events-none absolute inset-0 z-30 bg-[var(--brand-tint)]/85 flex items-center justify-center">
+                <div className="px-4 py-2 rounded-[3px] border border-[var(--brand)] bg-white text-[13px] font-bold text-[var(--brand)] inline-flex items-center gap-2">
+                  <Paperclip className="w-4 h-4" />
+                  ここにドロップしてファイルを添付
+                </div>
+              </div>
+            )}
             <div className="h-12 px-4 border-b border-[#C4D0CA] bg-white flex items-center justify-between gap-2 shrink-0">
               <span className="text-[14px] font-bold text-[#222222]">
                 {composeDraftId ? '下書きの編集' : '新規メール作成'}

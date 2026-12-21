@@ -4339,13 +4339,74 @@ export function createApiApp(): express.Express {
   const DEFAULT_APPEARANCE_FOOTER = '©Kenki Sekihara All Rights Reserved.';
   const DEFAULT_APPEARANCE_FONT = 'noto_sans';
   const DEFAULT_APPEARANCE_FORM_FONT = 'biz_udpgothic';
+  const DEFAULT_APPEARANCE_FONT_SIZE = 100;
+  const MIN_APPEARANCE_FONT_SIZE = 80;
+  const MAX_APPEARANCE_FONT_SIZE = 140;
   const VALID_APPEARANCE_FONTS = new Set([
+    // ゴシック体
     'noto_sans',
     'biz_udpgothic',
+    'biz_udgothic',
     'zen_kaku',
+    'zen_kaku_antique',
+    'm_plus_1p',
+    'm_plus_1',
+    'm_plus_2',
+    'sawarabi_gothic',
+    'ibm_plex_sans_jp',
+    'kosugi',
+    'murecho',
+    // 丸ゴシック体
+    'zen_maru',
+    'm_plus_rounded',
+    'kosugi_maru',
+    'kiwi_maru',
+    'hachi_maru_pop',
+    'tsukimi_rounded',
+    'yomogi',
+    // 明朝体
+    'noto_serif',
     'biz_udpmincho',
+    'biz_udmincho',
+    'zen_old_mincho',
+    'shippori_mincho',
+    'shippori_mincho_b1',
+    'sawarabi_mincho',
+    'kaisei_decol',
+    'kaisei_harunoumi',
+    'kaisei_opti',
+    // 筆・手書き・古典
+    'yuji_syuku',
+    'yuji_boku',
+    'yuji_mai',
+    'zen_antique',
+    'zen_antique_soft',
+    'klee_one',
+    'hina_mincho',
+    'kaisei_tokumin',
+    'aoboshi_one',
+    // ポップ・デザイン
+    'dela_gothic',
+    'rocknroll_one',
+    'reggae_one',
+    'train_one',
+    'stick',
+    'rampart_one',
+    'mochiy_pop_one',
+    'mochiy_pop_p_one',
+    // 等幅・ドット・システム
+    'm_plus_1_code',
+    'dotgothic16',
+    'potta_one',
+    'yusei_magic',
+    'meiryo_priority',
     'system',
   ]);
+  const normalizeAppearanceFontSize = (raw: unknown, fallback = DEFAULT_APPEARANCE_FONT_SIZE) => {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(MIN_APPEARANCE_FONT_SIZE, Math.min(MAX_APPEARANCE_FONT_SIZE, Math.round(n)));
+  };
   const APPEARANCE_HEX_RE = /^#[0-9A-Fa-f]{6}$/;
 
   const loadAppearanceConfig = async (db: Awaited<ReturnType<typeof getDb>>) => {
@@ -4361,6 +4422,8 @@ export function createApiApp(): express.Express {
           footerText?: unknown;
           fontFamily?: unknown;
           formFontFamily?: unknown;
+          fontSize?: unknown;
+          formFontSize?: unknown;
           updatedAt?: unknown;
         };
         const pageTitle =
@@ -4384,13 +4447,27 @@ export function createApiApp(): express.Express {
           VALID_APPEARANCE_FONTS.has(parsed.formFontFamily)
             ? parsed.formFontFamily
             : DEFAULT_APPEARANCE_FORM_FONT;
+        const fontSize = normalizeAppearanceFontSize(parsed.fontSize, DEFAULT_APPEARANCE_FONT_SIZE);
+        const formFontSize = normalizeAppearanceFontSize(
+          parsed.formFontSize,
+          DEFAULT_APPEARANCE_FONT_SIZE
+        );
         const updatedAt =
           typeof parsed.updatedAt === 'string'
             ? parsed.updatedAt
             : typeof row.updated_at === 'string'
               ? row.updated_at
               : null;
-        return { pageTitle, themeColor, footerText, fontFamily, formFontFamily, updatedAt };
+        return {
+          pageTitle,
+          themeColor,
+          footerText,
+          fontFamily,
+          formFontFamily,
+          fontSize,
+          formFontSize,
+          updatedAt,
+        };
       }
     } catch {
       // fall through to default
@@ -4401,6 +4478,8 @@ export function createApiApp(): express.Express {
       footerText: DEFAULT_APPEARANCE_FOOTER,
       fontFamily: DEFAULT_APPEARANCE_FONT,
       formFontFamily: DEFAULT_APPEARANCE_FORM_FONT,
+      fontSize: DEFAULT_APPEARANCE_FONT_SIZE,
+      formFontSize: DEFAULT_APPEARANCE_FONT_SIZE,
       updatedAt: null,
     };
   };
@@ -4442,6 +4521,14 @@ export function createApiApp(): express.Express {
         : typeof body.formFontFamily === 'string'
           ? body.formFontFamily.trim()
           : '';
+    const fontSize =
+      body.fontSize === undefined
+        ? existing.fontSize
+        : normalizeAppearanceFontSize(body.fontSize, existing.fontSize);
+    const formFontSize =
+      body.formFontSize === undefined
+        ? existing.formFontSize
+        : normalizeAppearanceFontSize(body.formFontSize, existing.formFontSize);
 
     if (!rawTitle) {
       res.status(400).json({ error: 'ページタイトルを入力してください。' });
@@ -4475,6 +4562,8 @@ export function createApiApp(): express.Express {
       footerText: rawFooter,
       fontFamily: rawFont,
       formFontFamily: rawFormFont,
+      fontSize,
+      formFontSize,
       updatedAt: now,
     };
     await db.execute(

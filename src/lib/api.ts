@@ -1153,7 +1153,15 @@ export const api = {
   getMailMessages(
     token: string | null,
     folder: import('../types/survey').PersonalMailFolder,
-    opts?: { q?: string; label?: string; hasAttachment?: boolean; unreadOnly?: boolean } | string
+    opts?:
+      | {
+          q?: string;
+          label?: string;
+          hasAttachment?: boolean;
+          unreadOnly?: boolean;
+          inboxTab?: import('../types/survey').PersonalMailInboxTab;
+        }
+      | string
   ) {
     const params = new URLSearchParams({ folder });
     if (typeof opts === 'string') {
@@ -1163,6 +1171,7 @@ export const api = {
       if (opts.label?.trim()) params.set('label', opts.label.trim());
       if (opts.hasAttachment) params.set('hasAttachment', '1');
       if (opts.unreadOnly) params.set('unreadOnly', '1');
+      if (opts.inboxTab && folder === 'inbox') params.set('inboxTab', opts.inboxTab);
     }
     return requestJson<{
       messages: import('../types/survey').PersonalMailMessage[];
@@ -1171,12 +1180,30 @@ export const api = {
     }>(`/api/admin/mail/messages?${params.toString()}`, { method: 'GET' }, token);
   },
 
+  reclassifyMailInbox(token: string | null) {
+    return requestJson<{ ok: boolean; changed: number; primary: number; updates: number }>(
+      '/api/admin/mail/reclassify',
+      { method: 'POST' },
+      token
+    );
+  },
+
   bulkMailAction(
     token: string | null,
     payload: {
       ids: string[];
-      action: 'mark_read' | 'mark_unread' | 'star' | 'unstar' | 'move' | 'delete_permanent';
+      action:
+        | 'mark_read'
+        | 'mark_unread'
+        | 'star'
+        | 'unstar'
+        | 'move'
+        | 'set_category'
+        | 'add_label'
+        | 'delete_permanent';
       folder?: import('../types/survey').PersonalMailStorageFolder;
+      inboxCategory?: import('../types/survey').PersonalMailInboxCategory;
+      label?: string;
     }
   ) {
     return requestJson<{ ok: boolean; affected: number }>(
@@ -1233,6 +1260,7 @@ export const api = {
       isStarred?: boolean;
       folder?: import('../types/survey').PersonalMailStorageFolder;
       labels?: string[];
+      inboxCategory?: import('../types/survey').PersonalMailInboxCategory;
     }
   ) {
     return requestJson<{ message: import('../types/survey').PersonalMailMessage | null }>(

@@ -6,6 +6,8 @@
     --font-notosans: "Noto Sans JP", "Yu Gothic", "Yu Gothic UI", "Meiryo", "メイリオ", "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif;
     --font-form: "BIZ UDPGothic", "BIZ UDPゴシック", "Noto Sans JP", "Yu Gothic", "Yu Gothic UI", "Meiryo", "メイリオ", "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --app-font-scale: 1;
+    --form-font-scale: 1;
     --brand: #004B34;
     --brand-dark: #003C2A;
     --brand-darker: #003625;
@@ -29,6 +31,7 @@
   }
 
   html {
+    font-size: calc(16px * var(--app-font-scale, 1));
     background-color: #F4F6F5;
     color: #222222;
     -webkit-tap-highlight-color: transparent;
@@ -37,6 +40,7 @@
 
   body {
     font-family: var(--font-sans);
+    font-size: calc(14px * var(--app-font-scale, 1));
     min-height: 100dvh;
     overflow-x: clip;
     background-color: #F4F6F5;
@@ -170,11 +174,44 @@
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
+/* Dynamic global font-size scaling for Tailwind arbitrary pixel sizes */
+.text-\[10px\] { font-size: calc(10px * var(--app-font-scale, 1)); }
+.text-\[11px\] { font-size: calc(11px * var(--app-font-scale, 1)); }
+.text-\[12px\] { font-size: calc(12px * var(--app-font-scale, 1)); }
+.text-\[13px\] { font-size: calc(13px * var(--app-font-scale, 1)); }
+.text-\[14px\] { font-size: calc(14px * var(--app-font-scale, 1)); }
+.text-\[15px\] { font-size: calc(15px * var(--app-font-scale, 1)); }
+.text-\[16px\] { font-size: calc(16px * var(--app-font-scale, 1)); }
+.text-\[17px\] { font-size: calc(17px * var(--app-font-scale, 1)); }
+.text-\[18px\] { font-size: calc(18px * var(--app-font-scale, 1)); }
+.text-\[20px\] { font-size: calc(20px * var(--app-font-scale, 1)); }
+.text-\[22px\] { font-size: calc(22px * var(--app-font-scale, 1)); }
+.text-\[24px\] { font-size: calc(24px * var(--app-font-scale, 1)); }
+.text-\[26px\] { font-size: calc(26px * var(--app-font-scale, 1)); }
+
+/* Separate font-size scaling inside public respondent forms */
+.font-form {
+  font-size: calc(14px * var(--form-font-scale, 1));
+}
+.font-form .text-\[10px\] { font-size: calc(10px * var(--form-font-scale, 1)); }
+.font-form .text-\[11px\] { font-size: calc(11px * var(--form-font-scale, 1)); }
+.font-form .text-\[12px\] { font-size: calc(12px * var(--form-font-scale, 1)); }
+.font-form .text-\[13px\] { font-size: calc(13px * var(--form-font-scale, 1)); }
+.font-form .text-\[14px\] { font-size: calc(14px * var(--form-font-scale, 1)); }
+.font-form .text-\[15px\] { font-size: calc(15px * var(--form-font-scale, 1)); }
+.font-form .text-\[16px\] { font-size: calc(16px * var(--form-font-scale, 1)); }
+.font-form .text-\[17px\] { font-size: calc(17px * var(--form-font-scale, 1)); }
+.font-form .text-\[18px\] { font-size: calc(18px * var(--form-font-scale, 1)); }
+.font-form .text-\[20px\] { font-size: calc(20px * var(--form-font-scale, 1)); }
+.font-form .text-\[22px\] { font-size: calc(22px * var(--form-font-scale, 1)); }
+.font-form .text-\[24px\] { font-size: calc(24px * var(--form-font-scale, 1)); }
+.font-form .text-\[26px\] { font-size: calc(26px * var(--form-font-scale, 1)); }
+
 /* Prevent iOS Safari / mobile browser auto-zoom when focusing form inputs */
 @media (max-width: 767px) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]),
   select,
   textarea {
-    font-size: 16px !important;
+    font-size: max(16px, calc(16px * var(--app-font-scale, 1))) !important;
   }
 }

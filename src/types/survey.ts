@@ -650,10 +650,63 @@ export type QrVerificationResult =
     };
 
 export type GlobalFontKey =
+  // ゴシック体 (Sans-Serif / Gothic)
   | 'noto_sans'
   | 'biz_udpgothic'
+  | 'biz_udgothic'
   | 'zen_kaku'
+  | 'zen_kaku_antique'
+  | 'm_plus_1p'
+  | 'm_plus_1'
+  | 'm_plus_2'
+  | 'sawarabi_gothic'
+  | 'ibm_plex_sans_jp'
+  | 'kosugi'
+  | 'murecho'
+  // 丸ゴシック体 (Rounded Gothic)
+  | 'zen_maru'
+  | 'm_plus_rounded'
+  | 'kosugi_maru'
+  | 'kiwi_maru'
+  | 'hachi_maru_pop'
+  | 'tsukimi_rounded'
+  | 'yomogi'
+  // 明朝体 (Serif / Mincho)
+  | 'noto_serif'
   | 'biz_udpmincho'
+  | 'biz_udmincho'
+  | 'zen_old_mincho'
+  | 'shippori_mincho'
+  | 'shippori_mincho_b1'
+  | 'sawarabi_mincho'
+  | 'kaisei_decol'
+  | 'kaisei_harunoumi'
+  | 'kaisei_opti'
+  // 筆・手書き・古典 (Brush / Handwriting / Classic)
+  | 'yuji_syuku'
+  | 'yuji_boku'
+  | 'yuji_mai'
+  | 'zen_antique'
+  | 'zen_antique_soft'
+  | 'klee_one'
+  | 'hina_mincho'
+  | 'kaisei_tokumin'
+  | 'aoboshi_one'
+  // ポップ・デザイン (Display / Pop / Retro)
+  | 'dela_gothic'
+  | 'rocknroll_one'
+  | 'reggae_one'
+  | 'train_one'
+  | 'stick'
+  | 'rampart_one'
+  | 'mochiy_pop_one'
+  | 'mochiy_pop_p_one'
+  // 等幅・ドット・システム (Monospace / Pixel / System)
+  | 'm_plus_1_code'
+  | 'dotgothic16'
+  | 'potta_one'
+  | 'yusei_magic'
+  | 'meiryo_priority'
   | 'system';
 
 export interface AppearanceSettingsView {
@@ -662,6 +715,8 @@ export interface AppearanceSettingsView {
   footerText: string;
   fontFamily: GlobalFontKey;
   formFontFamily: GlobalFontKey;
+  fontSize?: number;
+  formFontSize?: number;
   updatedAt: string | null;
 }
 
@@ -671,6 +726,8 @@ export interface AppearanceSettingsUpdatePayload {
   footerText: string;
   fontFamily: GlobalFontKey;
   formFontFamily: GlobalFontKey;
+  fontSize?: number;
+  formFontSize?: number;
 }
 
 export interface AdminPasskeyView {
@@ -683,6 +740,8 @@ export interface AdminPasskeyView {
 export type MailSecurityMode = 'tls' | 'starttls' | 'none';
 export type PersonalMailFolder = 'inbox' | 'unread' | 'starred' | 'sent' | 'drafts' | 'archive' | 'trash';
 export type PersonalMailStorageFolder = 'inbox' | 'sent' | 'drafts' | 'archive' | 'trash';
+export type PersonalMailInboxCategory = 'primary' | 'updates';
+export type PersonalMailInboxTab = 'primary' | 'updates' | 'all';
 export type CalendarRepeatRule = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 export interface PersonalMailAccountView {
@@ -750,6 +809,7 @@ export interface PersonalMailOutgoingAttachment {
 export interface PersonalMailMessage {
   id: string;
   folder: PersonalMailStorageFolder;
+  inboxCategory: PersonalMailInboxCategory;
   messageId: string | null;
   inReplyTo: string | null;
   fromName: string;
@@ -772,6 +832,10 @@ export interface PersonalMailMessage {
 export interface PersonalMailCounts {
   inbox: number;
   inboxUnread: number;
+  inboxPrimary: number;
+  inboxPrimaryUnread: number;
+  inboxUpdates: number;
+  inboxUpdatesUnread: number;
   unreadTotal: number;
   sent: number;
   drafts: number;
