@@ -20,46 +20,200 @@ export function isSafeHttpUrl(url: string | undefined): url is string {
   if (!url) return false;
   const trimmed = url.trim();
   if (/^https?:\/\//i.test(trimmed)) return true;
-  return trimmed.startsWith('/api/public/shared/');
+  return (
+    trimmed.startsWith('/api/public/shared/') ||
+    trimmed.startsWith('/api/admin/workspace/files/')
+  );
 }
 
-export function getSafeEmbedUrl(raw: string | undefined): string | null {
-  if (!raw || !isSafeHttpUrl(raw)) return null;
+export interface EmbedInfo {
+  provider: string;
+  kind: 'iframe' | 'twitter';
+  src?: string;
+  tweetUrl?: string;
+  defaultHeight?: number;
+  aspectVideo?: boolean;
+}
+
+function escapeHtmlAttr(val: string): string {
+  return val
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function extractIframeSrc(raw: string): string {
+  const m = raw.match(/<iframe[^>]+src\s*=\s*["']([^"']+)["']/i);
+  return m ? m[1].trim() : raw.trim();
+}
+
+export function getSafeEmbedInfo(raw: string | undefined): EmbedInfo | null {
+  if (!raw) return null;
+  const candidate = extractIframeSrc(raw);
+  if (!isSafeHttpUrl(candidate)) return null;
   try {
-    const u = new URL(raw, typeof window !== 'undefined' ? window.location.origin : 'https://example.com');
+    const u = new URL(
+      candidate,
+      typeof window !== 'undefined' ? window.location.origin : 'https://example.com'
+    );
     const host = u.hostname.toLowerCase();
-    // YouTube
-    if (host.includes('youtube.com')) {
+
+    // YouTube (standard, shorts, youtu.be, embed)
+    if (host.includes('youtube.com') || host.includes('youtube-nocookie.com')) {
       const v = u.searchParams.get('v');
-      if (v && /^[a-zA-Z0-9_-]{6,20}$/.test(v)) return `https://www.youtube-nocookie.com/embed/${v}`;
-      if (u.pathname.startsWith('/embed/')) return u.toString();
+      if (v && /^[a-zA-Z0-9_-]{6,20}$/.test(v)) {
+        return {
+          provider: 'YouTube',
+          kind: 'iframe',
+          src: `https://www.youtube-nocookie.com/embed/${v}`,
+          aspectVideo: true,
+        };
+      }
+      const shorts = u.pathname.match(/^\/shorts\/([a-zA-Z0-9_-]{6,20})/);
+      if (shorts) {
+        return {
+          provider: 'YouTube Shorts',
+          kind: 'iframe',
+          src: `https://www.youtube-nocookie.com/embed/${shorts[1]}`,
+          defaultHeight: 540,
+        };
+      }
+      if (u.pathname.startsWith('/embed/')) {
+        return { provider: 'YouTube', kind: 'iframe', src: u.toString(), aspectVideo: true };
+      }
     }
     if (host === 'youtu.be') {
       const id = u.pathname.slice(1).split('/')[0];
-      if (id && /^[a-zA-Z0-9_-]{6,20}$/.test(id)) return `https://www.youtube-nocookie.com/embed/${id}`;
+      if (id && /^[a-zA-Z0-9_-]{6,20}$/.test(id)) {
+        return {
+          provider: 'YouTube',
+          kind: 'iframe',
+          src: `https://www.youtube-nocookie.com/embed/${id}`,
+          aspectVideo: true,
+        };
+      }
     }
+
     // Vimeo
     if (host.includes('vimeo.com')) {
       const id = u.pathname.split('/').filter(Boolean).pop();
-      if (id && /^\d+$/.test(id)) return `https://player.vimeo.com/video/${id}`;
+      if (id && /^\d+$/.test(id)) {
+        return {
+          provider: 'Vimeo',
+          kind: 'iframe',
+          src: `https://player.vimeo.com/video/${id}`,
+          aspectVideo: true,
+        };
+      }
     }
-    // Google Maps embed
+
+    // X / Twitter
+    if (host === 'x.com' || host === 'twitter.com' || host === 'www.twitter.com' || host === 'www.x.com') {
+      const tw = u.pathname.match(/^\/([^/]+)\/status\/(\d+)/);
+      if (tw) {
+        return {
+          provider: 'X (Twitter)',
+          kind: 'twitter',
+          tweetUrl: `https://twitter.com/${tw[1]}/status/${tw[2]}`,
+          defaultHeight: 460,
+        };
+      }
+    }
+
+    // Instagram
+    if (host.includes('instagram.com')) {
+      const ig = u.pathname.match(/^\/(p|reel|tv)\/([a-zA-Z0-9_-]+)/);
+      if (ig) {
+        return {
+          provider: 'Instagram',
+          kind: 'iframe',
+          src: `https://www.instagram.com/${ig[1]}/${ig[2]}/embed`,
+          defaultHeight: 540,
+        };
+      }
+    }
+
+    // TikTok
+    if (host.includes('tiktok.com')) {
+      const tt = u.pathname.match(/\/video\/(\d+)/);
+      if (tt) {
+        return {
+          provider: 'TikTok',
+          kind: 'iframe',
+          src: `https://www.tiktok.com/embed/v2/${tt[1]}`,
+          defaultHeight: 580,
+        };
+      }
+    }
+
+    // Spotify
+    if (host === 'open.spotify.com') {
+      const sp = u.pathname.match(/^\/(track|album|playlist|episode|show)\/([a-zA-Z0-9]+)/);
+      if (sp) {
+        return {
+          provider: 'Spotify',
+          kind: 'iframe',
+          src: `https://open.spotify.com/embed/${sp[1]}/${sp[2]}`,
+          defaultHeight: sp[1] === 'track' || sp[1] === 'episode' ? 160 : 380,
+        };
+      }
+    }
+
+    // Google Maps
     if (host.includes('google.com') && u.pathname.startsWith('/maps/embed')) {
-      return u.toString();
+      return { provider: 'Google マップ', kind: 'iframe', src: u.toString(), defaultHeight: 380 };
     }
+
+    // Google Docs / Sheets / Slides / Forms
+    if (host === 'docs.google.com') {
+      return { provider: 'Google ドキュメント', kind: 'iframe', src: u.toString(), defaultHeight: 480 };
+    }
+
+    // If user pasted an actual <iframe src="..."> tag, treat as generic safe HTTPS embed
+    if (/<iframe/i.test(raw) && /^https:\/\//i.test(candidate)) {
+      return { provider: host, kind: 'iframe', src: candidate, defaultHeight: 400 };
+    }
+
     return null;
   } catch {
     return null;
   }
 }
 
+export function getSafeEmbedUrl(raw: string | undefined): string | null {
+  const info = getSafeEmbedInfo(raw);
+  return info?.kind === 'iframe' ? info.src || null : null;
+}
+
+function buildSandboxedHtmlDoc(rawHtml: string): string {
+  const content = rawHtml || '';
+  if (/<!doctype\s+html/i.test(content) || /<html[\s>]/i.test(content)) {
+    return content;
+  }
+  return `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><style>html,body{margin:0;padding:8px;font-family:-apple-system,BlinkMacSystemFont,"Noto Sans JP",sans-serif;color:#111;background:#fff;box-sizing:border-box;}*,*::before,*::after{box-sizing:inherit;}img,video,iframe{max-width:100%;}</style></head><body>${content}</body></html>`;
+}
+
+function buildTwitterEmbedDoc(tweetUrl: string): string {
+  const safeUrl = escapeHtmlAttr(tweetUrl);
+  return `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><style>body{margin:0;padding:8px;display:flex;justify-content:center;font-family:sans-serif;background:#fff;}</style></head><body><blockquote class="twitter-tweet" data-lang="ja"><a href="${safeUrl}">${safeUrl}</a></blockquote><script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script></body></html>`;
+}
+
+function formatBytesShort(bytes: number | undefined): string {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 /**
  * Safe inline markdown-like rich text renderer (NO dangerouslySetInnerHTML).
- * Supports: **bold**, *italic*, ~~strike~~, `code`, [label](https://...)
+ * Supports: **bold**, *italic*, ~~strike~~, `code`, [label](https://... | /api/... | #...)
  */
 export function renderRichInline(text: string): ReactNode {
   if (!text) return null;
-  const pattern = /(\*\*[^*]+\*\*|~~[^~]+~~|`[^`]+`|\*[^*\n]+\*|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
+  const pattern = /(\*\*[^*]+\*\*|~~[^~]+~~|`[^`]+`|\*[^*\n]+\*|\[[^\]]+\]\((?:https?:\/\/|\/api\/public\/shared\/|\/api\/admin\/workspace\/files\/|#)[^)\s]+\))/g;
   const parts: ReactNode[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -98,14 +252,15 @@ export function renderRichInline(text: string): ReactNode {
         </em>
       );
     } else if (token.startsWith('[')) {
-      const m = token.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+      const m = token.match(/^\[([^\]]+)\]\(((?:https?:\/\/|\/api\/public\/shared\/|\/api\/admin\/workspace\/files\/|#)[^)\s]+)\)$/);
       if (m) {
+        const isAnchor = m[2].startsWith('#');
         parts.push(
           <a
             key={key++}
             href={m[2]}
-            target="_blank"
-            rel="noopener noreferrer"
+            target={isAnchor ? undefined : '_blank'}
+            rel={isAnchor ? undefined : 'noopener noreferrer'}
             className="text-[var(--brand)] underline underline-offset-2 hover:opacity-80"
           >
             {m[1]}
@@ -510,43 +665,134 @@ export function PageBlocksRenderer({
             if (block.type === 'file') {
               const safe = isSafeHttpUrl(block.url);
               if (!safe && !block.text) return null;
-              const inner = (
-                <div className="p-3 rounded-[3px] border border-[#C4D0CA] hover:border-[var(--brand)] bg-[#FBFDFC] flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Paperclip className="w-4 h-4 text-[var(--brand)] shrink-0" />
-                    <span className="text-[13.5px] font-bold text-[#111111] truncate">
-                      {block.text || block.url}
-                    </span>
+              const mime = (block.fileMime || '').toLowerCase();
+              const lowerUrl = (block.url || '').toLowerCase();
+              const lowerName = (block.text || '').toLowerCase();
+              const isPdf = mime.includes('pdf') || lowerUrl.endsWith('.pdf') || lowerName.endsWith('.pdf');
+              const isImg = mime.startsWith('image/') || /\.(png|jpe?g|webp|gif)(\?|$)/.test(lowerUrl);
+              const isAudio = mime.startsWith('audio/') || /\.(mp3|wav|m4a|ogg)(\?|$)/.test(lowerUrl);
+              const isVideo = mime.startsWith('video/') || /\.(mp4|webm|mov)(\?|$)/.test(lowerUrl);
+              const sizeStr = formatBytesShort(block.fileSize);
+              const embedHeight = block.height || 460;
+
+              return (
+                <div key={block.id} className="my-3 rounded-[3px] border border-[#C4D0CA] bg-[#FBFDFC] overflow-hidden">
+                  <div className="px-3 py-2.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Paperclip className="w-4 h-4 text-[var(--brand)] shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-bold text-[#111111] truncate">
+                          {block.text || block.url}
+                        </div>
+                        {sizeStr && (
+                          <div className="text-[11px] text-[#666666] tabular-nums">{sizeStr}</div>
+                        )}
+                      </div>
+                    </div>
+                    {safe && (
+                      <a
+                        href={block.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-7 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[11.5px] font-semibold text-[#222222] inline-flex items-center gap-1 shrink-0"
+                      >
+                        開く
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
                   </div>
-                  <ExternalLink className="w-3.5 h-3.5 text-[#777777] shrink-0" />
+                  {safe && isPdf && (
+                    <iframe
+                      src={block.url}
+                      title={block.text || 'PDFプレビュー'}
+                      style={{ height: `${embedHeight}px` }}
+                      className="w-full border-t border-[#DCE3DF] bg-white block"
+                    />
+                  )}
+                  {safe && isImg && (
+                    <div className="border-t border-[#DCE3DF] bg-white p-3">
+                      <img src={block.url} alt={block.text || ''} className="max-w-full rounded-[2px] mx-auto block" />
+                    </div>
+                  )}
+                  {safe && isVideo && (
+                    <div className="border-t border-[#DCE3DF] bg-black">
+                      <video src={block.url} controls className="w-full max-h-[520px] block" />
+                    </div>
+                  )}
+                  {safe && isAudio && (
+                    <div className="border-t border-[#DCE3DF] bg-white px-3 py-2.5">
+                      <audio src={block.url} controls className="w-full" />
+                    </div>
+                  )}
                 </div>
               );
-              return safe ? (
-                <a
-                  key={block.id}
-                  href={block.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="block my-2"
-                >
-                  {inner}
-                </a>
-              ) : (
-                <div key={block.id} className="my-2">{inner}</div>
+            }
+            if (block.type === 'html') {
+              const rawHtml = block.body || '';
+              if (!rawHtml.trim()) return null;
+              const h = block.height || 320;
+              return (
+                <div key={block.id} className="my-3 space-y-1">
+                  <div className="w-full rounded-[3px] border border-[#DCE3DF] bg-white overflow-hidden">
+                    <iframe
+                      title={block.text || '埋め込みHTML'}
+                      sandbox="allow-scripts"
+                      srcDoc={buildSandboxedHtmlDoc(rawHtml)}
+                      style={{ height: `${h}px` }}
+                      className="w-full border-0 block"
+                    />
+                  </div>
+                  {block.text && (
+                    <div className="text-center text-[11.5px] text-[#666666]">{block.text}</div>
+                  )}
+                </div>
               );
             }
             if (block.type === 'embed') {
-              const embedUrl = getSafeEmbedUrl(block.url);
-              if (embedUrl) {
+              const info = getSafeEmbedInfo(block.url);
+              if (info?.kind === 'twitter' && info.tweetUrl) {
+                const h = block.height || info.defaultHeight || 460;
                 return (
                   <div key={block.id} className="my-4 space-y-1.5">
-                    <div className="aspect-video w-full rounded-[3px] overflow-hidden border border-[#C4D0CA] bg-[#111111]">
+                    <div className="w-full max-w-[560px] mx-auto rounded-[3px] border border-[#DCE3DF] bg-white overflow-hidden">
                       <iframe
-                        src={embedUrl}
-                        title={block.text || '埋め込みコンテンツ'}
-                        sandbox="allow-scripts allow-same-origin allow-presentation"
+                        title={block.text || 'X投稿の埋め込み'}
+                        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+                        srcDoc={buildTwitterEmbedDoc(info.tweetUrl)}
+                        style={{ height: `${h}px` }}
+                        className="w-full border-0 block"
+                      />
+                    </div>
+                    <div className="text-center">
+                      <a
+                        href={info.tweetUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11.5px] text-[var(--brand)] hover:underline inline-flex items-center gap-1"
+                      >
+                        {block.text || 'X (Twitter) で元の投稿を開く'}
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                  </div>
+                );
+              }
+              if (info?.kind === 'iframe' && info.src) {
+                const h = block.height || info.defaultHeight || 400;
+                return (
+                  <div key={block.id} className="my-4 space-y-1.5">
+                    <div
+                      className={`w-full rounded-[3px] overflow-hidden border border-[#C4D0CA] bg-[#111111] ${
+                        info.aspectVideo && !block.height ? 'aspect-video' : ''
+                      }`}
+                    >
+                      <iframe
+                        src={info.src}
+                        title={block.text || `${info.provider} 埋め込み`}
+                        sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
                         allowFullScreen
-                        className="w-full h-full border-0"
+                        style={!info.aspectVideo || block.height ? { height: `${h}px` } : undefined}
+                        className="w-full h-full border-0 bg-white block"
                       />
                     </div>
                     {block.text && (

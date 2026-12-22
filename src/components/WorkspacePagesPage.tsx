@@ -10,8 +10,10 @@ import {
   Columns2,
   Copy,
   Download,
+  Eye,
   ExternalLink,
   FileText,
+  FolderOpen,
   Globe,
   GripVertical,
   Heading1,
@@ -35,6 +37,8 @@ import {
   Printer,
   Quote,
   Redo2,
+  RotateCcw,
+  Save,
   Search,
   Share2,
   SlidersHorizontal,
@@ -52,6 +56,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  getSafeEmbedInfo,
   isSafeHttpUrl,
   isSafePageImageUrl,
   PageBlocksRenderer,
@@ -66,11 +71,12 @@ import {
   PAGE_TEMPLATES,
   type PageTemplate,
 } from '../lib/pageTemplates';
-import { buildShareUrl, workspaceApi } from '../lib/workspaceApi';
+import { buildShareUrl, formatFileSize, workspaceApi } from '../lib/workspaceApi';
 import type {
   PageBlock,
   PageBlockType,
   PageSettings,
+  WorkspaceFileRecord,
   WorkspacePageRecord,
 } from '../types/workspace';
 
@@ -127,8 +133,9 @@ const BLOCK_TYPE_OPTIONS: Array<{
   { type: 'button', category: 'レイアウト', label: 'ボタン（CTA）', hint: 'リンク付きボタン', icon: MousePointerClick },
   { type: 'image', category: 'メディア', label: '画像', hint: 'アップロード / URL', icon: ImageIcon },
   { type: 'bookmark', category: 'メディア', label: 'Webブックマーク', hint: 'リンクカード表示', icon: Globe },
-  { type: 'file', category: 'メディア', label: 'ファイルリンク', hint: 'PDF・添付資料カード', icon: Paperclip },
-  { type: 'embed', category: 'メディア', label: '埋め込み', hint: 'YouTube / Vimeo / 地図', icon: Video },
+  { type: 'file', category: 'メディア', label: 'ファイル埋め込み', hint: 'PDF・画像・動画・資料', icon: Paperclip },
+  { type: 'embed', category: 'メディア', label: 'SNS・外部埋め込み', hint: 'YouTube / X / Instagram / TikTok / Spotify / 地図', icon: Video },
+  { type: 'html', category: 'メディア', label: 'HTML埋め込み', hint: 'HTML / CSS / SVG / iframe', icon: Code },
 ];
 
 function makeBlock(type: PageBlockType = 'paragraph', text = ''): PageBlock {
@@ -145,6 +152,10 @@ function makeBlock(type: PageBlockType = 'paragraph', text = ''): PageBlock {
   if (type === 'image' || type === 'bookmark' || type === 'file' || type === 'embed') {
     block.url = '';
     block.description = '';
+  }
+  if (type === 'html') {
+    block.body = '';
+    block.height = 320;
   }
   if (type === 'columns2') block.rightText = '';
   if (type === 'button') {
@@ -235,7 +246,8 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
   );
   const [search, setSearch] = useState('');
 
-  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [saveState, setSaveState] = useState<'idle' | 'dirty' | 'saving' | 'saved' | 'error'>('idle');
+  const [isDirty, setIsDirty] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -251,6 +263,22 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+
+  // Unsaved changes guard
+  const [pendingNavAction, setPendingNavAction] = useState<(() => Promise<void>) | null>(null);
+
+  // Link Insertion Modal
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [linkUrlDraft, setLinkUrlDraft] = useState('https://');
+  const [linkLabelDraft, setLinkLabelDraft] = useState('');
+  const [linkInsertMode, setLinkInsertMode] = useState<'inline' | 'bookmark' | 'button'>('inline');
+
+  // File Picker / Upload for 'file' block
+  const [filePickerBlockId, setFilePickerBlockId] = useState<string | null>(null);
+  const [portalFiles, setPortalFiles] = useState<WorkspaceFileRecord[]>([]);
+  const [portalFilesLoading, setPortalFilesLoading] = useState(false);
+  const [fileUploadingBlockId, setFileUploadingBlockId] = useState<string | null>(null);
+  const [previewEmbedBlockIds, setPreviewEmbedBlockIds] = useState<Set<string>>(new Set());
 
   // Undo / Redo stacks
   const [undoStack, setUndoStack] = useState<PageBlock[][]>([]);
@@ -271,10 +299,12 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
 
   const blockRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
   const pendingFocusIdRef = useRef<string | null>(null);
-  const saveTimerRef = useRef<number | null>(null);
   const latestDraftRef = useRef<WorkspacePageRecord | null>(null);
+  const savedSnapshotRef = useRef<WorkspacePageRecord | null>(null);
   const dirtyRef = useRef(false);
   const imgInputRef = useRef<HTMLInputElement | null>(null);
+  const attachFileInputRef = useRef<HTMLInputElement | null>(null);
+  const attachFileBlockIdRef = useRef<string | null>(null);
   const coverFileInputRef = useRef<HTMLInputElement | null>(null);
   const dragCoverStartYRef = useRef<{ y: number; startPos: number } | null>(null);
 
@@ -306,12 +336,9 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
   const flushSave = useCallback(
     async (draftOverride?: WorkspacePageRecord) => {
       const target = draftOverride || latestDraftRef.current;
-      if (!target || target.myAccess === 'viewer') return;
-      if (saveTimerRef.current) {
-        window.clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
+      if (!target || target.myAccess === 'viewer') return false;
       setSaveState('saving');
+      setErrorMsg(null);
       try {
         const res = await workspaceApi.updatePage(token, target.id, {
           title: target.title,
@@ -325,7 +352,11 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
           isStarred: target.isStarred,
         });
         dirtyRef.current = false;
+        setIsDirty(false);
         const saved = normalizePage(res.page);
+        savedSnapshotRef.current = structuredClone(saved);
+        latestDraftRef.current = saved;
+        setActivePage(saved);
         setPages((prev) =>
           prev.map((p) =>
             p.id === saved.id
@@ -344,32 +375,47 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
           )
         );
         setSaveState('saved');
+        flashToast('保存して反映しました');
+        return true;
       } catch (err) {
         setSaveState('error');
         setErrorMsg(err instanceof Error ? err.message : '保存に失敗しました。');
+        return false;
       }
     },
     [token]
   );
 
-  const scheduleSave = useCallback(
-    (nextDraft: WorkspacePageRecord) => {
-      latestDraftRef.current = nextDraft;
-      dirtyRef.current = true;
-      setSaveState('idle');
-      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = window.setTimeout(() => {
-        void flushSave(nextDraft);
-      }, 650);
-    },
-    [flushSave]
-  );
+  // Manual save only: mark draft dirty without auto-saving or mutating sidebar/public page
+  const scheduleSave = useCallback((nextDraft: WorkspacePageRecord) => {
+    latestDraftRef.current = nextDraft;
+    dirtyRef.current = true;
+    setIsDirty(true);
+    setSaveState('dirty');
+  }, []);
+
+  const handleDiscardChanges = useCallback(() => {
+    if (!savedSnapshotRef.current) return;
+    const restored = structuredClone(savedSnapshotRef.current);
+    setActivePage(restored);
+    latestDraftRef.current = restored;
+    dirtyRef.current = false;
+    setIsDirty(false);
+    setSaveState('idle');
+    setUndoStack([]);
+    setRedoStack([]);
+    flashToast('未保存の変更を破棄しました');
+  }, []);
 
   useEffect(() => {
-    return () => {
-      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    if (!isDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
     };
-  }, []);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
 
   const updateDraft = useCallback(
     (updater: (prev: WorkspacePageRecord) => WorkspacePageRecord, recordHistory = false) => {
@@ -450,9 +496,8 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [flushSave, handleUndo, handleRedo, undoStack.length, redoStack.length, isReadOnly]);
 
-  const openPage = useCallback(
+  const performOpenPage = useCallback(
     async (id: string) => {
-      if (dirtyRef.current) await flushSave();
       setSelectedId(id);
       setPageLoading(true);
       setErrorMsg(null);
@@ -473,7 +518,9 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
         const normalized = normalizePage(res.page);
         setActivePage(normalized);
         latestDraftRef.current = normalized;
+        savedSnapshotRef.current = structuredClone(normalized);
         dirtyRef.current = false;
+        setIsDirty(false);
         setSaveState('idle');
         setViewMode(normalized.myAccess === 'viewer' ? 'preview' : 'edit');
       } catch (err) {
@@ -482,7 +529,21 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
         setPageLoading(false);
       }
     },
-    [token, flushSave]
+    [token]
+  );
+
+  const openPage = useCallback(
+    async (id: string) => {
+      if (id === selectedId) return;
+      if (dirtyRef.current) {
+        setPendingNavAction(() => async () => {
+          await performOpenPage(id);
+        });
+        return;
+      }
+      await performOpenPage(id);
+    },
+    [selectedId, performOpenPage]
   );
 
   useEffect(() => {
@@ -505,8 +566,7 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
     });
   }, [activePage?.blocks]);
 
-  const handleCreatePage = async (parentId: string | null = null, tpl?: PageTemplate) => {
-    if (dirtyRef.current) await flushSave();
+  const performCreatePage = async (parentId: string | null = null, tpl?: PageTemplate) => {
     setErrorMsg(null);
     setTemplateModalOpen(false);
     try {
@@ -524,7 +584,10 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
       setSelectedId(created.id);
       setActivePage(created);
       latestDraftRef.current = created;
+      savedSnapshotRef.current = structuredClone(created);
       dirtyRef.current = false;
+      setIsDirty(false);
+      setSaveState('idle');
       setUndoStack([]);
       setRedoStack([]);
       setViewMode('edit');
@@ -534,9 +597,19 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
     }
   };
 
-  const handleDuplicatePage = async () => {
+  const handleCreatePage = async (parentId: string | null = null, tpl?: PageTemplate) => {
+    if (dirtyRef.current) {
+      setTemplateModalOpen(false);
+      setPendingNavAction(() => async () => {
+        await performCreatePage(parentId, tpl);
+      });
+      return;
+    }
+    await performCreatePage(parentId, tpl);
+  };
+
+  const performDuplicatePage = async () => {
     if (!activePage) return;
-    if (dirtyRef.current) await flushSave();
     setMoreOpen(false);
     try {
       const res = await workspaceApi.createPage(token, {
@@ -557,11 +630,24 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
       setSelectedId(created.id);
       setActivePage(created);
       latestDraftRef.current = created;
+      savedSnapshotRef.current = structuredClone(created);
       dirtyRef.current = false;
+      setIsDirty(false);
+      setSaveState('idle');
       flashToast('ページを複製しました');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '複製に失敗しました。');
     }
+  };
+
+  const handleDuplicatePage = async () => {
+    if (!activePage) return;
+    if (dirtyRef.current) {
+      setMoreOpen(false);
+      setPendingNavAction(() => performDuplicatePage);
+      return;
+    }
+    await performDuplicatePage();
   };
 
   const handleDeletePage = async () => {
@@ -790,11 +876,27 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
     if (!activePage) return;
     setShareBusy(true);
     try {
-      if (dirtyRef.current) await flushSave();
       const res = await workspaceApi.updatePage(token, activePage.id, patch);
       const updated = normalizePage(res.page);
-      setActivePage(updated);
-      latestDraftRef.current = updated;
+      if (savedSnapshotRef.current) {
+        savedSnapshotRef.current = {
+          ...savedSnapshotRef.current,
+          shareEnabled: updated.shareEnabled,
+          shareToken: updated.shareToken,
+        };
+      }
+      setActivePage((prev) =>
+        prev
+          ? { ...prev, shareEnabled: updated.shareEnabled, shareToken: updated.shareToken }
+          : prev
+      );
+      if (latestDraftRef.current) {
+        latestDraftRef.current = {
+          ...latestDraftRef.current,
+          shareEnabled: updated.shareEnabled,
+          shareToken: updated.shareToken,
+        };
+      }
       setPages((prev) =>
         prev.map((p) =>
           p.id === updated.id
@@ -806,6 +908,124 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
       setErrorMsg(err instanceof Error ? err.message : '共有設定の更新に失敗しました。');
     } finally {
       setShareBusy(false);
+    }
+  };
+
+  const openLinkModal = () => {
+    let selectedText = '';
+    if (focusedBlockId) {
+      const el = blockRefs.current.get(focusedBlockId);
+      if (el) selectedText = el.value.slice(el.selectionStart, el.selectionEnd);
+    }
+    setLinkLabelDraft(selectedText);
+    setLinkUrlDraft('https://');
+    setLinkInsertMode('inline');
+    setLinkModalOpen(true);
+  };
+
+  const handleConfirmLinkInsert = () => {
+    const rawUrl = linkUrlDraft.trim();
+    const safeUrl =
+      rawUrl.startsWith('#') || isSafeHttpUrl(rawUrl) ? rawUrl : '';
+    if (!safeUrl) {
+      setErrorMsg('有効なURL（https://... または /api/...）を入力してください。');
+      return;
+    }
+    const label = linkLabelDraft.trim() || safeUrl;
+    if (linkInsertMode === 'bookmark') {
+      const nextBlock: PageBlock = {
+        ...makeBlock('bookmark', label),
+        url: safeUrl,
+        description: '',
+      };
+      updateDraft((p) => ({ ...p, blocks: [...p.blocks, nextBlock] }), true);
+    } else if (linkInsertMode === 'button') {
+      const nextBlock: PageBlock = {
+        ...makeBlock('button', label),
+        url: safeUrl,
+        variant: 'primary',
+        align: 'left',
+      };
+      updateDraft((p) => ({ ...p, blocks: [...p.blocks, nextBlock] }), true);
+    } else {
+      const mdLink = `[${label}](${safeUrl})`;
+      if (focusedBlockId) {
+        const el = blockRefs.current.get(focusedBlockId);
+        if (el) {
+          const start = el.selectionStart;
+          const end = el.selectionEnd;
+          const val = el.value;
+          const nextVal = `${val.slice(0, start)}${mdLink}${val.slice(end)}`;
+          updateBlock(focusedBlockId, { text: nextVal });
+        } else {
+          const blk = activePage?.blocks.find((b) => b.id === focusedBlockId);
+          if (blk) updateBlock(focusedBlockId, { text: `${blk.text}${blk.text ? ' ' : ''}${mdLink}` });
+        }
+      } else {
+        const nextBlock = makeBlock('paragraph', mdLink);
+        updateDraft((p) => ({ ...p, blocks: [...p.blocks, nextBlock] }), true);
+      }
+    }
+    setLinkModalOpen(false);
+    flashToast('リンクを挿入しました（保存すると反映されます）');
+  };
+
+  const openPortalFilePicker = async (blockId: string) => {
+    setFilePickerBlockId(blockId);
+    setPortalFilesLoading(true);
+    try {
+      const res = await workspaceApi.listFiles(token);
+      setPortalFiles((res.files || []).filter((f) => !f.deletedAt));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ファイル一覧の取得に失敗しました。');
+    } finally {
+      setPortalFilesLoading(false);
+    }
+  };
+
+  const handleAttachUploadedFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const blockId = attachFileBlockIdRef.current;
+    e.target.value = '';
+    if (!file || !blockId) return;
+    if (file.size > 15 * 1024 * 1024) {
+      setErrorMsg('添付できるファイルは15MBまでです。');
+      return;
+    }
+    setFileUploadingBlockId(blockId);
+    setErrorMsg(null);
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const r = typeof reader.result === 'string' ? reader.result : '';
+          const i = r.indexOf(',');
+          resolve(i >= 0 ? r.slice(i + 1) : r);
+        };
+        reader.onerror = () => reject(new Error('読み込みに失敗しました。'));
+        reader.readAsDataURL(file);
+      });
+      const res = await workspaceApi.uploadFile(token, {
+        filename: file.name,
+        contentType: file.type || 'application/octet-stream',
+        contentBase64: base64,
+        folderId: null,
+      });
+      const uploaded = res.file;
+      const contentUrl = `/api/admin/workspace/files/${encodeURIComponent(uploaded.id)}/content?inline=1`;
+      updateBlock(blockId, {
+        text: uploaded.filename,
+        url: contentUrl,
+        fileMime: uploaded.contentType,
+        fileSize: uploaded.sizeBytes,
+        height: 460,
+      });
+      setPreviewEmbedBlockIds((prev) => new Set(prev).add(blockId));
+      flashToast('ファイルを埋め込みました（保存すると反映されます）');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'アップロードに失敗しました。');
+    } finally {
+      setFileUploadingBlockId(null);
     }
   };
 
@@ -1163,15 +1383,52 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
           {activePage && (
             <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
               {!isViewer && (
-                <span className="hidden xl:inline text-[11px] text-[#777777] mr-1 tabular-nums">
-                  {saveState === 'saving'
-                    ? '保存中...'
-                    : saveState === 'saved'
-                      ? '保存済'
+                <div className="flex items-center gap-1 mr-1">
+                  <span
+                    className={`hidden xl:inline text-[11px] font-semibold mr-1 tabular-nums ${
+                      saveState === 'error'
+                        ? 'text-[#C83232]'
+                        : isDirty
+                          ? 'text-[#B45309]'
+                          : 'text-[#777777]'
+                    }`}
+                  >
+                    {saveState === 'saving'
+                      ? '保存中...'
                       : saveState === 'error'
                         ? '保存失敗'
-                        : ''}
-                </span>
+                        : isDirty
+                          ? '未保存（未反映）'
+                          : saveState === 'saved'
+                            ? '保存・反映済'
+                            : ''}
+                  </span>
+                  {isDirty && (
+                    <button
+                      type="button"
+                      onClick={handleDiscardChanges}
+                      title="未保存の変更を破棄して最後に保存した状態へ戻す"
+                      className="hidden sm:inline-flex h-7 px-2 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[11.5px] font-semibold text-[#555555] items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      破棄
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!isDirty || saveState === 'saving'}
+                    onClick={() => void flushSave()}
+                    title="保存して反映 (Ctrl+S)"
+                    className={`h-7 px-2.5 rounded-[3px] text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-45 ${
+                      isDirty
+                        ? 'bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white'
+                        : 'border border-[#C4D0CA] bg-white text-[#444444]'
+                    }`}
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{saveState === 'saving' ? '保存中' : '保存'}</span>
+                  </button>
+                </div>
               )}
               {!isReadOnly && viewMode === 'edit' && (
                 <>
@@ -1507,18 +1764,19 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
             </button>
             <button
               type="button"
-              title="リンク ([表示名](https://...))"
+              title="リンクを設定・挿入"
               onMouseDown={(e) => {
                 e.preventDefault();
-                handleWrapSelection('[', '](https://)');
+                openLinkModal();
               }}
-              className="h-6 px-1.5 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center justify-center text-[#333333] cursor-pointer shrink-0"
+              className="h-6 px-2 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#333333] cursor-pointer shrink-0"
             >
               <Link2 className="w-3.5 h-3.5" />
+              <span>リンク</span>
             </button>
             <span className="h-4 w-px bg-[#DCE3DF] mx-1 shrink-0" />
             <span className="text-[11px] text-[#777777] whitespace-nowrap">
-              「/」で全20種のブロック挿入
+              「/」でHTML・SNS・ファイル等のブロック挿入（保存で公開・一覧に反映）
             </span>
           </div>
         )}
@@ -2151,17 +2409,113 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
                                   className="w-full h-7 px-2 bg-transparent border-0 text-[12px] text-[#555555] focus:outline-none text-center"
                                 />
                               </div>
+                            ) : block.type === 'html' ? (
+                              <div className="my-2 p-3 rounded-[3px] border border-[#C4D0CA] bg-[#FBFDFC] space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-[#555555]">
+                                  <span className="inline-flex items-center gap-1">
+                                    <Code className="w-3.5 h-3.5 text-[var(--brand)]" />
+                                    HTML埋め込み（安全なサンドボックス表示）
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <select
+                                      value={block.height || 320}
+                                      onChange={(e) =>
+                                        updateBlock(block.id, { height: Number(e.target.value) })
+                                      }
+                                      aria-label="埋め込み高さ"
+                                      className="h-6 px-1.5 rounded-[2px] border border-[#C4D0CA] bg-white text-[11px] font-semibold"
+                                    >
+                                      <option value={200}>高さ 200px</option>
+                                      <option value={320}>高さ 320px</option>
+                                      <option value={480}>高さ 480px</option>
+                                      <option value={640}>高さ 640px</option>
+                                    </select>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPreviewEmbedBlockIds((prev) => {
+                                          const next = new Set(prev);
+                                          if (next.has(block.id)) next.delete(block.id);
+                                          else next.add(block.id);
+                                          return next;
+                                        })
+                                      }
+                                      className="h-6 px-2 rounded-[2px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[11px] font-semibold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Eye className="w-3 h-3" />
+                                      {previewEmbedBlockIds.has(block.id) ? 'コード編集' : 'プレビュー'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => removeBlock(block.id)}
+                                      className="text-[#999999] hover:text-[#C83232] cursor-pointer"
+                                      aria-label="削除"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                                <input
+                                  type="text"
+                                  value={block.text}
+                                  onChange={(e) => updateBlock(block.id, { text: e.target.value })}
+                                  placeholder="タイトル / キャプション（任意）"
+                                  className="w-full h-8 px-2.5 rounded-[3px] border border-[#DCE3DF] bg-white text-[12px]"
+                                />
+                                {previewEmbedBlockIds.has(block.id) ? (
+                                  <div className="rounded-[3px] border border-[#DCE3DF] bg-white overflow-hidden">
+                                    <iframe
+                                      title={block.text || 'HTMLプレビュー'}
+                                      sandbox="allow-scripts"
+                                      srcDoc={block.body || ''}
+                                      style={{ height: `${block.height || 320}px` }}
+                                      className="w-full border-0 block"
+                                    />
+                                  </div>
+                                ) : (
+                                  <textarea
+                                    value={block.body || ''}
+                                    onChange={(e) => updateBlock(block.id, { body: e.target.value })}
+                                    rows={7}
+                                    placeholder={'<div style="padding:16px;background:#f4f7f5;">\n  <h3>カスタムHTML</h3>\n  <p>CSS・SVG・埋め込みウィジェット等を記述できます。</p>\n</div>'}
+                                    className="w-full p-2.5 rounded-[3px] border border-[#C4D0CA] bg-white font-mono text-[12px] leading-relaxed resize-y focus:outline-none focus:border-[var(--brand)]"
+                                  />
+                                )}
+                              </div>
                             ) : block.type === 'bookmark' || block.type === 'file' || block.type === 'embed' ? (
                               <div className="my-2 p-3 rounded-[3px] border border-[#DCE3DF] bg-[#FBFDFC] space-y-2">
-                                <div className="flex items-center justify-between text-[11px] font-bold text-[#666666]">
-                                  <span>
-                                    {block.type === 'bookmark'
-                                      ? 'Webブックマーク'
-                                      : block.type === 'file'
-                                        ? 'ファイル・PDFリンク'
-                                        : '埋め込み（YouTube / Vimeo / 地図）'}
-                                  </span>
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-[#666666]">
                                   <div className="flex items-center gap-2">
+                                    <span>
+                                      {block.type === 'bookmark'
+                                        ? 'Webブックマーク'
+                                        : block.type === 'file'
+                                          ? 'ファイル埋め込み（PDF・画像・動画・資料）'
+                                          : 'SNS・外部埋め込み（YouTube / X / Instagram / TikTok / Spotify / 地図）'}
+                                    </span>
+                                    {block.type === 'embed' && getSafeEmbedInfo(block.url) && (
+                                      <span className="px-1.5 py-0.5 rounded-[2px] bg-[var(--brand-tint)] text-[var(--brand)] text-[10px] font-bold">
+                                        {getSafeEmbedInfo(block.url)?.provider}を検出
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    {(block.type === 'embed' || block.type === 'file') && (
+                                      <select
+                                        value={block.height || (block.type === 'file' ? 460 : 420)}
+                                        onChange={(e) =>
+                                          updateBlock(block.id, { height: Number(e.target.value) })
+                                        }
+                                        aria-label="表示高さ"
+                                        className="h-6 px-1.5 rounded-[2px] border border-[#C4D0CA] bg-white text-[11px] font-semibold"
+                                      >
+                                        <option value={240}>高さ 240px</option>
+                                        <option value={360}>高さ 360px</option>
+                                        <option value={460}>高さ 460px</option>
+                                        <option value={600}>高さ 600px</option>
+                                        <option value={780}>高さ 780px</option>
+                                      </select>
+                                    )}
                                     {isSafeHttpUrl(block.url) && (
                                       <a
                                         href={block.url}
@@ -2183,6 +2537,30 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
                                     </button>
                                   </div>
                                 </div>
+                                {block.type === 'file' && (
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={fileUploadingBlockId === block.id}
+                                      onClick={() => {
+                                        attachFileBlockIdRef.current = block.id;
+                                        attachFileInputRef.current?.click();
+                                      }}
+                                      className="h-7 px-2.5 rounded-[3px] border border-[var(--brand)] bg-white hover:bg-[var(--brand-tint)] text-[11.5px] font-bold text-[var(--brand)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                    >
+                                      <Upload className="w-3 h-3" />
+                                      {fileUploadingBlockId === block.id ? 'アップロード中...' : 'PCからアップロード'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void openPortalFilePicker(block.id)}
+                                      className="h-7 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[11.5px] font-semibold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <FolderOpen className="w-3 h-3" />
+                                      ファイル管理から選択
+                                    </button>
+                                  </div>
+                                )}
                                 <input
                                   type="text"
                                   value={block.text}
@@ -2191,10 +2569,14 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
                                   className="w-full h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white text-[12.5px] font-semibold"
                                 />
                                 <input
-                                  type="url"
+                                  type="text"
                                   value={block.url || ''}
                                   onChange={(e) => updateBlock(block.id, { url: e.target.value })}
-                                  placeholder="https://..."
+                                  placeholder={
+                                    block.type === 'embed'
+                                      ? 'YouTube / X / Instagram / TikTok / Spotify URL または <iframe> コード'
+                                      : 'https://... または /api/public/shared/...'
+                                  }
                                   className="w-full h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px]"
                                 />
                                 {block.type === 'bookmark' && (
@@ -2819,6 +3201,229 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
             );
           }}
         />
+      )}
+
+      {/* Hidden input for uploading embedded files */}
+      <input
+        ref={attachFileInputRef}
+        type="file"
+        onChange={(e) => void handleAttachUploadedFile(e)}
+        className="hidden"
+      />
+
+      {/* Link Insertion Modal */}
+      {linkModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 no-print"
+          role="dialog"
+          aria-modal="true"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setLinkModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md bg-white rounded-[3px] border border-[#9FB0A8] p-5 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[14.5px] font-bold text-[#111111]">リンクを設定・挿入</h2>
+              <button
+                type="button"
+                onClick={() => setLinkModalOpen(false)}
+                className="p-1 text-[#666666] hover:text-[#111111] cursor-pointer"
+                aria-label="閉じる"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-[11.5px] font-bold text-[#444444]">リンク先URL</label>
+                <input
+                  type="text"
+                  value={linkUrlDraft}
+                  onChange={(e) => setLinkUrlDraft(e.target.value)}
+                  placeholder="https://example.com"
+                  className="glass-input w-full h-9 px-3 text-[13px]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11.5px] font-bold text-[#444444]">表示テキスト（任意）</label>
+                <input
+                  type="text"
+                  value={linkLabelDraft}
+                  onChange={(e) => setLinkLabelDraft(e.target.value)}
+                  placeholder="例：詳細はこちら"
+                  className="glass-input w-full h-9 px-3 text-[13px]"
+                />
+              </div>
+              <div className="space-y-1">
+                <div className="text-[11.5px] font-bold text-[#444444]">挿入形式</div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      ['inline', '本文リンク'],
+                      ['bookmark', 'リンクカード'],
+                      ['button', 'ボタン'],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setLinkInsertMode(val)}
+                      className={`h-8 rounded-[3px] border text-[12px] font-bold cursor-pointer ${
+                        linkInsertMode === val
+                          ? 'bg-[var(--brand)] text-white border-[var(--brand)]'
+                          : 'bg-white text-[#333333] border-[#C4D0CA]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#E5E9E7]">
+              <button
+                type="button"
+                onClick={() => setLinkModalOpen(false)}
+                className="h-9 px-3 rounded-[3px] border border-[#C4D0CA] text-[12.5px] cursor-pointer"
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmLinkInsert}
+                className="h-9 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12.5px] font-bold cursor-pointer"
+              >
+                挿入する
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Portal File Picker Modal */}
+      {filePickerBlockId && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 no-print"
+          role="dialog"
+          aria-modal="true"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setFilePickerBlockId(null);
+          }}
+        >
+          <div className="w-full max-w-lg max-h-[80vh] bg-white rounded-[3px] border border-[#9FB0A8] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-4 py-3 border-b border-[#E5E9E7] flex items-center justify-between">
+              <h2 className="text-[14.5px] font-bold text-[#111111]">
+                ファイル管理から選択して埋め込む
+              </h2>
+              <button
+                type="button"
+                onClick={() => setFilePickerBlockId(null)}
+                className="p-1 text-[#666666] hover:text-[#111111] cursor-pointer"
+                aria-label="閉じる"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto divide-y divide-[#ECEFED] min-h-[200px]">
+              {portalFilesLoading ? (
+                <div className="p-6 text-center text-[12.5px] text-[#666666]">読み込み中...</div>
+              ) : portalFiles.length === 0 ? (
+                <div className="p-6 text-center text-[12.5px] text-[#666666]">
+                  ファイルがまだありません。「PCからアップロード」から追加できます。
+                </div>
+              ) : (
+                portalFiles.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => {
+                      const targetUrl =
+                        f.shareEnabled && f.shareToken
+                          ? `/api/public/shared/${encodeURIComponent(f.shareToken)}/file`
+                          : `/api/admin/workspace/files/${encodeURIComponent(f.id)}/content?inline=1`;
+                      updateBlock(filePickerBlockId, {
+                        text: f.filename,
+                        url: targetUrl,
+                        fileMime: f.contentType,
+                        fileSize: f.sizeBytes,
+                        height: 460,
+                      });
+                      setFilePickerBlockId(null);
+                      flashToast('ファイルを埋め込みました（保存すると反映されます）');
+                    }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-[#F2F6F4] flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-bold text-[#111111] truncate">
+                        {f.filename}
+                      </div>
+                      <div className="text-[11px] text-[#666666] tabular-nums">
+                        {formatFileSize(f.sizeBytes)}
+                        {f.shareEnabled ? ' · 外部共有中' : ' · ポータル内限定'}
+                      </div>
+                    </div>
+                    <span className="text-[11.5px] font-bold text-[var(--brand)] shrink-0">
+                      選択
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unsaved Changes Confirm Modal */}
+      {pendingNavAction && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 no-print"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-sm bg-white rounded-[3px] border border-[#9FB0A8] p-5 space-y-4 shadow-xl">
+            <h2 className="text-[14.5px] font-bold text-[#111111]">未保存の変更があります</h2>
+            <p className="text-[12.5px] text-[#555555] leading-relaxed">
+              変更内容はまだ保存・反映されていません。どうしますか？
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingNavAction(null)}
+                className="h-9 px-3 rounded-[3px] border border-[#C4D0CA] text-[12px] cursor-pointer"
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const act = pendingNavAction;
+                  setPendingNavAction(null);
+                  dirtyRef.current = false;
+                  setIsDirty(false);
+                  setSaveState('idle');
+                  void act();
+                }}
+                className="h-9 px-3 rounded-[3px] border border-[#D8A3A3] text-[#C83232] hover:bg-[#FDF2F2] text-[12px] font-bold cursor-pointer"
+              >
+                破棄して移動
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const act = pendingNavAction;
+                  const ok = await flushSave();
+                  if (ok) {
+                    setPendingNavAction(null);
+                    await act();
+                  }
+                }}
+                className="h-9 px-3.5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold cursor-pointer"
+              >
+                保存して移動
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {toast && (

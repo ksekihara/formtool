@@ -48,6 +48,7 @@ const VALID_PAGE_BLOCK_TYPES = new Set([
   'bookmark',
   'file',
   'embed',
+  'html',
   'button',
   'toc',
 ]);
@@ -950,7 +951,12 @@ export function registerWorkspaceSuiteRoutes(
     const trimmed = raw.trim();
     if (!trimmed) return '';
     if (/^https?:\/\//i.test(trimmed)) return trimmed.slice(0, 2000);
-    if (trimmed.startsWith('/api/public/shared/')) return trimmed.slice(0, 2000);
+    if (
+      trimmed.startsWith('/api/public/shared/') ||
+      trimmed.startsWith('/api/admin/workspace/files/')
+    ) {
+      return trimmed.slice(0, 2000);
+    }
     return '';
   }
 
@@ -984,6 +990,9 @@ export function registerWorkspaceSuiteRoutes(
     rows?: string[][];
     variant?: 'primary' | 'outline';
     align?: 'left' | 'center' | 'right';
+    height?: number;
+    fileMime?: string;
+    fileSize?: number;
   }
 
   function sanitizePageBlocks(raw: unknown): SanitizedPageBlock[] {
@@ -1012,6 +1021,24 @@ export function registerWorkspaceSuiteRoutes(
         if (type === 'bookmark' || type === 'file' || type === 'embed') {
           out.url = sanitizeSafeHttpUrl(x.url);
           out.description = typeof x.description === 'string' ? x.description.slice(0, 500) : '';
+          if (x.height !== undefined && Number.isFinite(Number(x.height))) {
+            out.height = Math.max(120, Math.min(1200, Math.round(Number(x.height))));
+          }
+          if (type === 'file') {
+            if (typeof x.fileMime === 'string' && x.fileMime.trim()) {
+              out.fileMime = x.fileMime.trim().slice(0, 120);
+            }
+            if (x.fileSize !== undefined && Number.isFinite(Number(x.fileSize))) {
+              out.fileSize = Math.max(0, Math.round(Number(x.fileSize)));
+            }
+          }
+        }
+        if (type === 'html') {
+          out.body = typeof x.body === 'string' ? x.body.slice(0, 100000) : '';
+          out.height =
+            x.height !== undefined && Number.isFinite(Number(x.height))
+              ? Math.max(120, Math.min(1200, Math.round(Number(x.height))))
+              : 320;
         }
         if (type === 'button') {
           out.url = sanitizeSafeHttpUrl(x.url);

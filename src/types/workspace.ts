@@ -152,6 +152,7 @@ export type PageBlockType =
   | 'bookmark'
   | 'file'
   | 'embed'
+  | 'html'
   | 'button'
   | 'toc';
 
@@ -168,6 +169,9 @@ export interface PageBlock {
   rows?: string[][];
   variant?: 'primary' | 'outline';
   align?: 'left' | 'center' | 'right';
+  height?: number;
+  fileMime?: string;
+  fileSize?: number;
 }
 
 export interface PageSettings {
