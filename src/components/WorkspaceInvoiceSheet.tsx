@@ -89,6 +89,159 @@ export function WorkspaceInvoiceSheet({ invoice }: { invoice: PrintableInvoice }
   const roundingLabel =
     taxRounding === 'ceil' ? '切上げ' : taxRounding === 'round' ? '四捨五入' : '切捨て';
 
+  if (isReceipt) {
+    const namedItems = (invoice.items || []).filter((it) => it.description?.trim());
+    return (
+      <div className="bg-white border border-[#222222] print:border-0 p-6 sm:p-10 text-[#000000] space-y-6 print:p-6 print-avoid-break">
+        {/* Top Meta & Title */}
+        <div className="space-y-4">
+          <div className="flex justify-end text-[11.5px] text-[#222222] tabular-nums">
+            <div className="space-y-0.5 text-right">
+              <div>No. {invoice.docNumber || '—'}</div>
+              <div>発行日：{formatJapaneseDate(invoice.issueDate) || '—'}</div>
+            </div>
+          </div>
+          <div className="text-center">
+            <h2 className="text-[24px] sm:text-[28px] font-bold tracking-[0.45em] text-[#000000] pl-[0.45em]">
+              領収書
+            </h2>
+          </div>
+        </div>
+
+        {/* Recipient */}
+        <div className="pt-2">
+          <div className="inline-block border-b border-[#000000] pb-1 pr-6 min-w-[220px] max-w-full">
+            <span className="text-[18px] sm:text-[20px] font-bold text-[#000000] break-words">
+              {invoice.recipientName || '＿＿＿＿＿＿＿＿'}
+            </span>
+            <span className="ml-2 text-[14px] text-[#000000]">様</span>
+          </div>
+          {invoice.recipientAddress && (
+            <p className="text-[11.5px] text-[#333333] whitespace-pre-wrap pt-1.5 leading-relaxed">
+              {invoice.recipientAddress}
+            </p>
+          )}
+        </div>
+
+        {/* Amount Box (pure B&W) */}
+        <div className="border-y-2 border-[#000000] py-4 px-2 sm:px-4 flex flex-wrap items-baseline justify-between gap-2 bg-white">
+          <span className="text-[13.5px] font-bold text-[#000000]">
+            金額
+            <span className="ml-1.5 text-[11px] font-normal text-[#333333]">（税込）</span>
+          </span>
+          <span className="text-[28px] sm:text-[34px] font-bold text-[#000000] tabular-nums tracking-tight">
+            {formatYen(calc.total)}
+            <span className="ml-1 text-[16px] font-normal">-</span>
+          </span>
+        </div>
+
+        {/* Proviso & Confirmation */}
+        <div className="space-y-2 text-[13px] text-[#000000]">
+          <div className="border-b border-[#CCCCCC] pb-1.5">
+            <span className="font-bold mr-2">但し</span>
+            <span>{invoice.proviso || invoice.subject || 'お品代として'}</span>
+          </div>
+          <p className="text-[12.5px] text-[#111111] pt-1">
+            上記正に領収いたしました。
+          </p>
+        </div>
+
+        {/* Optional Simple Monochrome Items (only shown when descriptions are entered) */}
+        {namedItems.length > 0 && (
+          <div className="pt-1 overflow-x-auto">
+            <table className="w-full border-collapse text-[12px] min-w-[360px]">
+              <thead>
+                <tr className="border-y border-[#000000] text-[#000000]">
+                  <th className="py-1.5 px-2 text-left font-bold">内容</th>
+                  <th className="py-1.5 px-2 text-right font-bold w-16">数量</th>
+                  <th className="py-1.5 px-2 text-right font-bold w-24">金額</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#DDDDDD]">
+                {namedItems.map((item) => {
+                  const amt = Math.round((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0));
+                  return (
+                    <tr key={item.id}>
+                      <td className="py-1.5 px-2 text-[#000000] break-words">
+                        {item.description}
+                        {item.taxRate === 8 && <span className="ml-1 text-[10px]">※</span>}
+                      </td>
+                      <td className="py-1.5 px-2 text-right tabular-nums text-[#222222]">
+                        {item.quantity}
+                        {item.unit ? ` ${item.unit}` : ''}
+                      </td>
+                      <td className="py-1.5 px-2 text-right tabular-nums text-[#000000]">
+                        {formatYen(amt)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Bottom Split: Tax Breakdown (Left) & Issuer (Right) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-5 border-t border-[#000000] text-[11.5px] text-[#111111]">
+          <div className="space-y-1 tabular-nums">
+            <div className="font-bold text-[#000000] pb-0.5">内訳</div>
+            <div className="flex justify-between max-w-[240px] border-b border-[#E0E0E0] py-0.5">
+              <span>税抜金額</span>
+              <span>{formatYen(calc.subtotal)}</span>
+            </div>
+            {calc.raw10 > 0 && (
+              <div className="flex justify-between max-w-[240px] border-b border-[#E0E0E0] py-0.5">
+                <span>消費税（10%）</span>
+                <span>{formatYen(calc.tax10)}</span>
+              </div>
+            )}
+            {calc.raw8 > 0 && (
+              <div className="flex justify-between max-w-[240px] border-b border-[#E0E0E0] py-0.5">
+                <span>※消費税（8%）</span>
+                <span>{formatYen(calc.tax8)}</span>
+              </div>
+            )}
+            {invoice.paymentMethod && (
+              <div className="pt-2 text-[#222222]">
+                <span className="font-bold">受領方法：</span>
+                {invoice.paymentMethod}
+              </div>
+            )}
+            {invoice.notes && (
+              <div className="pt-1 text-[#333333] whitespace-pre-wrap leading-relaxed">
+                {invoice.notes}
+              </div>
+            )}
+          </div>
+
+          <div className="relative sm:text-right space-y-0.5 leading-relaxed">
+            {isSafeSealDataUrl(invoice.sealDataUrl) && (
+              <img
+                src={invoice.sealDataUrl}
+                alt="印鑑"
+                className="w-14 h-14 object-contain grayscale opacity-80 sm:absolute sm:right-0 sm:top-0 pointer-events-none select-none mix-blend-multiply"
+              />
+            )}
+            <div className="relative z-10 pr-0 sm:pr-2 space-y-0.5">
+              <div className="text-[14px] font-bold text-[#000000]">
+                {invoice.issuerName || '発行元未設定'}
+              </div>
+              {invoice.issuerAddress && (
+                <div className="whitespace-pre-wrap text-[#222222]">{invoice.issuerAddress}</div>
+              )}
+              {invoice.issuerPhone && <div className="text-[#222222]">TEL: {invoice.issuerPhone}</div>}
+              {invoice.issuerRegNumber && (
+                <div className="tabular-nums pt-0.5 text-[#000000]">
+                  登録番号: {invoice.issuerRegNumber}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="bg-white border border-[#C4D0CA] print:border-0 p-6 sm:p-10 text-[#111111] space-y-6 print:p-6 print-avoid-break">
       {/* Header Row */}

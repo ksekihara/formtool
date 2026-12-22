@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -89,25 +89,41 @@ export function WorkspaceShareModal({
     setExpiryInput(shareExpiresAt ? shareExpiresAt.slice(0, 10) : '');
   }, [shareExpiresAt]);
 
+  const onCollaboratorsChangedRef = useRef(onCollaboratorsChanged);
+  useEffect(() => {
+    onCollaboratorsChangedRef.current = onCollaboratorsChanged;
+  }, [onCollaboratorsChanged]);
+
+  const lastReportedCountRef = useRef<number | null>(null);
+  const loadedKeyRef = useRef<string>('');
+
   const loadCollaborators = useCallback(async () => {
     if (!resourceType || !resourceId) return;
-    setLoadingCollabs(true);
+    const key = `${resourceType}:${resourceId}`;
+    const isInitialForKey = loadedKeyRef.current !== key;
+    if (isInitialForKey) setLoadingCollabs(true);
     setCollabError(null);
     try {
       const res = await workspaceApi.getCollaborators(token, resourceType, resourceId);
-      setCollaborators(res.collaborators || []);
+      const list = res.collaborators || [];
+      loadedKeyRef.current = key;
+      setCollaborators(list);
       setAvailableUsers(res.availableUsers || []);
       setCanManage(res.canManage);
       setOwnerUserId(res.ownerUserId);
-      onCollaboratorsChanged?.((res.collaborators || []).length);
+      if (lastReportedCountRef.current !== list.length) {
+        lastReportedCountRef.current = list.length;
+        onCollaboratorsChangedRef.current?.(list.length);
+      }
     } catch (err) {
       setCollabError(err instanceof Error ? err.message : '共有メンバーの読み込みに失敗しました。');
     } finally {
-      setLoadingCollabs(false);
+      if (isInitialForKey) setLoadingCollabs(false);
     }
-  }, [token, resourceType, resourceId, onCollaboratorsChanged]);
+  }, [token, resourceType, resourceId]);
 
   useEffect(() => {
+    lastReportedCountRef.current = null;
     if (canUsePortalTab) {
       void loadCollaborators();
     }
@@ -144,7 +160,8 @@ export function WorkspaceShareModal({
         const next = prev.some((c) => c.userId === userId)
           ? prev.map((c) => (c.userId === userId ? res.collaborator : c))
           : [...prev, res.collaborator];
-        onCollaboratorsChanged?.(next.length);
+        lastReportedCountRef.current = next.length;
+        onCollaboratorsChangedRef.current?.(next.length);
         return next;
       });
       setUserSearch('');
@@ -177,7 +194,8 @@ export function WorkspaceShareModal({
       await workspaceApi.removeCollaborator(token, resourceType, resourceId, userId);
       setCollaborators((prev) => {
         const next = prev.filter((c) => c.userId !== userId);
-        onCollaboratorsChanged?.(next.length);
+        lastReportedCountRef.current = next.length;
+        onCollaboratorsChangedRef.current?.(next.length);
         return next;
       });
     } catch (err) {
@@ -265,7 +283,7 @@ export function WorkspaceShareModal({
         )}
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 min-h-[260px]">
           {tab === 'portal' && canUsePortalTab ? (
             <>
               {collabError && (

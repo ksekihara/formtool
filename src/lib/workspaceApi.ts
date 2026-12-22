@@ -1,4 +1,5 @@
 import type {
+  PageBlock,
   PublicSharedPayload,
   TaskPriority,
   TaskStatus,
@@ -11,6 +12,7 @@ import type {
   WorkspaceInvoiceRecord,
   WorkspaceInvoiceStatus,
   WorkspaceInvoiceType,
+  WorkspacePageRecord,
   WorkspaceResourceType,
   WorkspaceTaskRecord,
   WorkspaceTaxMode,
@@ -168,6 +170,69 @@ export const workspaceApi = {
   deleteTask(token: string | null, id: string) {
     return reqJson<{ ok: boolean }>(
       `/api/admin/workspace/tasks/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      token
+    );
+  },
+
+  // Pages (Notion-style web pages)
+  listPages(token: string | null) {
+    return reqJson<{ pages: WorkspacePageRecord[] }>(
+      '/api/admin/workspace/pages',
+      { method: 'GET' },
+      token
+    );
+  },
+
+  getPage(token: string | null, id: string) {
+    return reqJson<{ page: WorkspacePageRecord }>(
+      `/api/admin/workspace/pages/${encodeURIComponent(id)}`,
+      { method: 'GET' },
+      token
+    );
+  },
+
+  createPage(
+    token: string | null,
+    payload: Partial<{
+      parentId: string | null;
+      title: string;
+      coverColor: string;
+      blocks: PageBlock[];
+      isStarred: boolean;
+    }>
+  ) {
+    return reqJson<{ page: WorkspacePageRecord }>(
+      '/api/admin/workspace/pages',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  updatePage(
+    token: string | null,
+    id: string,
+    payload: Partial<{
+      parentId: string | null;
+      title: string;
+      coverColor: string;
+      blocks: PageBlock[];
+      isStarred: boolean;
+      sortOrder: number;
+      shareEnabled: boolean;
+      regenerateShareToken: boolean;
+    }>
+  ) {
+    return reqJson<{ page: WorkspacePageRecord }>(
+      `/api/admin/workspace/pages/${encodeURIComponent(id)}`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  deletePage(token: string | null, id: string) {
+    return reqJson<{ ok: boolean }>(
+      `/api/admin/workspace/pages/${encodeURIComponent(id)}`,
       { method: 'DELETE' },
       token
     );

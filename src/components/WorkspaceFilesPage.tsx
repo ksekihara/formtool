@@ -356,24 +356,19 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
       (f) => isImageMime(f.contentType) && !thumbRequestedRef.current.has(f.id)
     );
     if (toLoad.length === 0) return;
-    let cancelled = false;
     for (const f of toLoad.slice(0, 24)) {
       thumbRequestedRef.current.add(f.id);
       void workspaceApi
         .fetchFileBlob(token, f.id, true)
         .then((blob) => {
-          if (cancelled) return;
           const url = URL.createObjectURL(blob);
           thumbUrlsRef.current.add(url);
-          setThumbMap((prev) => ({ ...prev, [f.id]: url }));
+          setThumbMap((prev) => (prev[f.id] ? prev : { ...prev, [f.id]: url }));
         })
         .catch(() => {
-          // ignore thumbnail error
+          thumbRequestedRef.current.delete(f.id);
         });
     }
-    return () => {
-      cancelled = true;
-    };
   }, [layoutMode, visibleFiles, token]);
 
   const previewableList = useMemo(
@@ -1512,7 +1507,7 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
                           }}
                           className={`group px-3 py-2.5 rounded-[3px] border cursor-pointer transition-colors flex items-center justify-between gap-2 ${
                             isDrop
-                              ? 'border-2 border-[var(--brand)] bg-[var(--brand-tint)]'
+                              ? 'border-[var(--brand)] ring-2 ring-[var(--brand)] bg-[var(--brand-tint)]'
                               : focused
                               ? 'border-[var(--brand)] bg-[var(--brand-tint)]'
                               : 'border-[#DCE3DF] bg-[#FBFDFC] hover:bg-[#F2F6F4]'

@@ -63,6 +63,9 @@ const PersonalCalendarPage = lazy(() =>
 const WorkspaceTasksPage = lazy(() =>
   import('./components/WorkspaceTasksPage').then((m) => ({ default: m.WorkspaceTasksPage }))
 );
+const WorkspacePagesPage = lazy(() =>
+  import('./components/WorkspacePagesPage').then((m) => ({ default: m.WorkspacePagesPage }))
+);
 const WorkspacePdfSharePage = lazy(() =>
   import('./components/WorkspacePdfSharePage').then((m) => ({ default: m.WorkspacePdfSharePage }))
 );
@@ -107,6 +110,7 @@ type RouteMatch =
   | { view: 'admin_mail' }
   | { view: 'admin_calendar' }
   | { view: 'admin_tasks' }
+  | { view: 'admin_pages' }
   | { view: 'admin_pdfs' }
   | { view: 'admin_invoices' }
   | { view: 'admin_files' }
@@ -148,6 +152,7 @@ function matchRoute(locationPath: string): RouteMatch {
   if (clean === '/admin/mail') return { view: 'admin_mail' };
   if (clean === '/admin/calendar') return { view: 'admin_calendar' };
   if (clean === '/admin/tasks') return { view: 'admin_tasks' };
+  if (clean === '/admin/pages') return { view: 'admin_pages' };
   if (clean === '/admin/pdfs') return { view: 'admin_pdfs' };
   if (clean === '/admin/invoices') return { view: 'admin_invoices' };
   if (clean === '/admin/files') return { view: 'admin_files' };
@@ -226,6 +231,7 @@ export default function App() {
     }
   });
   const [settingsExpanded, setSettingsExpanded] = useState(false);
+  const [formsExpanded, setFormsExpanded] = useState(false);
   const [appearance, setAppearance] = useState<AppearanceSettingsView>(() => {
     const cached = readCachedAppearance();
     const initRoute = matchRoute(getInitialPathname());
@@ -363,6 +369,7 @@ export default function App() {
     route.view === 'admin_mail' ||
     route.view === 'admin_calendar' ||
     route.view === 'admin_tasks' ||
+    route.view === 'admin_pages' ||
     route.view === 'admin_pdfs' ||
     route.view === 'admin_invoices' ||
     route.view === 'admin_files' ||
@@ -373,6 +380,7 @@ export default function App() {
     route.view === 'admin_mail' ||
     route.view === 'admin_calendar' ||
     route.view === 'admin_tasks' ||
+    route.view === 'admin_pages' ||
     route.view === 'admin_pdfs' ||
     route.view === 'admin_invoices' ||
     route.view === 'admin_files';
@@ -455,41 +463,75 @@ export default function App() {
           <span>総合メニュー</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => navigate('/admin/forms')}
-          className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
-            route.view === 'admin_list'
-              ? 'bg-[var(--brand-active)] font-bold text-white'
-              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
-          }`}
-        >
-          <span>フォーム・決済一覧</span>
-        </button>
+        <div>
+          <button
+            type="button"
+            onClick={() => setFormsExpanded((prev) => !prev)}
+            className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
+              route.view === 'admin_list' ||
+              route.view === 'admin_new' ||
+              route.view === 'admin_edit' ||
+              route.view === 'admin_results' ||
+              route.view === 'admin_verify'
+                ? 'bg-[var(--brand-hover-item)] font-bold text-white'
+                : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
+            }`}
+          >
+            <span>アンケート・決済</span>
+            <span className="text-[11px] text-[var(--brand-subtext)]" aria-hidden="true">
+              {formsExpanded ? '▼' : '»'}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => navigate('/admin/new')}
-          className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
-            route.view === 'admin_new' && route.formMode === 'survey'
-              ? 'bg-[var(--brand-active)] font-bold text-white'
-              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
-          }`}
-        >
-          <span>新規アンケート作成</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => navigate('/admin/new?mode=payment')}
-          className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
-            route.view === 'admin_new' && route.formMode === 'payment_only'
-              ? 'bg-[var(--brand-active)] font-bold text-white'
-              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
-          }`}
-        >
-          <span>新規決済ページ作成</span>
-        </button>
+          {formsExpanded && (
+            <div className="bg-[var(--brand-dark)] divide-y divide-[var(--brand-divider)]">
+              <button
+                type="button"
+                onClick={() => navigate('/admin/forms')}
+                className={`w-full pl-6 pr-3 py-2.5 text-left text-[12px] flex items-center justify-between cursor-pointer transition-colors ${
+                  route.view === 'admin_list'
+                    ? 'bg-[var(--brand-active)] font-bold text-white'
+                    : 'text-[#DCEBE4] hover:bg-[var(--brand-hover-item)]'
+                }`}
+              >
+                <span className="truncate">一覧・管理</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/admin/new')}
+                className={`w-full pl-6 pr-3 py-2.5 text-left text-[12px] flex items-center justify-between cursor-pointer transition-colors ${
+                  route.view === 'admin_new' && route.formMode === 'survey'
+                    ? 'bg-[var(--brand-active)] font-bold text-white'
+                    : 'text-[#DCEBE4] hover:bg-[var(--brand-hover-item)]'
+                }`}
+              >
+                <span className="truncate">新規アンケート作成</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/admin/new?mode=payment')}
+                className={`w-full pl-6 pr-3 py-2.5 text-left text-[12px] flex items-center justify-between cursor-pointer transition-colors ${
+                  route.view === 'admin_new' && route.formMode === 'payment_only'
+                    ? 'bg-[var(--brand-active)] font-bold text-white'
+                    : 'text-[#DCEBE4] hover:bg-[var(--brand-hover-item)]'
+                }`}
+              >
+                <span className="truncate">新規決済ページ作成</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/admin/verify')}
+                className={`w-full pl-6 pr-3 py-2.5 text-left text-[12px] flex items-center justify-between cursor-pointer transition-colors ${
+                  route.view === 'admin_verify'
+                    ? 'bg-[var(--brand-active)] font-bold text-white'
+                    : 'text-[#DCEBE4] hover:bg-[var(--brand-hover-item)]'
+                }`}
+              >
+                <span className="truncate">PDF・QRコード照合</span>
+              </button>
+            </div>
+          )}
+        </div>
 
         {route.view === 'admin_edit' && (
           <div className="w-full px-4 py-3 text-left text-[13px] bg-[var(--brand-active)] font-bold text-white">
@@ -502,18 +544,6 @@ export default function App() {
             集計・回答管理レポート
           </div>
         )}
-
-        <button
-          type="button"
-          onClick={() => navigate('/admin/verify')}
-          className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
-            route.view === 'admin_verify'
-              ? 'bg-[var(--brand-active)] font-bold text-white'
-              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
-          }`}
-        >
-          <span>PDF・QRコード照合</span>
-        </button>
 
         <button
           type="button"
@@ -553,6 +583,18 @@ export default function App() {
 
         <button
           type="button"
+          onClick={() => navigate('/admin/pages')}
+          className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
+            route.view === 'admin_pages'
+              ? 'bg-[var(--brand-active)] font-bold text-white'
+              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
+          }`}
+        >
+          <span>ページ</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => navigate('/admin/pdfs')}
           className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
             route.view === 'admin_pdfs'
@@ -560,7 +602,7 @@ export default function App() {
               : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
           }`}
         >
-          <span>シンプルPDF共有</span>
+          <span>PDF共有</span>
         </button>
 
         <button
@@ -646,26 +688,13 @@ export default function App() {
       active: route.view === 'admin_home',
     },
     {
-      label: 'フォーム一覧',
+      label: 'アンケート・決済',
       path: '/admin/forms',
-      active: route.view === 'admin_list',
-    },
-    {
-      label: 'アンケート作成・編集',
-      path: '/admin/new',
       active:
-        (route.view === 'admin_new' && route.formMode === 'survey') ||
-        route.view === 'admin_edit',
-    },
-    {
-      label: '決済ページ作成',
-      path: '/admin/new?mode=payment',
-      active: route.view === 'admin_new' && route.formMode === 'payment_only',
-    },
-    {
-      label: '集計レポート',
-      path: route.view === 'admin_results' ? pathname : '/admin/forms',
-      active: route.view === 'admin_results',
+        route.view === 'admin_list' ||
+        route.view === 'admin_new' ||
+        route.view === 'admin_edit' ||
+        route.view === 'admin_results',
     },
     {
       label: 'QR照合',
@@ -681,6 +710,11 @@ export default function App() {
       label: 'カレンダー',
       path: '/admin/calendar',
       active: route.view === 'admin_calendar',
+    },
+    {
+      label: 'ページ',
+      path: '/admin/pages',
+      active: route.view === 'admin_pages',
     },
     {
       label: '各種設定',
@@ -1081,6 +1115,11 @@ export default function App() {
                 {route.view === 'admin_tasks' && (
                   <Suspense fallback={<AdminDashboardSkeleton />}>
                     <WorkspaceTasksPage token={adminToken} currentUserId={authStatus?.userId} />
+                  </Suspense>
+                )}
+                {route.view === 'admin_pages' && (
+                  <Suspense fallback={<AdminDashboardSkeleton />}>
+                    <WorkspacePagesPage token={adminToken} />
                   </Suspense>
                 )}
                 {route.view === 'admin_pdfs' && (

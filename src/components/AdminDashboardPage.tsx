@@ -23,6 +23,7 @@ export function AdminDashboardPage({
 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | SurveyStatus>('all');
+  const [modeFilter, setModeFilter] = useState<'all' | 'survey' | 'payment_only'>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const [editingSlugSurvey, setEditingSlugSurvey] = useState<Survey | null>(null);
@@ -64,6 +65,8 @@ export function AdminDashboardPage({
   const filteredSurveys = useMemo(() => {
     const q = query.trim().toLowerCase();
     return surveys.filter((s) => {
+      if (modeFilter === 'payment_only' && s.formMode !== 'payment_only') return false;
+      if (modeFilter === 'survey' && s.formMode === 'payment_only') return false;
       if (statusFilter !== 'all' && s.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -72,7 +75,16 @@ export function AdminDashboardPage({
         s.description.toLowerCase().includes(q)
       );
     });
-  }, [surveys, query, statusFilter]);
+  }, [surveys, query, statusFilter, modeFilter]);
+
+  const surveyOnlyCount = useMemo(
+    () => surveys.filter((s) => s.formMode !== 'payment_only').length,
+    [surveys]
+  );
+  const paymentOnlyCount = useMemo(
+    () => surveys.filter((s) => s.formMode === 'payment_only').length,
+    [surveys]
+  );
 
   const handleCopyPermalink = async (survey: Survey) => {
     const url = `${window.location.origin}/s/${survey.slug}`;
@@ -188,7 +200,7 @@ export function AdminDashboardPage({
       {/* Page Title */}
       <div className="pb-3 border-b border-[#C4D0CA]">
         <h1 className="text-[22px] sm:text-[24px] font-bold text-[#222222] tracking-tight border-l-4 border-[var(--brand)] pl-3">
-          フォーム・決済管理
+          アンケート・決済
         </h1>
       </div>
 
@@ -328,9 +340,33 @@ export function AdminDashboardPage({
 
       {/* Data List Section */}
       <section className="space-y-3">
-        <h2 className="text-[15px] font-bold text-[#222222]">
-          <span>フォーム・決済データ一覧</span>
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[15px] font-bold text-[#222222]">
+            <span>一覧</span>
+          </h2>
+          <div className="inline-flex border border-[#C4D0CA] rounded-[3px] overflow-hidden bg-white">
+            {(
+              [
+                ['all', `すべて (${surveys.length})`],
+                ['survey', `アンケート (${surveyOnlyCount})`],
+                ['payment_only', `決済 (${paymentOnlyCount})`],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setModeFilter(val)}
+                className={`h-8 px-3 text-[12px] font-bold cursor-pointer transition-colors ${
+                  modeFilter === val
+                    ? 'bg-[var(--brand)] text-white'
+                    : 'bg-white text-[#333333] hover:bg-[#F2F6F4]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
 
         {/* Filter & Search Bar + 表示条件 Strip */}
         <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">

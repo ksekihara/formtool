@@ -18,7 +18,7 @@ export interface WorkspaceSuiteDeps {
 }
 
 type DocType = 'doc' | 'sheet' | 'slide';
-type ResourceType = 'doc' | 'invoice' | 'file' | 'folder' | 'task';
+type ResourceType = 'doc' | 'invoice' | 'file' | 'folder' | 'task' | 'page';
 type AccessRole = 'owner' | 'editor' | 'viewer';
 type InvoiceType = 'invoice' | 'receipt';
 type InvoiceStatus = 'draft' | 'issued' | 'paid' | 'cancelled';
@@ -28,7 +28,21 @@ type TaskStatus = 'todo' | 'doing' | 'done';
 type TaskPriority = 'high' | 'medium' | 'low';
 
 const VALID_DOC_TYPES = new Set<DocType>(['doc', 'sheet', 'slide']);
-const VALID_RESOURCE_TYPES = new Set<ResourceType>(['doc', 'invoice', 'file', 'folder', 'task']);
+const VALID_RESOURCE_TYPES = new Set<ResourceType>(['doc', 'invoice', 'file', 'folder', 'task', 'page']);
+const VALID_PAGE_BLOCK_TYPES = new Set([
+  'paragraph',
+  'h1',
+  'h2',
+  'h3',
+  'bullet',
+  'numbered',
+  'todo',
+  'quote',
+  'callout',
+  'code',
+  'divider',
+  'image',
+]);
 const VALID_TASK_STATUSES = new Set<TaskStatus>(['todo', 'doing', 'done']);
 const VALID_TASK_PRIORITIES = new Set<TaskPriority>(['high', 'medium', 'low']);
 const VALID_INVOICE_TYPES = new Set<InvoiceType>(['invoice', 'receipt']);
@@ -180,6 +194,7 @@ function mapUrlKindToResourceType(raw: string): ResourceType | null {
   if (k === 'file' || k === 'files') return 'file';
   if (k === 'folder' || k === 'folders') return 'folder';
   if (k === 'task' || k === 'tasks') return 'task';
+  if (k === 'page' || k === 'pages') return 'page';
   return VALID_RESOURCE_TYPES.has(k as ResourceType) ? (k as ResourceType) : null;
 }
 
@@ -312,6 +327,22 @@ export function registerWorkspaceSuiteRoutes(
         updated_at TEXT NOT NULL
       )
     `);
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS workspace_pages (
+        id TEXT PRIMARY KEY,
+        owner_user_id TEXT NOT NULL,
+        parent_id TEXT,
+        title TEXT NOT NULL DEFAULT '無題のページ',
+        cover_color TEXT NOT NULL DEFAULT '',
+        blocks_json TEXT NOT NULL DEFAULT '[]',
+        is_starred INTEGER NOT NULL DEFAULT 0,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        share_token TEXT,
+        share_enabled INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    `);
 
     // Safe forward migrations for existing installations
     await tryAddColumn(db, "ALTER TABLE workspace_invoices ADD COLUMN tax_mode TEXT NOT NULL DEFAULT 'exclusive'");
@@ -384,6 +415,13 @@ export function registerWorkspaceSuiteRoutes(
         [resourceId]
       );
       return r ? { ownerUserId: r.owner_user_id, folderId: r.assignee_user_id, title: r.title } : null;
+    }
+    if (resourceType === 'page') {
+      const r = await db.queryOne<{ owner_user_id: string; title: string }>(
+        'SELECT owner_user_id, title FROM workspace_pages WHERE id = ? LIMIT 1',
+        [resourceId]
+      );
+      return r ? { ownerUserId: r.owner_user_id, title: r.title } : null;
     }
     return null;
   }
@@ -879,6 +917,293 @@ export function registerWorkspaceSuiteRoutes(
       [id]
     );
     await db.execute('DELETE FROM workspace_tasks WHERE id = ?', [id]);
+    res.json({ ok: true });
+  });
+
+  // ===================== PAGES (NOTION-STYLE WEB PAGES) =====================
+
+  function sanitizeSafeImageUrl(raw: unknown): string {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (/^https?:\/\//i.test(trimmed)) return trimmed.slice(0, 2000);
+    if (/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+      return trimmed.length <= 2_500_000 ? trimmed : '';
+    }
+    return '';
+  }
+
+  function sanitizePageBlocks(raw: unknown): Array<{
+    id: string;
+    type: string;
+    text: string;
+    checked?: boolean;
+    url?: string;
+  }> {
+    if (!Array.isArray(raw)) return [{ id: 'blk_1', type: 'paragraph', text: '' }];
+    const items = raw
+      .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+      .slice(0, 500)
+      .map((x, idx) => {
+        const rawType = String(x.type ?? 'paragraph');
+        const type = VALID_PAGE_BLOCK_TYPES.has(rawType) ? rawType : 'paragraph';
+        const id =
+          typeof x.id === 'string' && x.id.trim()
+            ? x.id.trim().slice(0, 64)
+            : `blk_${Date.now()}_${idx}`;
+        const text = typeof x.text === 'string' ? x.text.slice(0, 20000) : '';
+        const out: { id: string; type: string; text: string; checked?: boolean; url?: string } = {
+          id,
+          type,
+          text,
+        };
+        if (type === 'todo') out.checked = Boolean(x.checked);
+        if (type === 'image') out.url = sanitizeSafeImageUrl(x.url);
+        return out;
+      });
+    return items.length > 0 ? items : [{ id: 'blk_1', type: 'paragraph', text: '' }];
+  }
+
+  function mapPageRow(
+    row: Record<string, unknown>,
+    includeBlocks = true,
+    meta?: { myAccess: AccessRole; ownerName?: string; sharedWithCount?: number }
+  ) {
+    let blocks: Array<{ id: string; type: string; text: string; checked?: boolean; url?: string }> = [];
+    if (includeBlocks) {
+      try {
+        blocks = sanitizePageBlocks(JSON.parse(String(row.blocks_json ?? '[]')));
+      } catch {
+        blocks = [{ id: 'blk_1', type: 'paragraph', text: '' }];
+      }
+    }
+    return {
+      id: String(row.id),
+      parentId: row.parent_id ? String(row.parent_id) : null,
+      title: String(row.title ?? '無題のページ'),
+      coverColor: String(row.cover_color ?? ''),
+      blocks,
+      isStarred: Boolean(Number(row.is_starred ?? 0)),
+      sortOrder: Number(row.sort_order ?? 0),
+      shareToken: row.share_token ? String(row.share_token) : null,
+      shareEnabled: Boolean(Number(row.share_enabled ?? 0)),
+      ownerUserId: String(row.owner_user_id ?? ''),
+      ownerName: meta?.ownerName ?? '',
+      myAccess: meta?.myAccess ?? 'owner',
+      isSharedWithMe: meta ? meta.myAccess !== 'owner' : false,
+      sharedWithCount: meta?.sharedWithCount ?? 0,
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
+  }
+
+  app.get('/api/admin/workspace/pages', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const [allRows, userNames, collabCounts, myCollabs] = await Promise.all([
+      db.queryAll<Record<string, unknown>>(
+        `SELECT id, owner_user_id, parent_id, title, cover_color, is_starred, sort_order,
+                share_token, share_enabled, created_at, updated_at
+         FROM workspace_pages
+         ORDER BY is_starred DESC, sort_order ASC, updated_at DESC`
+      ),
+      loadUserNameMap(db),
+      loadCollabCounts(db, 'page'),
+      db.queryAll<{ resource_id: string; role: string }>(
+        "SELECT resource_id, role FROM workspace_collaborators WHERE resource_type = 'page' AND user_id = ?",
+        [caller.id]
+      ),
+    ]);
+    const myCollabMap = new Map(
+      myCollabs.map((c) => [String(c.resource_id), (c.role === 'viewer' ? 'viewer' : 'editor') as AccessRole])
+    );
+    const pages = allRows
+      .filter((r) => {
+        const oid = String(r.owner_user_id);
+        return oid === caller.id || caller.role === 'owner' || myCollabMap.has(String(r.id));
+      })
+      .map((r) => {
+        const id = String(r.id);
+        const oid = String(r.owner_user_id);
+        const myAccess: AccessRole =
+          oid === caller.id || caller.role === 'owner' ? 'owner' : myCollabMap.get(id) || 'viewer';
+        return mapPageRow(r, false, {
+          myAccess,
+          ownerName: userNames.get(oid) || '',
+          sharedWithCount: collabCounts.get(id) || 0,
+        });
+      });
+    res.json({ pages });
+  });
+
+  app.get('/api/admin/workspace/pages/:id', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const id = String(req.params.id);
+    const access = await resolveAccess(db, caller, 'page', id);
+    if (!access.allowed || !access.role) {
+      res.status(404).json({ error: 'ページが見つかりません。' });
+      return;
+    }
+    const row = await db.queryOne<Record<string, unknown>>(
+      'SELECT * FROM workspace_pages WHERE id = ? LIMIT 1',
+      [id]
+    );
+    if (!row) {
+      res.status(404).json({ error: 'ページが見つかりません。' });
+      return;
+    }
+    const [userNames, collabCounts] = await Promise.all([
+      loadUserNameMap(db),
+      loadCollabCounts(db, 'page'),
+    ]);
+    res.json({
+      page: mapPageRow(row, true, {
+        myAccess: access.role,
+        ownerName: userNames.get(String(row.owner_user_id)) || '',
+        sharedWithCount: collabCounts.get(id) || 0,
+      }),
+    });
+  });
+
+  app.post('/api/admin/workspace/pages', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const title = (typeof body.title === 'string' && body.title.trim() ? body.title.trim() : '無題のページ').slice(0, 200);
+    const parentId =
+      typeof body.parentId === 'string' && body.parentId.trim() ? body.parentId.trim() : null;
+    const coverColor =
+      typeof body.coverColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.coverColor)
+        ? body.coverColor
+        : '';
+    const blocks = sanitizePageBlocks(body.blocks);
+    const id = `wpage_${crypto.randomUUID()}`;
+    const now = new Date().toISOString();
+    await db.execute(
+      `INSERT INTO workspace_pages (
+        id, owner_user_id, parent_id, title, cover_color, blocks_json, is_starred, sort_order,
+        share_token, share_enabled, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, ?, ?)`,
+      [id, caller.id, parentId, title, coverColor, JSON.stringify(blocks), body.isStarred ? 1 : 0, now, now]
+    );
+    const created = await db.queryOne<Record<string, unknown>>(
+      'SELECT * FROM workspace_pages WHERE id = ? LIMIT 1',
+      [id]
+    );
+    res.status(201).json({
+      page: mapPageRow(created!, true, {
+        myAccess: 'owner',
+        ownerName: caller.displayName || caller.email,
+        sharedWithCount: 0,
+      }),
+    });
+  });
+
+  app.put('/api/admin/workspace/pages/:id', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const id = String(req.params.id);
+    const access = await resolveAccess(db, caller, 'page', id);
+    if (!access.allowed || !access.role) {
+      res.status(404).json({ error: 'ページが見つかりません。' });
+      return;
+    }
+    if (access.role === 'viewer') {
+      res.status(403).json({ error: '閲覧権限のみのため編集できません。' });
+      return;
+    }
+    const existing = await db.queryOne<Record<string, unknown>>(
+      'SELECT * FROM workspace_pages WHERE id = ? LIMIT 1',
+      [id]
+    );
+    if (!existing) {
+      res.status(404).json({ error: 'ページが見つかりません。' });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const title =
+      typeof body.title === 'string'
+        ? (body.title.trim() || '無題のページ').slice(0, 200)
+        : String(existing.title);
+    const parentId =
+      body.parentId === null
+        ? null
+        : typeof body.parentId === 'string'
+          ? body.parentId === id
+            ? null
+            : body.parentId.trim() || null
+          : existing.parent_id
+            ? String(existing.parent_id)
+            : null;
+    const coverColor =
+      typeof body.coverColor === 'string'
+        ? /^#[0-9a-fA-F]{6}$/.test(body.coverColor)
+          ? body.coverColor
+          : ''
+        : String(existing.cover_color ?? '');
+    const blocksJson = Array.isArray(body.blocks)
+      ? JSON.stringify(sanitizePageBlocks(body.blocks))
+      : String(existing.blocks_json ?? '[]');
+    const isStarred =
+      typeof body.isStarred === 'boolean' ? (body.isStarred ? 1 : 0) : Number(existing.is_starred ?? 0);
+    const sortOrder =
+      typeof body.sortOrder === 'number' && Number.isFinite(body.sortOrder)
+        ? Math.round(body.sortOrder)
+        : Number(existing.sort_order ?? 0);
+
+    let shareToken = existing.share_token ? String(existing.share_token) : null;
+    let shareEnabled = Number(existing.share_enabled ?? 0);
+    if (access.role === 'owner') {
+      if (typeof body.shareEnabled === 'boolean') {
+        shareEnabled = body.shareEnabled ? 1 : 0;
+        if (body.shareEnabled && !shareToken) shareToken = genShareToken();
+      }
+      if (body.regenerateShareToken === true) shareToken = genShareToken();
+    }
+    const now = new Date().toISOString();
+    await db.execute(
+      `UPDATE workspace_pages
+       SET parent_id = ?, title = ?, cover_color = ?, blocks_json = ?, is_starred = ?,
+           sort_order = ?, share_token = ?, share_enabled = ?, updated_at = ?
+       WHERE id = ?`,
+      [parentId, title, coverColor, blocksJson, isStarred, sortOrder, shareToken, shareEnabled, now, id]
+    );
+    const [updated, userNames, collabCounts] = await Promise.all([
+      db.queryOne<Record<string, unknown>>('SELECT * FROM workspace_pages WHERE id = ? LIMIT 1', [id]),
+      loadUserNameMap(db),
+      loadCollabCounts(db, 'page'),
+    ]);
+    res.json({
+      page: mapPageRow(updated!, true, {
+        myAccess: access.role,
+        ownerName: userNames.get(String(updated!.owner_user_id)) || '',
+        sharedWithCount: collabCounts.get(id) || 0,
+      }),
+    });
+  });
+
+  app.delete('/api/admin/workspace/pages/:id', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const id = String(req.params.id);
+    const access = await resolveAccess(db, caller, 'page', id);
+    if (!access.allowed || access.role !== 'owner') {
+      res.status(403).json({ error: '削除権限がありません。' });
+      return;
+    }
+    // Promote child pages to root so they aren't orphaned
+    await db.execute('UPDATE workspace_pages SET parent_id = NULL WHERE parent_id = ?', [id]);
+    await db.execute(
+      "DELETE FROM workspace_collaborators WHERE resource_type = 'page' AND resource_id = ?",
+      [id]
+    );
+    await db.execute('DELETE FROM workspace_pages WHERE id = ?', [id]);
     res.json({ ok: true });
   });
 
@@ -2236,6 +2561,29 @@ export function registerWorkspaceSuiteRoutes(
         docType: String(docRow.doc_type),
         contentJson: String(docRow.content_json),
         updatedAt: String(docRow.updated_at),
+      });
+      return;
+    }
+
+    const pageRow = await db.queryOne<Record<string, unknown>>(
+      'SELECT title, cover_color, blocks_json, updated_at FROM workspace_pages WHERE share_token = ? AND share_enabled = 1 LIMIT 1',
+      [token]
+    );
+    if (pageRow) {
+      let blocks: Array<{ id: string; type: string; text: string; checked?: boolean; url?: string }> = [];
+      try {
+        blocks = sanitizePageBlocks(JSON.parse(String(pageRow.blocks_json ?? '[]')));
+      } catch {
+        blocks = [];
+      }
+      res.json({
+        kind: 'page',
+        page: {
+          title: String(pageRow.title ?? '無題のページ'),
+          coverColor: String(pageRow.cover_color ?? ''),
+          blocks,
+          updatedAt: String(pageRow.updated_at),
+        },
       });
       return;
     }

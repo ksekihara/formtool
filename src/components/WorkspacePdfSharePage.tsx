@@ -280,7 +280,7 @@ export function WorkspacePdfSharePage({ token }: WorkspacePdfSharePageProps) {
       <div className="shrink-0 px-4 py-3 border-b border-[#DCE3DF] flex flex-wrap items-center justify-between gap-3 bg-white">
         <div className="flex items-center gap-2.5 min-w-0">
           <FileText className="w-5 h-5 text-[var(--brand)] shrink-0" />
-          <h1 className="text-[16px] font-bold text-[#111111] whitespace-nowrap">シンプルPDF共有</h1>
+          <h1 className="text-[16px] font-bold text-[#111111] whitespace-nowrap">PDF共有</h1>
           <span className="text-[12px] text-[#666666] tabular-nums hidden sm:inline">
             {files.length}件
           </span>

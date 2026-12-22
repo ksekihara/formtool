@@ -1,4 +1,4 @@
-export type WorkspaceResourceType = 'invoice' | 'file' | 'folder' | 'task';
+export type WorkspaceResourceType = 'invoice' | 'file' | 'folder' | 'task' | 'page';
 export type WorkspaceAccessRole = 'owner' | 'editor' | 'viewer';
 
 export interface WorkspaceCollaboratorUser {
@@ -133,6 +133,42 @@ export interface WorkspaceTaskRecord extends WorkspaceAccessMeta {
   updatedAt: string;
 }
 
+export type PageBlockType =
+  | 'paragraph'
+  | 'h1'
+  | 'h2'
+  | 'h3'
+  | 'bullet'
+  | 'numbered'
+  | 'todo'
+  | 'quote'
+  | 'callout'
+  | 'code'
+  | 'divider'
+  | 'image';
+
+export interface PageBlock {
+  id: string;
+  type: PageBlockType;
+  text: string;
+  checked?: boolean;
+  url?: string;
+}
+
+export interface WorkspacePageRecord extends WorkspaceAccessMeta {
+  id: string;
+  parentId: string | null;
+  title: string;
+  coverColor: string;
+  blocks: PageBlock[];
+  isStarred: boolean;
+  sortOrder: number;
+  shareToken: string | null;
+  shareEnabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type PublicSharedPayload =
   | {
       kind: 'locked';
@@ -142,6 +178,15 @@ export type PublicSharedPayload =
   | {
       kind: 'invoice';
       invoice: Omit<WorkspaceInvoiceRecord, 'shareToken' | 'shareEnabled'>;
+    }
+  | {
+      kind: 'page';
+      page: {
+        title: string;
+        coverColor: string;
+        blocks: PageBlock[];
+        updatedAt: string;
+      };
     }
   | {
       kind: 'file';

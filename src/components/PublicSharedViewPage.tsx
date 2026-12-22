@@ -6,6 +6,7 @@ import {
   Lock,
   Printer,
 } from 'lucide-react';
+import { PageBlocksRenderer } from './PageBlocksRenderer';
 import { WorkspaceInvoiceSheet } from './WorkspaceInvoiceSheet';
 import { buildNativePdfShareUrl, formatFileSize, workspaceApi } from '../lib/workspaceApi';
 import type { PublicSharedPayload } from '../types/workspace';
@@ -175,7 +176,7 @@ export function PublicSharedViewPage({ shareToken }: PublicSharedViewPageProps) 
 
   if (payload.kind === 'invoice') {
     return (
-      <main className="max-w-4xl mx-auto px-3 sm:px-6 py-5 sm:py-8 space-y-4">
+      <main className="max-w-4xl mx-auto px-3 sm:px-6 py-5 sm:py-8 space-y-4 min-h-[70dvh]">
         <div className="flex justify-end no-print">
           <button
             type="button"
@@ -187,6 +188,19 @@ export function PublicSharedViewPage({ shareToken }: PublicSharedViewPageProps) 
           </button>
         </div>
         <WorkspaceInvoiceSheet invoice={payload.invoice} />
+      </main>
+    );
+  }
+
+  if (payload.kind === 'page') {
+    return (
+      <main className="min-h-[calc(100dvh-3.5rem)] bg-white">
+        <PageBlocksRenderer
+          title={payload.page.title}
+          coverColor={payload.page.coverColor}
+          blocks={payload.page.blocks}
+          updatedAt={payload.page.updatedAt}
+        />
       </main>
     );
   }
