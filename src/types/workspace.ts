@@ -141,11 +141,19 @@ export type PageBlockType =
   | 'bullet'
   | 'numbered'
   | 'todo'
+  | 'toggle'
   | 'quote'
   | 'callout'
   | 'code'
   | 'divider'
-  | 'image';
+  | 'image'
+  | 'table'
+  | 'columns2'
+  | 'bookmark'
+  | 'file'
+  | 'embed'
+  | 'button'
+  | 'toc';
 
 export interface PageBlock {
   id: string;
@@ -153,13 +161,31 @@ export interface PageBlock {
   text: string;
   checked?: boolean;
   url?: string;
+  body?: string;
+  open?: boolean;
+  rightText?: string;
+  description?: string;
+  rows?: string[][];
+  variant?: 'primary' | 'outline';
+  align?: 'left' | 'center' | 'right';
+}
+
+export interface PageSettings {
+  font: 'sans' | 'serif' | 'mono';
+  width: 'standard' | 'wide' | 'full';
+  smallText: boolean;
+  locked: boolean;
 }
 
 export interface WorkspacePageRecord extends WorkspaceAccessMeta {
   id: string;
   parentId: string | null;
   title: string;
+  icon: string;
   coverColor: string;
+  coverImage: string;
+  coverPosition: number;
+  settings: PageSettings;
   blocks: PageBlock[];
   isStarred: boolean;
   sortOrder: number;
@@ -183,7 +209,11 @@ export type PublicSharedPayload =
       kind: 'page';
       page: {
         title: string;
+        icon: string;
         coverColor: string;
+        coverImage: string;
+        coverPosition: number;
+        settings: PageSettings;
         blocks: PageBlock[];
         updatedAt: string;
       };

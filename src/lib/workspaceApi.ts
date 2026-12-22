@@ -1,5 +1,6 @@
 import type {
   PageBlock,
+  PageSettings,
   PublicSharedPayload,
   TaskPriority,
   TaskStatus,
@@ -197,7 +198,11 @@ export const workspaceApi = {
     payload: Partial<{
       parentId: string | null;
       title: string;
+      icon: string;
       coverColor: string;
+      coverImage: string;
+      coverPosition: number;
+      settings: Partial<PageSettings>;
       blocks: PageBlock[];
       isStarred: boolean;
     }>
@@ -215,7 +220,11 @@ export const workspaceApi = {
     payload: Partial<{
       parentId: string | null;
       title: string;
+      icon: string;
       coverColor: string;
+      coverImage: string;
+      coverPosition: number;
+      settings: Partial<PageSettings>;
       blocks: PageBlock[];
       isStarred: boolean;
       sortOrder: number;

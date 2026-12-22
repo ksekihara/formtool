@@ -197,7 +197,11 @@ export function PublicSharedViewPage({ shareToken }: PublicSharedViewPageProps) 
       <main className="min-h-[calc(100dvh-3.5rem)] bg-white">
         <PageBlocksRenderer
           title={payload.page.title}
+          icon={payload.page.icon}
           coverColor={payload.page.coverColor}
+          coverImage={payload.page.coverImage}
+          coverPosition={payload.page.coverPosition}
+          settings={payload.page.settings}
           blocks={payload.page.blocks}
           updatedAt={payload.page.updatedAt}
         />

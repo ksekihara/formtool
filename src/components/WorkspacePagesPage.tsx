@@ -1,71 +1,131 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
+  Bold,
   CheckSquare,
   ChevronDown,
   ChevronRight,
   Code,
+  Columns2,
   Copy,
+  Download,
   ExternalLink,
   FileText,
+  Globe,
   GripVertical,
   Heading1,
   Heading2,
   Heading3,
   Image as ImageIcon,
+  Italic,
+  LayoutTemplate,
   Link2,
   List,
   ListOrdered,
+  ListTree,
   Lock,
   Menu,
   MessageSquareText,
   Minus,
+  MoreHorizontal,
+  MousePointerClick,
+  Paperclip,
   Plus,
   Printer,
   Quote,
+  Redo2,
   Search,
   Share2,
+  SlidersHorizontal,
+  Smile,
   Star,
+  Strikethrough,
+  Table as TableIcon,
   Trash2,
   Type,
+  Undo2,
+  Unlock,
+  Upload,
   Users,
+  Video,
   X,
 } from 'lucide-react';
-import { isSafePageImageUrl, PageBlocksRenderer } from './PageBlocksRenderer';
+import {
+  isSafeHttpUrl,
+  isSafePageImageUrl,
+  PageBlocksRenderer,
+} from './PageBlocksRenderer';
 import { WorkspaceShareModal } from './WorkspaceShareModal';
+import {
+  compressImageFileToDataUrl,
+  exportPageToMarkdown,
+  PAGE_TEMPLATES,
+  type PageTemplate,
+} from '../lib/pageTemplates';
 import { buildShareUrl, workspaceApi } from '../lib/workspaceApi';
-import type { PageBlock, PageBlockType, WorkspacePageRecord } from '../types/workspace';
+import type {
+  PageBlock,
+  PageBlockType,
+  PageSettings,
+  WorkspacePageRecord,
+} from '../types/workspace';
 
 interface WorkspacePagesPageProps {
   token: string | null;
 }
 
-const COVER_SWATCHES = [
-  { label: 'なし', value: '' },
-  { label: 'ライトグレー', value: '#F1F3F2' },
-  { label: 'ソフトグリーン', value: '#E4EDE8' },
-  { label: 'ソフトブルー', value: '#E7EEF6' },
-  { label: 'ウォームベージュ', value: '#F4EFE8' },
-  { label: 'ソフトスレート', value: '#E8ECF0' },
+const DEFAULT_SETTINGS: PageSettings = {
+  font: 'sans',
+  width: 'standard',
+  smallText: false,
+  locked: false,
+};
+
+const COVER_PRESETS = [
+  { label: '深い森', value: 'linear-gradient(120deg, #004B34 0%, #246450 100%)' },
+  { label: 'ソフトグリーン', value: 'linear-gradient(120deg, #DCE8E2 0%, #F1F6F3 100%)' },
+  { label: 'ブルーグレー', value: 'linear-gradient(120deg, #D5E2EE 0%, #EEF3F8 100%)' },
+  { label: 'ミッドナイト', value: 'linear-gradient(120deg, #1E293B 0%, #475569 100%)' },
+  { label: 'ウォームサンド', value: 'linear-gradient(120deg, #EDE4D8 0%, #FAF7F2 100%)' },
+  { label: 'モノクローム', value: 'linear-gradient(120deg, #E2E4E6 0%, #F6F7F8 100%)' },
+  { label: 'サンセット', value: 'linear-gradient(120deg, #E8C5B8 0%, #F7EAE2 100%)' },
+  { label: 'ディープブルー', value: 'linear-gradient(120deg, #1D4E89 0%, #3E7CB1 100%)' },
+];
+
+const ICON_PRESETS = [
+  '📄', '📝', '📘', '📊', '📈', '💡', '🎯', '✅',
+  '🗂️', '📣', '🗓️', '🏢', '🛠️', '⚙️', '💬', '⭐',
+  '🔒', '🌐', '📎', '📌', '🎉', '💼', '🧭', '🏷️',
 ];
 
 const BLOCK_TYPE_OPTIONS: Array<{
   type: PageBlockType;
+  category: '基本' | 'リスト' | 'レイアウト' | 'メディア';
   label: string;
   hint: string;
   icon: typeof Type;
 }> = [
-  { type: 'paragraph', label: 'テキスト', hint: '通常の本文', icon: Type },
-  { type: 'h1', label: '見出し 1', hint: '# ', icon: Heading1 },
-  { type: 'h2', label: '見出し 2', hint: '## ', icon: Heading2 },
-  { type: 'h3', label: '見出し 3', hint: '### ', icon: Heading3 },
-  { type: 'bullet', label: '箇条書き', hint: '- ', icon: List },
-  { type: 'numbered', label: '番号付きリスト', hint: '1. ', icon: ListOrdered },
-  { type: 'todo', label: 'チェックリスト', hint: '[] ', icon: CheckSquare },
-  { type: 'quote', label: '引用', hint: '> ', icon: Quote },
-  { type: 'callout', label: 'コールアウト', hint: '強調メモ枠', icon: MessageSquareText },
-  { type: 'code', label: 'コード', hint: '```', icon: Code },
-  { type: 'divider', label: '区切り線', hint: '---', icon: Minus },
-  { type: 'image', label: '画像', hint: 'URL / ファイル', icon: ImageIcon },
+  { type: 'paragraph', category: '基本', label: 'テキスト', hint: '通常の本文', icon: Type },
+  { type: 'h1', category: '基本', label: '見出し 1', hint: '# ', icon: Heading1 },
+  { type: 'h2', category: '基本', label: '見出し 2', hint: '## ', icon: Heading2 },
+  { type: 'h3', category: '基本', label: '見出し 3', hint: '### ', icon: Heading3 },
+  { type: 'quote', category: '基本', label: '引用', hint: '> ', icon: Quote },
+  { type: 'callout', category: '基本', label: 'コールアウト', hint: '強調メモ枠', icon: MessageSquareText },
+  { type: 'code', category: '基本', label: 'コード', hint: '```', icon: Code },
+  { type: 'bullet', category: 'リスト', label: '箇条書き', hint: '- ', icon: List },
+  { type: 'numbered', category: 'リスト', label: '番号付きリスト', hint: '1. ', icon: ListOrdered },
+  { type: 'todo', category: 'リスト', label: 'チェックリスト', hint: '[] ', icon: CheckSquare },
+  { type: 'toggle', category: 'リスト', label: 'トグル（開閉）', hint: '折りたたみメモ', icon: ChevronRight },
+  { type: 'divider', category: 'レイアウト', label: '区切り線', hint: '---', icon: Minus },
+  { type: 'columns2', category: 'レイアウト', label: '2カラム', hint: '左右2列レイアウト', icon: Columns2 },
+  { type: 'table', category: 'レイアウト', label: 'テーブル（表）', hint: '行・列を自由に編集', icon: TableIcon },
+  { type: 'toc', category: 'レイアウト', label: '目次（自動生成）', hint: '見出しを自動一覧化', icon: ListTree },
+  { type: 'button', category: 'レイアウト', label: 'ボタン（CTA）', hint: 'リンク付きボタン', icon: MousePointerClick },
+  { type: 'image', category: 'メディア', label: '画像', hint: 'アップロード / URL', icon: ImageIcon },
+  { type: 'bookmark', category: 'メディア', label: 'Webブックマーク', hint: 'リンクカード表示', icon: Globe },
+  { type: 'file', category: 'メディア', label: 'ファイルリンク', hint: 'PDF・添付資料カード', icon: Paperclip },
+  { type: 'embed', category: 'メディア', label: '埋め込み', hint: 'YouTube / Vimeo / 地図', icon: Video },
 ];
 
 function makeBlock(type: PageBlockType = 'paragraph', text = ''): PageBlock {
@@ -75,8 +135,45 @@ function makeBlock(type: PageBlockType = 'paragraph', text = ''): PageBlock {
     text,
   };
   if (type === 'todo') block.checked = false;
-  if (type === 'image') block.url = '';
+  if (type === 'toggle') {
+    block.body = '';
+    block.open = true;
+  }
+  if (type === 'image' || type === 'bookmark' || type === 'file' || type === 'embed') {
+    block.url = '';
+    block.description = '';
+  }
+  if (type === 'columns2') block.rightText = '';
+  if (type === 'button') {
+    block.url = '';
+    block.variant = 'primary';
+    block.align = 'left';
+  }
+  if (type === 'table') {
+    block.rows = [
+      ['見出し1', '見出し2', '見出し3'],
+      ['', '', ''],
+      ['', '', ''],
+    ];
+  }
   return block;
+}
+
+function normalizePage(raw: WorkspacePageRecord): WorkspacePageRecord {
+  return {
+    ...raw,
+    icon: raw.icon || '',
+    coverColor: raw.coverColor || '',
+    coverImage: raw.coverImage || '',
+    coverPosition: Number.isFinite(raw.coverPosition) ? raw.coverPosition : 50,
+    settings: {
+      font: raw.settings?.font === 'serif' || raw.settings?.font === 'mono' ? raw.settings.font : 'sans',
+      width: raw.settings?.width === 'wide' || raw.settings?.width === 'full' ? raw.settings.width : 'standard',
+      smallText: Boolean(raw.settings?.smallText),
+      locked: Boolean(raw.settings?.locked),
+    },
+    blocks: raw.blocks && raw.blocks.length > 0 ? raw.blocks : [makeBlock('paragraph', '')],
+  };
 }
 
 function autoResizeTextarea(el: HTMLTextAreaElement | null) {
@@ -95,23 +192,41 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
   const [sidebarOpen, setSidebarOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
+  const [outlineOpen, setOutlineOpen] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<'edit' | 'preview'>('edit');
 
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Modals / Popovers
   const [shareOpen, setShareOpen] = useState(false);
   const [shareBusy, setShareBusy] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const [coverPickerOpen, setCoverPickerOpen] = useState(false);
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [templateParentId, setTemplateParentId] = useState<string | null>(null);
+  const [coverModalOpen, setCoverModalOpen] = useState(false);
+  const [coverUrlDraft, setCoverUrlDraft] = useState('');
+  const [repositioningCover, setRepositioningCover] = useState(false);
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
+  // Undo / Redo stacks
+  const [undoStack, setUndoStack] = useState<PageBlock[][]>([]);
+  const [redoStack, setRedoStack] = useState<PageBlock[][]>([]);
+  const lastUndoSnapshotRef = useRef<number>(0);
+
+  // Slash & Block Menus
   const [slashMenu, setSlashMenu] = useState<{
     blockId: string;
     query: string;
     activeIdx: number;
   } | null>(null);
   const [typeMenuBlockId, setTypeMenuBlockId] = useState<string | null>(null);
+  const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
   const [dragBlockId, setDragBlockId] = useState<string | null>(null);
   const [dropBlockId, setDropBlockId] = useState<string | null>(null);
   const [imageUploadBlockId, setImageUploadBlockId] = useState<string | null>(null);
@@ -122,14 +237,23 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
   const latestDraftRef = useRef<WorkspacePageRecord | null>(null);
   const dirtyRef = useRef(false);
   const imgInputRef = useRef<HTMLInputElement | null>(null);
+  const coverFileInputRef = useRef<HTMLInputElement | null>(null);
+  const dragCoverStartYRef = useRef<{ y: number; startPos: number } | null>(null);
 
-  const isReadOnly = activePage?.myAccess === 'viewer';
+  const settings = activePage?.settings || DEFAULT_SETTINGS;
+  const isViewer = activePage?.myAccess === 'viewer';
+  const isReadOnly = isViewer || Boolean(settings.locked);
+
+  const flashToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2000);
+  };
 
   const loadList = useCallback(async () => {
     setLoading(true);
     try {
       const res = await workspaceApi.listPages(token);
-      setPages(res.pages || []);
+      setPages((res.pages || []).map(normalizePage));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'ページ一覧の読み込みに失敗しました。');
     } finally {
@@ -153,22 +277,30 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
       try {
         const res = await workspaceApi.updatePage(token, target.id, {
           title: target.title,
+          icon: target.icon,
           coverColor: target.coverColor,
+          coverImage: target.coverImage,
+          coverPosition: target.coverPosition,
+          settings: target.settings,
           parentId: target.parentId,
           blocks: target.blocks,
           isStarred: target.isStarred,
         });
         dirtyRef.current = false;
+        const saved = normalizePage(res.page);
         setPages((prev) =>
           prev.map((p) =>
-            p.id === res.page.id
+            p.id === saved.id
               ? {
                   ...p,
-                  title: res.page.title,
-                  coverColor: res.page.coverColor,
-                  parentId: res.page.parentId,
-                  isStarred: res.page.isStarred,
-                  updatedAt: res.page.updatedAt,
+                  title: saved.title,
+                  icon: saved.icon,
+                  coverColor: saved.coverColor,
+                  coverPosition: saved.coverPosition,
+                  settings: saved.settings,
+                  parentId: saved.parentId,
+                  isStarred: saved.isStarred,
+                  updatedAt: saved.updatedAt,
                 }
               : p
           )
@@ -201,41 +333,106 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
     };
   }, []);
 
-  // Ctrl/Cmd+S manual save
+  const updateDraft = useCallback(
+    (updater: (prev: WorkspacePageRecord) => WorkspacePageRecord, recordHistory = false) => {
+      if (isViewer) return;
+      setActivePage((prev) => {
+        if (!prev) return prev;
+        if (recordHistory) {
+          const now = Date.now();
+          if (now - lastUndoSnapshotRef.current > 350) {
+            setUndoStack((s) => [...s.slice(-49), structuredClone(prev.blocks)]);
+            setRedoStack([]);
+            lastUndoSnapshotRef.current = now;
+          }
+        }
+        const next = updater(prev);
+        scheduleSave(next);
+        return next;
+      });
+    },
+    [isViewer, scheduleSave]
+  );
+
+  const handleUndo = useCallback(() => {
+    if (!activePage || isReadOnly || undoStack.length === 0) return;
+    const prevBlocks = undoStack[undoStack.length - 1];
+    setUndoStack((s) => s.slice(0, -1));
+    setRedoStack((s) => [...s.slice(-49), structuredClone(activePage.blocks)]);
+    setActivePage((cur) => {
+      if (!cur) return cur;
+      const next = { ...cur, blocks: prevBlocks };
+      scheduleSave(next);
+      return next;
+    });
+  }, [activePage, isReadOnly, undoStack, scheduleSave]);
+
+  const handleRedo = useCallback(() => {
+    if (!activePage || isReadOnly || redoStack.length === 0) return;
+    const nextBlocks = redoStack[redoStack.length - 1];
+    setRedoStack((s) => s.slice(0, -1));
+    setUndoStack((s) => [...s.slice(-49), structuredClone(activePage.blocks)]);
+    setActivePage((cur) => {
+      if (!cur) return cur;
+      const next = { ...cur, blocks: nextBlocks };
+      scheduleSave(next);
+      return next;
+    });
+  }, [activePage, isReadOnly, redoStack, scheduleSave]);
+
+  // Global keyboard shortcuts (Save, Undo, Redo, Escape)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         if (dirtyRef.current) void flushSave();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        if (undoStack.length > 0 && !isReadOnly) {
+          e.preventDefault();
+          handleUndo();
+        }
+      } else if (
+        (e.metaKey || e.ctrlKey) &&
+        ((e.key.toLowerCase() === 'z' && e.shiftKey) || e.key.toLowerCase() === 'y')
+      ) {
+        if (redoStack.length > 0 && !isReadOnly) {
+          e.preventDefault();
+          handleRedo();
+        }
+      } else if (e.key === 'Escape') {
+        setSlashMenu(null);
+        setTypeMenuBlockId(null);
+        setIconPickerOpen(false);
+        setSettingsOpen(false);
+        setMoreOpen(false);
+        setRepositioningCover(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [flushSave]);
+  }, [flushSave, handleUndo, handleRedo, undoStack.length, redoStack.length, isReadOnly]);
 
   const openPage = useCallback(
     async (id: string) => {
-      if (dirtyRef.current) {
-        await flushSave();
-      }
+      if (dirtyRef.current) await flushSave();
       setSelectedId(id);
       setPageLoading(true);
       setErrorMsg(null);
       setSlashMenu(null);
       setTypeMenuBlockId(null);
-      setCoverPickerOpen(false);
+      setCoverModalOpen(false);
+      setIconPickerOpen(false);
+      setSettingsOpen(false);
+      setMoreOpen(false);
+      setRepositioningCover(false);
+      setUndoStack([]);
+      setRedoStack([]);
       if (typeof window !== 'undefined' && window.innerWidth < 1024) {
         setSidebarOpen(false);
       }
       try {
         const res = await workspaceApi.getPage(token, id);
-        const normalized: WorkspacePageRecord = {
-          ...res.page,
-          blocks:
-            res.page.blocks && res.page.blocks.length > 0
-              ? res.page.blocks
-              : [makeBlock('paragraph', '')],
-        };
+        const normalized = normalizePage(res.page);
         setActivePage(normalized);
         latestDraftRef.current = normalized;
         dirtyRef.current = false;
@@ -250,14 +447,12 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
     [token, flushSave]
   );
 
-  // Auto-open first page once loaded
   useEffect(() => {
     if (!loading && !selectedId && pages.length > 0) {
       void openPage(pages[0].id);
     }
   }, [loading, selectedId, pages, openPage]);
 
-  // Focus newly created/switched block
   useEffect(() => {
     const targetId = pendingFocusIdRef.current;
     if (!targetId) return;
@@ -272,27 +467,30 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
     });
   }, [activePage?.blocks]);
 
-  const handleCreatePage = async (parentId: string | null = null) => {
+  const handleCreatePage = async (parentId: string | null = null, tpl?: PageTemplate) => {
     if (dirtyRef.current) await flushSave();
     setErrorMsg(null);
+    setTemplateModalOpen(false);
     try {
       const res = await workspaceApi.createPage(token, {
         parentId,
-        title: '無題のページ',
-        blocks: [makeBlock('paragraph', '')],
+        title: tpl && tpl.id !== 'blank' ? tpl.name : '無題のページ',
+        icon: tpl?.icon || '',
+        coverColor: tpl?.coverColor || '',
+        settings: tpl?.settings || DEFAULT_SETTINGS,
+        blocks: tpl ? tpl.buildBlocks() : [makeBlock('paragraph', '')],
       });
-      setPages((prev) => [res.page, ...prev]);
-      if (parentId) {
-        setExpandedIds((prev) => new Set(prev).add(parentId));
-      }
-      setSelectedId(res.page.id);
-      setActivePage(res.page);
-      latestDraftRef.current = res.page;
+      const created = normalizePage(res.page);
+      setPages((prev) => [created, ...prev]);
+      if (parentId) setExpandedIds((prev) => new Set(prev).add(parentId));
+      setSelectedId(created.id);
+      setActivePage(created);
+      latestDraftRef.current = created;
       dirtyRef.current = false;
+      setUndoStack([]);
+      setRedoStack([]);
       setViewMode('edit');
-      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-        setSidebarOpen(false);
-      }
+      if (typeof window !== 'undefined' && window.innerWidth < 1024) setSidebarOpen(false);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'ページの作成に失敗しました。');
     }
@@ -301,21 +499,28 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
   const handleDuplicatePage = async () => {
     if (!activePage) return;
     if (dirtyRef.current) await flushSave();
+    setMoreOpen(false);
     try {
       const res = await workspaceApi.createPage(token, {
         parentId: activePage.parentId,
         title: `${activePage.title} のコピー`,
+        icon: activePage.icon,
         coverColor: activePage.coverColor,
+        coverImage: activePage.coverImage,
+        coverPosition: activePage.coverPosition,
+        settings: activePage.settings,
         blocks: activePage.blocks.map((b) => ({
           ...b,
           id: `blk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         })),
       });
-      setPages((prev) => [res.page, ...prev]);
-      setSelectedId(res.page.id);
-      setActivePage(res.page);
-      latestDraftRef.current = res.page;
+      const created = normalizePage(res.page);
+      setPages((prev) => [created, ...prev]);
+      setSelectedId(created.id);
+      setActivePage(created);
+      latestDraftRef.current = created;
       dirtyRef.current = false;
+      flashToast('ページを複製しました');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '複製に失敗しました。');
     }
@@ -332,29 +537,60 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
       latestDraftRef.current = null;
       dirtyRef.current = false;
       setSelectedId(null);
+      flashToast('ページを削除しました');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '削除に失敗しました。');
     }
   };
 
-  const updateDraft = (updater: (prev: WorkspacePageRecord) => WorkspacePageRecord) => {
-    if (isReadOnly) return;
-    setActivePage((prev) => {
-      if (!prev) return prev;
-      const next = updater(prev);
-      scheduleSave(next);
-      return next;
-    });
+  const handleExportMarkdown = (download: boolean) => {
+    if (!activePage) return;
+    setMoreOpen(false);
+    const md = exportPageToMarkdown(activePage.title, activePage.blocks);
+    if (download) {
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(activePage.title || 'page').replace(/[/\\:*?"<>|]/g, '_')}.md`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      flashToast('Markdownをダウンロードしました');
+    } else {
+      navigator.clipboard?.writeText(md).then(() => flashToast('Markdownをコピーしました')).catch(() => undefined);
+    }
   };
 
-  const updateBlock = (blockId: string, patch: Partial<PageBlock>) => {
-    updateDraft((prev) => ({
-      ...prev,
-      blocks: prev.blocks.map((b) => (b.id === blockId ? { ...b, ...patch } : b)),
-    }));
+  // Cover Image Upload
+  const handleCoverFileSelected = async (file: File) => {
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 1600, 0.84);
+      updateDraft((p) => ({ ...p, coverImage: dataUrl, coverColor: '', coverPosition: 50 }));
+      setCoverModalOpen(false);
+      setRepositioningCover(false);
+      window.setTimeout(() => void flushSave(), 80);
+      flashToast('ヘッダー画像を設定しました');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ヘッダー画像の読み込みに失敗しました。');
+    }
+  };
+
+  // Block helpers
+  const updateBlock = (blockId: string, patch: Partial<PageBlock>, recordHistory = true) => {
+    if (isReadOnly) return;
+    updateDraft(
+      (prev) => ({
+        ...prev,
+        blocks: prev.blocks.map((b) => (b.id === blockId ? { ...b, ...patch } : b)),
+      }),
+      recordHistory
+    );
   };
 
   const insertBlockAfter = (afterId: string | null, type: PageBlockType = 'paragraph') => {
+    if (isReadOnly) return;
     const newBlk = makeBlock(type, '');
     pendingFocusIdRef.current = newBlk.id;
     updateDraft((prev) => {
@@ -364,24 +600,53 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
       const copy = [...prev.blocks];
       copy.splice(idx + 1, 0, newBlk);
       return { ...prev, blocks: copy };
-    });
+    }, true);
+  };
+
+  const duplicateBlock = (blockId: string) => {
+    if (isReadOnly) return;
+    updateDraft((prev) => {
+      const idx = prev.blocks.findIndex((b) => b.id === blockId);
+      if (idx < 0) return prev;
+      const clone: PageBlock = {
+        ...structuredClone(prev.blocks[idx]),
+        id: `blk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      };
+      const copy = [...prev.blocks];
+      copy.splice(idx + 1, 0, clone);
+      return { ...prev, blocks: copy };
+    }, true);
+    setTypeMenuBlockId(null);
   };
 
   const removeBlock = (blockId: string) => {
+    if (isReadOnly) return;
     updateDraft((prev) => {
       const idx = prev.blocks.findIndex((b) => b.id === blockId);
       if (prev.blocks.length <= 1) {
         return { ...prev, blocks: [makeBlock('paragraph', '')] };
       }
       const nextBlocks = prev.blocks.filter((b) => b.id !== blockId);
-      const focusIdx = Math.max(0, idx - 1);
-      pendingFocusIdRef.current = nextBlocks[focusIdx]?.id || null;
+      pendingFocusIdRef.current = nextBlocks[Math.max(0, idx - 1)]?.id || null;
       return { ...prev, blocks: nextBlocks };
-    });
+    }, true);
+  };
+
+  const moveBlockDelta = (blockId: string, delta: -1 | 1) => {
+    if (isReadOnly) return;
+    updateDraft((prev) => {
+      const idx = prev.blocks.findIndex((b) => b.id === blockId);
+      const nextIdx = idx + delta;
+      if (idx < 0 || nextIdx < 0 || nextIdx >= prev.blocks.length) return prev;
+      const copy = [...prev.blocks];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, moved);
+      return { ...prev, blocks: copy };
+    }, true);
   };
 
   const moveBlockTo = (sourceId: string, targetId: string) => {
-    if (sourceId === targetId) return;
+    if (sourceId === targetId || isReadOnly) return;
     updateDraft((prev) => {
       const srcIdx = prev.blocks.findIndex((b) => b.id === sourceId);
       const dstIdx = prev.blocks.findIndex((b) => b.id === targetId);
@@ -390,33 +655,48 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
       const [moved] = copy.splice(srcIdx, 1);
       copy.splice(dstIdx, 0, moved);
       return { ...prev, blocks: copy };
-    });
+    }, true);
   };
 
   const applyBlockType = (blockId: string, newType: PageBlockType, clearSlash = false) => {
+    if (isReadOnly) return;
     updateDraft((prev) => ({
       ...prev,
       blocks: prev.blocks.map((b) => {
         if (b.id !== blockId) return b;
-        const next: PageBlock = {
-          id: b.id,
-          type: newType,
-          text: clearSlash ? '' : b.text,
-        };
-        if (newType === 'todo') next.checked = Boolean(b.checked);
-        if (newType === 'image') next.url = b.url || '';
-        return next;
+        const fresh = makeBlock(newType, clearSlash ? '' : b.text);
+        fresh.id = b.id;
+        if (newType === 'todo') fresh.checked = Boolean(b.checked);
+        if (newType === 'image' || newType === 'bookmark' || newType === 'file' || newType === 'embed' || newType === 'button') {
+          fresh.url = b.url || '';
+        }
+        return fresh;
       }),
-    }));
+    }), true);
     setSlashMenu(null);
     setTypeMenuBlockId(null);
-    if (newType !== 'image' && newType !== 'divider') {
+    if (!['image', 'divider', 'table', 'toc', 'columns2'].includes(newType)) {
       pendingFocusIdRef.current = blockId;
     }
   };
 
+  const handleWrapSelection = (prefix: string, suffix = prefix) => {
+    if (!focusedBlockId || isReadOnly) return;
+    const el = blockRefs.current.get(focusedBlockId);
+    if (!el) return;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const val = el.value;
+    const selected = val.slice(start, end) || 'テキスト';
+    const nextVal = `${val.slice(0, start)}${prefix}${selected}${suffix}${val.slice(end)}`;
+    updateBlock(focusedBlockId, { text: nextVal });
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + prefix.length, start + prefix.length + selected.length);
+    });
+  };
+
   const handleBlockTextChange = (block: PageBlock, rawVal: string) => {
-    // Markdown shortcuts like Notion
     if (block.type === 'paragraph') {
       if (rawVal === '# ') return applyBlockType(block.id, 'h1', true);
       if (rawVal === '## ') return applyBlockType(block.id, 'h2', true);
@@ -432,28 +712,24 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
         return;
       }
     }
-
-    // Slash command menu
     if (rawVal.startsWith('/') && block.type !== 'code') {
       setSlashMenu({ blockId: block.id, query: rawVal.slice(1).toLowerCase(), activeIdx: 0 });
     } else if (slashMenu?.blockId === block.id) {
       setSlashMenu(null);
     }
-
     updateBlock(block.id, { text: rawVal });
   };
 
-  const handleImageFileSelected = (file: File) => {
+  const handleImageFileSelected = async (file: File) => {
     if (!imageUploadBlockId) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = typeof reader.result === 'string' ? reader.result : '';
-      if (isSafePageImageUrl(url)) {
-        updateBlock(imageUploadBlockId, { url });
-      }
+    try {
+      const url = await compressImageFileToDataUrl(file, 1400, 0.82);
+      if (isSafePageImageUrl(url)) updateBlock(imageUploadBlockId, { url });
+    } catch {
+      setErrorMsg('画像の読み込みに失敗しました。');
+    } finally {
       setImageUploadBlockId(null);
-    };
-    reader.readAsDataURL(file);
+    }
   };
 
   const filteredSlashOptions = useMemo(() => {
@@ -464,6 +740,7 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
       (opt) =>
         opt.label.toLowerCase().includes(q) ||
         opt.type.toLowerCase().includes(q) ||
+        opt.category.toLowerCase().includes(q) ||
         opt.hint.toLowerCase().includes(q)
     );
   }, [slashMenu]);
@@ -477,12 +754,13 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
     try {
       if (dirtyRef.current) await flushSave();
       const res = await workspaceApi.updatePage(token, activePage.id, patch);
-      setActivePage(res.page);
-      latestDraftRef.current = res.page;
+      const updated = normalizePage(res.page);
+      setActivePage(updated);
+      latestDraftRef.current = updated;
       setPages((prev) =>
         prev.map((p) =>
-          p.id === res.page.id
-            ? { ...p, shareEnabled: res.page.shareEnabled, shareToken: res.page.shareToken }
+          p.id === updated.id
+            ? { ...p, shareEnabled: updated.shareEnabled, shareToken: updated.shareToken }
             : p
         )
       );
@@ -493,7 +771,6 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
     }
   };
 
-  // Breadcrumb path
   const breadcrumbs = useMemo(() => {
     if (!activePage) return [];
     const map = new Map(pages.map((p) => [p.id, p]));
@@ -509,25 +786,40 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
     return chain;
   }, [activePage, pages]);
 
+  const childPages = useMemo(
+    () => (activePage ? pages.filter((p) => p.parentId === activePage.id) : []),
+    [activePage, pages]
+  );
+
+  const headings = useMemo(
+    () =>
+      (activePage?.blocks || []).filter(
+        (b) => (b.type === 'h1' || b.type === 'h2' || b.type === 'h3') && b.text.trim()
+      ),
+    [activePage?.blocks]
+  );
+
+  const pageStats = useMemo(() => {
+    if (!activePage) return { chars: 0, blocks: 0, readMin: 1 };
+    const textAll = activePage.blocks
+      .map((b) => `${b.text || ''} ${b.body || ''} ${b.rightText || ''} ${(b.rows || []).flat().join(' ')}`)
+      .join(' ');
+    const chars = textAll.replace(/\s+/g, '').length;
+    const readMin = Math.max(1, Math.ceil(chars / 450));
+    return { chars, blocks: activePage.blocks.length, readMin };
+  }, [activePage]);
+
   const q = search.trim().toLowerCase();
   const visiblePages = useMemo(
     () => (q ? pages.filter((p) => p.title.toLowerCase().includes(q)) : pages),
     [pages, q]
   );
   const starredPages = useMemo(() => visiblePages.filter((p) => p.isStarred), [visiblePages]);
-  const sharedWithMePages = useMemo(
-    () => visiblePages.filter((p) => p.isSharedWithMe),
-    [visiblePages]
-  );
-  const ownPages = useMemo(
-    () => visiblePages.filter((p) => !p.isSharedWithMe),
-    [visiblePages]
-  );
+  const sharedWithMePages = useMemo(() => visiblePages.filter((p) => p.isSharedWithMe), [visiblePages]);
+  const ownPages = useMemo(() => visiblePages.filter((p) => !p.isSharedWithMe), [visiblePages]);
 
   const renderTree = (parentId: string | null, depth: number) => {
-    const items = ownPages.filter((p) =>
-      q ? parentId === null : (p.parentId || null) === parentId
-    );
+    const items = ownPages.filter((p) => (q ? parentId === null : (p.parentId || null) === parentId));
     if (items.length === 0) return null;
     return items.map((p) => {
       const hasChildren = !q && ownPages.some((c) => c.parentId === p.id);
@@ -563,10 +855,14 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
                 expanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />
               ) : null}
             </button>
-            <FileText className="w-3.5 h-3.5 shrink-0 opacity-75" />
+            {p.icon ? (
+              <span className="text-[13.5px] leading-none shrink-0">{p.icon}</span>
+            ) : (
+              <FileText className="w-3.5 h-3.5 shrink-0 opacity-75" />
+            )}
             <span className="text-[12.5px] truncate flex-1">{p.title || '無題のページ'}</span>
             {p.shareEnabled && <Link2 className="w-3 h-3 text-[var(--brand)] shrink-0 opacity-80" />}
-            {!isReadOnly && (
+            {!isViewer && (
               <button
                 type="button"
                 title="サブページを追加"
@@ -587,6 +883,20 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
     });
   };
 
+  const hasCoverImg = Boolean(activePage && isSafePageImageUrl(activePage.coverImage));
+  const hasCoverColor = Boolean(activePage && activePage.coverColor && !hasCoverImg);
+  const hasAnyCover = hasCoverImg || hasCoverColor;
+
+  const widthCls =
+    settings.width === 'full'
+      ? 'max-w-none'
+      : settings.width === 'wide'
+        ? 'max-w-[1080px]'
+        : 'max-w-[780px]';
+
+  const fontCls =
+    settings.font === 'serif' ? 'font-serif' : settings.font === 'mono' ? 'font-mono' : '';
+
   let numberedIdx = 0;
 
   return (
@@ -598,12 +908,22 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) handleImageFileSelected(f);
+          if (f) void handleImageFileSelected(f);
+          e.currentTarget.value = '';
+        }}
+      />
+      <input
+        ref={coverFileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleCoverFileSelected(f);
           e.currentTarget.value = '';
         }}
       />
 
-      {/* Mobile backdrop for sidebar */}
       {sidebarOpen && (
         <div
           className="fixed inset-0 z-30 bg-black/35 lg:hidden no-print"
@@ -614,23 +934,35 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
 
       {/* Left Page Tree Sidebar */}
       {sidebarOpen && (
-        <aside className="fixed lg:static inset-y-0 left-0 z-40 w-[256px] shrink-0 bg-[#FBFDFC] border-r border-[#DCE3DF] flex flex-col no-print">
+        <aside className="fixed lg:static inset-y-0 left-0 z-40 w-[260px] shrink-0 bg-[#FBFDFC] border-r border-[#DCE3DF] flex flex-col no-print">
           <div className="p-3 border-b border-[#E5E9E7] space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[13.5px] font-bold text-[#111111] flex items-center gap-1.5">
                 <FileText className="w-4 h-4 text-[var(--brand)]" />
                 ページ
               </span>
-              <button
-                type="button"
-                onClick={() => void handleCreatePage(null)}
-                title="新規ページ"
-                aria-label="新規ページ"
-                className="h-7 px-2 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                新規
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTemplateParentId(null);
+                    setTemplateModalOpen(true);
+                  }}
+                  title="テンプレートから作成"
+                  aria-label="テンプレートから作成"
+                  className="h-7 w-7 rounded-[3px] border border-[#DCE3DF] bg-white hover:bg-[#EFF3F1] inline-flex items-center justify-center text-[#444444] cursor-pointer"
+                >
+                  <LayoutTemplate className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCreatePage(null)}
+                  className="h-7 px-2 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  新規
+                </button>
+              </div>
             </div>
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-[#888888] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -671,13 +1003,9 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
                 )}
 
                 <div className="space-y-0.5">
-                  <div className="px-2 py-1 text-[10.5px] font-bold text-[#777777]">
-                    マイページ
-                  </div>
+                  <div className="px-2 py-1 text-[10.5px] font-bold text-[#777777]">マイページ</div>
                   {ownPages.length === 0 ? (
-                    <div className="px-2 py-2 text-[11.5px] text-[#888888]">
-                      ページがありません
-                    </div>
+                    <div className="px-2 py-2 text-[11.5px] text-[#888888]">ページがありません</div>
                   ) : (
                     renderTree(null, 0)
                   )}
@@ -700,7 +1028,11 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
                             : 'text-[#222222] hover:bg-[#EFF3F1]'
                         }`}
                       >
-                        <FileText className="w-3.5 h-3.5 opacity-70 shrink-0" />
+                        {p.icon ? (
+                          <span className="text-[13px] shrink-0">{p.icon}</span>
+                        ) : (
+                          <FileText className="w-3.5 h-3.5 opacity-70 shrink-0" />
+                        )}
                         <span className="truncate flex-1">{p.title || '無題のページ'}</span>
                       </button>
                     ))}
@@ -712,11 +1044,11 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
         </aside>
       )}
 
-      {/* Main Editor Area */}
+      {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-white">
-        {/* Minimal Notion-style Top Toolbar */}
-        <div className="shrink-0 h-11 px-3 border-b border-[#E5E9E7] flex items-center justify-between gap-2 bg-white no-print">
-          <div className="flex items-center gap-1.5 min-w-0">
+        {/* Top Toolbar */}
+        <div className="shrink-0 h-11 px-2.5 sm:px-3 border-b border-[#E5E9E7] flex items-center justify-between gap-2 bg-white no-print relative z-20">
+          <div className="flex items-center gap-1 min-w-0">
             <button
               type="button"
               onClick={() => setSidebarOpen((v) => !v)}
@@ -728,24 +1060,25 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
             {activePage && (
               <div className="flex items-center gap-1 min-w-0 text-[12.5px] text-[#555555]">
                 {breadcrumbs.map((b) => (
-                  <span key={b.id} className="hidden sm:inline-flex items-center gap-1 shrink-0">
+                  <span key={b.id} className="hidden md:inline-flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => void openPage(b.id)}
-                      className="hover:underline max-w-[120px] truncate cursor-pointer"
+                      className="hover:underline max-w-[110px] truncate cursor-pointer"
                     >
                       {b.title || '無題'}
                     </button>
                     <span className="text-[#AAAAAA]">/</span>
                   </span>
                 ))}
-                <span className="font-semibold text-[#111111] truncate max-w-[180px] sm:max-w-[260px]">
+                <span className="font-semibold text-[#111111] truncate max-w-[140px] sm:max-w-[220px]">
+                  {activePage.icon ? `${activePage.icon} ` : ''}
                   {activePage.title || '無題のページ'}
                 </span>
                 {isReadOnly && (
                   <span className="ml-1 inline-flex items-center gap-0.5 text-[11px] text-[#666666] shrink-0">
                     <Lock className="w-3 h-3" />
-                    閲覧のみ
+                    <span className="hidden sm:inline">{isViewer ? '閲覧のみ' : 'ロック中'}</span>
                   </span>
                 )}
               </div>
@@ -753,9 +1086,9 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
           </div>
 
           {activePage && (
-            <div className="flex items-center gap-1 shrink-0">
-              {!isReadOnly && (
-                <span className="hidden md:inline text-[11px] text-[#777777] mr-1.5 tabular-nums">
+            <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+              {!isViewer && (
+                <span className="hidden xl:inline text-[11px] text-[#777777] mr-1 tabular-nums">
                   {saveState === 'saving'
                     ? '保存中...'
                     : saveState === 'saved'
@@ -765,7 +1098,31 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
                         : ''}
                 </span>
               )}
-              {!isReadOnly && (
+              {!isReadOnly && viewMode === 'edit' && (
+                <>
+                  <button
+                    type="button"
+                    disabled={undoStack.length === 0}
+                    onClick={handleUndo}
+                    title="元に戻す (Ctrl+Z)"
+                    aria-label="元に戻す"
+                    className="hidden sm:inline-flex w-7 h-7 rounded-[3px] hover:bg-[#F2F5F3] items-center justify-center text-[#555555] disabled:opacity-30 cursor-pointer"
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={redoStack.length === 0}
+                    onClick={handleRedo}
+                    title="やり直す (Ctrl+Shift+Z)"
+                    aria-label="やり直す"
+                    className="hidden sm:inline-flex w-7 h-7 rounded-[3px] hover:bg-[#F2F5F3] items-center justify-center text-[#555555] disabled:opacity-30 cursor-pointer"
+                  >
+                    <Redo2 className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+              {!isViewer && (
                 <button
                   type="button"
                   onClick={() => setViewMode((m) => (m === 'edit' ? 'preview' : 'edit'))}
@@ -794,16 +1151,27 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
                 <Share2 className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">共有</span>
               </button>
-              {!isReadOnly && (
+              <button
+                type="button"
+                title="目次・統計パネル"
+                aria-label="目次・統計パネル"
+                onClick={() => setOutlineOpen((v) => !v)}
+                className={`w-7 h-7 rounded-[3px] inline-flex items-center justify-center cursor-pointer ${
+                  outlineOpen ? 'bg-[var(--brand-tint)] text-[var(--brand)]' : 'hover:bg-[#F2F5F3] text-[#555555]'
+                }`}
+              >
+                <ListTree className="w-4 h-4" />
+              </button>
+              {!isViewer && (
                 <button
                   type="button"
                   title="お気に入り"
                   aria-label="お気に入り"
                   onClick={() => {
                     updateDraft((p) => ({ ...p, isStarred: !p.isStarred }));
-                    window.setTimeout(() => void flushSave(), 50);
+                    window.setTimeout(() => void flushSave(), 60);
                   }}
-                  className="w-7 h-7 rounded-[3px] hover:bg-[#F2F5F3] inline-flex items-center justify-center cursor-pointer"
+                  className="hidden sm:inline-flex w-7 h-7 rounded-[3px] hover:bg-[#F2F5F3] items-center justify-center cursor-pointer"
                 >
                   <Star
                     className={`w-4 h-4 ${
@@ -812,40 +1180,273 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
                   />
                 </button>
               )}
-              <button
-                type="button"
-                title="印刷"
-                aria-label="印刷"
-                onClick={() => window.print()}
-                className="hidden sm:inline-flex w-7 h-7 rounded-[3px] hover:bg-[#F2F5F3] items-center justify-center text-[#555555] cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-              </button>
-              {!isReadOnly && (
+
+              {/* Page Style Settings Popover */}
+              {!isViewer && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    title="ページ設定"
+                    aria-label="ページ設定"
+                    onClick={() => {
+                      setSettingsOpen((v) => !v);
+                      setMoreOpen(false);
+                    }}
+                    className="w-7 h-7 rounded-[3px] hover:bg-[#F2F5F3] inline-flex items-center justify-center text-[#555555] cursor-pointer"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                  </button>
+                  {settingsOpen && (
+                    <div className="absolute right-0 top-full mt-1.5 w-60 bg-white border border-[#C4D0CA] rounded-[3px] shadow-lg p-3 space-y-3 z-40">
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-bold text-[#666666]">フォント</div>
+                        <div className="grid grid-cols-3 gap-1">
+                          {(
+                            [
+                              ['sans', 'ゴシック'],
+                              ['serif', '明朝'],
+                              ['mono', '等幅'],
+                            ] as const
+                          ).map(([f, lbl]) => (
+                            <button
+                              key={f}
+                              type="button"
+                              onClick={() => {
+                                updateDraft((p) => ({ ...p, settings: { ...p.settings, font: f } }));
+                                window.setTimeout(() => void flushSave(), 80);
+                              }}
+                              className={`h-8 rounded-[3px] border text-[11.5px] font-semibold cursor-pointer ${
+                                settings.font === f
+                                  ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
+                                  : 'border-[#DCE3DF] text-[#333333] hover:bg-[#F2F5F3]'
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-bold text-[#666666]">コンテンツ幅</div>
+                        <div className="grid grid-cols-3 gap-1">
+                          {(
+                            [
+                              ['standard', '標準'],
+                              ['wide', 'ワイド'],
+                              ['full', 'フル'],
+                            ] as const
+                          ).map(([w, lbl]) => (
+                            <button
+                              key={w}
+                              type="button"
+                              onClick={() => {
+                                updateDraft((p) => ({ ...p, settings: { ...p.settings, width: w } }));
+                                window.setTimeout(() => void flushSave(), 80);
+                              }}
+                              className={`h-8 rounded-[3px] border text-[11.5px] font-semibold cursor-pointer ${
+                                settings.width === w
+                                  ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
+                                  : 'border-[#DCE3DF] text-[#333333] hover:bg-[#F2F5F3]'
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <label className="flex items-center justify-between text-[12px] cursor-pointer">
+                        <span className="font-semibold text-[#222222]">小さめの文字</span>
+                        <input
+                          type="checkbox"
+                          checked={settings.smallText}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            updateDraft((p) => ({
+                              ...p,
+                              settings: { ...p.settings, smallText: checked },
+                            }));
+                            window.setTimeout(() => void flushSave(), 80);
+                          }}
+                          className="w-4 h-4 accent-[var(--brand)]"
+                        />
+                      </label>
+                      <label className="flex items-center justify-between text-[12px] cursor-pointer">
+                        <span className="font-semibold text-[#222222] inline-flex items-center gap-1">
+                          {settings.locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                          ページをロック
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={settings.locked}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            updateDraft((p) => ({
+                              ...p,
+                              settings: { ...p.settings, locked: checked },
+                            }));
+                            window.setTimeout(() => void flushSave(), 80);
+                          }}
+                          className="w-4 h-4 accent-[var(--brand)]"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* More Actions Popover */}
+              <div className="relative">
                 <button
                   type="button"
-                  title="複製"
-                  aria-label="複製"
-                  onClick={() => void handleDuplicatePage()}
-                  className="hidden sm:inline-flex w-7 h-7 rounded-[3px] hover:bg-[#F2F5F3] items-center justify-center text-[#555555] cursor-pointer"
+                  title="その他の操作"
+                  aria-label="その他の操作"
+                  onClick={() => {
+                    setMoreOpen((v) => !v);
+                    setSettingsOpen(false);
+                  }}
+                  className="w-7 h-7 rounded-[3px] hover:bg-[#F2F5F3] inline-flex items-center justify-center text-[#555555] cursor-pointer"
                 >
-                  <Copy className="w-3.5 h-3.5" />
+                  <MoreHorizontal className="w-4 h-4" />
                 </button>
-              )}
-              {activePage.myAccess === 'owner' && (
-                <button
-                  type="button"
-                  title="ページを削除"
-                  aria-label="ページを削除"
-                  onClick={() => setDeleteConfirmOpen(true)}
-                  className="w-7 h-7 rounded-[3px] hover:bg-[#FDF2F2] text-[#777777] hover:text-[#C83232] inline-flex items-center justify-center cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              )}
+                {moreOpen && (
+                  <div className="absolute right-0 top-full mt-1.5 w-52 bg-white border border-[#C4D0CA] rounded-[3px] shadow-lg p-1 space-y-0.5 z-40">
+                    <button
+                      type="button"
+                      onClick={() => handleExportMarkdown(false)}
+                      className="w-full px-2.5 py-2 rounded-[2px] hover:bg-[#F2F5F3] flex items-center gap-2 text-[12px] font-semibold text-[#222222] cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      Markdownをコピー
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleExportMarkdown(true)}
+                      className="w-full px-2.5 py-2 rounded-[2px] hover:bg-[#F2F5F3] flex items-center gap-2 text-[12px] font-semibold text-[#222222] cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Markdownで保存 (.md)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        window.print();
+                      }}
+                      className="w-full px-2.5 py-2 rounded-[2px] hover:bg-[#F2F5F3] flex items-center gap-2 text-[12px] font-semibold text-[#222222] cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      印刷 / PDF保存
+                    </button>
+                    {!isViewer && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void handleDuplicatePage()}
+                          className="w-full px-2.5 py-2 rounded-[2px] hover:bg-[#F2F5F3] flex items-center gap-2 text-[12px] font-semibold text-[#222222] cursor-pointer"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          ページを複製
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoreOpen(false);
+                            setTemplateParentId(activePage.id);
+                            setTemplateModalOpen(true);
+                          }}
+                          className="w-full px-2.5 py-2 rounded-[2px] hover:bg-[#F2F5F3] flex items-center gap-2 text-[12px] font-semibold text-[#222222] cursor-pointer"
+                        >
+                          <LayoutTemplate className="w-3.5 h-3.5" />
+                          サブページを作成
+                        </button>
+                      </>
+                    )}
+                    {activePage.myAccess === 'owner' && (
+                      <div className="border-t border-[#E5E9E7] pt-1 mt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoreOpen(false);
+                            setDeleteConfirmOpen(true);
+                          }}
+                          className="w-full px-2.5 py-2 rounded-[2px] hover:bg-[#FDF2F2] flex items-center gap-2 text-[12px] font-semibold text-[#C83232] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          ページを削除
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
+
+        {/* Rich Inline Formatting Sub-bar (when editing) */}
+        {activePage && viewMode === 'edit' && !isReadOnly && (
+          <div className="shrink-0 h-9 px-3 border-b border-[#ECEFED] bg-[#FBFDFC] flex items-center gap-1 overflow-x-auto no-print">
+            <button
+              type="button"
+              title="太字 (**text**)"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                handleWrapSelection('**');
+              }}
+              className="h-6 px-1.5 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center justify-center text-[#333333] cursor-pointer shrink-0"
+            >
+              <Bold className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="斜体 (*text*)"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                handleWrapSelection('*');
+              }}
+              className="h-6 px-1.5 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center justify-center text-[#333333] cursor-pointer shrink-0"
+            >
+              <Italic className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="取消線 (~~text~~)"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                handleWrapSelection('~~');
+              }}
+              className="h-6 px-1.5 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center justify-center text-[#333333] cursor-pointer shrink-0"
+            >
+              <Strikethrough className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="インラインコード (`code`)"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                handleWrapSelection('`');
+              }}
+              className="h-6 px-1.5 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center justify-center text-[#333333] cursor-pointer shrink-0"
+            >
+              <Code className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="リンク ([表示名](https://...))"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                handleWrapSelection('[', '](https://)');
+              }}
+              className="h-6 px-1.5 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center justify-center text-[#333333] cursor-pointer shrink-0"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+            </button>
+            <span className="h-4 w-px bg-[#DCE3DF] mx-1 shrink-0" />
+            <span className="text-[11px] text-[#777777] whitespace-nowrap">
+              「/」で全20種のブロック挿入
+            </span>
+          </div>
+        )}
 
         {errorMsg && (
           <div className="shrink-0 px-4 py-2 border-b border-[#E5B8B8] bg-[#FDF2F2] text-[12px] text-[#A82020] flex items-center justify-between gap-2 no-print">
@@ -856,562 +1457,1245 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
           </div>
         )}
 
-        {/* Canvas */}
-        <div className="flex-1 overflow-y-auto print-reset-height">
-          {pageLoading ? (
-            <div className="py-16 text-center text-[13px] text-[#777777]">読み込み中...</div>
-          ) : !activePage ? (
-            <div className="h-full min-h-[340px] flex flex-col items-center justify-center text-center p-8 space-y-3">
-              <FileText className="w-10 h-10 text-[#9AA6A0]" />
-              <p className="text-[15px] font-bold text-[#222222]">
-                シンプルなWebページを作成・共有できます
-              </p>
-              <button
-                type="button"
-                onClick={() => void handleCreatePage(null)}
-                className="h-9 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                最初のページを作成
-              </button>
-            </div>
-          ) : viewMode === 'preview' || isReadOnly ? (
-            <PageBlocksRenderer
-              title={activePage.title}
-              coverColor={activePage.coverColor}
-              blocks={activePage.blocks}
-              updatedAt={activePage.updatedAt}
-              interactiveTodos={!isReadOnly}
-              onToggleTodo={(bid, checked) => updateBlock(bid, { checked })}
-            />
-          ) : (
-            <div className="pb-28">
-              {/* Optional Clean Cover Band */}
-              {activePage.coverColor && (
-                <div
-                  className="h-24 sm:h-32 w-full border-b border-[#E5E9E7] relative group no-print"
-                  style={{ backgroundColor: activePage.coverColor }}
-                >
+        {/* Body + Optional Right Outline Drawer */}
+        <div className="flex-1 flex min-h-0 overflow-hidden">
+          <div className="flex-1 overflow-y-auto print-reset-height">
+            {pageLoading ? (
+              <div className="py-16 text-center text-[13px] text-[#777777]">読み込み中...</div>
+            ) : !activePage ? (
+              <div className="h-full min-h-[380px] flex flex-col items-center justify-center text-center p-8 space-y-4">
+                <FileText className="w-10 h-10 text-[#9AA6A0]" />
+                <div className="space-y-1">
+                  <p className="text-[16px] font-bold text-[#111111]">
+                    ヘッダー画像・表・目次・2カラム対応のWebページを作成できます
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setCoverPickerOpen((v) => !v)}
-                    className="absolute bottom-2 right-3 h-7 px-2.5 rounded-[3px] bg-white/90 border border-[#C4D0CA] text-[11px] font-semibold text-[#333333] opacity-90 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer"
+                    onClick={() => void handleCreatePage(null)}
+                    className="h-9 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    カバー変更
+                    <Plus className="w-4 h-4" />
+                    新規ページを作成
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTemplateParentId(null);
+                      setTemplateModalOpen(true);
+                    }}
+                    className="h-9 px-4 rounded-[3px] border border-[#C4D0CA] hover:bg-[#F2F5F3] text-[#222222] text-[13px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <LayoutTemplate className="w-4 h-4" />
+                    テンプレートから作成
                   </button>
                 </div>
-              )}
-
-              <div className="max-w-[760px] mx-auto px-5 sm:px-10 pt-6 sm:pt-10 space-y-4">
-                {/* Subtle Cover toggle */}
-                <div className="flex items-center gap-2 no-print">
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setCoverPickerOpen((v) => !v)}
-                      className="text-[11.5px] font-semibold text-[#888888] hover:text-[#222222] cursor-pointer"
-                    >
-                      {activePage.coverColor ? 'カバーカラー' : '+ カバーを追加'}
-                    </button>
-                    {coverPickerOpen && (
-                      <div className="absolute left-0 top-full mt-1 z-30 p-2 bg-white border border-[#C4D0CA] rounded-[3px] shadow-md flex items-center gap-1.5">
-                        {COVER_SWATCHES.map((sw) => (
+              </div>
+            ) : viewMode === 'preview' || isReadOnly ? (
+              <PageBlocksRenderer
+                title={activePage.title}
+                icon={activePage.icon}
+                coverColor={activePage.coverColor}
+                coverImage={activePage.coverImage}
+                coverPosition={activePage.coverPosition}
+                settings={activePage.settings}
+                blocks={activePage.blocks}
+                updatedAt={activePage.updatedAt}
+                interactiveTodos={!isReadOnly}
+                onToggleTodo={(bid, checked) => updateBlock(bid, { checked })}
+                subPages={childPages.map((sp) => ({
+                  id: sp.id,
+                  title: sp.title,
+                  icon: sp.icon,
+                  onClick: () => void openPage(sp.id),
+                }))}
+              />
+            ) : (
+              <div className={`pb-32 ${fontCls}`}>
+                {/* Full-bleed Header Image / Color Cover */}
+                {hasCoverImg && (
+                  <div
+                    className={`w-full h-48 sm:h-64 md:h-72 bg-[#E9EEEC] overflow-hidden border-b border-[#E5E9E7] relative group ${
+                      repositioningCover ? 'cursor-ns-resize' : ''
+                    }`}
+                    onMouseDown={(e) => {
+                      if (!repositioningCover) return;
+                      dragCoverStartYRef.current = {
+                        y: e.clientY,
+                        startPos: activePage.coverPosition,
+                      };
+                    }}
+                    onMouseMove={(e) => {
+                      if (!repositioningCover || !dragCoverStartYRef.current) return;
+                      const delta = (e.clientY - dragCoverStartYRef.current.y) * -0.35;
+                      const nextPos = Math.max(0, Math.min(100, Math.round(dragCoverStartYRef.current.startPos + delta)));
+                      setActivePage((p) => (p ? { ...p, coverPosition: nextPos } : p));
+                    }}
+                    onMouseUp={() => {
+                      if (repositioningCover && dragCoverStartYRef.current) {
+                        dragCoverStartYRef.current = null;
+                        if (activePage) scheduleSave(activePage);
+                      }
+                    }}
+                    onMouseLeave={() => {
+                      if (repositioningCover && dragCoverStartYRef.current) {
+                        dragCoverStartYRef.current = null;
+                        if (activePage) scheduleSave(activePage);
+                      }
+                    }}
+                  >
+                    <img
+                      src={activePage.coverImage}
+                      alt=""
+                      draggable={false}
+                      className="w-full h-full object-cover select-none pointer-events-none"
+                      style={{ objectPosition: `center ${activePage.coverPosition}%` }}
+                    />
+                    {repositioningCover ? (
+                      <div className="absolute inset-0 bg-black/25 flex items-center justify-center no-print">
+                        <div className="px-4 py-2 rounded-[3px] bg-black/75 text-white text-[12.5px] font-bold flex items-center gap-3">
+                          <span>上下にドラッグして位置を調整（{activePage.coverPosition}%）</span>
                           <button
-                            key={sw.label}
                             type="button"
-                            title={sw.label}
                             onClick={() => {
-                              updateDraft((p) => ({ ...p, coverColor: sw.value }));
-                              setCoverPickerOpen(false);
+                              setRepositioningCover(false);
+                              void flushSave();
                             }}
-                            className={`w-6 h-6 rounded-full border cursor-pointer ${
-                              activePage.coverColor === sw.value
-                                ? 'border-[var(--brand)] ring-2 ring-[var(--brand)]/30'
-                                : 'border-[#C4D0CA]'
-                            }`}
-                            style={{ backgroundColor: sw.value || '#FFFFFF' }}
-                          />
-                        ))}
+                            className="px-2.5 py-1 rounded-[2px] bg-white text-[#111111] text-[11.5px] font-bold cursor-pointer"
+                          >
+                            決定
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="absolute bottom-2.5 right-3 flex items-center gap-1.5 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 no-print">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCoverUrlDraft(activePage.coverImage.startsWith('http') ? activePage.coverImage : '');
+                            setCoverModalOpen(true);
+                          }}
+                          className="h-7 px-2.5 rounded-[3px] bg-white/95 border border-[#C4D0CA] text-[11.5px] font-bold text-[#222222] shadow-sm cursor-pointer"
+                        >
+                          ヘッダー画像を変更
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRepositioningCover(true)}
+                          className="h-7 px-2.5 rounded-[3px] bg-white/95 border border-[#C4D0CA] text-[11.5px] font-bold text-[#222222] shadow-sm cursor-pointer"
+                        >
+                          位置を調整
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateDraft((p) => ({ ...p, coverImage: '', coverColor: '' }));
+                            window.setTimeout(() => void flushSave(), 60);
+                          }}
+                          className="h-7 px-2 rounded-[3px] bg-white/95 border border-[#C4D0CA] text-[11.5px] font-bold text-[#C83232] shadow-sm cursor-pointer"
+                        >
+                          削除
+                        </button>
                       </div>
                     )}
                   </div>
-                </div>
+                )}
 
-                {/* Page Title */}
-                <input
-                  type="text"
-                  value={activePage.title}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    updateDraft((p) => ({ ...p, title: val }));
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      const firstId = activePage.blocks[0]?.id;
-                      if (firstId) blockRefs.current.get(firstId)?.focus();
-                    }
-                  }}
-                  placeholder="無題のページ"
-                  className="w-full text-[26px] sm:text-[34px] font-bold leading-tight tracking-tight text-[#111111] placeholder:text-[#CCCCCC] bg-transparent border-0 focus:outline-none p-0"
-                />
-
-                {/* Block List */}
-                <div className="space-y-1.5 pt-2">
-                  {activePage.blocks.map((block, index) => {
-                    if (block.type === 'numbered') numberedIdx += 1;
-                    else numberedIdx = 0;
-
-                    const isDrop = dropBlockId === block.id && dragBlockId !== block.id;
-                    const showSlash = slashMenu?.blockId === block.id;
-                    const showTypeMenu = typeMenuBlockId === block.id;
-
-                    const placeholderText =
-                      block.type === 'h1'
-                        ? '見出し 1'
-                        : block.type === 'h2'
-                          ? '見出し 2'
-                          : block.type === 'h3'
-                            ? '見出し 3'
-                            : block.type === 'bullet'
-                              ? 'リスト項目'
-                              : block.type === 'numbered'
-                                ? '番号付き項目'
-                                : block.type === 'todo'
-                                  ? 'ToDo項目'
-                                  : block.type === 'quote'
-                                    ? '引用テキスト'
-                                    : block.type === 'callout'
-                                      ? '強調メモ'
-                                      : block.type === 'code'
-                                        ? 'コードを入力...'
-                                        : 'テキストを入力（「/」でブロック挿入）';
-
-                    const textCls =
-                      block.type === 'h1'
-                        ? 'text-[22px] sm:text-[24px] font-bold text-[#111111] pt-3'
-                        : block.type === 'h2'
-                          ? 'text-[18.5px] sm:text-[20px] font-bold text-[#111111] pt-2'
-                          : block.type === 'h3'
-                            ? 'text-[16px] sm:text-[17px] font-bold text-[#222222] pt-1'
-                            : block.type === 'code'
-                              ? 'text-[13px] font-mono text-[#111111]'
-                              : 'text-[15px] leading-[1.7] text-[#222222]';
-
-                    return (
-                      <div
-                        key={block.id}
-                        draggable
-                        onDragStart={() => setDragBlockId(block.id)}
-                        onDragEnd={() => {
-                          setDragBlockId(null);
-                          setDropBlockId(null);
+                {hasCoverColor && (
+                  <div
+                    className="w-full h-28 sm:h-36 md:h-44 border-b border-[#E5E9E7] relative group"
+                    style={{ background: activePage.coverColor }}
+                  >
+                    <div className="absolute bottom-2.5 right-3 flex items-center gap-1.5 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 no-print">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCoverUrlDraft('');
+                          setCoverModalOpen(true);
                         }}
-                        onDragOver={(e) => {
-                          if (dragBlockId && dragBlockId !== block.id) {
-                            e.preventDefault();
-                            setDropBlockId(block.id);
-                          }
-                        }}
-                        onDrop={(e) => {
-                          if (dragBlockId && dragBlockId !== block.id) {
-                            e.preventDefault();
-                            moveBlockTo(dragBlockId, block.id);
-                            setDragBlockId(null);
-                            setDropBlockId(null);
-                          }
-                        }}
-                        className={`group relative flex items-start gap-1 rounded-[3px] ${
-                          isDrop ? 'border-t-2 border-[var(--brand)]' : 'border-t-2 border-transparent'
-                        }`}
+                        className="h-7 px-2.5 rounded-[3px] bg-white/95 border border-[#C4D0CA] text-[11.5px] font-bold text-[#222222] shadow-sm cursor-pointer"
                       >
-                        {/* Left Gutter Controls */}
-                        <div className="w-10 shrink-0 -ml-11 pt-1 hidden sm:flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 no-print">
-                          <button
-                            type="button"
-                            title="下にブロックを追加"
-                            aria-label="下にブロックを追加"
-                            onClick={() => insertBlockAfter(block.id, 'paragraph')}
-                            className="w-5 h-5 rounded-[2px] hover:bg-[#EFF3F1] text-[#888888] inline-flex items-center justify-center cursor-pointer"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            title="ドラッグで並替 / クリックでメニュー"
-                            aria-label="ブロックメニュー"
-                            onClick={() =>
-                              setTypeMenuBlockId((cur) => (cur === block.id ? null : block.id))
-                            }
-                            className="w-5 h-5 rounded-[2px] hover:bg-[#EFF3F1] text-[#888888] inline-flex items-center justify-center cursor-grab active:cursor-grabbing"
-                          >
-                            <GripVertical className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                        ヘッダー変更
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateDraft((p) => ({ ...p, coverImage: '', coverColor: '' }));
+                          window.setTimeout(() => void flushSave(), 60);
+                        }}
+                        className="h-7 px-2 rounded-[3px] bg-white/95 border border-[#C4D0CA] text-[11.5px] font-bold text-[#C83232] shadow-sm cursor-pointer"
+                      >
+                        削除
+                      </button>
+                    </div>
+                  </div>
+                )}
 
-                        {/* Block Content */}
-                        <div className="flex-1 min-w-0 relative">
-                          {block.type === 'divider' ? (
-                            <div className="py-3 flex items-center gap-2">
-                              <hr className="flex-1 border-0 border-t border-[#DCE3DF]" />
+                <div className={`${widthCls} mx-auto px-5 sm:px-10 space-y-4 ${hasAnyCover ? 'pt-0' : 'pt-6 sm:pt-10'}`}>
+                  {/* Page Icon overlapping cover + Quick Controls */}
+                  <div className="flex flex-wrap items-end justify-between gap-2">
+                    <div className="relative">
+                      {activePage.icon ? (
+                        <button
+                          type="button"
+                          onClick={() => setIconPickerOpen((v) => !v)}
+                          title="アイコンを変更"
+                          className={`inline-flex items-center justify-center rounded-[4px] cursor-pointer hover:opacity-90 ${
+                            hasAnyCover
+                              ? '-mt-9 sm:-mt-11 w-[72px] h-[72px] sm:w-[84px] sm:h-[84px] text-[42px] sm:text-[48px] bg-white border border-[#E5E9E7] shadow-sm'
+                              : 'text-[44px] leading-none pt-1'
+                          }`}
+                        >
+                          {activePage.icon}
+                        </button>
+                      ) : null}
+
+                      {iconPickerOpen && (
+                        <div className="absolute left-0 top-full mt-1.5 z-40 w-64 bg-white border border-[#C4D0CA] rounded-[3px] shadow-lg p-2.5 space-y-2 no-print">
+                          <div className="flex items-center justify-between text-[11px] font-bold text-[#666666]">
+                            <span>アイコンを選択</span>
+                            {activePage.icon && (
                               <button
                                 type="button"
-                                onClick={() => removeBlock(block.id)}
-                                className="opacity-0 group-hover:opacity-100 text-[#999999] hover:text-[#C83232] cursor-pointer no-print"
-                                aria-label="区切り線を削除"
+                                onClick={() => {
+                                  updateDraft((p) => ({ ...p, icon: '' }));
+                                  setIconPickerOpen(false);
+                                }}
+                                className="text-[#C83232] hover:underline cursor-pointer"
                               >
-                                <X className="w-3.5 h-3.5" />
+                                外す
                               </button>
-                            </div>
-                          ) : block.type === 'image' ? (
-                            <div className="my-2 p-3 rounded-[3px] border border-[#DCE3DF] bg-[#FBFDFC] space-y-2">
-                              {isSafePageImageUrl(block.url) && (
-                                <img
-                                  src={block.url}
-                                  alt={block.text || ''}
-                                  className="max-w-full max-h-[420px] rounded-[3px] mx-auto block"
+                            )}
+                          </div>
+                          <div className="grid grid-cols-8 gap-1">
+                            {ICON_PRESETS.map((emoji) => (
+                              <button
+                                key={emoji}
+                                type="button"
+                                onClick={() => {
+                                  updateDraft((p) => ({ ...p, icon: emoji }));
+                                  setIconPickerOpen(false);
+                                  window.setTimeout(() => void flushSave(), 60);
+                                }}
+                                className="w-7 h-7 rounded-[2px] hover:bg-[#EFF3F1] text-[17px] inline-flex items-center justify-center cursor-pointer"
+                              >
+                                {emoji}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className={`flex items-center gap-3 text-[11.5px] font-semibold text-[#888888] no-print ${hasAnyCover ? 'pt-2.5' : ''}`}>
+                      {!activePage.icon && (
+                        <button
+                          type="button"
+                          onClick={() => setIconPickerOpen((v) => !v)}
+                          className="hover:text-[#111111] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Smile className="w-3.5 h-3.5" />
+                          アイコン追加
+                        </button>
+                      )}
+                      {!hasAnyCover && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCoverUrlDraft('');
+                            setCoverModalOpen(true);
+                          }}
+                          className="hover:text-[#111111] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          ヘッダー画像を追加
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Page Title */}
+                  <input
+                    type="text"
+                    value={activePage.title}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      updateDraft((p) => ({ ...p, title: val }));
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const firstId = activePage.blocks[0]?.id;
+                        if (firstId) blockRefs.current.get(firstId)?.focus();
+                      }
+                    }}
+                    placeholder="無題のページ"
+                    className={`w-full font-bold leading-tight tracking-tight text-[#111111] placeholder:text-[#CCCCCC] bg-transparent border-0 focus:outline-none p-0 ${
+                      settings.smallText ? 'text-[24px] sm:text-[30px]' : 'text-[28px] sm:text-[38px]'
+                    }`}
+                  />
+
+                  {/* Block List */}
+                  <div className={`space-y-1.5 pt-2 ${settings.smallText ? 'text-[13.5px]' : 'text-[15.5px]'}`}>
+                    {activePage.blocks.map((block, index) => {
+                      if (block.type === 'numbered') numberedIdx += 1;
+                      else numberedIdx = 0;
+
+                      const isDrop = dropBlockId === block.id && dragBlockId !== block.id;
+                      const showSlash = slashMenu?.blockId === block.id;
+                      const showTypeMenu = typeMenuBlockId === block.id;
+
+                      const placeholderText =
+                        block.type === 'h1'
+                          ? '見出し 1'
+                          : block.type === 'h2'
+                            ? '見出し 2'
+                            : block.type === 'h3'
+                              ? '見出し 3'
+                              : block.type === 'bullet'
+                                ? 'リスト項目'
+                                : block.type === 'numbered'
+                                  ? '番号付き項目'
+                                  : block.type === 'todo'
+                                    ? 'ToDo項目'
+                                    : block.type === 'toggle'
+                                      ? 'トグルの見出し'
+                                      : block.type === 'quote'
+                                        ? '引用テキスト'
+                                        : block.type === 'callout'
+                                          ? '強調メモ'
+                                          : block.type === 'code'
+                                            ? 'コードを入力...'
+                                            : 'テキストを入力（「/」でブロック挿入）';
+
+                      const textCls =
+                        block.type === 'h1'
+                          ? 'text-[1.45em] font-bold text-[#111111] pt-4 pb-0.5'
+                          : block.type === 'h2'
+                            ? 'text-[1.25em] font-bold text-[#111111] pt-2.5'
+                            : block.type === 'h3'
+                              ? 'text-[1.08em] font-bold text-[#222222] pt-1.5'
+                              : block.type === 'code'
+                                ? 'text-[13px] font-mono text-[#111111]'
+                                : 'leading-[1.75] text-[#222222]';
+
+                      return (
+                        <div
+                          key={block.id}
+                          id={`page-h-${block.id}`}
+                          draggable
+                          onDragStart={() => setDragBlockId(block.id)}
+                          onDragEnd={() => {
+                            setDragBlockId(null);
+                            setDropBlockId(null);
+                          }}
+                          onDragOver={(e) => {
+                            if (dragBlockId && dragBlockId !== block.id) {
+                              e.preventDefault();
+                              setDropBlockId(block.id);
+                            }
+                          }}
+                          onDrop={(e) => {
+                            if (dragBlockId && dragBlockId !== block.id) {
+                              e.preventDefault();
+                              moveBlockTo(dragBlockId, block.id);
+                              setDragBlockId(null);
+                              setDropBlockId(null);
+                            }
+                          }}
+                          className={`group relative flex items-start gap-1 rounded-[3px] scroll-mt-16 ${
+                            isDrop ? 'border-t-2 border-[var(--brand)]' : 'border-t-2 border-transparent'
+                          }`}
+                        >
+                          {/* Left Gutter Controls */}
+                          <div className="w-10 shrink-0 -ml-11 pt-1 hidden sm:flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 no-print">
+                            <button
+                              type="button"
+                              title="下にブロックを追加"
+                              aria-label="下にブロックを追加"
+                              onClick={() => insertBlockAfter(block.id, 'paragraph')}
+                              className="w-5 h-5 rounded-[2px] hover:bg-[#EFF3F1] text-[#888888] inline-flex items-center justify-center cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="ドラッグ並替 / クリックで操作メニュー"
+                              aria-label="ブロック操作メニュー"
+                              onClick={() =>
+                                setTypeMenuBlockId((cur) => (cur === block.id ? null : block.id))
+                              }
+                              className="w-5 h-5 rounded-[2px] hover:bg-[#EFF3F1] text-[#888888] inline-flex items-center justify-center cursor-grab active:cursor-grabbing"
+                            >
+                              <GripVertical className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          {/* Block Content */}
+                          <div className="flex-1 min-w-0 relative">
+                            {block.type === 'divider' ? (
+                              <div className="py-3 flex items-center gap-2">
+                                <hr className="flex-1 border-0 border-t border-[#DCE3DF]" />
+                                <button
+                                  type="button"
+                                  onClick={() => removeBlock(block.id)}
+                                  className="opacity-0 group-hover:opacity-100 text-[#999999] hover:text-[#C83232] cursor-pointer no-print"
+                                  aria-label="区切り線を削除"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ) : block.type === 'toc' ? (
+                              <div className="my-2 p-3.5 rounded-[3px] bg-[#F7FAF8] border border-[#DCE3DF] space-y-1.5">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[12px] font-bold text-[#444444]">目次（自動生成）</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeBlock(block.id)}
+                                    className="text-[#999999] hover:text-[#C83232] cursor-pointer no-print"
+                                    aria-label="目次を削除"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                                {headings.length === 0 ? (
+                                  <div className="text-[12px] text-[#777777]">見出し1〜3を追加すると自動で表示されます</div>
+                                ) : (
+                                  <ul className="space-y-0.5 text-[12.5px]">
+                                    {headings.map((h) => (
+                                      <li
+                                        key={h.id}
+                                        style={{ paddingLeft: h.type === 'h1' ? '0px' : h.type === 'h2' ? '14px' : '28px' }}
+                                      >
+                                        <a href={`#page-h-${h.id}`} className="text-[var(--brand)] hover:underline">
+                                          {h.text}
+                                        </a>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
+                            ) : block.type === 'toggle' ? (
+                              <div className="my-1 rounded-[3px] border border-[#DCE3DF] bg-[#FBFDFC] p-2 space-y-1.5">
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => updateBlock(block.id, { open: !block.open })}
+                                    className="w-6 h-6 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center justify-center shrink-0 cursor-pointer"
+                                    aria-label="開閉"
+                                  >
+                                    {block.open ? (
+                                      <ChevronDown className="w-4 h-4 text-[#555555]" />
+                                    ) : (
+                                      <ChevronRight className="w-4 h-4 text-[#555555]" />
+                                    )}
+                                  </button>
+                                  <input
+                                    type="text"
+                                    value={block.text}
+                                    onChange={(e) => updateBlock(block.id, { text: e.target.value })}
+                                    placeholder="トグルの見出し"
+                                    className="flex-1 min-w-0 font-semibold text-[#111111] bg-transparent border-0 focus:outline-none text-[0.98em]"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => removeBlock(block.id)}
+                                    className="text-[#999999] hover:text-[#C83232] cursor-pointer no-print"
+                                    aria-label="削除"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                                {block.open && (
+                                  <textarea
+                                    rows={2}
+                                    value={block.body || ''}
+                                    onChange={(e) => {
+                                      autoResizeTextarea(e.currentTarget);
+                                      updateBlock(block.id, { body: e.target.value });
+                                    }}
+                                    placeholder="折りたたむ詳細テキストを入力..."
+                                    className="w-full pl-7 pr-2 bg-transparent border-0 focus:outline-none resize-none text-[0.93em] text-[#333333]"
+                                  />
+                                )}
+                              </div>
+                            ) : block.type === 'columns2' ? (
+                              <div className="my-2 grid grid-cols-1 sm:grid-cols-2 gap-3 relative">
+                                <textarea
+                                  rows={3}
+                                  value={block.text}
+                                  onChange={(e) => {
+                                    autoResizeTextarea(e.currentTarget);
+                                    updateBlock(block.id, { text: e.target.value });
+                                  }}
+                                  placeholder="左カラムのテキスト"
+                                  className="w-full p-3 rounded-[3px] border border-[#DCE3DF] bg-[#FBFDFC] focus:bg-white focus:border-[var(--brand)] focus:outline-none resize-none text-[0.94em]"
                                 />
-                              )}
-                              <div className="flex flex-wrap items-center gap-2 no-print">
+                                <textarea
+                                  rows={3}
+                                  value={block.rightText || ''}
+                                  onChange={(e) => {
+                                    autoResizeTextarea(e.currentTarget);
+                                    updateBlock(block.id, { rightText: e.target.value });
+                                  }}
+                                  placeholder="右カラムのテキスト"
+                                  className="w-full p-3 rounded-[3px] border border-[#DCE3DF] bg-[#FBFDFC] focus:bg-white focus:border-[var(--brand)] focus:outline-none resize-none text-[0.94em]"
+                                />
+                              </div>
+                            ) : block.type === 'table' ? (
+                              <div className="my-2 space-y-1.5">
+                                <div className="overflow-x-auto border border-[#C4D0CA] rounded-[3px]">
+                                  <table className="w-full border-collapse text-[0.9em] min-w-[380px]">
+                                    <tbody>
+                                      {(block.rows || [['', '']]).map((row, ri) => (
+                                        <tr key={ri} className={ri === 0 ? 'bg-[#F2F6F4]' : 'bg-white'}>
+                                          {row.map((cell, ci) => (
+                                            <td
+                                              key={ci}
+                                              className="border-b border-r last:border-r-0 border-[#DCE3DF] p-0"
+                                            >
+                                              <input
+                                                type="text"
+                                                value={cell}
+                                                onChange={(e) => {
+                                                  const nextRows = (block.rows || []).map((r, rIdx) =>
+                                                    rIdx === ri
+                                                      ? r.map((c, cIdx) => (cIdx === ci ? e.target.value : c))
+                                                      : r
+                                                  );
+                                                  updateBlock(block.id, { rows: nextRows });
+                                                }}
+                                                className={`w-full px-2.5 py-1.5 bg-transparent focus:outline-none focus:bg-[var(--brand-tint)]/30 ${
+                                                  ri === 0 ? 'font-bold text-[#111111]' : 'text-[#222222]'
+                                                }`}
+                                              />
+                                            </td>
+                                          ))}
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-[#555555] no-print">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const cols = block.rows?.[0]?.length || 3;
+                                      updateBlock(block.id, {
+                                        rows: [...(block.rows || []), Array(cols).fill('')],
+                                      });
+                                    }}
+                                    className="px-2 py-1 rounded-[2px] border border-[#DCE3DF] hover:bg-[#F2F5F3] cursor-pointer"
+                                  >
+                                    + 行を追加
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      updateBlock(block.id, {
+                                        rows: (block.rows || [['']]).map((r) => [...r, '']),
+                                      });
+                                    }}
+                                    className="px-2 py-1 rounded-[2px] border border-[#DCE3DF] hover:bg-[#F2F5F3] cursor-pointer"
+                                  >
+                                    + 列を追加
+                                  </button>
+                                  {(block.rows?.length || 0) > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateBlock(block.id, { rows: (block.rows || []).slice(0, -1) })
+                                      }
+                                      className="px-2 py-1 rounded-[2px] border border-[#DCE3DF] hover:bg-[#FDF2F2] hover:text-[#C83232] cursor-pointer"
+                                    >
+                                      末尾の行削除
+                                    </button>
+                                  )}
+                                  {(block.rows?.[0]?.length || 0) > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateBlock(block.id, {
+                                          rows: (block.rows || []).map((r) => r.slice(0, -1)),
+                                        })
+                                      }
+                                      className="px-2 py-1 rounded-[2px] border border-[#DCE3DF] hover:bg-[#FDF2F2] hover:text-[#C83232] cursor-pointer"
+                                    >
+                                      右端の列削除
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ) : block.type === 'image' ? (
+                              <div className="my-2 p-3 rounded-[3px] border border-[#DCE3DF] bg-[#FBFDFC] space-y-2">
+                                {isSafePageImageUrl(block.url) && (
+                                  <img
+                                    src={block.url}
+                                    alt={block.text || ''}
+                                    className="max-w-full max-h-[420px] rounded-[3px] mx-auto block"
+                                  />
+                                )}
+                                <div className="flex flex-wrap items-center gap-2 no-print">
+                                  <input
+                                    type="url"
+                                    value={block.url?.startsWith('data:') ? '' : block.url || ''}
+                                    onChange={(e) => updateBlock(block.id, { url: e.target.value })}
+                                    placeholder={
+                                      block.url?.startsWith('data:')
+                                        ? '画像アップロード済（URL上書き可）'
+                                        : '画像URL（https://...）'
+                                    }
+                                    className="flex-1 min-w-[160px] h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px]"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setImageUploadBlockId(block.id);
+                                      imgInputRef.current?.click();
+                                    }}
+                                    className="h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#EFF3F1] text-[11.5px] font-semibold cursor-pointer inline-flex items-center gap-1"
+                                  >
+                                    <Upload className="w-3.5 h-3.5" />
+                                    画像を選択
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeBlock(block.id)}
+                                    className="h-8 w-8 rounded-[3px] hover:bg-[#FDF2F2] text-[#888888] hover:text-[#C83232] inline-flex items-center justify-center cursor-pointer"
+                                    aria-label="画像を削除"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                                <input
+                                  type="text"
+                                  value={block.text}
+                                  onChange={(e) => updateBlock(block.id, { text: e.target.value })}
+                                  placeholder="キャプション（任意）"
+                                  className="w-full h-7 px-2 bg-transparent border-0 text-[12px] text-[#555555] focus:outline-none text-center"
+                                />
+                              </div>
+                            ) : block.type === 'bookmark' || block.type === 'file' || block.type === 'embed' ? (
+                              <div className="my-2 p-3 rounded-[3px] border border-[#DCE3DF] bg-[#FBFDFC] space-y-2">
+                                <div className="flex items-center justify-between text-[11px] font-bold text-[#666666]">
+                                  <span>
+                                    {block.type === 'bookmark'
+                                      ? 'Webブックマーク'
+                                      : block.type === 'file'
+                                        ? 'ファイル・PDFリンク'
+                                        : '埋め込み（YouTube / Vimeo / 地図）'}
+                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    {isSafeHttpUrl(block.url) && (
+                                      <a
+                                        href={block.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="text-[var(--brand)] hover:underline inline-flex items-center gap-0.5"
+                                      >
+                                        開く
+                                        <ExternalLink className="w-3 h-3" />
+                                      </a>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => removeBlock(block.id)}
+                                      className="text-[#999999] hover:text-[#C83232] cursor-pointer"
+                                      aria-label="削除"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                                <input
+                                  type="text"
+                                  value={block.text}
+                                  onChange={(e) => updateBlock(block.id, { text: e.target.value })}
+                                  placeholder="タイトル / 表示名"
+                                  className="w-full h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white text-[12.5px] font-semibold"
+                                />
                                 <input
                                   type="url"
                                   value={block.url || ''}
                                   onChange={(e) => updateBlock(block.id, { url: e.target.value })}
-                                  placeholder="画像URL（https://...）"
-                                  className="flex-1 min-w-[160px] h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px]"
+                                  placeholder="https://..."
+                                  className="w-full h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px]"
                                 />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setImageUploadBlockId(block.id);
-                                    imgInputRef.current?.click();
-                                  }}
-                                  className="h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#EFF3F1] text-[11.5px] font-semibold cursor-pointer"
-                                >
-                                  ファイル選択
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => removeBlock(block.id)}
-                                  className="h-8 w-8 rounded-[3px] hover:bg-[#FDF2F2] text-[#888888] hover:text-[#C83232] inline-flex items-center justify-center cursor-pointer"
-                                  aria-label="画像を削除"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                {block.type === 'bookmark' && (
+                                  <input
+                                    type="text"
+                                    value={block.description || ''}
+                                    onChange={(e) => updateBlock(block.id, { description: e.target.value })}
+                                    placeholder="説明文（任意）"
+                                    className="w-full h-8 px-2.5 rounded-[3px] border border-[#DCE3DF] bg-white text-[12px]"
+                                  />
+                                )}
                               </div>
-                              <input
-                                type="text"
-                                value={block.text}
-                                onChange={(e) => updateBlock(block.id, { text: e.target.value })}
-                                placeholder="キャプション（任意）"
-                                className="w-full h-7 px-2 bg-transparent border-0 text-[12px] text-[#555555] focus:outline-none text-center"
-                              />
-                            </div>
-                          ) : (
-                            <div
-                              className={`flex items-start gap-2 ${
-                                block.type === 'quote'
-                                  ? 'border-l-[3px] border-[#111111] pl-3.5 py-0.5'
-                                  : block.type === 'callout'
-                                    ? 'rounded-[3px] bg-[#F4F6F5] border border-[#DCE3DF] px-3.5 py-2.5'
-                                    : block.type === 'code'
-                                      ? 'rounded-[3px] bg-[#F4F5F6] border border-[#DCDFE1] px-3.5 py-2.5'
-                                      : ''
-                              }`}
-                            >
-                              {block.type === 'bullet' && (
-                                <span className="mt-[0.65em] w-1.5 h-1.5 rounded-full bg-[#333333] shrink-0" />
-                              )}
-                              {block.type === 'numbered' && (
-                                <span className="min-w-[1.2em] text-right font-semibold text-[#555555] tabular-nums shrink-0 text-[15px] leading-[1.7]">
-                                  {numberedIdx}.
-                                </span>
-                              )}
-                              {block.type === 'todo' && (
-                                <input
-                                  type="checkbox"
-                                  checked={Boolean(block.checked)}
-                                  onChange={(e) =>
-                                    updateBlock(block.id, { checked: e.target.checked })
-                                  }
-                                  className="mt-1.5 w-4 h-4 accent-[var(--brand)] shrink-0 cursor-pointer"
-                                />
-                              )}
-                              <textarea
-                                ref={(el) => {
-                                  if (el) {
-                                    blockRefs.current.set(block.id, el);
-                                    autoResizeTextarea(el);
-                                  } else {
-                                    blockRefs.current.delete(block.id);
-                                  }
-                                }}
-                                rows={1}
-                                value={block.text}
-                                placeholder={placeholderText}
-                                onChange={(e) => {
-                                  autoResizeTextarea(e.currentTarget);
-                                  handleBlockTextChange(block, e.target.value);
-                                }}
-                                onKeyDown={(e) => {
-                                  if (showSlash && filteredSlashOptions.length > 0) {
-                                    if (e.key === 'ArrowDown') {
-                                      e.preventDefault();
-                                      setSlashMenu((s) =>
-                                        s
-                                          ? { ...s, activeIdx: (s.activeIdx + 1) % filteredSlashOptions.length }
-                                          : null
-                                      );
-                                      return;
-                                    }
-                                    if (e.key === 'ArrowUp') {
-                                      e.preventDefault();
-                                      setSlashMenu((s) =>
-                                        s
-                                          ? {
-                                              ...s,
-                                              activeIdx:
-                                                (s.activeIdx - 1 + filteredSlashOptions.length) %
-                                                filteredSlashOptions.length,
-                                            }
-                                          : null
-                                      );
-                                      return;
-                                    }
-                                    if (e.key === 'Enter') {
-                                      e.preventDefault();
-                                      const picked = filteredSlashOptions[slashMenu.activeIdx];
-                                      if (picked) {
-                                        applyBlockType(block.id, picked.type, true);
-                                        if (picked.type === 'divider') {
-                                          insertBlockAfter(block.id, 'paragraph');
-                                        }
-                                      }
-                                      return;
-                                    }
-                                    if (e.key === 'Escape') {
-                                      setSlashMenu(null);
-                                      return;
-                                    }
-                                  }
-                                  if (e.key === 'Enter' && !e.shiftKey && block.type !== 'code') {
-                                    e.preventDefault();
-                                    if (
-                                      (block.type === 'bullet' ||
-                                        block.type === 'numbered' ||
-                                        block.type === 'todo') &&
-                                      !block.text.trim()
-                                    ) {
-                                      applyBlockType(block.id, 'paragraph', false);
-                                      return;
-                                    }
-                                    const contType: PageBlockType =
-                                      block.type === 'bullet' ||
-                                      block.type === 'numbered' ||
-                                      block.type === 'todo'
-                                        ? block.type
-                                        : 'paragraph';
-                                    insertBlockAfter(block.id, contType);
-                                  } else if (e.key === 'Backspace' && block.text === '') {
-                                    if (block.type !== 'paragraph') {
-                                      e.preventDefault();
-                                      applyBlockType(block.id, 'paragraph', false);
-                                    } else if (activePage.blocks.length > 1) {
-                                      e.preventDefault();
-                                      removeBlock(block.id);
-                                    }
-                                  } else if (e.key === 'ArrowUp' && index > 0 && e.currentTarget.selectionStart === 0) {
-                                    const prevId = activePage.blocks[index - 1]?.id;
-                                    if (prevId) blockRefs.current.get(prevId)?.focus();
-                                  } else if (
-                                    e.key === 'ArrowDown' &&
-                                    index < activePage.blocks.length - 1 &&
-                                    e.currentTarget.selectionEnd === block.text.length
-                                  ) {
-                                    const nextId = activePage.blocks[index + 1]?.id;
-                                    if (nextId) blockRefs.current.get(nextId)?.focus();
-                                  }
-                                }}
-                                className={`flex-1 min-w-0 bg-transparent border-0 focus:outline-none resize-none overflow-hidden p-0 placeholder:text-[#C5CBC8] ${textCls} ${
-                                  block.type === 'todo' && block.checked
-                                    ? 'line-through text-[#888888]'
-                                    : ''
-                                }`}
-                              />
-                            </div>
-                          )}
-
-                          {/* Slash Command Floating Menu */}
-                          {showSlash && (
-                            <div className="absolute left-0 top-full mt-1 z-30 w-60 max-h-72 overflow-y-auto bg-white border border-[#C4D0CA] rounded-[3px] shadow-lg p-1 no-print">
-                              {filteredSlashOptions.length === 0 ? (
-                                <div className="px-3 py-2 text-[12px] text-[#777777]">
-                                  一致するブロックがありません
+                            ) : block.type === 'button' ? (
+                              <div className="my-2 p-3 rounded-[3px] border border-[#DCE3DF] bg-[#FBFDFC] space-y-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <input
+                                    type="text"
+                                    value={block.text}
+                                    onChange={(e) => updateBlock(block.id, { text: e.target.value })}
+                                    placeholder="ボタンのラベル"
+                                    className="flex-1 min-w-[140px] h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white text-[12.5px] font-bold"
+                                  />
+                                  <input
+                                    type="url"
+                                    value={block.url || ''}
+                                    onChange={(e) => updateBlock(block.id, { url: e.target.value })}
+                                    placeholder="リンク先URL（https://...）"
+                                    className="flex-1 min-w-[180px] h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px]"
+                                  />
                                 </div>
-                              ) : (
-                                filteredSlashOptions.map((opt, oi) => {
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+                                  <div className="flex items-center gap-1.5">
+                                    {(['primary', 'outline'] as const).map((v) => (
+                                      <button
+                                        key={v}
+                                        type="button"
+                                        onClick={() => updateBlock(block.id, { variant: v })}
+                                        className={`h-7 px-2 rounded-[2px] border font-semibold cursor-pointer ${
+                                          (block.variant || 'primary') === v
+                                            ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
+                                            : 'border-[#DCE3DF] bg-white text-[#444444]'
+                                        }`}
+                                      >
+                                        {v === 'primary' ? '塗りつぶし' : '枠線'}
+                                      </button>
+                                    ))}
+                                    {(['left', 'center', 'right'] as const).map((a) => (
+                                      <button
+                                        key={a}
+                                        type="button"
+                                        onClick={() => updateBlock(block.id, { align: a })}
+                                        className={`h-7 px-2 rounded-[2px] border font-semibold cursor-pointer ${
+                                          (block.align || 'left') === a
+                                            ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
+                                            : 'border-[#DCE3DF] bg-white text-[#444444]'
+                                        }`}
+                                      >
+                                        {a === 'left' ? '左' : a === 'center' ? '中央' : '右'}
+                                      </button>
+                                    ))}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeBlock(block.id)}
+                                    className="text-[#C83232] hover:underline font-semibold cursor-pointer"
+                                  >
+                                    削除
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div
+                                className={`flex items-start gap-2 ${
+                                  block.type === 'quote'
+                                    ? 'border-l-[3px] border-[#111111] pl-3.5 py-0.5'
+                                    : block.type === 'callout'
+                                      ? 'rounded-[3px] bg-[#F4F7F5] border border-[#D4DFD9] px-3.5 py-2.5'
+                                      : block.type === 'code'
+                                        ? 'rounded-[3px] bg-[#F4F5F6] border border-[#DCDFE1] px-3.5 py-2.5'
+                                        : ''
+                                }`}
+                              >
+                                {block.type === 'bullet' && (
+                                  <span className="mt-[0.72em] w-1.5 h-1.5 rounded-full bg-[#333333] shrink-0" />
+                                )}
+                                {block.type === 'numbered' && (
+                                  <span className="min-w-[1.3em] text-right font-semibold text-[#555555] tabular-nums shrink-0 leading-[1.75]">
+                                    {numberedIdx}.
+                                  </span>
+                                )}
+                                {block.type === 'todo' && (
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(block.checked)}
+                                    onChange={(e) => updateBlock(block.id, { checked: e.target.checked })}
+                                    className="mt-1.5 w-4 h-4 accent-[var(--brand)] shrink-0 cursor-pointer"
+                                  />
+                                )}
+                                <textarea
+                                  ref={(el) => {
+                                    if (el) {
+                                      blockRefs.current.set(block.id, el);
+                                      autoResizeTextarea(el);
+                                    } else {
+                                      blockRefs.current.delete(block.id);
+                                    }
+                                  }}
+                                  rows={1}
+                                  value={block.text}
+                                  placeholder={placeholderText}
+                                  onFocus={() => setFocusedBlockId(block.id)}
+                                  onChange={(e) => {
+                                    autoResizeTextarea(e.currentTarget);
+                                    handleBlockTextChange(block, e.target.value);
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (showSlash && filteredSlashOptions.length > 0) {
+                                      if (e.key === 'ArrowDown') {
+                                        e.preventDefault();
+                                        setSlashMenu((s) =>
+                                          s ? { ...s, activeIdx: (s.activeIdx + 1) % filteredSlashOptions.length } : null
+                                        );
+                                        return;
+                                      }
+                                      if (e.key === 'ArrowUp') {
+                                        e.preventDefault();
+                                        setSlashMenu((s) =>
+                                          s
+                                            ? {
+                                                ...s,
+                                                activeIdx: (s.activeIdx - 1 + filteredSlashOptions.length) % filteredSlashOptions.length,
+                                              }
+                                            : null
+                                        );
+                                        return;
+                                      }
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        const picked = filteredSlashOptions[slashMenu.activeIdx];
+                                        if (picked) {
+                                          applyBlockType(block.id, picked.type, true);
+                                          if (picked.type === 'divider') insertBlockAfter(block.id, 'paragraph');
+                                        }
+                                        return;
+                                      }
+                                      if (e.key === 'Escape') {
+                                        setSlashMenu(null);
+                                        return;
+                                      }
+                                    }
+                                    if (e.key === 'Enter' && !e.shiftKey && block.type !== 'code') {
+                                      e.preventDefault();
+                                      if (
+                                        (block.type === 'bullet' || block.type === 'numbered' || block.type === 'todo') &&
+                                        !block.text.trim()
+                                      ) {
+                                        applyBlockType(block.id, 'paragraph', false);
+                                        return;
+                                      }
+                                      const contType: PageBlockType =
+                                        block.type === 'bullet' || block.type === 'numbered' || block.type === 'todo'
+                                          ? block.type
+                                          : 'paragraph';
+                                      insertBlockAfter(block.id, contType);
+                                    } else if (e.key === 'Backspace' && block.text === '') {
+                                      if (block.type !== 'paragraph') {
+                                        e.preventDefault();
+                                        applyBlockType(block.id, 'paragraph', false);
+                                      } else if (activePage.blocks.length > 1) {
+                                        e.preventDefault();
+                                        removeBlock(block.id);
+                                      }
+                                    } else if (e.key === 'ArrowUp' && index > 0 && e.currentTarget.selectionStart === 0) {
+                                      const prevId = activePage.blocks[index - 1]?.id;
+                                      if (prevId) blockRefs.current.get(prevId)?.focus();
+                                    } else if (
+                                      e.key === 'ArrowDown' &&
+                                      index < activePage.blocks.length - 1 &&
+                                      e.currentTarget.selectionEnd === block.text.length
+                                    ) {
+                                      const nextId = activePage.blocks[index + 1]?.id;
+                                      if (nextId) blockRefs.current.get(nextId)?.focus();
+                                    }
+                                  }}
+                                  className={`flex-1 min-w-0 bg-transparent border-0 focus:outline-none resize-none overflow-hidden p-0 placeholder:text-[#C5CBC8] ${textCls} ${
+                                    block.type === 'todo' && block.checked ? 'line-through text-[#888888]' : ''
+                                  }`}
+                                />
+                              </div>
+                            )}
+
+                            {/* Categorized Slash Command Menu */}
+                            {showSlash && (
+                              <div className="absolute left-0 top-full mt-1 z-30 w-64 max-h-80 overflow-y-auto bg-white border border-[#C4D0CA] rounded-[3px] shadow-xl p-1 no-print">
+                                {filteredSlashOptions.length === 0 ? (
+                                  <div className="px-3 py-2 text-[12px] text-[#777777]">一致するブロックがありません</div>
+                                ) : (
+                                  filteredSlashOptions.map((opt, oi) => {
+                                    const Icon = opt.icon;
+                                    const showCat = oi === 0 || filteredSlashOptions[oi - 1].category !== opt.category;
+                                    return (
+                                      <div key={opt.type}>
+                                        {showCat && (
+                                          <div className="px-2 pt-1.5 pb-0.5 text-[10px] font-bold text-[#888888]">
+                                            {opt.category}
+                                          </div>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onMouseDown={(e) => {
+                                            e.preventDefault();
+                                            applyBlockType(block.id, opt.type, true);
+                                            if (opt.type === 'divider') insertBlockAfter(block.id, 'paragraph');
+                                          }}
+                                          className={`w-full px-2.5 py-1.5 rounded-[2px] flex items-center gap-2.5 text-left cursor-pointer ${
+                                            oi === slashMenu.activeIdx
+                                              ? 'bg-[var(--brand-tint)] text-[var(--brand)]'
+                                              : 'hover:bg-[#F2F5F3] text-[#222222]'
+                                          }`}
+                                        >
+                                          <Icon className="w-4 h-4 shrink-0" />
+                                          <div className="min-w-0 flex-1">
+                                            <div className="text-[12.5px] font-semibold">{opt.label}</div>
+                                            <div className="text-[10.5px] text-[#777777]">{opt.hint}</div>
+                                          </div>
+                                        </button>
+                                      </div>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            )}
+
+                            {/* Block Actions Menu */}
+                            {showTypeMenu && (
+                              <div className="absolute left-0 top-full mt-1 z-30 w-56 max-h-80 overflow-y-auto bg-white border border-[#C4D0CA] rounded-[3px] shadow-xl p-1 space-y-0.5 no-print">
+                                <div className="flex items-center gap-1 px-1 pb-1 border-b border-[#ECEFED]">
+                                  <button
+                                    type="button"
+                                    title="上へ移動"
+                                    onClick={() => {
+                                      moveBlockDelta(block.id, -1);
+                                      setTypeMenuBlockId(null);
+                                    }}
+                                    className="flex-1 h-7 rounded-[2px] hover:bg-[#F2F5F3] inline-flex items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    <ArrowUp className="w-3 h-3" />
+                                    上へ
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="下へ移動"
+                                    onClick={() => {
+                                      moveBlockDelta(block.id, 1);
+                                      setTypeMenuBlockId(null);
+                                    }}
+                                    className="flex-1 h-7 rounded-[2px] hover:bg-[#F2F5F3] inline-flex items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    <ArrowDown className="w-3 h-3" />
+                                    下へ
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="複製"
+                                    onClick={() => duplicateBlock(block.id)}
+                                    className="flex-1 h-7 rounded-[2px] hover:bg-[#F2F5F3] inline-flex items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    <Copy className="w-3 h-3" />
+                                    複製
+                                  </button>
+                                </div>
+                                <div className="px-2 py-1 text-[10px] font-bold text-[#888888]">種類を変更</div>
+                                {BLOCK_TYPE_OPTIONS.slice(0, 14).map((opt) => {
                                   const Icon = opt.icon;
                                   return (
                                     <button
                                       key={opt.type}
                                       type="button"
-                                      onMouseDown={(e) => {
-                                        e.preventDefault();
-                                        applyBlockType(block.id, opt.type, true);
-                                        if (opt.type === 'divider') {
-                                          insertBlockAfter(block.id, 'paragraph');
-                                        }
-                                      }}
-                                      className={`w-full px-2.5 py-1.5 rounded-[2px] flex items-center gap-2.5 text-left cursor-pointer ${
-                                        oi === slashMenu.activeIdx
-                                          ? 'bg-[var(--brand-tint)] text-[var(--brand)]'
-                                          : 'hover:bg-[#F2F5F3] text-[#222222]'
-                                      }`}
+                                      onClick={() => applyBlockType(block.id, opt.type, false)}
+                                      className="w-full px-2 py-1.5 rounded-[2px] flex items-center gap-2 text-[12px] hover:bg-[#F2F5F3] text-[#222222] cursor-pointer"
                                     >
-                                      <Icon className="w-4 h-4 shrink-0" />
-                                      <div className="min-w-0 flex-1">
-                                        <div className="text-[12.5px] font-semibold">{opt.label}</div>
-                                        <div className="text-[10.5px] text-[#777777]">{opt.hint}</div>
-                                      </div>
+                                      <Icon className="w-3.5 h-3.5 text-[#555555]" />
+                                      {opt.label}
                                     </button>
                                   );
-                                })
-                              )}
-                            </div>
-                          )}
-
-                          {/* Block Type / Actions Menu */}
-                          {showTypeMenu && (
-                            <div className="absolute left-0 top-full mt-1 z-30 w-52 bg-white border border-[#C4D0CA] rounded-[3px] shadow-lg p-1 space-y-0.5 no-print">
-                              <div className="px-2 py-1 text-[10.5px] font-bold text-[#777777]">
-                                種類を変更
-                              </div>
-                              {BLOCK_TYPE_OPTIONS.slice(0, 8).map((opt) => {
-                                const Icon = opt.icon;
-                                return (
+                                })}
+                                <div className="border-t border-[#E5E9E7] pt-1 mt-1">
                                   <button
-                                    key={opt.type}
                                     type="button"
-                                    onClick={() => applyBlockType(block.id, opt.type, false)}
-                                    className="w-full px-2 py-1.5 rounded-[2px] flex items-center gap-2 text-[12px] hover:bg-[#F2F5F3] text-[#222222] cursor-pointer"
+                                    onClick={() => {
+                                      removeBlock(block.id);
+                                      setTypeMenuBlockId(null);
+                                    }}
+                                    className="w-full px-2 py-1.5 rounded-[2px] flex items-center gap-2 text-[12px] text-[#C83232] hover:bg-[#FDF2F2] cursor-pointer"
                                   >
-                                    <Icon className="w-3.5 h-3.5 text-[#555555]" />
-                                    {opt.label}
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    ブロックを削除
                                   </button>
-                                );
-                              })}
-                              <div className="border-t border-[#E5E9E7] pt-1 mt-1">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    removeBlock(block.id);
-                                    setTypeMenuBlockId(null);
-                                  }}
-                                  className="w-full px-2 py-1.5 rounded-[2px] flex items-center gap-2 text-[12px] text-[#C83232] hover:bg-[#FDF2F2] cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  ブロックを削除
-                                </button>
+                                </div>
                               </div>
-                            </div>
-                          )}
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
 
-                {/* Quick Add Block Row (Mobile-friendly too) */}
-                <div className="pt-4 flex flex-wrap items-center gap-1.5 no-print">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      insertBlockAfter(
-                        activePage.blocks[activePage.blocks.length - 1]?.id || null,
-                        'paragraph'
-                      )
-                    }
-                    className="h-8 px-2.5 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[12px] font-semibold text-[#555555] inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    テキスト
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      insertBlockAfter(
-                        activePage.blocks[activePage.blocks.length - 1]?.id || null,
-                        'h2'
-                      )
-                    }
-                    className="h-8 px-2.5 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[12px] font-semibold text-[#555555] cursor-pointer"
-                  >
-                    見出し
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      insertBlockAfter(
-                        activePage.blocks[activePage.blocks.length - 1]?.id || null,
-                        'bullet'
-                      )
-                    }
-                    className="h-8 px-2.5 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[12px] font-semibold text-[#555555] cursor-pointer"
-                  >
-                    箇条書き
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      insertBlockAfter(
-                        activePage.blocks[activePage.blocks.length - 1]?.id || null,
-                        'todo'
-                      )
-                    }
-                    className="h-8 px-2.5 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[12px] font-semibold text-[#555555] cursor-pointer"
-                  >
-                    チェックリスト
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      insertBlockAfter(
-                        activePage.blocks[activePage.blocks.length - 1]?.id || null,
-                        'callout'
-                      )
-                    }
-                    className="h-8 px-2.5 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[12px] font-semibold text-[#555555] cursor-pointer"
-                  >
-                    コールアウト
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      insertBlockAfter(
-                        activePage.blocks[activePage.blocks.length - 1]?.id || null,
-                        'image'
-                      )
-                    }
-                    className="h-8 px-2.5 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[12px] font-semibold text-[#555555] cursor-pointer"
-                  >
-                    画像
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const lastId = activePage.blocks[activePage.blocks.length - 1]?.id || null;
-                      insertBlockAfter(lastId, 'divider');
-                    }}
-                    className="h-8 px-2.5 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[12px] font-semibold text-[#555555] cursor-pointer"
-                  >
-                    区切り線
-                  </button>
+                  {/* Quick Add Block Bar */}
+                  <div className="pt-5 flex flex-wrap items-center gap-1.5 no-print">
+                    {(
+                      [
+                        ['paragraph', '+ テキスト'],
+                        ['h2', '見出し'],
+                        ['bullet', '箇条書き'],
+                        ['todo', 'ToDo'],
+                        ['toggle', 'トグル'],
+                        ['table', '表'],
+                        ['columns2', '2カラム'],
+                        ['callout', 'コールアウト'],
+                        ['image', '画像'],
+                        ['bookmark', 'ブックマーク'],
+                        ['embed', '埋め込み'],
+                        ['button', 'ボタン'],
+                        ['toc', '目次'],
+                        ['divider', '区切り線'],
+                      ] as const
+                    ).map(([type, label]) => (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() =>
+                          insertBlockAfter(
+                            activePage.blocks[activePage.blocks.length - 1]?.id || null,
+                            type
+                          )
+                        }
+                        className="h-7 px-2.5 rounded-[3px] border border-[#DCE3DF] hover:border-[var(--brand)] hover:bg-[#F2F6F4] text-[11.5px] font-semibold text-[#555555] cursor-pointer"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Sub-pages quick cards */}
+                  {childPages.length > 0 && (
+                    <section className="pt-8 mt-6 border-t border-[#E5E9E7] space-y-2 no-print">
+                      <div className="text-[11.5px] font-bold text-[#777777]">サブページ</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {childPages.map((sp) => (
+                          <button
+                            key={sp.id}
+                            type="button"
+                            onClick={() => void openPage(sp.id)}
+                            className="px-3 py-2 rounded-[3px] border border-[#DCE3DF] hover:border-[var(--brand)] bg-[#FBFDFC] hover:bg-[#F2F6F4] flex items-center gap-2 text-left text-[13px] font-semibold text-[#111111] cursor-pointer"
+                          >
+                            {sp.icon ? (
+                              <span className="text-[15px]">{sp.icon}</span>
+                            ) : (
+                              <FileText className="w-4 h-4 text-[var(--brand)] shrink-0" />
+                            )}
+                            <span className="truncate">{sp.title || '無題のページ'}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
                 </div>
               </div>
-            </div>
+            )}
+          </div>
+
+          {/* Right Outline / Stats Panel */}
+          {outlineOpen && activePage && (
+            <aside className="hidden md:flex w-[240px] shrink-0 border-l border-[#DCE3DF] bg-[#FBFDFC] flex-col p-3.5 space-y-5 overflow-y-auto no-print">
+              <div className="flex items-center justify-between">
+                <span className="text-[12.5px] font-bold text-[#111111]">目次・情報</span>
+                <button
+                  type="button"
+                  onClick={() => setOutlineOpen(false)}
+                  className="text-[#777777] hover:text-[#111111] cursor-pointer"
+                  aria-label="閉じる"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold text-[#777777]">アウトライン</div>
+                {headings.length === 0 ? (
+                  <p className="text-[11.5px] text-[#888888]">見出しがありません</p>
+                ) : (
+                  <ul className="space-y-1 text-[12px]">
+                    {headings.map((h) => (
+                      <li
+                        key={h.id}
+                        style={{ paddingLeft: h.type === 'h1' ? '0px' : h.type === 'h2' ? '10px' : '20px' }}
+                      >
+                        <a
+                          href={`#page-h-${h.id}`}
+                          className="text-[#333333] hover:text-[var(--brand)] hover:underline block truncate"
+                        >
+                          {h.text}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="space-y-1.5 pt-3 border-t border-[#E5E9E7] text-[12px] text-[#444444] tabular-nums">
+                <div className="text-[11px] font-bold text-[#777777] pb-0.5">ページ統計</div>
+                <div className="flex justify-between">
+                  <span>文字数</span>
+                  <span className="font-semibold">{pageStats.chars.toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>ブロック数</span>
+                  <span className="font-semibold">{pageStats.blocks}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>読了目安</span>
+                  <span className="font-semibold">約{pageStats.readMin}分</span>
+                </div>
+                <div className="pt-2 text-[11px] text-[#777777]">
+                  更新: {new Date(activePage.updatedAt).toLocaleString('ja-JP')}
+                </div>
+              </div>
+            </aside>
           )}
         </div>
       </div>
+
+      {/* Header Image / Cover Modal */}
+      {coverModalOpen && activePage && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 no-print">
+          <div className="w-full max-w-lg bg-white rounded-[3px] border border-[#9FB0A8] shadow-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#DCE3DF] bg-[#F4F8F6] flex items-center justify-between">
+              <h2 className="text-[14px] font-bold text-[#111111]">ヘッダー画像・カバー設定</h2>
+              <button
+                type="button"
+                onClick={() => setCoverModalOpen(false)}
+                className="w-7 h-7 rounded-full hover:bg-[#E2E8E5] inline-flex items-center justify-center cursor-pointer"
+                aria-label="閉じる"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-4">
+              {/* Upload image button */}
+              <div className="space-y-2">
+                <div className="text-[12px] font-bold text-[#333333]">画像をアップロード</div>
+                <button
+                  type="button"
+                  onClick={() => coverFileInputRef.current?.click()}
+                  className="w-full h-11 rounded-[3px] border-2 border-dashed border-[#C4D0CA] hover:border-[var(--brand)] bg-[#FBFDFC] hover:bg-[var(--brand-tint)]/40 text-[13px] font-bold text-[#222222] inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Upload className="w-4 h-4 text-[var(--brand)]" />
+                  パソコン・スマホからヘッダー画像を選択
+                </button>
+              </div>
+
+              {/* Paste URL */}
+              <div className="space-y-1.5">
+                <div className="text-[12px] font-bold text-[#333333]">画像URLから設定</div>
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    value={coverUrlDraft}
+                    onChange={(e) => setCoverUrlDraft(e.target.value)}
+                    placeholder="https://example.com/header.jpg"
+                    className="flex-1 h-9 px-2.5 rounded-[3px] border border-[#C4D0CA] text-[12.5px]"
+                  />
+                  <button
+                    type="button"
+                    disabled={!coverUrlDraft.trim() || !isSafePageImageUrl(coverUrlDraft.trim())}
+                    onClick={() => {
+                      updateDraft((p) => ({
+                        ...p,
+                        coverImage: coverUrlDraft.trim(),
+                        coverColor: '',
+                        coverPosition: 50,
+                      }));
+                      setCoverModalOpen(false);
+                      window.setTimeout(() => void flushSave(), 60);
+                    }}
+                    className="h-9 px-3.5 rounded-[3px] bg-[var(--brand)] text-white text-[12px] font-bold disabled:opacity-40 cursor-pointer"
+                  >
+                    適用
+                  </button>
+                </div>
+              </div>
+
+              {/* Gradient Presets */}
+              <div className="space-y-1.5">
+                <div className="text-[12px] font-bold text-[#333333]">グラデーション・カラー</div>
+                <div className="grid grid-cols-4 gap-2">
+                  {COVER_PRESETS.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        updateDraft((p) => ({ ...p, coverColor: preset.value, coverImage: '' }));
+                        setCoverModalOpen(false);
+                        window.setTimeout(() => void flushSave(), 60);
+                      }}
+                      className="h-12 rounded-[3px] border border-[#DCE3DF] hover:border-[var(--brand)] cursor-pointer relative overflow-hidden"
+                      style={{ background: preset.value }}
+                      title={preset.label}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {(hasCoverImg || hasCoverColor) && (
+                <div className="pt-2 border-t border-[#E5E9E7] flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateDraft((p) => ({ ...p, coverImage: '', coverColor: '' }));
+                      setCoverModalOpen(false);
+                      window.setTimeout(() => void flushSave(), 60);
+                    }}
+                    className="h-8 px-3 rounded-[3px] border border-[#E5B8B8] text-[12px] font-bold text-[#C83232] hover:bg-[#FDF2F2] cursor-pointer"
+                  >
+                    ヘッダーを外す
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Template Gallery Modal */}
+      {templateModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 no-print">
+          <div className="w-full max-w-2xl max-h-[85dvh] flex flex-col bg-white rounded-[3px] border border-[#9FB0A8] shadow-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#DCE3DF] bg-[#F4F8F6] flex items-center justify-between">
+              <h2 className="text-[14.5px] font-bold text-[#111111] flex items-center gap-2">
+                <LayoutTemplate className="w-4 h-4 text-[var(--brand)]" />
+                テンプレートからページを作成
+              </h2>
+              <button
+                type="button"
+                onClick={() => setTemplateModalOpen(false)}
+                className="w-7 h-7 rounded-full hover:bg-[#E2E8E5] inline-flex items-center justify-center cursor-pointer"
+                aria-label="閉じる"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {PAGE_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => void handleCreatePage(templateParentId, tpl)}
+                  className="text-left rounded-[3px] border border-[#DCE3DF] hover:border-[var(--brand)] bg-white hover:bg-[#F7FAF8] overflow-hidden cursor-pointer flex flex-col"
+                >
+                  <div
+                    className="h-12 w-full border-b border-[#E5E9E7]"
+                    style={{ background: tpl.coverColor || '#F4F6F5' }}
+                  />
+                  <div className="p-3 space-y-0.5">
+                    <div className="text-[13.5px] font-bold text-[#111111]">
+                      {tpl.icon ? `${tpl.icon} ` : ''}
+                      {tpl.name}
+                    </div>
+                    <div className="text-[11.5px] text-[#666666]">{tpl.description}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Delete Confirm Modal */}
       {deleteConfirmOpen && activePage && (
@@ -1460,6 +2744,12 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
             );
           }}
         />
+      )}
+
+      {toast && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-[3px] bg-[#1A2B24] text-white text-[12.5px] font-semibold shadow-lg no-print">
+          {toast}
+        </div>
       )}
     </div>
   );

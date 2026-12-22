@@ -37,11 +37,19 @@ const VALID_PAGE_BLOCK_TYPES = new Set([
   'bullet',
   'numbered',
   'todo',
+  'toggle',
   'quote',
   'callout',
   'code',
   'divider',
   'image',
+  'table',
+  'columns2',
+  'bookmark',
+  'file',
+  'embed',
+  'button',
+  'toc',
 ]);
 const VALID_TASK_STATUSES = new Set<TaskStatus>(['todo', 'doing', 'done']);
 const VALID_TASK_PRIORITIES = new Set<TaskPriority>(['high', 'medium', 'low']);
@@ -353,6 +361,10 @@ export function registerWorkspaceSuiteRoutes(
     await tryAddColumn(db, 'ALTER TABLE workspace_files ADD COLUMN is_starred INTEGER NOT NULL DEFAULT 0');
     await tryAddColumn(db, "ALTER TABLE workspace_files ADD COLUMN memo TEXT NOT NULL DEFAULT ''");
     await tryAddColumn(db, 'ALTER TABLE workspace_files ADD COLUMN deleted_at TEXT');
+    await tryAddColumn(db, "ALTER TABLE workspace_pages ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
+    await tryAddColumn(db, "ALTER TABLE workspace_pages ADD COLUMN cover_image TEXT NOT NULL DEFAULT ''");
+    await tryAddColumn(db, 'ALTER TABLE workspace_pages ADD COLUMN cover_position INTEGER NOT NULL DEFAULT 50');
+    await tryAddColumn(db, "ALTER TABLE workspace_pages ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}'");
 
     ensuredDbs.add(db);
   }
@@ -928,22 +940,57 @@ export function registerWorkspaceSuiteRoutes(
     if (!trimmed) return '';
     if (/^https?:\/\//i.test(trimmed)) return trimmed.slice(0, 2000);
     if (/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
-      return trimmed.length <= 2_500_000 ? trimmed : '';
+      return trimmed.length <= 4_000_000 ? trimmed : '';
     }
     return '';
   }
 
-  function sanitizePageBlocks(raw: unknown): Array<{
+  function sanitizeSafeHttpUrl(raw: unknown): string {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (/^https?:\/\//i.test(trimmed)) return trimmed.slice(0, 2000);
+    if (trimmed.startsWith('/api/public/shared/')) return trimmed.slice(0, 2000);
+    return '';
+  }
+
+  function sanitizePageSettings(raw: unknown): {
+    font: 'sans' | 'serif' | 'mono';
+    width: 'standard' | 'wide' | 'full';
+    smallText: boolean;
+    locked: boolean;
+  } {
+    const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    const font = obj.font === 'serif' || obj.font === 'mono' ? obj.font : 'sans';
+    const width = obj.width === 'wide' || obj.width === 'full' ? obj.width : 'standard';
+    return {
+      font,
+      width,
+      smallText: Boolean(obj.smallText),
+      locked: Boolean(obj.locked),
+    };
+  }
+
+  interface SanitizedPageBlock {
     id: string;
     type: string;
     text: string;
     checked?: boolean;
     url?: string;
-  }> {
+    body?: string;
+    open?: boolean;
+    rightText?: string;
+    description?: string;
+    rows?: string[][];
+    variant?: 'primary' | 'outline';
+    align?: 'left' | 'center' | 'right';
+  }
+
+  function sanitizePageBlocks(raw: unknown): SanitizedPageBlock[] {
     if (!Array.isArray(raw)) return [{ id: 'blk_1', type: 'paragraph', text: '' }];
     const items = raw
       .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
-      .slice(0, 500)
+      .slice(0, 600)
       .map((x, idx) => {
         const rawType = String(x.type ?? 'paragraph');
         const type = VALID_PAGE_BLOCK_TYPES.has(rawType) ? rawType : 'paragraph';
@@ -952,13 +999,41 @@ export function registerWorkspaceSuiteRoutes(
             ? x.id.trim().slice(0, 64)
             : `blk_${Date.now()}_${idx}`;
         const text = typeof x.text === 'string' ? x.text.slice(0, 20000) : '';
-        const out: { id: string; type: string; text: string; checked?: boolean; url?: string } = {
-          id,
-          type,
-          text,
-        };
+        const out: SanitizedPageBlock = { id, type, text };
         if (type === 'todo') out.checked = Boolean(x.checked);
         if (type === 'image') out.url = sanitizeSafeImageUrl(x.url);
+        if (type === 'toggle') {
+          out.body = typeof x.body === 'string' ? x.body.slice(0, 20000) : '';
+          out.open = Boolean(x.open);
+        }
+        if (type === 'columns2') {
+          out.rightText = typeof x.rightText === 'string' ? x.rightText.slice(0, 20000) : '';
+        }
+        if (type === 'bookmark' || type === 'file' || type === 'embed') {
+          out.url = sanitizeSafeHttpUrl(x.url);
+          out.description = typeof x.description === 'string' ? x.description.slice(0, 500) : '';
+        }
+        if (type === 'button') {
+          out.url = sanitizeSafeHttpUrl(x.url);
+          out.variant = x.variant === 'outline' ? 'outline' : 'primary';
+          out.align = x.align === 'center' || x.align === 'right' ? x.align : 'left';
+        }
+        if (type === 'table' && Array.isArray(x.rows)) {
+          out.rows = x.rows
+            .slice(0, 40)
+            .map((r) =>
+              Array.isArray(r)
+                ? r.slice(0, 12).map((cell) => String(cell ?? '').slice(0, 500))
+                : []
+            )
+            .filter((r) => r.length > 0);
+          if (out.rows.length === 0) {
+            out.rows = [
+              ['見出し1', '見出し2', '見出し3'],
+              ['', '', ''],
+            ];
+          }
+        }
         return out;
       });
     return items.length > 0 ? items : [{ id: 'blk_1', type: 'paragraph', text: '' }];
@@ -969,7 +1044,7 @@ export function registerWorkspaceSuiteRoutes(
     includeBlocks = true,
     meta?: { myAccess: AccessRole; ownerName?: string; sharedWithCount?: number }
   ) {
-    let blocks: Array<{ id: string; type: string; text: string; checked?: boolean; url?: string }> = [];
+    let blocks: SanitizedPageBlock[] = [];
     if (includeBlocks) {
       try {
         blocks = sanitizePageBlocks(JSON.parse(String(row.blocks_json ?? '[]')));
@@ -977,11 +1052,23 @@ export function registerWorkspaceSuiteRoutes(
         blocks = [{ id: 'blk_1', type: 'paragraph', text: '' }];
       }
     }
+    let settings = sanitizePageSettings({});
+    try {
+      settings = sanitizePageSettings(JSON.parse(String(row.settings_json ?? '{}')));
+    } catch {
+      settings = sanitizePageSettings({});
+    }
+    const rawPos = Number(row.cover_position ?? 50);
+    const coverPosition = Number.isFinite(rawPos) ? Math.max(0, Math.min(100, Math.round(rawPos))) : 50;
     return {
       id: String(row.id),
       parentId: row.parent_id ? String(row.parent_id) : null,
       title: String(row.title ?? '無題のページ'),
+      icon: String(row.icon ?? '').slice(0, 16),
       coverColor: String(row.cover_color ?? ''),
+      coverImage: String(row.cover_image ?? ''),
+      coverPosition,
+      settings,
       blocks,
       isStarred: Boolean(Number(row.is_starred ?? 0)),
       sortOrder: Number(row.sort_order ?? 0),
@@ -1003,8 +1090,8 @@ export function registerWorkspaceSuiteRoutes(
     const caller = getCaller(req);
     const [allRows, userNames, collabCounts, myCollabs] = await Promise.all([
       db.queryAll<Record<string, unknown>>(
-        `SELECT id, owner_user_id, parent_id, title, cover_color, is_starred, sort_order,
-                share_token, share_enabled, created_at, updated_at
+        `SELECT id, owner_user_id, parent_id, title, icon, cover_color, cover_position, settings_json,
+                is_starred, sort_order, share_token, share_enabled, created_at, updated_at
          FROM workspace_pages
          ORDER BY is_starred DESC, sort_order ASC, updated_at DESC`
       ),
@@ -1074,21 +1161,42 @@ export function registerWorkspaceSuiteRoutes(
     const caller = getCaller(req);
     const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
     const title = (typeof body.title === 'string' && body.title.trim() ? body.title.trim() : '無題のページ').slice(0, 200);
+    const icon = typeof body.icon === 'string' ? body.icon.trim().slice(0, 16) : '';
     const parentId =
       typeof body.parentId === 'string' && body.parentId.trim() ? body.parentId.trim() : null;
     const coverColor =
-      typeof body.coverColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.coverColor)
-        ? body.coverColor
+      typeof body.coverColor === 'string' &&
+      (/^#[0-9a-fA-F]{6}$/.test(body.coverColor) || /^linear-gradient\([a-z0-9#(),.\s%-]+\)$/i.test(body.coverColor))
+        ? body.coverColor.slice(0, 160)
         : '';
+    const coverImage = sanitizeSafeImageUrl(body.coverImage);
+    const coverPosition = Number.isFinite(Number(body.coverPosition))
+      ? Math.max(0, Math.min(100, Math.round(Number(body.coverPosition))))
+      : 50;
+    const settings = sanitizePageSettings(body.settings);
     const blocks = sanitizePageBlocks(body.blocks);
     const id = `wpage_${crypto.randomUUID()}`;
     const now = new Date().toISOString();
     await db.execute(
       `INSERT INTO workspace_pages (
-        id, owner_user_id, parent_id, title, cover_color, blocks_json, is_starred, sort_order,
-        share_token, share_enabled, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, ?, ?)`,
-      [id, caller.id, parentId, title, coverColor, JSON.stringify(blocks), body.isStarred ? 1 : 0, now, now]
+        id, owner_user_id, parent_id, title, icon, cover_color, cover_image, cover_position,
+        settings_json, blocks_json, is_starred, sort_order, share_token, share_enabled, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, ?, ?)`,
+      [
+        id,
+        caller.id,
+        parentId,
+        title,
+        icon,
+        coverColor,
+        coverImage,
+        coverPosition,
+        JSON.stringify(settings),
+        JSON.stringify(blocks),
+        body.isStarred ? 1 : 0,
+        now,
+        now,
+      ]
     );
     const created = await db.queryOne<Record<string, unknown>>(
       'SELECT * FROM workspace_pages WHERE id = ? LIMIT 1',
@@ -1130,6 +1238,8 @@ export function registerWorkspaceSuiteRoutes(
       typeof body.title === 'string'
         ? (body.title.trim() || '無題のページ').slice(0, 200)
         : String(existing.title);
+    const icon =
+      typeof body.icon === 'string' ? body.icon.trim().slice(0, 16) : String(existing.icon ?? '');
     const parentId =
       body.parentId === null
         ? null
@@ -1142,10 +1252,28 @@ export function registerWorkspaceSuiteRoutes(
             : null;
     const coverColor =
       typeof body.coverColor === 'string'
-        ? /^#[0-9a-fA-F]{6}$/.test(body.coverColor)
-          ? body.coverColor
+        ? /^#[0-9a-fA-F]{6}$/.test(body.coverColor) || /^linear-gradient\([a-z0-9#(),.\s%-]+\)$/i.test(body.coverColor)
+          ? body.coverColor.slice(0, 160)
           : ''
         : String(existing.cover_color ?? '');
+    const coverImage =
+      typeof body.coverImage === 'string'
+        ? sanitizeSafeImageUrl(body.coverImage)
+        : String(existing.cover_image ?? '');
+    const coverPosition =
+      body.coverPosition !== undefined && Number.isFinite(Number(body.coverPosition))
+        ? Math.max(0, Math.min(100, Math.round(Number(body.coverPosition))))
+        : Number(existing.cover_position ?? 50);
+    let prevSettings = sanitizePageSettings({});
+    try {
+      prevSettings = sanitizePageSettings(JSON.parse(String(existing.settings_json ?? '{}')));
+    } catch {
+      prevSettings = sanitizePageSettings({});
+    }
+    const nextSettings =
+      body.settings && typeof body.settings === 'object'
+        ? sanitizePageSettings({ ...prevSettings, ...(body.settings as Record<string, unknown>) })
+        : prevSettings;
     const blocksJson = Array.isArray(body.blocks)
       ? JSON.stringify(sanitizePageBlocks(body.blocks))
       : String(existing.blocks_json ?? '[]');
@@ -1168,10 +1296,26 @@ export function registerWorkspaceSuiteRoutes(
     const now = new Date().toISOString();
     await db.execute(
       `UPDATE workspace_pages
-       SET parent_id = ?, title = ?, cover_color = ?, blocks_json = ?, is_starred = ?,
-           sort_order = ?, share_token = ?, share_enabled = ?, updated_at = ?
+       SET parent_id = ?, title = ?, icon = ?, cover_color = ?, cover_image = ?, cover_position = ?,
+           settings_json = ?, blocks_json = ?, is_starred = ?, sort_order = ?, share_token = ?,
+           share_enabled = ?, updated_at = ?
        WHERE id = ?`,
-      [parentId, title, coverColor, blocksJson, isStarred, sortOrder, shareToken, shareEnabled, now, id]
+      [
+        parentId,
+        title,
+        icon,
+        coverColor,
+        coverImage,
+        coverPosition,
+        JSON.stringify(nextSettings),
+        blocksJson,
+        isStarred,
+        sortOrder,
+        shareToken,
+        shareEnabled,
+        now,
+        id,
+      ]
     );
     const [updated, userNames, collabCounts] = await Promise.all([
       db.queryOne<Record<string, unknown>>('SELECT * FROM workspace_pages WHERE id = ? LIMIT 1', [id]),
@@ -2566,21 +2710,33 @@ export function registerWorkspaceSuiteRoutes(
     }
 
     const pageRow = await db.queryOne<Record<string, unknown>>(
-      'SELECT title, cover_color, blocks_json, updated_at FROM workspace_pages WHERE share_token = ? AND share_enabled = 1 LIMIT 1',
+      'SELECT title, icon, cover_color, cover_image, cover_position, settings_json, blocks_json, updated_at FROM workspace_pages WHERE share_token = ? AND share_enabled = 1 LIMIT 1',
       [token]
     );
     if (pageRow) {
-      let blocks: Array<{ id: string; type: string; text: string; checked?: boolean; url?: string }> = [];
+      let blocks: SanitizedPageBlock[] = [];
       try {
         blocks = sanitizePageBlocks(JSON.parse(String(pageRow.blocks_json ?? '[]')));
       } catch {
         blocks = [];
       }
+      let settings = sanitizePageSettings({});
+      try {
+        settings = sanitizePageSettings(JSON.parse(String(pageRow.settings_json ?? '{}')));
+      } catch {
+        settings = sanitizePageSettings({});
+      }
       res.json({
         kind: 'page',
         page: {
           title: String(pageRow.title ?? '無題のページ'),
+          icon: String(pageRow.icon ?? ''),
           coverColor: String(pageRow.cover_color ?? ''),
+          coverImage: String(pageRow.cover_image ?? ''),
+          coverPosition: Number.isFinite(Number(pageRow.cover_position))
+            ? Math.max(0, Math.min(100, Math.round(Number(pageRow.cover_position))))
+            : 50,
+          settings,
           blocks,
           updatedAt: String(pageRow.updated_at),
         },
