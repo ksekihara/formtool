@@ -2,20 +2,20 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   CalendarDays,
+  CheckSquare,
   CreditCard,
   FilePlus2,
   FileText,
   FolderKanban,
   HardDrive,
   Mail,
-  Presentation,
   QrCode,
   ReceiptText,
   Settings,
-  Table2,
   UserCog,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { workspaceApi } from '../lib/workspaceApi';
 import type {
   AuthStatus,
   CalendarEventItem,
@@ -55,7 +55,6 @@ function formatMonthDay(iso: string): string {
 
 interface MenuTile {
   title: string;
-  description: string;
   path: string;
   icon: typeof Mail;
   stat?: string;
@@ -70,6 +69,7 @@ export function AdminPortalHome({
   const [unreadMailCount, setUnreadMailCount] = useState<number | null>(null);
   const [mailConnected, setMailConnected] = useState<boolean>(false);
   const [events, setEvents] = useState<CalendarEventItem[]>([]);
+  const [activeTaskCount, setActiveTaskCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
   const todayYmd = useMemo(() => toYmd(new Date()), []);
@@ -79,21 +79,21 @@ export function AdminPortalHome({
     Promise.all([
       api.listAdminSurveys(token).catch(() => ({ surveys: [] as Survey[] })),
       api.getMailAccount(token).catch(() => null),
-      api
-        .getMailMessages(token, 'inbox', { limit: 1 })
-        .catch(() => null),
+      api.getMailMessages(token, 'inbox', { limit: 1 }).catch(() => null),
       api
         .getCalendarEvents(token)
         .catch(() => ({ events: [] as CalendarEventItem[], formDeadlines: [] })),
+      workspaceApi.listTasks(token).catch(() => ({ tasks: [] })),
     ])
-      .then(([surveyRes, mailAccountRes, mailMsgRes, calRes]) => {
+      .then(([surveyRes, mailAccountRes, mailMsgRes, calRes, taskRes]) => {
         if (!active) return;
         setSurveys(surveyRes.surveys || []);
         setMailConnected(Boolean(mailAccountRes?.account?.imapConfigured));
-        setUnreadMailCount(
-          mailMsgRes ? mailMsgRes.counts.inboxUnread : null
-        );
+        setUnreadMailCount(mailMsgRes ? mailMsgRes.counts.inboxUnread : null);
         setEvents(calRes.events || []);
+        setActiveTaskCount(
+          (taskRes.tasks || []).filter((t) => t.status !== 'done').length
+        );
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -105,7 +105,6 @@ export function AdminPortalHome({
   }, [token]);
 
   const publishedCount = surveys.filter((s) => s.status === 'published').length;
-  const totalResponses = surveys.reduce((sum, s) => sum + (s.responseCount ?? 0), 0);
 
   const todayEvents = useMemo(() => {
     return events.filter((ev) => {
@@ -133,88 +132,71 @@ export function AdminPortalHome({
   const menuTiles: MenuTile[] = [
     {
       title: 'メール',
-      description: '受信・送信・検索・添付プレビュー・印刷',
       path: '/admin/mail',
       icon: Mail,
       stat:
         !loading && unreadMailCount !== null && unreadMailCount > 0
-          ? `未読 ${unreadMailCount}件`
+          ? `未読 ${unreadMailCount}`
           : undefined,
     },
     {
       title: 'カレンダー',
-      description: '月・週・日・一覧表示、ドラッグ作成・印刷',
       path: '/admin/calendar',
       icon: CalendarDays,
+      stat: !loading && todayEvents.length > 0 ? `本日 ${todayEvents.length}` : undefined,
+    },
+    {
+      title: 'タスク管理',
+      path: '/admin/tasks',
+      icon: CheckSquare,
       stat:
-        !loading && todayEvents.length > 0
-          ? `本日 ${todayEvents.length}件`
+        !loading && activeTaskCount !== null && activeTaskCount > 0
+          ? `残 ${activeTaskCount}`
           : undefined,
     },
     {
-      title: 'ドキュメント',
-      description: 'Web文書作成・書式編集・共有リンク・印刷',
-      path: '/admin/docs',
-      icon: FileText,
-    },
-    {
-      title: 'スプレッドシート',
-      description: '数式計算・CSV出力・共有リンク・印刷',
-      path: '/admin/sheets',
-      icon: Table2,
-    },
-    {
-      title: 'スライド',
-      description: 'プレゼン資料作成・全画面発表・PDF印刷',
-      path: '/admin/slides',
-      icon: Presentation,
-    },
-    {
       title: '請求書・領収書',
-      description: 'インボイス制度・電子印鑑・一発変換・印刷',
       path: '/admin/invoices',
       icon: ReceiptText,
     },
     {
+      title: 'シンプルPDF共有',
+      path: '/admin/pdfs',
+      icon: FileText,
+    },
+    {
       title: 'ファイル管理・共有',
-      description: 'フォルダ整理・パスワード／期限付き共有',
       path: '/admin/files',
       icon: HardDrive,
     },
     {
       title: 'フォーム・決済一覧',
-      description: 'アンケートと決済ページの管理・集計レポート',
       path: '/admin/forms',
       icon: FolderKanban,
-      stat: !loading ? `全 ${surveys.length}件` : undefined,
+      stat: !loading ? `${surveys.length}件` : undefined,
     },
     {
       title: '新規アンケート作成',
-      description: '設問設計・条件分岐・自動通知フォーム作成',
       path: '/admin/new',
       icon: FilePlus2,
     },
     {
       title: '新規決済ページ作成',
-      description: 'カード決済専用の請求・受付ページを作成',
       path: '/admin/new?mode=payment',
       icon: CreditCard,
     },
     {
       title: 'PDF・QRコード照合',
-      description: '発行書類や電子印鑑の真贋確認',
       path: '/admin/verify',
       icon: QrCode,
     },
     {
       title: 'システム設定',
-      description: '外観・決済・電子印鑑・SMTP・管理者設定',
       path: '/admin/settings',
       icon: Settings,
     },
     {
       title: 'マイアカウント',
-      description: '表示名・プロフィール画像・パスキー管理',
       path: '/admin/settings?tab=profile',
       icon: UserCog,
     },
@@ -228,7 +210,7 @@ export function AdminPortalHome({
 
   return (
     <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6 sm:space-y-8 bg-white">
-      {/* Clean Header */}
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-[#DCE3DF]">
         <div className="space-y-1">
           <h1 className="text-[22px] sm:text-[26px] font-bold text-[#111111] tracking-tight">
@@ -246,7 +228,7 @@ export function AdminPortalHome({
         </div>
       </div>
 
-      {/* Flat Hairline Live Summary Strip */}
+      {/* Live Summary Strip */}
       <section aria-label="概要" className="grid grid-cols-2 lg:grid-cols-4 border border-[#C4D0CA] rounded-[3px] bg-white overflow-hidden">
         <button
           type="button"
@@ -276,12 +258,12 @@ export function AdminPortalHome({
 
         <button
           type="button"
-          onClick={() => onNavigate('/admin/forms')}
+          onClick={() => onNavigate('/admin/tasks')}
           className="p-4 text-left hover:bg-[#F5F8F6] transition-colors cursor-pointer border-r border-[#DCE3DF]"
         >
-          <div className="text-[11.5px] font-semibold text-[#555555]">公開中フォーム</div>
+          <div className="text-[11.5px] font-semibold text-[#555555]">未完了タスク</div>
           <div className="mt-1 text-[22px] sm:text-[24px] font-bold text-[var(--brand)] tabular-nums">
-            {loading ? '—' : `${publishedCount}件`}
+            {loading ? '—' : `${activeTaskCount ?? 0}件`}
           </div>
         </button>
 
@@ -290,17 +272,17 @@ export function AdminPortalHome({
           onClick={() => onNavigate('/admin/forms')}
           className="p-4 text-left hover:bg-[#F5F8F6] transition-colors cursor-pointer"
         >
-          <div className="text-[11.5px] font-semibold text-[#555555]">累計回答件数</div>
+          <div className="text-[11.5px] font-semibold text-[#555555]">公開中フォーム</div>
           <div className="mt-1 text-[22px] sm:text-[24px] font-bold text-[#111111] tabular-nums">
-            {loading ? '—' : `${totalResponses}件`}
+            {loading ? '—' : `${publishedCount}件`}
           </div>
         </button>
       </section>
 
-      {/* Primary Comprehensive Menu Grid */}
+      {/* Clean Business Menu Grid (NO descriptions) */}
       <section aria-label="機能一覧" className="space-y-3">
         <h2 className="text-[14px] font-bold text-[#222222]">業務機能</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
           {menuTiles.map((tile) => {
             const Icon = tile.icon;
             return (
@@ -308,28 +290,23 @@ export function AdminPortalHome({
                 key={tile.path + tile.title}
                 type="button"
                 onClick={() => onNavigate(tile.path)}
-                className="group min-h-[108px] p-4 rounded-[3px] border border-[#C4D0CA] hover:border-[var(--brand)] bg-white hover:bg-[#F7FAF8] text-left flex flex-col justify-between gap-3 cursor-pointer transition-colors"
+                className="group p-4 rounded-[3px] border border-[#C4D0CA] hover:border-[var(--brand)] bg-white hover:bg-[#F7FAF8] text-left flex flex-col justify-between gap-3 cursor-pointer transition-colors"
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center justify-between gap-2">
                   <div className="w-9 h-9 rounded-full bg-[var(--brand-tint)] text-[var(--brand)] flex items-center justify-center shrink-0">
                     <Icon className="w-[18px] h-[18px]" />
                   </div>
-                  <ArrowRight className="w-4 h-4 text-[#9AA6A0] group-hover:text-[var(--brand)] transition-colors shrink-0 mt-1" />
+                  <ArrowRight className="w-4 h-4 text-[#9AA6A0] group-hover:text-[var(--brand)] transition-colors shrink-0" />
                 </div>
-                <div className="space-y-1 min-w-0">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-[14px] font-bold text-[#111111] truncate">
-                      {tile.title}
+                <div className="flex items-baseline justify-between gap-2 min-w-0">
+                  <span className="text-[14px] font-bold text-[#111111] truncate">
+                    {tile.title}
+                  </span>
+                  {tile.stat && (
+                    <span className="text-[11px] font-semibold text-[var(--brand)] tabular-nums shrink-0">
+                      {tile.stat}
                     </span>
-                    {tile.stat && (
-                      <span className="text-[11px] font-semibold text-[var(--brand)] tabular-nums shrink-0">
-                        {tile.stat}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[12px] text-[#555555] leading-snug line-clamp-2">
-                    {tile.description}
-                  </p>
+                  )}
                 </div>
               </button>
             );
@@ -337,7 +314,7 @@ export function AdminPortalHome({
         </div>
       </section>
 
-      {/* Live Preview Split: Upcoming Schedule & Recent Forms */}
+      {/* Live Preview Split */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="space-y-2.5">
           <div className="flex items-center justify-between pb-2 border-b border-[#DCE3DF]">

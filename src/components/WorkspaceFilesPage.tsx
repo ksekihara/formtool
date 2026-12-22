@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckSquare,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Download,
+  ExternalLink,
   Eye,
   File as FileIcon,
   FileSpreadsheet,
   FileText,
   Folder,
   FolderInput,
+  FolderOpen,
   FolderPlus,
   HardDrive,
   Image as ImageIcon,
@@ -20,9 +24,11 @@ import {
   List,
   Lock,
   Menu,
+  MoreVertical,
   PanelRightClose,
+  Pencil,
   Plus,
-  Presentation,
+  RotateCcw,
   Search,
   Share2,
   Square,
@@ -35,7 +41,12 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { WorkspaceShareModal } from './WorkspaceShareModal';
-import { formatFileSize, workspaceApi } from '../lib/workspaceApi';
+import {
+  buildNativePdfShareUrl,
+  buildShareUrl,
+  formatFileSize,
+  workspaceApi,
+} from '../lib/workspaceApi';
 import type { WorkspaceFileRecord, WorkspaceFolderRecord } from '../types/workspace';
 
 interface WorkspaceFilesPageProps {
@@ -43,32 +54,50 @@ interface WorkspaceFilesPageProps {
   onNavigate?: (path: string) => void;
 }
 
-type DriveSection = 'my' | 'shared' | 'starred' | 'links' | 'recent';
+type DriveSection = 'my' | 'shared' | 'starred' | 'links' | 'recent' | 'trash';
 type FileTypeFilter = 'all' | 'image' | 'pdf' | 'doc' | 'sheet' | 'other';
 type SortKey = 'updated' | 'name' | 'size';
 
 const MAX_BYTES = 15 * 1024 * 1024;
 
-function isPreviewable(mime: string): 'image' | 'pdf' | 'text' | null {
+const FOLDER_COLORS = [
+  { key: '', label: '標準', hex: '#2E5C4E' },
+  { key: '#3B82F6', label: 'ブルー', hex: '#3B82F6' },
+  { key: '#10B981', label: 'グリーン', hex: '#10B981' },
+  { key: '#F59E0B', label: 'アンバー', hex: '#F59E0B' },
+  { key: '#EF4444', label: 'レッド', hex: '#EF4444' },
+  { key: '#8B5CF6', label: 'パープル', hex: '#8B5CF6' },
+  { key: '#EC4899', label: 'ピンク', hex: '#EC4899' },
+  { key: '#64748B', label: 'スレート', hex: '#64748B' },
+];
+
+function isImageMime(mime: string): boolean {
   const m = (mime || '').split(';')[0].trim().toLowerCase();
-  if (['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp', 'image/bmp'].includes(m)) {
-    return 'image';
-  }
-  if (m === 'application/pdf') return 'pdf';
-  if (m === 'text/plain' || m === 'text/csv') return 'text';
-  return null;
+  return ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp', 'image/bmp'].includes(m);
 }
 
-function matchesTypeFilter(mime: string, filter: FileTypeFilter): boolean {
+function isPdfMime(mime: string, filename?: string): boolean {
+  return (
+    (mime || '').toLowerCase().includes('pdf') ||
+    Boolean(filename && filename.toLowerCase().endsWith('.pdf'))
+  );
+}
+
+function isTextMime(mime: string): boolean {
+  const m = (mime || '').split(';')[0].trim().toLowerCase();
+  return m === 'text/plain' || m === 'text/csv';
+}
+
+function matchesTypeFilter(file: WorkspaceFileRecord, filter: FileTypeFilter): boolean {
   if (filter === 'all') return true;
-  const m = (mime || '').toLowerCase();
-  if (filter === 'image') return m.startsWith('image/');
-  if (filter === 'pdf') return m === 'application/pdf';
+  const m = (file.contentType || '').toLowerCase();
+  if (filter === 'image') return isImageMime(m);
+  if (filter === 'pdf') return isPdfMime(m, file.filename);
   if (filter === 'doc') return m.startsWith('text/') || m.includes('word') || m.includes('document');
   if (filter === 'sheet') return m.includes('spreadsheet') || m.includes('csv') || m.includes('excel');
   return (
-    !m.startsWith('image/') &&
-    m !== 'application/pdf' &&
+    !isImageMime(m) &&
+    !isPdfMime(m, file.filename) &&
     !m.startsWith('text/') &&
     !m.includes('spreadsheet') &&
     !m.includes('csv') &&
@@ -97,35 +126,41 @@ function formatShortDate(iso: string): string {
   return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function FileTypeIcon({ mime, large = false }: { mime: string; large?: boolean }) {
+function FileTypeIcon({ mime, filename, large = false }: { mime: string; filename?: string; large?: boolean }) {
   const m = (mime || '').toLowerCase();
-  const cls = large ? 'w-9 h-9 shrink-0' : 'w-5 h-5 shrink-0';
-  if (m.startsWith('image/')) return <ImageIcon className={`${cls} text-[#2E5C4E]`} />;
+  const cls = large ? 'w-10 h-10 shrink-0' : 'w-5 h-5 shrink-0';
+  if (isImageMime(m)) return <ImageIcon className={`${cls} text-[#2E5C4E]`} />;
+  if (isPdfMime(m, filename)) return <FileText className={`${cls} text-[#B91C1C]`} />;
   if (m.includes('spreadsheet') || m.includes('csv') || m.includes('excel')) {
     return <FileSpreadsheet className={`${cls} text-[#1E6B43]`} />;
   }
-  if (m.includes('pdf') || m.startsWith('text/')) {
-    return <FileText className={`${cls} text-[#3A5A8C]`} />;
-  }
+  if (m.startsWith('text/')) return <FileText className={`${cls} text-[#3A5A8C]`} />;
   return <FileIcon className={`${cls} text-[#666666]`} />;
 }
 
-export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProps) {
+export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
   const [folders, setFolders] = useState<WorkspaceFolderRecord[]>([]);
   const [files, setFiles] = useState<WorkspaceFileRecord[]>([]);
   const [section, setSection] = useState<DriveSection>('my');
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const [expandedFolderIds, setExpandedFolderIds] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<FileTypeFilter>('all');
   const [sortKey, setSortKey] = useState<SortKey>('updated');
-  const [layoutMode, setLayoutMode] = useState<'list' | 'grid'>('list');
+  const [layoutMode, setLayoutMode] = useState<'list' | 'grid'>('grid');
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadProgressText, setUploadProgressText] = useState<string | null>(null);
   const [draggingExternal, setDraggingExternal] = useState(false);
-  const [draggingFileId, setDraggingFileId] = useState<string | null>(null);
+  const [draggingItem, setDraggingItem] = useState<{ kind: 'file' | 'folder'; id: string } | null>(null);
   const [dropFolderId, setDropFolderId] = useState<string | '__root__' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Lazy image thumbnail cache
+  const [thumbMap, setThumbMap] = useState<Record<string, string>>({});
+  const thumbUrlsRef = useRef<Set<string>>(new Set());
+  const thumbRequestedRef = useRef<Set<string>>(new Set());
 
   // Sidebars & menus
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -134,39 +169,43 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
     typeof window !== 'undefined' && window.innerWidth >= 1280
   );
 
-  // Selected item for details panel
-  const [focusedItem, setFocusedItem] = useState<{ kind: 'file' | 'folder'; id: string } | null>(
-    null
-  );
+  // Context menu (right-click or ⋯)
+  const [ctxMenu, setCtxMenu] = useState<{
+    x: number;
+    y: number;
+    kind: 'file' | 'folder';
+    id: string;
+  } | null>(null);
+
+  // Selected / Focused
+  const [focusedItem, setFocusedItem] = useState<{ kind: 'file' | 'folder'; id: string } | null>(null);
   const [memoDraft, setMemoDraft] = useState('');
   const [memoSaving, setMemoSaving] = useState(false);
-
-  // Multi-select checkboxes for batch ops
   const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(new Set());
-  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
 
-  // Create folder UI
+  // Modals
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
-
-  // Rename / Delete
   const [renameTarget, setRenameTarget] = useState<{
     kind: 'file' | 'folder';
     id: string;
     name: string;
   } | null>(null);
-  const [deleteConfirm, setDeleteConfirm] = useState<{ kind: 'file' | 'folder'; id: string } | null>(
-    null
-  );
+  const [moveTarget, setMoveTarget] = useState<{
+    kind: 'file' | 'folder' | 'bulk';
+    id?: string;
+    fileIds?: string[];
+  } | null>(null);
+  const [emptyTrashConfirm, setEmptyTrashConfirm] = useState(false);
 
-  // Preview modal
+  // Image/Text Preview modal (PDFs open directly in browser native viewer!)
   const [previewFile, setPreviewFile] = useState<WorkspaceFileRecord | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewText, setPreviewText] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewZoom, setPreviewZoom] = useState(1);
 
-  // Unified Share modal (for both files and folders!)
+  // Unified Share modal
   const [shareTarget, setShareTarget] = useState<
     | { kind: 'file'; item: WorkspaceFileRecord; initialTab: 'portal' | 'external' }
     | { kind: 'folder'; item: WorkspaceFolderRecord }
@@ -175,7 +214,13 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
   const [shareBusy, setShareBusy] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
   const newMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const flashToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2200);
+  }, []);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -195,21 +240,35 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
   }, [loadAll]);
 
   useEffect(() => {
+    const urls = thumbUrlsRef.current;
+    return () => {
+      for (const u of urls) URL.revokeObjectURL(u);
+      urls.clear();
+    };
+  }, []);
+
+  useEffect(() => {
     return () => {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
   }, [previewUrl]);
 
   useEffect(() => {
-    if (!newMenuOpen) return;
+    const closeMenus = () => setCtxMenu(null);
     const onDown = (e: MouseEvent) => {
       if (newMenuRef.current && !newMenuRef.current.contains(e.target as Node)) {
         setNewMenuOpen(false);
       }
+      closeMenus();
     };
     window.addEventListener('mousedown', onDown);
     return () => window.removeEventListener('mousedown', onDown);
-  }, [newMenuOpen]);
+  }, []);
+
+  const activeFolders = useMemo(() => folders.filter((f) => !f.deletedAt), [folders]);
+  const activeFiles = useMemo(() => files.filter((f) => !f.deletedAt), [files]);
+  const trashedFolders = useMemo(() => folders.filter((f) => Boolean(f.deletedAt)), [folders]);
+  const trashedFiles = useMemo(() => files.filter((f) => Boolean(f.deletedAt)), [files]);
 
   const focusedFile = useMemo(
     () => (focusedItem?.kind === 'file' ? files.find((f) => f.id === focusedItem.id) || null : null),
@@ -226,7 +285,7 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
   }, [focusedFile?.id, focusedFile?.memo]);
 
   const breadcrumbs = useMemo(() => {
-    const map = new Map(folders.map((f) => [f.id, f]));
+    const map = new Map(activeFolders.map((f) => [f.id, f]));
     const chain: WorkspaceFolderRecord[] = [];
     let cur = currentFolderId;
     const seen = new Set<string>();
@@ -237,34 +296,41 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
       cur = node.parentId;
     }
     return chain;
-  }, [folders, currentFolderId]);
+  }, [activeFolders, currentFolderId]);
 
   const visibleFolders = useMemo(() => {
     const q = search.trim().toLowerCase();
-    let list = folders.filter((f) => {
-      if (q) return f.name.toLowerCase().includes(q);
-      if (section === 'shared') {
-        return currentFolderId
-          ? f.parentId === currentFolderId
-          : Boolean(f.isSharedWithMe || (f.sharedWithCount || 0) > 0);
-      }
-      if (section === 'starred') return Boolean(f.isStarred);
-      if (section === 'links' || section === 'recent') return false;
-      return f.parentId === currentFolderId;
-    });
+    let list: WorkspaceFolderRecord[];
+    if (section === 'trash') {
+      list = trashedFolders.filter((f) => (!q ? true : f.name.toLowerCase().includes(q)));
+    } else {
+      list = activeFolders.filter((f) => {
+        if (q) return f.name.toLowerCase().includes(q);
+        if (section === 'shared') {
+          return currentFolderId
+            ? f.parentId === currentFolderId
+            : Boolean(f.isSharedWithMe || (f.sharedWithCount || 0) > 0);
+        }
+        if (section === 'starred') return Boolean(f.isStarred);
+        if (section === 'links' || section === 'recent') return false;
+        return f.parentId === currentFolderId;
+      });
+    }
     if (sortKey === 'name') {
       list = [...list].sort((a, b) => a.name.localeCompare(b.name, 'ja'));
     } else {
       list = [...list].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
     }
     return list;
-  }, [folders, section, currentFolderId, search, sortKey]);
+  }, [activeFolders, trashedFolders, section, currentFolderId, search, sortKey]);
 
   const visibleFiles = useMemo(() => {
     const q = search.trim().toLowerCase();
-    let list = files.filter((f) => {
-      if (!matchesTypeFilter(f.contentType, typeFilter)) return false;
+    const base = section === 'trash' ? trashedFiles : activeFiles;
+    let list = base.filter((f) => {
+      if (!matchesTypeFilter(f, typeFilter)) return false;
       if (q) return f.filename.toLowerCase().includes(q) || (f.memo || '').toLowerCase().includes(q);
+      if (section === 'trash') return true;
       if (section === 'shared') {
         return currentFolderId
           ? f.folderId === currentFolderId
@@ -281,12 +347,76 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
       return (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '');
     });
     return section === 'recent' ? list.slice(0, 40) : list;
-  }, [files, section, currentFolderId, search, typeFilter, sortKey]);
+  }, [activeFiles, trashedFiles, section, currentFolderId, search, typeFilter, sortKey]);
+
+  // Lazy load image thumbnails for Grid view
+  useEffect(() => {
+    if (layoutMode !== 'grid') return;
+    const toLoad = visibleFiles.filter(
+      (f) => isImageMime(f.contentType) && !thumbRequestedRef.current.has(f.id)
+    );
+    if (toLoad.length === 0) return;
+    let cancelled = false;
+    for (const f of toLoad.slice(0, 24)) {
+      thumbRequestedRef.current.add(f.id);
+      void workspaceApi
+        .fetchFileBlob(token, f.id, true)
+        .then((blob) => {
+          if (cancelled) return;
+          const url = URL.createObjectURL(blob);
+          thumbUrlsRef.current.add(url);
+          setThumbMap((prev) => ({ ...prev, [f.id]: url }));
+        })
+        .catch(() => {
+          // ignore thumbnail error
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [layoutMode, visibleFiles, token]);
 
   const previewableList = useMemo(
-    () => visibleFiles.filter((f) => isPreviewable(f.contentType) !== null),
+    () => visibleFiles.filter((f) => isImageMime(f.contentType) || isTextMime(f.contentType)),
     [visibleFiles]
   );
+
+  // Keyboard shortcuts (Google Drive-like)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'Escape') {
+        setCtxMenu(null);
+        setSelectedFileIds(new Set());
+        setPreviewFile(null);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setSelectedFileIds(new Set(visibleFiles.map((f) => f.id)));
+        return;
+      }
+      if (e.key === 'F2' && focusedItem) {
+        e.preventDefault();
+        if (focusedItem.kind === 'file' && focusedFile) {
+          setRenameTarget({ kind: 'file', id: focusedFile.id, name: focusedFile.filename });
+        } else if (focusedItem.kind === 'folder' && focusedFolder) {
+          setRenameTarget({ kind: 'folder', id: focusedFolder.id, name: focusedFolder.name });
+        }
+        return;
+      }
+      if (e.key === 'Delete' && section !== 'trash' && focusedItem) {
+        if (focusedItem.kind === 'file' && focusedFile && focusedFile.myAccess !== 'viewer') {
+          void handleTrash({ kind: 'file', id: focusedFile.id });
+        } else if (focusedItem.kind === 'folder' && focusedFolder && focusedFolder.myAccess === 'owner') {
+          void handleTrash({ kind: 'folder', id: focusedFolder.id });
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const handleUploadFiles = async (fileList: FileList | File[]) => {
     const arr = Array.from(fileList);
@@ -294,6 +424,7 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
     setErrorMsg(null);
     setUploading(true);
     try {
+      let count = 0;
       for (let i = 0; i < arr.length; i++) {
         const file = arr[i];
         if (file.size > MAX_BYTES) {
@@ -304,18 +435,21 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
         const base64 = await fileToBase64(file);
         const res = await workspaceApi.uploadFile(token, {
           filename: file.name,
-          contentType: file.type || 'application/octet-stream',
+          contentType: file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream'),
           contentBase64: base64,
           folderId: section === 'my' || currentFolderId ? currentFolderId : null,
         });
         setFiles((prev) => [res.file, ...prev]);
+        count++;
       }
+      if (count > 0) flashToast(`${count}件アップロードしました`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'アップロードに失敗しました。');
     } finally {
       setUploading(false);
       setUploadProgressText(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
+      if (folderInputRef.current) folderInputRef.current.value = '';
     }
   };
 
@@ -326,20 +460,32 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
     try {
       const res = await workspaceApi.createFolder(token, name, currentFolderId);
       setFolders((prev) => [...prev, res.folder]);
+      if (currentFolderId) {
+        setExpandedFolderIds((prev) => new Set(prev).add(currentFolderId));
+      }
       setNewFolderName('');
       setNewFolderOpen(false);
+      flashToast('フォルダを作成しました');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'フォルダ作成に失敗しました。');
+    }
+  };
+
+  const handleUpdateFolderColor = async (folder: WorkspaceFolderRecord, color: string) => {
+    try {
+      await workspaceApi.updateFolder(token, folder.id, { color });
+      setFolders((prev) => prev.map((f) => (f.id === folder.id ? { ...f, color } : f)));
+      flashToast('フォルダカラーを変更しました');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '変更に失敗しました。');
     }
   };
 
   const handleToggleFolderStar = async (folder: WorkspaceFolderRecord) => {
     try {
       const next = !folder.isStarred;
-      await workspaceApi.renameFolder(token, folder.id, folder.name, next);
-      setFolders((prev) =>
-        prev.map((f) => (f.id === folder.id ? { ...f, isStarred: next } : f))
-      );
+      await workspaceApi.updateFolder(token, folder.id, { isStarred: next });
+      setFolders((prev) => prev.map((f) => (f.id === folder.id ? { ...f, isStarred: next } : f)));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'スターの更新に失敗しました。');
     }
@@ -354,12 +500,56 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
     }
   };
 
+  const handleCopyFile = async (file: WorkspaceFileRecord) => {
+    try {
+      const res = await workspaceApi.copyFile(token, file.id);
+      setFiles((prev) => [res.file, ...prev]);
+      flashToast('コピーを作成しました');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'コピーに失敗しました。');
+    }
+  };
+
+  const handleCopyShareLink = async (file: WorkspaceFileRecord) => {
+    try {
+      let target = file;
+      if (!file.shareEnabled || !file.shareToken) {
+        if (file.myAccess !== 'owner') {
+          setErrorMsg('共有リンクを有効にする権限がありません。');
+          return;
+        }
+        const res = await workspaceApi.updateFile(token, file.id, { shareEnabled: true });
+        target = res.file;
+        setFiles((prev) => prev.map((f) => (f.id === target.id ? target : f)));
+      }
+      if (!target.shareToken) return;
+      const url = isPdfMime(target.contentType, target.filename)
+        ? buildNativePdfShareUrl(target.shareToken)
+        : buildShareUrl(target.shareToken);
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.className = 'sr-only';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      flashToast('共有リンクをコピーしました');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'リンクコピーに失敗しました。');
+    }
+  };
+
   const handleSaveMemo = async () => {
     if (!focusedFile) return;
     setMemoSaving(true);
     try {
       const res = await workspaceApi.updateFile(token, focusedFile.id, { memo: memoDraft });
       setFiles((prev) => prev.map((f) => (f.id === res.file.id ? res.file : f)));
+      flashToast('メモを保存しました');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'メモの保存に失敗しました。');
     } finally {
@@ -371,7 +561,7 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
     if (!renameTarget || !renameTarget.name.trim()) return;
     try {
       if (renameTarget.kind === 'folder') {
-        await workspaceApi.renameFolder(token, renameTarget.id, renameTarget.name.trim());
+        await workspaceApi.updateFolder(token, renameTarget.id, { name: renameTarget.name.trim() });
         setFolders((prev) =>
           prev.map((f) => (f.id === renameTarget.id ? { ...f, name: renameTarget.name.trim() } : f))
         );
@@ -382,6 +572,7 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
         setFiles((prev) => prev.map((f) => (f.id === res.file.id ? res.file : f)));
       }
       setRenameTarget(null);
+      flashToast('名前を変更しました');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '名前変更に失敗しました。');
     }
@@ -391,20 +582,35 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
     try {
       const res = await workspaceApi.updateFile(token, fileId, { folderId });
       setFiles((prev) => prev.map((f) => (f.id === res.file.id ? res.file : f)));
+      flashToast('移動しました');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '移動に失敗しました。');
     }
   };
 
-  const handleDelete = async (target: { kind: 'file' | 'folder'; id: string }) => {
+  const handleMoveFolder = async (folderId: string, parentId: string | null) => {
+    if (folderId === parentId) return;
+    try {
+      await workspaceApi.updateFolder(token, folderId, { parentId });
+      setFolders((prev) => prev.map((f) => (f.id === folderId ? { ...f, parentId } : f)));
+      flashToast('フォルダを移動しました');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '移動に失敗しました。');
+    }
+  };
+
+  const handleTrash = async (target: { kind: 'file' | 'folder'; id: string }) => {
     try {
       if (target.kind === 'folder') {
-        await workspaceApi.deleteFolder(token, target.id);
+        await workspaceApi.deleteFolder(token, target.id, false);
         await loadAll();
         if (currentFolderId === target.id) setCurrentFolderId(null);
       } else {
-        await workspaceApi.deleteFile(token, target.id);
-        setFiles((prev) => prev.filter((f) => f.id !== target.id));
+        await workspaceApi.deleteFile(token, target.id, false);
+        const now = new Date().toISOString();
+        setFiles((prev) =>
+          prev.map((f) => (f.id === target.id ? { ...f, deletedAt: now } : f))
+        );
         setSelectedFileIds((prev) => {
           const next = new Set(prev);
           next.delete(target.id);
@@ -412,28 +618,60 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
         });
       }
       if (focusedItem?.id === target.id) setFocusedItem(null);
-      setDeleteConfirm(null);
+      flashToast('ゴミ箱へ移動しました');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '削除に失敗しました。');
     }
   };
 
-  const toggleSelectFile = (id: string) => {
-    setSelectedFileIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const handleRestore = async (target: { kind: 'file' | 'folder'; id: string }) => {
+    try {
+      if (target.kind === 'folder') {
+        await workspaceApi.restoreFolder(token, target.id);
+        await loadAll();
+      } else {
+        const res = await workspaceApi.restoreFile(token, target.id);
+        setFiles((prev) => prev.map((f) => (f.id === res.file.id ? res.file : f)));
+      }
+      flashToast('復元しました');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '復元に失敗しました。');
+    }
+  };
+
+  const handlePermanentDelete = async (target: { kind: 'file' | 'folder'; id: string }) => {
+    try {
+      if (target.kind === 'folder') {
+        await workspaceApi.deleteFolder(token, target.id, true);
+        await loadAll();
+      } else {
+        await workspaceApi.deleteFile(token, target.id, true);
+        setFiles((prev) => prev.filter((f) => f.id !== target.id));
+      }
+      if (focusedItem?.id === target.id) setFocusedItem(null);
+      flashToast('完全に削除しました');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '完全削除に失敗しました。');
+    }
+  };
+
+  const handleEmptyTrash = async () => {
+    try {
+      await workspaceApi.emptyTrash(token);
+      await loadAll();
+      setEmptyTrashConfirm(false);
+      flashToast('ゴミ箱を空にしました');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ゴミ箱の削除に失敗しました。');
+    }
   };
 
   const handleBulkAction = async (
-    action: 'move' | 'star' | 'delete',
+    action: 'move' | 'star' | 'trash' | 'restore' | 'delete',
     opts?: { folderId?: string | null; starred?: boolean }
   ) => {
     const fileIds = Array.from(selectedFileIds);
     if (fileIds.length === 0) return;
-    setErrorMsg(null);
     try {
       await workspaceApi.bulkFiles(token, {
         action,
@@ -443,7 +681,18 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
       });
       await loadAll();
       setSelectedFileIds(new Set());
-      setBulkMoveOpen(false);
+      setMoveTarget(null);
+      flashToast(
+        action === 'trash'
+          ? 'ゴミ箱へ移動しました'
+          : action === 'restore'
+          ? '復元しました'
+          : action === 'move'
+          ? '移動しました'
+          : action === 'star'
+          ? 'スターを付けました'
+          : '完全に削除しました'
+      );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '一括操作に失敗しました。');
     }
@@ -465,8 +714,23 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
     }
   };
 
-  const openPreview = async (file: WorkspaceFileRecord) => {
-    const mode = isPreviewable(file.contentType);
+  const openFileItem = async (file: WorkspaceFileRecord) => {
+    // PDFs open directly in browser standard PDF viewer (no custom viewer!)
+    if (isPdfMime(file.contentType, file.filename)) {
+      const a = document.createElement('a');
+      a.href = `/api/admin/workspace/files/${encodeURIComponent(file.id)}/content?inline=1`;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return;
+    }
+    const mode = isImageMime(file.contentType)
+      ? 'image'
+      : isTextMime(file.contentType)
+      ? 'text'
+      : null;
     if (!mode) {
       await handleDownload(file);
       return;
@@ -479,13 +743,10 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
     setPreviewLoading(true);
     try {
       const blob = await workspaceApi.fetchFileBlob(token, file.id, true);
-      if (mode === 'text') {
-        setPreviewText(await blob.text());
-      } else {
-        setPreviewUrl(URL.createObjectURL(blob));
-      }
+      if (mode === 'text') setPreviewText(await blob.text());
+      else setPreviewUrl(URL.createObjectURL(blob));
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'プレビューの読み込みに失敗しました。');
+      setErrorMsg(err instanceof Error ? err.message : 'プレビューに失敗しました。');
       setPreviewFile(null);
     } finally {
       setPreviewLoading(false);
@@ -497,7 +758,16 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
     const idx = previewableList.findIndex((f) => f.id === previewFile.id);
     if (idx < 0) return;
     const nextIdx = (idx + delta + previewableList.length) % previewableList.length;
-    void openPreview(previewableList[nextIdx]);
+    void openFileItem(previewableList[nextIdx]);
+  };
+
+  const toggleSelectFile = (id: string) => {
+    setSelectedFileIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   };
 
   const updateFileShare = async (
@@ -530,9 +800,20 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
     () => files.reduce((acc, f) => acc + (f.sizeBytes || 0), 0),
     [files]
   );
+  const storagePct = Math.min(100, Math.round((totalUsedBytes / (200 * 1024 * 1024)) * 100));
 
-  const storageQuotaBytes = 200 * 1024 * 1024;
-  const storagePct = Math.min(100, Math.round((totalUsedBytes / storageQuotaBytes) * 100));
+  const openContextMenu = (
+    e: React.MouseEvent,
+    kind: 'file' | 'folder',
+    id: string
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setFocusedItem({ kind, id });
+    const x = Math.min(e.clientX, window.innerWidth - 230);
+    const y = Math.min(e.clientY, window.innerHeight - 340);
+    setCtxMenu({ x: Math.max(8, x), y: Math.max(8, y), kind, id });
+  };
 
   const switchSection = (next: DriveSection) => {
     setSection(next);
@@ -542,16 +823,81 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
     setMobileNavOpen(false);
   };
 
-  const sectionLabel =
-    section === 'my'
-      ? 'マイファイル'
-      : section === 'shared'
-      ? '共有された項目'
-      : section === 'starred'
-      ? 'スター付き'
-      : section === 'links'
-      ? '共有リンク中'
-      : '最近追加';
+  // Recursive folder tree for sidebar
+  const renderFolderTree = (parentId: string | null, depth = 0) => {
+    const children = activeFolders
+      .filter((f) => f.parentId === parentId)
+      .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    if (children.length === 0) return null;
+    return children.map((fo) => {
+      const hasKids = activeFolders.some((c) => c.parentId === fo.id);
+      const isExpanded = expandedFolderIds.has(fo.id);
+      const isActive = section === 'my' && currentFolderId === fo.id;
+      const isDrop = dropFolderId === fo.id;
+      return (
+        <div key={fo.id}>
+          <div
+            style={{ paddingLeft: `${8 + depth * 14}px` }}
+            onDragOver={(e) => {
+              if (draggingItem && draggingItem.id !== fo.id) {
+                e.preventDefault();
+                setDropFolderId(fo.id);
+              }
+            }}
+            onDragLeave={() => setDropFolderId(null)}
+            onDrop={(e) => {
+              if (draggingItem && draggingItem.id !== fo.id) {
+                e.preventDefault();
+                if (draggingItem.kind === 'file') void handleMoveFile(draggingItem.id, fo.id);
+                else void handleMoveFolder(draggingItem.id, fo.id);
+                setDraggingItem(null);
+                setDropFolderId(null);
+              }
+            }}
+            onClick={() => {
+              setSection('my');
+              setCurrentFolderId(fo.id);
+              setSearch('');
+              setMobileNavOpen(false);
+            }}
+            className={`h-7 pr-2 rounded-[3px] flex items-center gap-1 text-[12px] cursor-pointer transition-colors ${
+              isDrop
+                ? 'bg-[var(--brand-tint)] ring-1 ring-[var(--brand)] text-[var(--brand)] font-bold'
+                : isActive
+                ? 'bg-[var(--brand-tint)] text-[var(--brand)] font-bold'
+                : 'text-[#333333] hover:bg-[#EEF2F0]'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setExpandedFolderIds((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(fo.id)) next.delete(fo.id);
+                  else next.add(fo.id);
+                  return next;
+                });
+              }}
+              className={`w-4 h-4 inline-flex items-center justify-center shrink-0 ${
+                hasKids ? 'visible text-[#666666]' : 'invisible'
+              }`}
+              aria-label="開閉"
+            >
+              {isExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+            </button>
+            {isActive ? (
+              <FolderOpen className="w-3.5 h-3.5 shrink-0" style={{ color: fo.color || 'var(--brand)' }} />
+            ) : (
+              <Folder className="w-3.5 h-3.5 shrink-0" style={{ color: fo.color || 'var(--brand)' }} />
+            )}
+            <span className="truncate">{fo.name}</span>
+          </div>
+          {isExpanded && renderFolderTree(fo.id, depth + 1)}
+        </div>
+      );
+    });
+  };
 
   const navItems: { key: DriveSection; label: string; icon: typeof HardDrive; count?: number }[] = [
     { key: 'my', label: 'マイファイル', icon: HardDrive },
@@ -560,28 +906,35 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
       label: '共有された項目',
       icon: Users,
       count:
-        files.filter((f) => f.isSharedWithMe).length +
-        folders.filter((f) => f.isSharedWithMe).length,
+        activeFiles.filter((f) => f.isSharedWithMe).length +
+        activeFolders.filter((f) => f.isSharedWithMe).length,
     },
     {
       key: 'starred',
       label: 'スター付き',
       icon: Star,
       count:
-        files.filter((f) => f.isStarred).length + folders.filter((f) => f.isStarred).length,
+        activeFiles.filter((f) => f.isStarred).length +
+        activeFolders.filter((f) => f.isStarred).length,
     },
     {
       key: 'links',
       label: '共有リンク中',
       icon: Link2,
-      count: files.filter((f) => f.shareEnabled).length,
+      count: activeFiles.filter((f) => f.shareEnabled).length,
     },
     { key: 'recent', label: '最近追加', icon: Clock },
+    {
+      key: 'trash',
+      label: 'ゴミ箱',
+      icon: Trash2,
+      count: trashedFiles.length + trashedFolders.length,
+    },
   ];
 
   const renderSidebar = () => (
     <div className="flex flex-col h-full p-3 gap-3 bg-[#FBFDFC]">
-      {/* + 新規 Dropdown */}
+      {/* + 新規 */}
       <div className="relative" ref={newMenuRef}>
         <button
           type="button"
@@ -591,20 +944,21 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
           <Plus className="w-4 h-4" />
           新規
         </button>
-
         {newMenuOpen && (
           <div className="absolute left-0 right-0 top-11 z-40 bg-white border border-[#9FB0A8] rounded-[3px] shadow-xl py-1 text-[12.5px]">
             <button
               type="button"
               onClick={() => {
                 setNewMenuOpen(false);
+                setSection('my');
                 setNewFolderOpen(true);
               }}
               className="w-full px-3 py-2 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
             >
               <FolderPlus className="w-4 h-4 text-[var(--brand)]" />
-              フォルダを作成
+              新しいフォルダ
             </button>
+            <div className="my-1 border-t border-[#E7ECE9]" />
             <button
               type="button"
               onClick={() => {
@@ -616,96 +970,74 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
               <Upload className="w-4 h-4 text-[var(--brand)]" />
               ファイルをアップロード
             </button>
-            {onNavigate && (
-              <>
-                <div className="my-1 border-t border-[#E7ECE9]" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNewMenuOpen(false);
-                    onNavigate('/admin/docs');
-                  }}
-                  className="w-full px-3 py-2 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
-                >
-                  <FileText className="w-4 h-4 text-[#2B579A]" />
-                  ドキュメント作成
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNewMenuOpen(false);
-                    onNavigate('/admin/sheets');
-                  }}
-                  className="w-full px-3 py-2 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
-                >
-                  <FileSpreadsheet className="w-4 h-4 text-[#1E6B43]" />
-                  スプレッドシート作成
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNewMenuOpen(false);
-                    onNavigate('/admin/slides');
-                  }}
-                  className="w-full px-3 py-2 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
-                >
-                  <Presentation className="w-4 h-4 text-[#B45309]" />
-                  スライド作成
-                </button>
-              </>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                setNewMenuOpen(false);
+                folderInputRef.current?.click();
+              }}
+              className="w-full px-3 py-2 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
+            >
+              <FolderInput className="w-4 h-4 text-[var(--brand)]" />
+              フォルダをアップロード
+            </button>
           </div>
         )}
       </div>
 
-      {/* Nav Views */}
+      {/* Nav + Folder tree */}
       <nav className="flex-1 overflow-y-auto space-y-0.5">
         {navItems.map(({ key, label, icon: Icon, count }) => {
-          const active = section === key;
+          const active = section === key && (key !== 'my' || currentFolderId === null);
           return (
-            <button
-              key={key}
-              type="button"
-              onClick={() => switchSection(key)}
-              onDragOver={
-                key === 'my'
-                  ? (e) => {
-                      if (draggingFileId) {
-                        e.preventDefault();
-                        setDropFolderId('__root__');
+            <div key={key}>
+              <button
+                type="button"
+                onClick={() => switchSection(key)}
+                onDragOver={
+                  key === 'my'
+                    ? (e) => {
+                        if (draggingItem) {
+                          e.preventDefault();
+                          setDropFolderId('__root__');
+                        }
                       }
-                    }
-                  : undefined
-              }
-              onDragLeave={key === 'my' ? () => setDropFolderId(null) : undefined}
-              onDrop={
-                key === 'my'
-                  ? (e) => {
-                      if (draggingFileId) {
-                        e.preventDefault();
-                        void handleMoveFile(draggingFileId, null);
-                        setDraggingFileId(null);
-                        setDropFolderId(null);
+                    : undefined
+                }
+                onDragLeave={key === 'my' ? () => setDropFolderId(null) : undefined}
+                onDrop={
+                  key === 'my'
+                    ? (e) => {
+                        if (draggingItem) {
+                          e.preventDefault();
+                          if (draggingItem.kind === 'file') void handleMoveFile(draggingItem.id, null);
+                          else void handleMoveFolder(draggingItem.id, null);
+                          setDraggingItem(null);
+                          setDropFolderId(null);
+                        }
                       }
-                    }
-                  : undefined
-              }
-              className={`w-full px-2.5 h-9 rounded-[3px] text-[12.5px] font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                dropFolderId === '__root__' && key === 'my'
-                  ? 'bg-[var(--brand-tint)] ring-1 ring-[var(--brand)] text-[var(--brand)]'
-                  : active
-                  ? 'bg-[var(--brand-tint)] text-[var(--brand)] font-bold'
-                  : 'text-[#333333] hover:bg-[#EEF2F0]'
-              }`}
-            >
-              <span className="flex items-center gap-2 truncate">
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{label}</span>
-              </span>
-              {typeof count === 'number' && count > 0 && (
-                <span className="text-[10.5px] text-[#666666] tabular-nums shrink-0">{count}</span>
+                    : undefined
+                }
+                className={`w-full px-2.5 h-9 rounded-[3px] text-[12.5px] font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                  dropFolderId === '__root__' && key === 'my'
+                    ? 'bg-[var(--brand-tint)] ring-1 ring-[var(--brand)] text-[var(--brand)]'
+                    : active
+                    ? 'bg-[var(--brand-tint)] text-[var(--brand)] font-bold'
+                    : 'text-[#333333] hover:bg-[#EEF2F0]'
+                }`}
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </span>
+                {typeof count === 'number' && count > 0 && (
+                  <span className="text-[10.5px] text-[#666666] tabular-nums shrink-0">{count}</span>
+                )}
+              </button>
+              {key === 'my' && activeFolders.length > 0 && (
+                <div className="py-1 space-y-0.5">{renderFolderTree(null, 0)}</div>
               )}
-            </button>
+            </div>
           );
         })}
       </nav>
@@ -723,11 +1055,29 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
           />
         </div>
         <div className="text-[11px] text-[#555555] tabular-nums">
-          {formatFileSize(totalUsedBytes)} 使用中（1ファイル上限15MB）
+          {formatFileSize(totalUsedBytes)} 使用中
         </div>
       </div>
     </div>
   );
+
+  const sectionLabel =
+    section === 'my'
+      ? 'マイファイル'
+      : section === 'shared'
+      ? '共有された項目'
+      : section === 'starred'
+      ? 'スター付き'
+      : section === 'links'
+      ? '共有リンク中'
+      : section === 'trash'
+      ? 'ゴミ箱'
+      : '最近追加';
+
+  const ctxFile =
+    ctxMenu?.kind === 'file' ? files.find((f) => f.id === ctxMenu.id) || null : null;
+  const ctxFolder =
+    ctxMenu?.kind === 'folder' ? folders.find((f) => f.id === ctxMenu.id) || null : null;
 
   return (
     <div
@@ -758,8 +1108,17 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
           if (e.target.files) void handleUploadFiles(e.target.files);
         }}
       />
+      <input
+        ref={folderInputRef}
+        type="file"
+        multiple
+        webkitdirectory=""
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files) void handleUploadFiles(e.target.files);
+        }}
+      />
 
-      {/* Drag & drop overlay */}
       {draggingExternal && (
         <div className="fixed inset-0 z-50 pointer-events-none bg-[var(--brand)]/10 border-4 border-dashed border-[var(--brand)] flex items-center justify-center">
           <div className="px-6 py-4 rounded-[3px] bg-white border border-[var(--brand)] shadow-xl text-[15px] font-bold text-[var(--brand)] flex items-center gap-2">
@@ -769,8 +1128,8 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
         </div>
       )}
 
-      {/* Desktop Left Sidebar */}
-      <aside className="hidden md:flex w-[220px] shrink-0 flex-col border-r border-[#DCE3DF]">
+      {/* Left Sidebar */}
+      <aside className="hidden md:flex w-[240px] shrink-0 flex-col border-r border-[#DCE3DF]">
         {renderSidebar()}
       </aside>
 
@@ -778,13 +1137,12 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
       {mobileNavOpen && (
         <div className="fixed inset-0 z-40 md:hidden flex">
           <div className="fixed inset-0 bg-black/40" onClick={() => setMobileNavOpen(false)} />
-          <aside className="relative z-10 w-[240px] max-w-[80vw] h-full bg-[#FBFDFC] border-r border-[#DCE3DF] shadow-2xl">
+          <aside className="relative z-10 w-[250px] max-w-[82vw] h-full bg-[#FBFDFC] border-r border-[#DCE3DF] shadow-2xl">
             <div className="px-3 py-2 border-b border-[#DCE3DF] flex items-center justify-between">
-              <span className="text-[13px] font-bold text-[#111111]">ファイル管理</span>
+              <span className="text-[13px] font-bold">ファイル管理</span>
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(false)}
-                aria-label="閉じる"
                 className="w-8 h-8 rounded-full hover:bg-[#E7ECE9] inline-flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -797,7 +1155,7 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
 
       {/* Center Browser */}
       <section className="flex-1 min-w-0 flex flex-col bg-white overflow-hidden">
-        {/* Top Toolbar */}
+        {/* Toolbar */}
         <div className="shrink-0 px-3 sm:px-4 py-2 border-b border-[#DCE3DF] flex flex-wrap items-center gap-2 bg-white">
           <button
             type="button"
@@ -808,14 +1166,13 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
             <Menu className="w-4 h-4" />
           </button>
 
-          {/* Search */}
-          <div className="relative flex-1 min-w-[160px] max-w-[440px]">
+          <div className="relative flex-1 min-w-[150px] max-w-[440px]">
             <Search className="w-4 h-4 text-[#7A8781] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="ファイル・フォルダ・メモを検索"
+              placeholder="ドライブ内を検索"
               className="w-full h-9 pl-9 pr-2.5 rounded-[3px] border border-[#C4D0CA] bg-[#F7FAF8] focus:bg-white text-[13px] focus:outline-none focus:border-[var(--brand)]"
             />
           </div>
@@ -849,7 +1206,6 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
             <button
               type="button"
               onClick={() => setLayoutMode('list')}
-              aria-label="リスト表示"
               title="リスト表示"
               className={`h-9 w-9 inline-flex items-center justify-center cursor-pointer ${
                 layoutMode === 'list' ? 'bg-[var(--brand-tint)] text-[var(--brand)]' : 'bg-white text-[#555555]'
@@ -860,7 +1216,6 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
             <button
               type="button"
               onClick={() => setLayoutMode('grid')}
-              aria-label="グリッド表示"
               title="グリッド表示"
               className={`h-9 w-9 inline-flex items-center justify-center border-l border-[#C4D0CA] cursor-pointer ${
                 layoutMode === 'grid' ? 'bg-[var(--brand-tint)] text-[var(--brand)]' : 'bg-white text-[#555555]'
@@ -873,7 +1228,6 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
           <button
             type="button"
             onClick={() => setInspectorOpen((v) => !v)}
-            aria-label="詳細パネル切替"
             title="詳細・共有情報"
             className={`h-9 w-9 rounded-full border inline-flex items-center justify-center cursor-pointer shrink-0 ${
               inspectorOpen
@@ -885,9 +1239,9 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
           </button>
         </div>
 
-        {/* Breadcrumb + Quick actions */}
+        {/* Breadcrumb + Quick Actions */}
         <div className="shrink-0 px-3 sm:px-4 py-2 border-b border-[#E7ECE9] flex flex-wrap items-center justify-between gap-2 bg-[#FBFDFC]">
-          <nav aria-label="フォルダ階層" className="flex items-center flex-wrap gap-1 text-[13px] min-w-0">
+          <nav className="flex items-center flex-wrap gap-1 text-[13px] min-w-0">
             <button
               type="button"
               onClick={() => {
@@ -895,52 +1249,83 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                 setSearch('');
               }}
               className={`px-1.5 py-0.5 rounded-[3px] cursor-pointer ${
-                currentFolderId === null
-                  ? 'font-bold text-[#111111]'
-                  : 'text-[var(--brand)] hover:underline'
+                currentFolderId === null ? 'font-bold text-[#111111]' : 'text-[var(--brand)] hover:underline'
               }`}
             >
               {sectionLabel}
             </button>
-            {breadcrumbs.map((bc, idx) => (
-              <span key={bc.id} className="inline-flex items-center gap-1">
-                <ChevronRight className="w-3.5 h-3.5 text-[#9AA6A0]" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCurrentFolderId(bc.id);
-                    setSearch('');
-                  }}
-                  className={`px-1.5 py-0.5 rounded-[3px] cursor-pointer ${
-                    idx === breadcrumbs.length - 1
-                      ? 'font-bold text-[#111111]'
-                      : 'text-[var(--brand)] hover:underline'
-                  }`}
-                >
-                  {bc.name}
-                </button>
-              </span>
-            ))}
+            {section !== 'trash' &&
+              breadcrumbs.map((bc, idx) => (
+                <span key={bc.id} className="inline-flex items-center gap-1">
+                  <ChevronRight className="w-3.5 h-3.5 text-[#9AA6A0]" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCurrentFolderId(bc.id);
+                      setSearch('');
+                    }}
+                    className={`px-1.5 py-0.5 rounded-[3px] cursor-pointer ${
+                      idx === breadcrumbs.length - 1
+                        ? 'font-bold text-[#111111]'
+                        : 'text-[var(--brand)] hover:underline'
+                    }`}
+                  >
+                    {bc.name}
+                  </button>
+                </span>
+              ))}
           </nav>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setNewFolderOpen((v) => !v)}
-              className="h-7 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[11.5px] font-bold text-[#333333] inline-flex items-center gap-1 cursor-pointer"
-            >
-              <FolderPlus className="w-3.5 h-3.5 text-[var(--brand)]" />
-              <span className="hidden sm:inline">フォルダ</span>
-            </button>
-            <button
-              type="button"
-              disabled={uploading}
-              onClick={() => fileInputRef.current?.click()}
-              className="h-7 px-2.5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">アップロード</span>
-            </button>
+            {section === 'trash' ? (
+              (trashedFiles.length > 0 || trashedFolders.length > 0) &&
+              (emptyTrashConfirm ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleEmptyTrash()}
+                    className="h-7 px-2.5 rounded-[3px] bg-[#C83232] text-white text-[11.5px] font-bold cursor-pointer"
+                  >
+                    完全に空にする
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEmptyTrashConfirm(false)}
+                    className="h-7 px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[11.5px] cursor-pointer"
+                  >
+                    キャンセル
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setEmptyTrashConfirm(true)}
+                  className="h-7 px-2.5 rounded-[3px] border border-[#E5B8B8] bg-[#FDF2F2] text-[#A82020] text-[11.5px] font-bold cursor-pointer"
+                >
+                  ゴミ箱を空にする
+                </button>
+              ))
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setNewFolderOpen((v) => !v)}
+                  className="h-7 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[11.5px] font-bold text-[#333333] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <FolderPlus className="w-3.5 h-3.5 text-[var(--brand)]" />
+                  <span className="hidden sm:inline">フォルダ</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="h-7 px-2.5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">アップロード</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -958,55 +1343,56 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setBulkMoveOpen((v) => !v)}
-                className="h-7 px-2.5 rounded-[3px] border border-[var(--brand)] bg-white text-[var(--brand)] font-bold inline-flex items-center gap-1 cursor-pointer"
-              >
-                <FolderInput className="w-3.5 h-3.5" />
-                一括移動
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleBulkAction('star', { starred: true })}
-                className="h-7 px-2.5 rounded-[3px] border border-[var(--brand)] bg-white text-[var(--brand)] font-bold inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Star className="w-3.5 h-3.5" />
-                スター
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleBulkAction('delete')}
-                className="h-7 px-2.5 rounded-[3px] bg-[#C83232] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                一括削除
-              </button>
+              {section === 'trash' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleBulkAction('restore')}
+                    className="h-7 px-2.5 rounded-[3px] border border-[var(--brand)] bg-white text-[var(--brand)] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    復元
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleBulkAction('delete')}
+                    className="h-7 px-2.5 rounded-[3px] bg-[#C83232] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    完全削除
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMoveTarget({ kind: 'bulk', fileIds: Array.from(selectedFileIds) })
+                    }
+                    className="h-7 px-2.5 rounded-[3px] border border-[var(--brand)] bg-white text-[var(--brand)] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <FolderInput className="w-3.5 h-3.5" />
+                    移動
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleBulkAction('star', { starred: true })}
+                    className="h-7 px-2.5 rounded-[3px] border border-[var(--brand)] bg-white text-[var(--brand)] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Star className="w-3.5 h-3.5" />
+                    スター
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleBulkAction('trash')}
+                    className="h-7 px-2.5 rounded-[3px] bg-[#C83232] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    ゴミ箱へ
+                  </button>
+                </>
+              )}
             </div>
-          </div>
-        )}
-
-        {bulkMoveOpen && selectedFileIds.size > 0 && (
-          <div className="shrink-0 px-3 sm:px-4 py-2 border-b border-[#DCE3DF] bg-[#F6FAF8] flex flex-wrap items-center gap-2 text-[12px]">
-            <span className="font-bold text-[#333333]">移動先フォルダ：</span>
-            <button
-              type="button"
-              onClick={() => void handleBulkAction('move', { folderId: null })}
-              className="h-7 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#EAF4EE] cursor-pointer"
-            >
-              マイファイル（最上位）
-            </button>
-            {folders.map((fo) => (
-              <button
-                key={fo.id}
-                type="button"
-                onClick={() => void handleBulkAction('move', { folderId: fo.id })}
-                className="h-7 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#EAF4EE] inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Folder className="w-3 h-3 text-[var(--brand)]" />
-                {fo.name}
-              </button>
-            ))}
           </div>
         )}
 
@@ -1053,30 +1439,34 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
         {errorMsg && (
           <div className="shrink-0 px-4 py-2 border-b border-[#E5B8B8] bg-[#FDF2F2] text-[12px] text-[#A82020] flex items-center justify-between gap-2">
             <span>{errorMsg}</span>
-            <button
-              type="button"
-              onClick={() => setErrorMsg(null)}
-              aria-label="閉じる"
-              className="cursor-pointer"
-            >
+            <button type="button" onClick={() => setErrorMsg(null)} className="cursor-pointer">
               <X className="w-4 h-4" />
             </button>
           </div>
         )}
 
-        {/* Scrollable Content */}
+        {/* Content */}
         <div className="flex-1 overflow-y-auto p-3 sm:p-4">
           {loading ? (
             <div className="py-12 text-center text-[13px] text-[#666666]">読み込み中...</div>
           ) : visibleFolders.length === 0 && visibleFiles.length === 0 ? (
             <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center space-y-2 border-2 border-dashed border-[#DCE3DF] rounded-[3px] p-8">
-              <Upload className="w-8 h-8 text-[#9AA6A0]" />
-              <p className="text-[14px] font-bold text-[#333333]">
-                {search ? '一致する項目はありません。' : 'ファイルがまだありません。'}
-              </p>
-              <p className="text-[12px] text-[#777777]">
-                画面内のどこにでもファイルをドラッグ＆ドロップして追加できます。
-              </p>
+              {section === 'trash' ? (
+                <>
+                  <Trash2 className="w-8 h-8 text-[#9AA6A0]" />
+                  <p className="text-[14px] font-bold text-[#333333]">ゴミ箱は空です。</p>
+                </>
+              ) : (
+                <>
+                  <Upload className="w-8 h-8 text-[#9AA6A0]" />
+                  <p className="text-[14px] font-bold text-[#333333]">
+                    {search ? '一致する項目はありません。' : 'ファイルがまだありません。'}
+                  </p>
+                  <p className="text-[12px] text-[#777777]">
+                    ファイルをドラッグ＆ドロップして追加できます。右クリックで詳細メニューが開きます。
+                  </p>
+                </>
+              )}
             </div>
           ) : layoutMode === 'grid' ? (
             <div className="space-y-5">
@@ -1086,32 +1476,42 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
                     {visibleFolders.map((folder) => {
                       const focused = focusedItem?.kind === 'folder' && focusedItem.id === folder.id;
-                      const isDropTarget = dropFolderId === folder.id;
+                      const isDrop = dropFolderId === folder.id;
                       return (
                         <div
                           key={folder.id}
+                          draggable={!folder.deletedAt && folder.myAccess !== 'viewer'}
+                          onDragStart={() => setDraggingItem({ kind: 'folder', id: folder.id })}
+                          onDragEnd={() => {
+                            setDraggingItem(null);
+                            setDropFolderId(null);
+                          }}
                           onClick={() => setFocusedItem({ kind: 'folder', id: folder.id })}
+                          onContextMenu={(e) => openContextMenu(e, 'folder', folder.id)}
                           onDoubleClick={() => {
-                            setCurrentFolderId(folder.id);
-                            setSearch('');
+                            if (!folder.deletedAt) {
+                              setCurrentFolderId(folder.id);
+                              setSearch('');
+                            }
                           }}
                           onDragOver={(e) => {
-                            if (draggingFileId) {
+                            if (!folder.deletedAt && draggingItem && draggingItem.id !== folder.id) {
                               e.preventDefault();
                               setDropFolderId(folder.id);
                             }
                           }}
                           onDragLeave={() => setDropFolderId(null)}
                           onDrop={(e) => {
-                            if (draggingFileId) {
+                            if (!folder.deletedAt && draggingItem && draggingItem.id !== folder.id) {
                               e.preventDefault();
-                              void handleMoveFile(draggingFileId, folder.id);
-                              setDraggingFileId(null);
+                              if (draggingItem.kind === 'file') void handleMoveFile(draggingItem.id, folder.id);
+                              else void handleMoveFolder(draggingItem.id, folder.id);
+                              setDraggingItem(null);
                               setDropFolderId(null);
                             }
                           }}
-                          className={`group p-3 rounded-[3px] border cursor-pointer transition-colors flex items-center justify-between gap-2 ${
-                            isDropTarget
+                          className={`group px-3 py-2.5 rounded-[3px] border cursor-pointer transition-colors flex items-center justify-between gap-2 ${
+                            isDrop
                               ? 'border-2 border-[var(--brand)] bg-[var(--brand-tint)]'
                               : focused
                               ? 'border-[var(--brand)] bg-[var(--brand-tint)]'
@@ -1119,14 +1519,23 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                           }`}
                         >
                           <div className="flex items-center gap-2 min-w-0">
-                            <Folder className="w-5 h-5 text-[var(--brand)] shrink-0" />
+                            <Folder
+                              className="w-5 h-5 shrink-0"
+                              style={{ color: folder.color || 'var(--brand)' }}
+                              fill={folder.color ? folder.color : 'none'}
+                            />
                             <span className="text-[12.5px] font-bold text-[#111111] truncate">
                               {folder.name}
                             </span>
                           </div>
-                          {(folder.sharedWithCount || 0) > 0 && (
-                            <Users className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
-                          )}
+                          <button
+                            type="button"
+                            aria-label="メニュー"
+                            onClick={(e) => openContextMenu(e, 'folder', folder.id)}
+                            className="w-6 h-6 rounded-full hover:bg-[#E2E8E5] inline-flex items-center justify-center shrink-0 text-[#666666]"
+                          >
+                            <MoreVertical className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       );
                     })}
@@ -1141,25 +1550,37 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                     {visibleFiles.map((file) => {
                       const focused = focusedItem?.kind === 'file' && focusedItem.id === file.id;
                       const selected = selectedFileIds.has(file.id);
+                      const thumbUrl = thumbMap[file.id];
                       return (
                         <div
                           key={file.id}
-                          draggable={file.myAccess !== 'viewer'}
-                          onDragStart={() => setDraggingFileId(file.id)}
+                          draggable={!file.deletedAt && file.myAccess !== 'viewer'}
+                          onDragStart={() => setDraggingItem({ kind: 'file', id: file.id })}
                           onDragEnd={() => {
-                            setDraggingFileId(null);
+                            setDraggingItem(null);
                             setDropFolderId(null);
                           }}
                           onClick={() => setFocusedItem({ kind: 'file', id: file.id })}
-                          onDoubleClick={() => void openPreview(file)}
+                          onContextMenu={(e) => openContextMenu(e, 'file', file.id)}
+                          onDoubleClick={() => {
+                            if (!file.deletedAt) void openFileItem(file);
+                          }}
                           className={`group rounded-[3px] border flex flex-col overflow-hidden cursor-pointer transition-colors ${
                             focused || selected
                               ? 'border-[var(--brand)] bg-[var(--brand-tint)]'
                               : 'border-[#DCE3DF] bg-white hover:bg-[#F7FAF8]'
                           }`}
                         >
-                          <div className="h-28 bg-[#F4F7F5] flex items-center justify-center relative border-b border-[#E7ECE9]">
-                            <FileTypeIcon mime={file.contentType} large />
+                          <div className="h-32 bg-[#F4F7F5] flex items-center justify-center relative border-b border-[#E7ECE9] overflow-hidden">
+                            {thumbUrl ? (
+                              <img
+                                src={thumbUrl}
+                                alt={file.filename}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <FileTypeIcon mime={file.contentType} filename={file.filename} large />
+                            )}
                             <button
                               type="button"
                               aria-label="選択"
@@ -1170,47 +1591,37 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                               className={`absolute top-1.5 left-1.5 w-6 h-6 rounded-[2px] flex items-center justify-center cursor-pointer ${
                                 selected
                                   ? 'text-[var(--brand)] bg-white'
-                                  : 'text-[#888888] bg-white/80 opacity-100 md:opacity-0 md:group-hover:opacity-100'
+                                  : 'text-[#666666] bg-white/85 opacity-100 md:opacity-0 md:group-hover:opacity-100'
                               }`}
                             >
-                              {selected ? (
-                                <CheckSquare className="w-4 h-4" />
-                              ) : (
-                                <Square className="w-4 h-4" />
-                              )}
+                              {selected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
                             </button>
                             <button
                               type="button"
-                              aria-label="スター"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handleToggleFileStar(file);
-                              }}
-                              className={`absolute top-1.5 right-1.5 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer ${
-                                file.isStarred
-                                  ? 'text-[#C88A00]'
-                                  : 'text-[#9AA6A0] opacity-100 md:opacity-0 md:group-hover:opacity-100'
-                              }`}
+                              aria-label="メニュー"
+                              onClick={(e) => openContextMenu(e, 'file', file.id)}
+                              className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-white/85 hover:bg-white text-[#444444] inline-flex items-center justify-center cursor-pointer"
                             >
-                              <Star
-                                className="w-4 h-4"
-                                fill={file.isStarred ? 'currentColor' : 'none'}
-                              />
+                              <MoreVertical className="w-3.5 h-3.5" />
                             </button>
                           </div>
                           <div className="p-2.5 space-y-1">
-                            <div className="text-[12.5px] font-semibold text-[#111111] truncate">
-                              {file.filename}
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-[12.5px] font-semibold text-[#111111] truncate flex-1">
+                                {file.filename}
+                              </span>
+                              {file.isStarred && (
+                                <Star className="w-3 h-3 text-[#C88A00] shrink-0" fill="currentColor" />
+                              )}
                             </div>
                             <div className="flex items-center justify-between text-[10.5px] text-[#666666] tabular-nums">
                               <span>{formatFileSize(file.sizeBytes)}</span>
                               <span className="flex items-center gap-1">
                                 {(file.sharedWithCount || 0) > 0 && (
-                                  <Users className="w-3 h-3 text-[var(--brand)]" />
+                                  <Users className="w-3 h-3 text-[#1D4E89]" />
                                 )}
-                                {file.shareEnabled && (
-                                  <Link2 className="w-3 h-3 text-[var(--brand)]" />
-                                )}
+                                {file.shareEnabled && <Link2 className="w-3 h-3 text-[var(--brand)]" />}
+                                {file.hasSharePassword && <Lock className="w-3 h-3 text-[#555555]" />}
                               </span>
                             </div>
                           </div>
@@ -1223,25 +1634,20 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
             </div>
           ) : (
             <div className="border border-[#DCE3DF] rounded-[3px] overflow-x-auto bg-white">
-              <table className="w-full border-collapse text-[12.5px] min-w-[540px]">
+              <table className="w-full border-collapse text-[12.5px] min-w-[560px]">
                 <thead>
                   <tr className="bg-[#F4F7F5] border-b border-[#DCE3DF] text-[#555555] text-[11.5px]">
                     <th className="w-9 py-2 px-2 text-center">
                       {visibleFiles.length > 0 && (
                         <button
                           type="button"
-                          aria-label="すべて選択"
                           onClick={() => {
-                            if (selectedFileIds.size === visibleFiles.length) {
-                              setSelectedFileIds(new Set());
-                            } else {
-                              setSelectedFileIds(new Set(visibleFiles.map((f) => f.id)));
-                            }
+                            if (selectedFileIds.size === visibleFiles.length) setSelectedFileIds(new Set());
+                            else setSelectedFileIds(new Set(visibleFiles.map((f) => f.id)));
                           }}
-                          className="cursor-pointer inline-flex items-center justify-center"
+                          className="cursor-pointer inline-flex"
                         >
-                          {selectedFileIds.size === visibleFiles.length &&
-                          visibleFiles.length > 0 ? (
+                          {selectedFileIds.size === visibleFiles.length && visibleFiles.length > 0 ? (
                             <CheckSquare className="w-4 h-4 text-[var(--brand)]" />
                           ) : (
                             <Square className="w-4 h-4" />
@@ -1250,43 +1656,51 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                       )}
                     </th>
                     <th className="py-2 px-2 text-left font-bold">名前</th>
-                    <th className="py-2 px-2 text-left font-bold hidden lg:table-cell w-28">
-                      オーナー
-                    </th>
+                    <th className="py-2 px-2 text-left font-bold hidden lg:table-cell w-28">オーナー</th>
                     <th className="py-2 px-2 text-left font-bold w-24">更新日</th>
                     <th className="py-2 px-2 text-right font-bold w-24">サイズ</th>
-                    <th className="py-2 px-3 text-right font-bold w-40">操作</th>
+                    <th className="py-2 px-2 text-right font-bold w-12" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E7ECE9]">
                   {visibleFolders.map((folder) => {
                     const focused = focusedItem?.kind === 'folder' && focusedItem.id === folder.id;
-                    const isDropTarget = dropFolderId === folder.id;
+                    const isDrop = dropFolderId === folder.id;
                     return (
                       <tr
                         key={folder.id}
+                        draggable={!folder.deletedAt && folder.myAccess !== 'viewer'}
+                        onDragStart={() => setDraggingItem({ kind: 'folder', id: folder.id })}
+                        onDragEnd={() => {
+                          setDraggingItem(null);
+                          setDropFolderId(null);
+                        }}
                         onClick={() => setFocusedItem({ kind: 'folder', id: folder.id })}
+                        onContextMenu={(e) => openContextMenu(e, 'folder', folder.id)}
                         onDoubleClick={() => {
-                          setCurrentFolderId(folder.id);
-                          setSearch('');
+                          if (!folder.deletedAt) {
+                            setCurrentFolderId(folder.id);
+                            setSearch('');
+                          }
                         }}
                         onDragOver={(e) => {
-                          if (draggingFileId) {
+                          if (!folder.deletedAt && draggingItem && draggingItem.id !== folder.id) {
                             e.preventDefault();
                             setDropFolderId(folder.id);
                           }
                         }}
                         onDragLeave={() => setDropFolderId(null)}
                         onDrop={(e) => {
-                          if (draggingFileId) {
+                          if (!folder.deletedAt && draggingItem && draggingItem.id !== folder.id) {
                             e.preventDefault();
-                            void handleMoveFile(draggingFileId, folder.id);
-                            setDraggingFileId(null);
+                            if (draggingItem.kind === 'file') void handleMoveFile(draggingItem.id, folder.id);
+                            else void handleMoveFolder(draggingItem.id, folder.id);
+                            setDraggingItem(null);
                             setDropFolderId(null);
                           }
                         }}
-                        className={`cursor-pointer transition-colors ${
-                          isDropTarget
+                        className={`cursor-pointer ${
+                          isDrop
                             ? 'bg-[var(--brand-tint)] ring-2 ring-inset ring-[var(--brand)]'
                             : focused
                             ? 'bg-[var(--brand-tint)]'
@@ -1294,42 +1708,23 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                         }`}
                       >
                         <td className="py-2.5 px-2 text-center">
-                          <button
-                            type="button"
-                            aria-label="スター"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleToggleFolderStar(folder);
-                            }}
-                            className={`cursor-pointer ${
-                              folder.isStarred ? 'text-[#C88A00]' : 'text-[#BCC6C1]'
-                            }`}
-                          >
-                            <Star
-                              className="w-3.5 h-3.5"
-                              fill={folder.isStarred ? 'currentColor' : 'none'}
-                            />
-                          </button>
+                          <Star
+                            className={`w-3.5 h-3.5 mx-auto ${folder.isStarred ? 'text-[#C88A00]' : 'text-[#D0D7D3]'}`}
+                            fill={folder.isStarred ? 'currentColor' : 'none'}
+                          />
                         </td>
                         <td className="py-2.5 px-2">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setCurrentFolderId(folder.id);
-                              setSearch('');
-                            }}
-                            className="flex items-center gap-2.5 text-left font-bold text-[#111111] hover:text-[var(--brand)] cursor-pointer max-w-full"
-                          >
-                            <Folder className="w-4.5 h-4.5 text-[var(--brand)] shrink-0" />
+                          <div className="flex items-center gap-2 font-bold text-[#111111]">
+                            <Folder
+                              className="w-4.5 h-4.5 shrink-0"
+                              style={{ color: folder.color || 'var(--brand)' }}
+                              fill={folder.color ? folder.color : 'none'}
+                            />
                             <span className="truncate">{folder.name}</span>
                             {(folder.isSharedWithMe || (folder.sharedWithCount || 0) > 0) && (
-                              <span className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-[var(--brand)] shrink-0">
-                                <Users className="w-3 h-3" />
-                                {folder.isSharedWithMe ? '共有' : `${folder.sharedWithCount}人`}
-                              </span>
+                              <Users className="w-3.5 h-3.5 text-[#1D4E89] shrink-0" />
                             )}
-                          </button>
+                          </div>
                         </td>
                         <td className="py-2.5 px-2 text-[#666666] hidden lg:table-cell truncate">
                           {folder.ownerName || '自分'}
@@ -1338,62 +1733,15 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                           {formatShortDate(folder.updatedAt)}
                         </td>
                         <td className="py-2.5 px-2 text-right text-[#888888]">—</td>
-                        <td className="py-2.5 px-3 text-right" onClick={(e) => e.stopPropagation()}>
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              title="ポータル内で共有"
-                              aria-label="フォルダ共有"
-                              onClick={() => setShareTarget({ kind: 'folder', item: folder })}
-                              className={`h-7 w-7 rounded-full border inline-flex items-center justify-center cursor-pointer ${
-                                (folder.sharedWithCount || 0) > 0
-                                  ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
-                                  : 'border-[#C4D0CA] hover:bg-white text-[#444444]'
-                              }`}
-                            >
-                              <Share2 className="w-3.5 h-3.5" />
-                            </button>
-                            {folder.myAccess !== 'viewer' && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setRenameTarget({
-                                      kind: 'folder',
-                                      id: folder.id,
-                                      name: folder.name,
-                                    })
-                                  }
-                                  className="h-7 px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[11px] font-semibold cursor-pointer"
-                                >
-                                  名前
-                                </button>
-                                {deleteConfirm?.kind === 'folder' &&
-                                deleteConfirm.id === folder.id ? (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void handleDelete({ kind: 'folder', id: folder.id })
-                                    }
-                                    className="h-7 px-2 rounded-[3px] bg-[#C83232] text-white text-[11px] font-bold cursor-pointer"
-                                  >
-                                    確定
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    aria-label="フォルダ削除"
-                                    onClick={() =>
-                                      setDeleteConfirm({ kind: 'folder', id: folder.id })
-                                    }
-                                    className="h-7 w-7 rounded-full hover:bg-[#FDF2F2] text-[#888888] hover:text-[#C83232] inline-flex items-center justify-center cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </>
-                            )}
-                          </div>
+                        <td className="py-2.5 px-2 text-right">
+                          <button
+                            type="button"
+                            onClick={(e) => openContextMenu(e, 'folder', folder.id)}
+                            aria-label="メニュー"
+                            className="h-7 w-7 rounded-full hover:bg-[#E7ECE9] inline-flex items-center justify-center cursor-pointer"
+                          >
+                            <MoreVertical className="w-4 h-4 text-[#555555]" />
+                          </button>
                         </td>
                       </tr>
                     );
@@ -1405,24 +1753,26 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                     return (
                       <tr
                         key={file.id}
-                        draggable={file.myAccess !== 'viewer'}
-                        onDragStart={() => setDraggingFileId(file.id)}
+                        draggable={!file.deletedAt && file.myAccess !== 'viewer'}
+                        onDragStart={() => setDraggingItem({ kind: 'file', id: file.id })}
                         onDragEnd={() => {
-                          setDraggingFileId(null);
+                          setDraggingItem(null);
                           setDropFolderId(null);
                         }}
                         onClick={() => setFocusedItem({ kind: 'file', id: file.id })}
-                        onDoubleClick={() => void openPreview(file)}
-                        className={`cursor-pointer transition-colors ${
+                        onContextMenu={(e) => openContextMenu(e, 'file', file.id)}
+                        onDoubleClick={() => {
+                          if (!file.deletedAt) void openFileItem(file);
+                        }}
+                        className={`cursor-pointer ${
                           focused || selected ? 'bg-[var(--brand-tint)]' : 'hover:bg-[#F7FAF8]'
                         }`}
                       >
                         <td className="py-2.5 px-2 text-center" onClick={(e) => e.stopPropagation()}>
                           <button
                             type="button"
-                            aria-label="選択"
                             onClick={() => toggleSelectFile(file.id)}
-                            className="cursor-pointer inline-flex items-center justify-center"
+                            className="cursor-pointer inline-flex"
                           >
                             {selected ? (
                               <CheckSquare className="w-4 h-4 text-[var(--brand)]" />
@@ -1433,45 +1783,15 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                         </td>
                         <td className="py-2.5 px-2">
                           <div className="flex items-center gap-2 min-w-0">
-                            <FileTypeIcon mime={file.contentType} />
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void openPreview(file);
-                              }}
-                              className="font-semibold text-[#111111] hover:text-[var(--brand)] hover:underline truncate text-left cursor-pointer"
-                            >
-                              {file.filename}
-                            </button>
-                            <button
-                              type="button"
-                              aria-label="スター"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handleToggleFileStar(file);
-                              }}
-                              className={`shrink-0 cursor-pointer ${
-                                file.isStarred ? 'text-[#C88A00]' : 'text-[#D0D7D3] hover:text-[#C88A00]'
-                              }`}
-                            >
-                              <Star
-                                className="w-3.5 h-3.5"
-                                fill={file.isStarred ? 'currentColor' : 'none'}
-                              />
-                            </button>
+                            <FileTypeIcon mime={file.contentType} filename={file.filename} />
+                            <span className="font-semibold text-[#111111] truncate">{file.filename}</span>
+                            {file.isStarred && (
+                              <Star className="w-3.5 h-3.5 text-[#C88A00] shrink-0" fill="currentColor" />
+                            )}
                             {(file.isSharedWithMe || (file.sharedWithCount || 0) > 0) && (
-                              <span className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-[#1D4E89] shrink-0">
-                                <Users className="w-3 h-3" />
-                                {file.isSharedWithMe ? '共有' : `${file.sharedWithCount}人`}
-                              </span>
+                              <Users className="w-3.5 h-3.5 text-[#1D4E89] shrink-0" />
                             )}
-                            {file.shareEnabled && (
-                              <span className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-[var(--brand)] shrink-0">
-                                <Link2 className="w-3 h-3" />
-                                {file.hasSharePassword && <Lock className="w-3 h-3" />}
-                              </span>
-                            )}
+                            {file.shareEnabled && <Link2 className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />}
                           </div>
                         </td>
                         <td className="py-2.5 px-2 text-[#666666] hidden lg:table-cell truncate">
@@ -1483,64 +1803,15 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                         <td className="py-2.5 px-2 text-right text-[#666666] tabular-nums">
                           {formatFileSize(file.sizeBytes)}
                         </td>
-                        <td className="py-2.5 px-3 text-right" onClick={(e) => e.stopPropagation()}>
-                          <div className="inline-flex items-center gap-1">
-                            {isPreviewable(file.contentType) && (
-                              <button
-                                type="button"
-                                onClick={() => void openPreview(file)}
-                                aria-label="プレビュー"
-                                title="プレビュー"
-                                className="h-7 w-7 rounded-full border border-[#C4D0CA] hover:bg-white inline-flex items-center justify-center cursor-pointer"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => void handleDownload(file)}
-                              aria-label="ダウンロード"
-                              title="ダウンロード"
-                              className="h-7 w-7 rounded-full border border-[#C4D0CA] hover:bg-white inline-flex items-center justify-center cursor-pointer"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setShareTarget({ kind: 'file', item: file, initialTab: 'portal' })
-                              }
-                              aria-label="共有"
-                              title="ポータル内共有・外部リンク"
-                              className={`h-7 w-7 rounded-full border inline-flex items-center justify-center cursor-pointer ${
-                                file.shareEnabled || (file.sharedWithCount || 0) > 0
-                                  ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
-                                  : 'border-[#C4D0CA] hover:bg-white'
-                              }`}
-                            >
-                              <Share2 className="w-3.5 h-3.5" />
-                            </button>
-                            {file.myAccess !== 'viewer' &&
-                              (deleteConfirm?.kind === 'file' && deleteConfirm.id === file.id ? (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDelete({ kind: 'file', id: file.id })}
-                                  className="h-7 px-2 rounded-[3px] bg-[#C83232] text-white text-[11px] font-bold cursor-pointer"
-                                >
-                                  確定
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setDeleteConfirm({ kind: 'file', id: file.id })}
-                                  aria-label="削除"
-                                  title="削除"
-                                  className="h-7 w-7 rounded-full hover:bg-[#FDF2F2] text-[#888888] hover:text-[#C83232] inline-flex items-center justify-center cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              ))}
-                          </div>
+                        <td className="py-2.5 px-2 text-right">
+                          <button
+                            type="button"
+                            onClick={(e) => openContextMenu(e, 'file', file.id)}
+                            aria-label="メニュー"
+                            className="h-7 w-7 rounded-full hover:bg-[#E7ECE9] inline-flex items-center justify-center cursor-pointer"
+                          >
+                            <MoreVertical className="w-4 h-4 text-[#555555]" />
+                          </button>
                         </td>
                       </tr>
                     );
@@ -1552,7 +1823,7 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
         </div>
       </section>
 
-      {/* Right Details & Sharing Inspector */}
+      {/* Right Details Inspector */}
       {inspectorOpen && (
         <aside className="hidden lg:flex w-[290px] xl:w-[310px] shrink-0 flex-col border-l border-[#DCE3DF] bg-[#FBFDFC] overflow-y-auto">
           <div className="px-3.5 py-2.5 border-b border-[#DCE3DF] flex items-center justify-between">
@@ -1560,7 +1831,6 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
             <button
               type="button"
               onClick={() => setInspectorOpen(false)}
-              aria-label="詳細パネルを閉じる"
               className="w-7 h-7 rounded-full hover:bg-[#E7ECE9] inline-flex items-center justify-center cursor-pointer"
             >
               <PanelRightClose className="w-4 h-4 text-[#555555]" />
@@ -1570,100 +1840,129 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
           {!focusedFile && !focusedFolder ? (
             <div className="p-5 text-center text-[12px] text-[#666666] space-y-2">
               <Info className="w-6 h-6 mx-auto text-[#9AA6A0]" />
-              <p>ファイルまたはフォルダをクリックすると、詳細情報や共有設定を確認できます。</p>
+              <p>項目を選択すると詳細情報・共有設定・メモが表示されます。</p>
             </div>
           ) : focusedFolder ? (
             <div className="p-4 space-y-4">
               <div className="flex flex-col items-center gap-2 py-4 border border-[#DCE3DF] rounded-[3px] bg-white">
-                <Folder className="w-10 h-10 text-[var(--brand)]" />
+                <Folder
+                  className="w-10 h-10"
+                  style={{ color: focusedFolder.color || 'var(--brand)' }}
+                  fill={focusedFolder.color ? focusedFolder.color : 'none'}
+                />
                 <div className="text-[13.5px] font-bold text-[#111111] text-center px-3 break-words">
                   {focusedFolder.name}
                 </div>
               </div>
+
+              {!focusedFolder.deletedAt && focusedFolder.myAccess !== 'viewer' && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold text-[#555555]">フォルダカラー</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FOLDER_COLORS.map((c) => (
+                      <button
+                        key={c.key || 'default'}
+                        type="button"
+                        title={c.label}
+                        onClick={() => void handleUpdateFolderColor(focusedFolder, c.key)}
+                        style={{ backgroundColor: c.hex }}
+                        className={`w-6 h-6 rounded-full cursor-pointer border-2 ${
+                          (focusedFolder.color || '') === c.key
+                            ? 'border-[#111111] scale-110'
+                            : 'border-white shadow-sm'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="space-y-2 text-[12px]">
                 <div className="flex justify-between gap-2">
                   <span className="text-[#666666]">オーナー</span>
-                  <span className="font-semibold text-[#111111] truncate">
-                    {focusedFolder.ownerName || '自分'}
-                  </span>
+                  <span className="font-semibold truncate">{focusedFolder.ownerName || '自分'}</span>
                 </div>
                 <div className="flex justify-between gap-2">
                   <span className="text-[#666666]">更新日</span>
                   <span className="tabular-nums">{formatShortDate(focusedFolder.updatedAt)}</span>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-[#666666]">ポータル内共有</span>
-                  <span className="font-semibold text-[var(--brand)] tabular-nums">
-                    {(focusedFolder.sharedWithCount || 0) > 0
-                      ? `${focusedFolder.sharedWithCount}人`
-                      : '未設定'}
-                  </span>
-                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setShareTarget({ kind: 'folder', item: focusedFolder })}
-                className="w-full h-9 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Users className="w-4 h-4" />
-                ポータル内ユーザーと共有
-              </button>
-              <p className="text-[11px] text-[#666666] leading-relaxed">
-                フォルダを共有すると、中にあるファイルにも同じアクセス権が自動的に適用されます。
-              </p>
+
+              {!focusedFolder.deletedAt && (
+                <button
+                  type="button"
+                  onClick={() => setShareTarget({ kind: 'folder', item: focusedFolder })}
+                  className="w-full h-9 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Users className="w-4 h-4" />
+                  ポータル内ユーザーと共有
+                </button>
+              )}
             </div>
           ) : focusedFile ? (
             <div className="p-4 space-y-4">
-              <div className="flex flex-col items-center gap-2 py-4 px-3 border border-[#DCE3DF] rounded-[3px] bg-white">
-                <FileTypeIcon mime={focusedFile.contentType} large />
+              <div className="flex flex-col items-center gap-2 py-4 px-3 border border-[#DCE3DF] rounded-[3px] bg-white overflow-hidden">
+                {thumbMap[focusedFile.id] ? (
+                  <img
+                    src={thumbMap[focusedFile.id]}
+                    alt={focusedFile.filename}
+                    className="max-h-36 object-contain rounded-[2px]"
+                  />
+                ) : (
+                  <FileTypeIcon mime={focusedFile.contentType} filename={focusedFile.filename} large />
+                )}
                 <div className="text-[13px] font-bold text-[#111111] text-center break-all">
                   {focusedFile.filename}
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-1.5">
-                {isPreviewable(focusedFile.contentType) && (
-                  <button
-                    type="button"
-                    onClick={() => void openPreview(focusedFile)}
-                    className="h-8 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    プレビュー
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void handleDownload(focusedFile)}
-                  className="h-8 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  DL
-                </button>
-              </div>
+              {!focusedFile.deletedAt && (
+                <>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void openFileItem(focusedFile)}
+                      className="h-8 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      {isPdfMime(focusedFile.contentType, focusedFile.filename) ? (
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      ) : (
+                        <Eye className="w-3.5 h-3.5" />
+                      )}
+                      開く
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownload(focusedFile)}
+                      className="h-8 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      DL
+                    </button>
+                  </div>
 
-              <div className="space-y-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setShareTarget({ kind: 'file', item: focusedFile, initialTab: 'portal' })
-                  }
-                  className="w-full h-9 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Users className="w-4 h-4" />
-                  ポータル内ユーザーと共有
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setShareTarget({ kind: 'file', item: focusedFile, initialTab: 'external' })
-                  }
-                  className="w-full h-9 rounded-[3px] border border-[var(--brand)] text-[var(--brand)] hover:bg-[var(--brand-tint)] text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Link2 className="w-4 h-4" />
-                  {focusedFile.shareEnabled ? '外部共有リンク設定（有効）' : '外部共有リンクを発行'}
-                </button>
-              </div>
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setShareTarget({ kind: 'file', item: focusedFile, initialTab: 'portal' })
+                      }
+                      className="w-full h-9 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Users className="w-4 h-4" />
+                      ポータル内ユーザーと共有
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyShareLink(focusedFile)}
+                      className="w-full h-9 rounded-[3px] border border-[var(--brand)] text-[var(--brand)] hover:bg-[var(--brand-tint)] text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Link2 className="w-4 h-4" />
+                      共有リンクをコピー
+                    </button>
+                  </div>
+                </>
+              )}
 
               <div className="space-y-2 pt-3 border-t border-[#DCE3DF] text-[12px]">
                 <div className="flex justify-between gap-2">
@@ -1677,48 +1976,26 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                   <span className="font-semibold truncate">{focusedFile.ownerName || '自分'}</span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-[#666666]">追加日</span>
-                  <span className="tabular-nums">{formatShortDate(focusedFile.createdAt)}</span>
+                  <span className="text-[#666666]">更新日</span>
+                  <span className="tabular-nums">{formatShortDate(focusedFile.updatedAt || focusedFile.createdAt)}</span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-[#666666]">DL回数</span>
+                  <span className="text-[#666666]">閲覧/DL</span>
                   <span className="tabular-nums">{focusedFile.downloadCount}回</span>
                 </div>
-                {focusedFile.myAccess !== 'viewer' && (
-                  <div className="pt-1">
-                    <label className="block text-[11px] font-bold text-[#555555] mb-1">
-                      フォルダ移動
-                    </label>
-                    <select
-                      value={focusedFile.folderId || ''}
-                      onChange={(e) =>
-                        void handleMoveFile(focusedFile.id, e.target.value || null)
-                      }
-                      className="w-full h-8 px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px] cursor-pointer"
-                    >
-                      <option value="">マイファイル（最上位）</option>
-                      {folders.map((fo) => (
-                        <option key={fo.id} value={fo.id}>
-                          {fo.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
               </div>
 
-              {/* Memo */}
               <div className="space-y-1.5 pt-3 border-t border-[#DCE3DF]">
                 <label className="block text-[11.5px] font-bold text-[#444444]">メモ</label>
                 <textarea
                   rows={3}
-                  disabled={focusedFile.myAccess === 'viewer'}
+                  disabled={focusedFile.myAccess === 'viewer' || Boolean(focusedFile.deletedAt)}
                   value={memoDraft}
                   onChange={(e) => setMemoDraft(e.target.value)}
-                  placeholder="ファイルの用途や補足メモ..."
+                  placeholder="用途や補足メモ..."
                   className="w-full p-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px] disabled:bg-[#F5F7F6]"
                 />
-                {focusedFile.myAccess !== 'viewer' && (
+                {focusedFile.myAccess !== 'viewer' && !focusedFile.deletedAt && (
                   <button
                     type="button"
                     disabled={memoSaving}
@@ -1732,6 +2009,334 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
             </div>
           ) : null}
         </aside>
+      )}
+
+      {/* Right-click / ⋯ Context Menu */}
+      {ctxMenu && (ctxFile || ctxFolder) && (
+        <div
+          style={{ left: ctxMenu.x, top: ctxMenu.y }}
+          onMouseDown={(e) => e.stopPropagation()}
+          className="fixed z-50 w-52 bg-white border border-[#9FB0A8] rounded-[3px] shadow-2xl py-1 text-[12.5px] text-[#222222]"
+        >
+          {ctxFile && !ctxFile.deletedAt && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setCtxMenu(null);
+                  void openFileItem(ctxFile);
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-[#555555]" />
+                開く
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCtxMenu(null);
+                  void handleDownload(ctxFile);
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[#555555]" />
+                ダウンロード
+              </button>
+              <div className="my-1 border-t border-[#E7ECE9]" />
+              <button
+                type="button"
+                onClick={() => {
+                  setCtxMenu(null);
+                  setShareTarget({ kind: 'file', item: ctxFile, initialTab: 'portal' });
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5 text-[#555555]" />
+                共有設定
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCtxMenu(null);
+                  void handleCopyShareLink(ctxFile);
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
+              >
+                <Link2 className="w-3.5 h-3.5 text-[#555555]" />
+                リンクをコピー
+              </button>
+              <div className="my-1 border-t border-[#E7ECE9]" />
+              <button
+                type="button"
+                onClick={() => {
+                  setCtxMenu(null);
+                  void handleCopyFile(ctxFile);
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5 text-[#555555]" />
+                コピーを作成
+              </button>
+              {ctxFile.myAccess !== 'viewer' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCtxMenu(null);
+                      setRenameTarget({ kind: 'file', id: ctxFile.id, name: ctxFile.filename });
+                    }}
+                    className="w-full px-3 py-1.5 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5 text-[#555555]" />
+                    名前を変更
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCtxMenu(null);
+                      setMoveTarget({ kind: 'file', id: ctxFile.id });
+                    }}
+                    className="w-full px-3 py-1.5 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
+                  >
+                    <FolderInput className="w-3.5 h-3.5 text-[#555555]" />
+                    移動…
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCtxMenu(null);
+                      void handleToggleFileStar(ctxFile);
+                    }}
+                    className="w-full px-3 py-1.5 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
+                  >
+                    <Star className="w-3.5 h-3.5 text-[#555555]" />
+                    {ctxFile.isStarred ? 'スターを外す' : 'スターを付ける'}
+                  </button>
+                  <div className="my-1 border-t border-[#E7ECE9]" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCtxMenu(null);
+                      void handleTrash({ kind: 'file', id: ctxFile.id });
+                    }}
+                    className="w-full px-3 py-1.5 text-left hover:bg-[#FDF2F2] text-[#C83232] flex items-center gap-2 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    ゴミ箱へ移動
+                  </button>
+                </>
+              )}
+            </>
+          )}
+
+          {ctxFile && ctxFile.deletedAt && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setCtxMenu(null);
+                  void handleRestore({ kind: 'file', id: ctxFile.id });
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-[var(--brand)]" />
+                復元する
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCtxMenu(null);
+                  void handlePermanentDelete({ kind: 'file', id: ctxFile.id });
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-[#FDF2F2] text-[#C83232] flex items-center gap-2 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                完全に削除
+              </button>
+            </>
+          )}
+
+          {ctxFolder && !ctxFolder.deletedAt && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setCtxMenu(null);
+                  setSection('my');
+                  setCurrentFolderId(ctxFolder.id);
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-[#555555]" />
+                開く
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCtxMenu(null);
+                  setShareTarget({ kind: 'folder', item: ctxFolder });
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5 text-[#555555]" />
+                ポータル内共有
+              </button>
+              {ctxFolder.myAccess !== 'viewer' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCtxMenu(null);
+                      setRenameTarget({ kind: 'folder', id: ctxFolder.id, name: ctxFolder.name });
+                    }}
+                    className="w-full px-3 py-1.5 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5 text-[#555555]" />
+                    名前を変更
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCtxMenu(null);
+                      setMoveTarget({ kind: 'folder', id: ctxFolder.id });
+                    }}
+                    className="w-full px-3 py-1.5 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
+                  >
+                    <FolderInput className="w-3.5 h-3.5 text-[#555555]" />
+                    移動…
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCtxMenu(null);
+                      void handleToggleFolderStar(ctxFolder);
+                    }}
+                    className="w-full px-3 py-1.5 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
+                  >
+                    <Star className="w-3.5 h-3.5 text-[#555555]" />
+                    {ctxFolder.isStarred ? 'スターを外す' : 'スターを付ける'}
+                  </button>
+                  <div className="px-3 py-2 border-y border-[#E7ECE9] flex items-center gap-1.5 flex-wrap">
+                    {FOLDER_COLORS.map((c) => (
+                      <button
+                        key={c.key || 'def'}
+                        type="button"
+                        title={c.label}
+                        onClick={() => {
+                          setCtxMenu(null);
+                          void handleUpdateFolderColor(ctxFolder, c.key);
+                        }}
+                        style={{ backgroundColor: c.hex }}
+                        className="w-4 h-4 rounded-full cursor-pointer"
+                      />
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCtxMenu(null);
+                      void handleTrash({ kind: 'folder', id: ctxFolder.id });
+                    }}
+                    className="w-full px-3 py-1.5 text-left hover:bg-[#FDF2F2] text-[#C83232] flex items-center gap-2 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    ゴミ箱へ移動
+                  </button>
+                </>
+              )}
+            </>
+          )}
+
+          {ctxFolder && ctxFolder.deletedAt && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setCtxMenu(null);
+                  void handleRestore({ kind: 'folder', id: ctxFolder.id });
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-[#F2F6F4] flex items-center gap-2 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-[var(--brand)]" />
+                復元する
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCtxMenu(null);
+                  void handlePermanentDelete({ kind: 'folder', id: ctxFolder.id });
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-[#FDF2F2] text-[#C83232] flex items-center gap-2 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                完全に削除
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Move Modal */}
+      {moveTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45">
+          <div className="w-full max-w-sm bg-white rounded-[3px] border border-[#9FB0A8] shadow-2xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#DCE3DF] bg-[#F4F8F6] flex items-center justify-between">
+              <h2 className="text-[14px] font-bold">移動先を選択</h2>
+              <button
+                type="button"
+                onClick={() => setMoveTarget(null)}
+                className="w-7 h-7 rounded-full hover:bg-[#E2E8E5] inline-flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="max-h-72 overflow-y-auto divide-y divide-[#EEF2F0]">
+              <button
+                type="button"
+                onClick={() => {
+                  if (moveTarget.kind === 'file' && moveTarget.id) {
+                    void handleMoveFile(moveTarget.id, null);
+                  } else if (moveTarget.kind === 'folder' && moveTarget.id) {
+                    void handleMoveFolder(moveTarget.id, null);
+                  } else if (moveTarget.kind === 'bulk') {
+                    void handleBulkAction('move', { folderId: null });
+                  }
+                  setMoveTarget(null);
+                }}
+                className="w-full px-4 py-2.5 text-left hover:bg-[#F2F6F4] flex items-center gap-2 text-[13px] font-semibold cursor-pointer"
+              >
+                <HardDrive className="w-4 h-4 text-[var(--brand)]" />
+                マイファイル（最上位）
+              </button>
+              {activeFolders
+                .filter((fo) => !(moveTarget.kind === 'folder' && fo.id === moveTarget.id))
+                .map((fo) => (
+                  <button
+                    key={fo.id}
+                    type="button"
+                    onClick={() => {
+                      if (moveTarget.kind === 'file' && moveTarget.id) {
+                        void handleMoveFile(moveTarget.id, fo.id);
+                      } else if (moveTarget.kind === 'folder' && moveTarget.id) {
+                        void handleMoveFolder(moveTarget.id, fo.id);
+                      } else if (moveTarget.kind === 'bulk') {
+                        void handleBulkAction('move', { folderId: fo.id });
+                      }
+                      setMoveTarget(null);
+                    }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-[#F2F6F4] flex items-center gap-2 text-[13px] cursor-pointer"
+                  >
+                    <Folder
+                      className="w-4 h-4 shrink-0"
+                      style={{ color: fo.color || 'var(--brand)' }}
+                      fill={fo.color ? fo.color : 'none'}
+                    />
+                    <span className="truncate">{fo.name}</span>
+                  </button>
+                ))}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Rename Modal */}
@@ -1769,7 +2374,7 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
         </div>
       )}
 
-      {/* Upgraded Preview Modal (zoom + prev/next) */}
+      {/* Image / Text Preview Modal */}
       {previewFile && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60">
           <div className="w-full max-w-5xl max-h-[92dvh] bg-white rounded-[3px] border border-[#9FB0A8] flex flex-col overflow-hidden shadow-2xl">
@@ -1778,12 +2383,11 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                 {previewFile.filename}
               </span>
               <div className="flex items-center gap-1.5 shrink-0">
-                {isPreviewable(previewFile.contentType) === 'image' && (
+                {isImageMime(previewFile.contentType) && (
                   <div className="hidden sm:inline-flex items-center border border-[#C4D0CA] rounded-[3px] bg-white overflow-hidden">
                     <button
                       type="button"
                       onClick={() => setPreviewZoom((z) => Math.max(0.5, z - 0.25))}
-                      aria-label="縮小"
                       className="h-8 w-8 inline-flex items-center justify-center hover:bg-[#F2F6F4] cursor-pointer"
                     >
                       <ZoomOut className="w-3.5 h-3.5" />
@@ -1798,7 +2402,6 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                     <button
                       type="button"
                       onClick={() => setPreviewZoom((z) => Math.min(3, z + 0.25))}
-                      aria-label="拡大"
                       className="h-8 w-8 inline-flex items-center justify-center hover:bg-[#F2F6F4] cursor-pointer"
                     >
                       <ZoomIn className="w-3.5 h-3.5" />
@@ -1810,7 +2413,6 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                     <button
                       type="button"
                       onClick={() => stepPreview(-1)}
-                      aria-label="前のファイル"
                       className="h-8 w-8 rounded-full border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] inline-flex items-center justify-center cursor-pointer"
                     >
                       <ChevronLeft className="w-4 h-4" />
@@ -1818,7 +2420,6 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                     <button
                       type="button"
                       onClick={() => stepPreview(1)}
-                      aria-label="次のファイル"
                       className="h-8 w-8 rounded-full border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] inline-flex items-center justify-center cursor-pointer"
                     >
                       <ChevronRight className="w-4 h-4" />
@@ -1841,7 +2442,6 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                     setPreviewUrl(null);
                     setPreviewText(null);
                   }}
-                  aria-label="閉じる"
                   className="w-8 h-8 rounded-full hover:bg-[#E2E8E5] inline-flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -1855,12 +2455,6 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
                 <pre className="w-full bg-white p-4 rounded-[3px] border border-[#C4D0CA] text-[12.5px] whitespace-pre-wrap break-words font-mono max-h-[74dvh] overflow-auto">
                   {previewText}
                 </pre>
-              ) : previewUrl && previewFile.contentType === 'application/pdf' ? (
-                <iframe
-                  src={previewUrl}
-                  title={previewFile.filename}
-                  className="w-full h-[76dvh] bg-white border border-[#C4D0CA]"
-                />
               ) : previewUrl ? (
                 <img
                   src={previewUrl}
@@ -1874,7 +2468,7 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
         </div>
       )}
 
-      {/* Unified Portal + External Share Modal */}
+      {/* Share Modals */}
       {shareTarget && shareTarget.kind === 'file' && (
         <WorkspaceShareModal
           token={token}
@@ -1926,6 +2520,12 @@ export function WorkspaceFilesPage({ token, onNavigate }: WorkspaceFilesPageProp
             );
           }}
         />
+      )}
+
+      {toast && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-[3px] bg-[#1A2B24] text-white text-[12.5px] font-semibold shadow-lg">
+          {toast}
+        </div>
       )}
     </div>
   );

@@ -1,5 +1,4 @@
-export type WorkspaceDocType = 'doc' | 'sheet' | 'slide';
-export type WorkspaceResourceType = 'doc' | 'invoice' | 'file' | 'folder';
+export type WorkspaceResourceType = 'invoice' | 'file' | 'folder' | 'task';
 export type WorkspaceAccessRole = 'owner' | 'editor' | 'viewer';
 
 export interface WorkspaceCollaboratorUser {
@@ -28,106 +27,6 @@ export interface WorkspaceAccessMeta {
   myAccess?: WorkspaceAccessRole;
   isSharedWithMe?: boolean;
   sharedWithCount?: number;
-}
-
-export interface WorkspaceDocumentSummary extends WorkspaceAccessMeta {
-  id: string;
-  docType: WorkspaceDocType;
-  title: string;
-  isStarred: boolean;
-  shareToken: string | null;
-  shareEnabled: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface WorkspaceDocumentRecord extends WorkspaceDocumentSummary {
-  contentJson: string;
-}
-
-export interface SheetCellFormat {
-  bold?: boolean;
-  italic?: boolean;
-  underline?: boolean;
-  align?: 'left' | 'center' | 'right';
-  fmt?: 'text' | 'number' | 'number2' | 'yen' | 'percent' | 'date';
-  bg?: string;
-  fg?: string;
-  border?: 'none' | 'all' | 'outer' | 'bottom';
-  wrap?: boolean;
-}
-
-export interface SheetTabData {
-  id: string;
-  name: string;
-  colCount: number;
-  rowCount: number;
-  cells: Record<string, string>;
-  formats: Record<string, SheetCellFormat>;
-  colWidths?: Record<number, number>;
-  freezeRow?: boolean;
-}
-
-export interface SheetContentData {
-  // Legacy single-sheet fields (still supported seamlessly)
-  colCount: number;
-  rowCount: number;
-  cells: Record<string, string>;
-  formats: Record<string, SheetCellFormat>;
-  colWidths?: Record<number, number>;
-  freezeRow?: boolean;
-  // Multi-tab Google Sheets format
-  sheets?: SheetTabData[];
-  activeSheetId?: string;
-}
-
-export type SlideLayout =
-  | 'title'
-  | 'section'
-  | 'bullets'
-  | 'two-column'
-  | 'comparison'
-  | 'image-text'
-  | 'kpi'
-  | 'blank';
-
-export interface SlideItem {
-  id: string;
-  layout: SlideLayout;
-  title: string;
-  subtitle: string;
-  body: string;
-  bodyRight?: string;
-  kpiValue?: string;
-  kpiLabel?: string;
-  imageUrl?: string | null;
-  bgOverride?: string;
-  textAlign?: 'left' | 'center' | 'right';
-  fontScale?: number;
-  notes?: string;
-}
-
-export type SlideThemeKey =
-  | 'forest'
-  | 'navy'
-  | 'slate'
-  | 'paper'
-  | 'charcoal'
-  | 'sand'
-  | 'burgundy'
-  | 'teal';
-
-export interface SlideDeckContentData {
-  theme: SlideThemeKey;
-  slides: SlideItem[];
-}
-
-export interface DocContentData {
-  html: string;
-  plainText: string;
-  fontFamily?: string;
-  pageWidth?: 'a4' | 'wide';
-  lineHeight?: string;
 }
 
 export type WorkspaceInvoiceType = 'invoice' | 'receipt';
@@ -182,7 +81,9 @@ export interface WorkspaceFolderRecord extends WorkspaceAccessMeta {
   id: string;
   name: string;
   parentId: string | null;
+  color?: string;
   isStarred?: boolean;
+  deletedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -195,6 +96,7 @@ export interface WorkspaceFileRecord extends WorkspaceAccessMeta {
   sizeBytes: number;
   isStarred?: boolean;
   memo?: string;
+  deletedAt?: string | null;
   shareToken: string | null;
   shareEnabled: boolean;
   hasSharePassword: boolean;
@@ -204,18 +106,38 @@ export interface WorkspaceFileRecord extends WorkspaceAccessMeta {
   updatedAt: string;
 }
 
+export type TaskStatus = 'todo' | 'doing' | 'done';
+export type TaskPriority = 'high' | 'medium' | 'low';
+
+export interface TaskSubtask {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+export interface WorkspaceTaskRecord extends WorkspaceAccessMeta {
+  id: string;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  dueDate: string; // YYYY-MM-DD or ''
+  assigneeUserId: string | null;
+  assigneeName?: string;
+  tags: string[];
+  subtasks: TaskSubtask[];
+  isStarred: boolean;
+  sortOrder: number;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type PublicSharedPayload =
   | {
       kind: 'locked';
       title: string;
       resourceType: 'file';
-    }
-  | {
-      kind: 'doc';
-      title: string;
-      docType: WorkspaceDocType;
-      contentJson: string;
-      updatedAt: string;
     }
   | {
       kind: 'invoice';

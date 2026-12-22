@@ -60,14 +60,11 @@ const PersonalMailPage = lazy(() =>
 const PersonalCalendarPage = lazy(() =>
   import('./components/PersonalCalendarPage').then((m) => ({ default: m.PersonalCalendarPage }))
 );
-const WorkspaceDocsPage = lazy(() =>
-  import('./components/WorkspaceDocsPage').then((m) => ({ default: m.WorkspaceDocsPage }))
+const WorkspaceTasksPage = lazy(() =>
+  import('./components/WorkspaceTasksPage').then((m) => ({ default: m.WorkspaceTasksPage }))
 );
-const WorkspaceSheetsPage = lazy(() =>
-  import('./components/WorkspaceSheetsPage').then((m) => ({ default: m.WorkspaceSheetsPage }))
-);
-const WorkspaceSlidesPage = lazy(() =>
-  import('./components/WorkspaceSlidesPage').then((m) => ({ default: m.WorkspaceSlidesPage }))
+const WorkspacePdfSharePage = lazy(() =>
+  import('./components/WorkspacePdfSharePage').then((m) => ({ default: m.WorkspacePdfSharePage }))
 );
 const WorkspaceInvoicesPage = lazy(() =>
   import('./components/WorkspaceInvoicesPage').then((m) => ({ default: m.WorkspaceInvoicesPage }))
@@ -109,9 +106,8 @@ type RouteMatch =
   | { view: 'admin_verify'; code?: string }
   | { view: 'admin_mail' }
   | { view: 'admin_calendar' }
-  | { view: 'admin_docs' }
-  | { view: 'admin_sheets' }
-  | { view: 'admin_slides' }
+  | { view: 'admin_tasks' }
+  | { view: 'admin_pdfs' }
   | { view: 'admin_invoices' }
   | { view: 'admin_files' }
   | { view: 'admin_edit'; id: string }
@@ -151,9 +147,8 @@ function matchRoute(locationPath: string): RouteMatch {
   }
   if (clean === '/admin/mail') return { view: 'admin_mail' };
   if (clean === '/admin/calendar') return { view: 'admin_calendar' };
-  if (clean === '/admin/docs') return { view: 'admin_docs' };
-  if (clean === '/admin/sheets') return { view: 'admin_sheets' };
-  if (clean === '/admin/slides') return { view: 'admin_slides' };
+  if (clean === '/admin/tasks') return { view: 'admin_tasks' };
+  if (clean === '/admin/pdfs') return { view: 'admin_pdfs' };
   if (clean === '/admin/invoices') return { view: 'admin_invoices' };
   if (clean === '/admin/files') return { view: 'admin_files' };
 
@@ -230,7 +225,7 @@ export default function App() {
       return false;
     }
   });
-  const [settingsExpanded, setSettingsExpanded] = useState(true);
+  const [settingsExpanded, setSettingsExpanded] = useState(false);
   const [appearance, setAppearance] = useState<AppearanceSettingsView>(() => {
     const cached = readCachedAppearance();
     const initRoute = matchRoute(getInitialPathname());
@@ -367,9 +362,8 @@ export default function App() {
     route.view === 'admin_verify' ||
     route.view === 'admin_mail' ||
     route.view === 'admin_calendar' ||
-    route.view === 'admin_docs' ||
-    route.view === 'admin_sheets' ||
-    route.view === 'admin_slides' ||
+    route.view === 'admin_tasks' ||
+    route.view === 'admin_pdfs' ||
     route.view === 'admin_invoices' ||
     route.view === 'admin_files' ||
     route.view === 'admin_edit' ||
@@ -378,9 +372,8 @@ export default function App() {
   const isFullViewportTool =
     route.view === 'admin_mail' ||
     route.view === 'admin_calendar' ||
-    route.view === 'admin_docs' ||
-    route.view === 'admin_sheets' ||
-    route.view === 'admin_slides' ||
+    route.view === 'admin_tasks' ||
+    route.view === 'admin_pdfs' ||
     route.view === 'admin_invoices' ||
     route.view === 'admin_files';
 
@@ -548,38 +541,26 @@ export default function App() {
 
         <button
           type="button"
-          onClick={() => navigate('/admin/docs')}
+          onClick={() => navigate('/admin/tasks')}
           className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
-            route.view === 'admin_docs'
+            route.view === 'admin_tasks'
               ? 'bg-[var(--brand-active)] font-bold text-white'
               : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
           }`}
         >
-          <span>ドキュメント</span>
+          <span>タスク管理</span>
         </button>
 
         <button
           type="button"
-          onClick={() => navigate('/admin/sheets')}
+          onClick={() => navigate('/admin/pdfs')}
           className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
-            route.view === 'admin_sheets'
+            route.view === 'admin_pdfs'
               ? 'bg-[var(--brand-active)] font-bold text-white'
               : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
           }`}
         >
-          <span>スプレッドシート</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => navigate('/admin/slides')}
-          className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
-            route.view === 'admin_slides'
-              ? 'bg-[var(--brand-active)] font-bold text-white'
-              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
-          }`}
-        >
-          <span>スライド</span>
+          <span>シンプルPDF共有</span>
         </button>
 
         <button
@@ -1097,19 +1078,14 @@ export default function App() {
                     <PersonalCalendarPage token={adminToken} onNavigate={navigate} />
                   </Suspense>
                 )}
-                {route.view === 'admin_docs' && (
+                {route.view === 'admin_tasks' && (
                   <Suspense fallback={<AdminDashboardSkeleton />}>
-                    <WorkspaceDocsPage token={adminToken} />
+                    <WorkspaceTasksPage token={adminToken} currentUserId={authStatus?.userId} />
                   </Suspense>
                 )}
-                {route.view === 'admin_sheets' && (
+                {route.view === 'admin_pdfs' && (
                   <Suspense fallback={<AdminDashboardSkeleton />}>
-                    <WorkspaceSheetsPage token={adminToken} />
-                  </Suspense>
-                )}
-                {route.view === 'admin_slides' && (
-                  <Suspense fallback={<AdminDashboardSkeleton />}>
-                    <WorkspaceSlidesPage token={adminToken} />
+                    <WorkspacePdfSharePage token={adminToken} />
                   </Suspense>
                 )}
                 {route.view === 'admin_invoices' && (

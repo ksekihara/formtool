@@ -1,10 +1,10 @@
 import type {
   PublicSharedPayload,
+  TaskPriority,
+  TaskStatus,
+  TaskSubtask,
   WorkspaceCollaboratorUser,
   WorkspaceCollaboratorView,
-  WorkspaceDocType,
-  WorkspaceDocumentRecord,
-  WorkspaceDocumentSummary,
   WorkspaceFileRecord,
   WorkspaceFolderRecord,
   WorkspaceInvoiceLineItem,
@@ -12,6 +12,7 @@ import type {
   WorkspaceInvoiceStatus,
   WorkspaceInvoiceType,
   WorkspaceResourceType,
+  WorkspaceTaskRecord,
   WorkspaceTaxMode,
   WorkspaceTaxRounding,
 } from '../types/workspace';
@@ -111,56 +112,62 @@ export const workspaceApi = {
     );
   },
 
-  // Docs / Sheets / Slides
-  listDocuments(token: string | null, type?: WorkspaceDocType) {
-    const q = type ? `?type=${encodeURIComponent(type)}` : '';
-    return reqJson<{ documents: WorkspaceDocumentSummary[] }>(
-      `/api/admin/workspace/documents${q}`,
+  // Tasks
+  listTasks(token: string | null) {
+    return reqJson<{ tasks: WorkspaceTaskRecord[] }>(
+      '/api/admin/workspace/tasks',
       { method: 'GET' },
       token
     );
   },
 
-  getDocument(token: string | null, id: string) {
-    return reqJson<{ document: WorkspaceDocumentRecord }>(
-      `/api/admin/workspace/documents/${encodeURIComponent(id)}`,
-      { method: 'GET' },
-      token
-    );
-  },
-
-  createDocument(
+  createTask(
     token: string | null,
-    payload: { docType: WorkspaceDocType; title: string; contentJson: string }
+    payload: Partial<{
+      title: string;
+      description: string;
+      status: TaskStatus;
+      priority: TaskPriority;
+      dueDate: string;
+      assigneeUserId: string | null;
+      tags: string[];
+      subtasks: TaskSubtask[];
+      isStarred: boolean;
+    }>
   ) {
-    return reqJson<{ document: WorkspaceDocumentRecord }>(
-      '/api/admin/workspace/documents',
+    return reqJson<{ task: WorkspaceTaskRecord }>(
+      '/api/admin/workspace/tasks',
       { method: 'POST', body: JSON.stringify(payload) },
       token
     );
   },
 
-  updateDocument(
+  updateTask(
     token: string | null,
     id: string,
-    payload: {
-      title?: string;
-      contentJson?: string;
-      isStarred?: boolean;
-      shareEnabled?: boolean;
-      regenerateShareToken?: boolean;
-    }
+    payload: Partial<{
+      title: string;
+      description: string;
+      status: TaskStatus;
+      priority: TaskPriority;
+      dueDate: string;
+      assigneeUserId: string | null;
+      tags: string[];
+      subtasks: TaskSubtask[];
+      isStarred: boolean;
+      sortOrder: number;
+    }>
   ) {
-    return reqJson<{ document: WorkspaceDocumentRecord }>(
-      `/api/admin/workspace/documents/${encodeURIComponent(id)}`,
-      { method: 'PUT', body: JSON.stringify(payload) },
+    return reqJson<{ task: WorkspaceTaskRecord }>(
+      `/api/admin/workspace/tasks/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
       token
     );
   },
 
-  deleteDocument(token: string | null, id: string) {
+  deleteTask(token: string | null, id: string) {
     return reqJson<{ ok: boolean }>(
-      `/api/admin/workspace/documents/${encodeURIComponent(id)}`,
+      `/api/admin/workspace/tasks/${encodeURIComponent(id)}`,
       { method: 'DELETE' },
       token
     );
@@ -265,7 +272,7 @@ export const workspaceApi = {
     );
   },
 
-  // Files & Folders
+  // Files & Folders (Google Drive-grade with Trash, colors, copy, bulk)
   listFiles(token: string | null) {
     return reqJson<{ folders: WorkspaceFolderRecord[]; files: WorkspaceFileRecord[] }>(
       '/api/admin/workspace/files',
@@ -274,25 +281,42 @@ export const workspaceApi = {
     );
   },
 
-  createFolder(token: string | null, name: string, parentId: string | null) {
+  createFolder(token: string | null, name: string, parentId: string | null, color?: string) {
     return reqJson<{ folder: WorkspaceFolderRecord }>(
       '/api/admin/workspace/folders',
-      { method: 'POST', body: JSON.stringify({ name, parentId }) },
+      { method: 'POST', body: JSON.stringify({ name, parentId, color }) },
       token
     );
   },
 
-  renameFolder(token: string | null, id: string, name: string, isStarred?: boolean) {
+  updateFolder(
+    token: string | null,
+    id: string,
+    payload: {
+      name?: string;
+      parentId?: string | null;
+      color?: string;
+      isStarred?: boolean;
+    }
+  ) {
     return reqJson<{ ok: boolean }>(
       `/api/admin/workspace/folders/${encodeURIComponent(id)}`,
-      { method: 'PATCH', body: JSON.stringify({ name, isStarred }) },
+      { method: 'PATCH', body: JSON.stringify(payload) },
       token
     );
   },
 
-  deleteFolder(token: string | null, id: string) {
+  restoreFolder(token: string | null, id: string) {
     return reqJson<{ ok: boolean }>(
-      `/api/admin/workspace/folders/${encodeURIComponent(id)}`,
+      `/api/admin/workspace/folders/${encodeURIComponent(id)}/restore`,
+      { method: 'POST' },
+      token
+    );
+  },
+
+  deleteFolder(token: string | null, id: string, permanent = false) {
+    return reqJson<{ ok: boolean }>(
+      `/api/admin/workspace/folders/${encodeURIComponent(id)}${permanent ? '?permanent=1' : ''}`,
       { method: 'DELETE' },
       token
     );
@@ -314,10 +338,34 @@ export const workspaceApi = {
     );
   },
 
+  copyFile(token: string | null, id: string) {
+    return reqJson<{ file: WorkspaceFileRecord }>(
+      `/api/admin/workspace/files/${encodeURIComponent(id)}/copy`,
+      { method: 'POST' },
+      token
+    );
+  },
+
+  restoreFile(token: string | null, id: string) {
+    return reqJson<{ file: WorkspaceFileRecord }>(
+      `/api/admin/workspace/files/${encodeURIComponent(id)}/restore`,
+      { method: 'POST' },
+      token
+    );
+  },
+
+  emptyTrash(token: string | null) {
+    return reqJson<{ ok: boolean }>(
+      '/api/admin/workspace/files/trash/empty',
+      { method: 'DELETE' },
+      token
+    );
+  },
+
   bulkFiles(
     token: string | null,
     payload: {
-      action: 'move' | 'star' | 'delete';
+      action: 'move' | 'star' | 'trash' | 'restore' | 'delete';
       fileIds: string[];
       folderId?: string | null;
       starred?: boolean;
@@ -352,9 +400,9 @@ export const workspaceApi = {
     );
   },
 
-  deleteFile(token: string | null, id: string) {
+  deleteFile(token: string | null, id: string, permanent = false) {
     return reqJson<{ ok: boolean }>(
-      `/api/admin/workspace/files/${encodeURIComponent(id)}`,
+      `/api/admin/workspace/files/${encodeURIComponent(id)}${permanent ? '?permanent=1' : ''}`,
       { method: 'DELETE' },
       token
     );
@@ -415,4 +463,9 @@ export function formatFileSize(bytes: number): string {
 export function buildShareUrl(shareToken: string): string {
   if (typeof window === 'undefined') return `/shared/${shareToken}`;
   return `${window.location.origin}/shared/${shareToken}`;
+}
+
+export function buildNativePdfShareUrl(shareToken: string): string {
+  if (typeof window === 'undefined') return `/api/public/shared/${shareToken}/pdf`;
+  return `${window.location.origin}/api/public/shared/${shareToken}/pdf`;
 }
