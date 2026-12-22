@@ -1,4 +1,5 @@
 import { formatYen } from '../lib/workspaceApi';
+import type { PrintCopyLabel } from '../lib/uiPreferences';
 import type {
   WorkspaceInvoiceLineItem,
   WorkspaceInvoiceRecord,
@@ -7,6 +8,16 @@ import type {
 } from '../types/workspace';
 
 type PrintableInvoice = Omit<WorkspaceInvoiceRecord, 'shareToken' | 'shareEnabled'>;
+
+export interface InvoicePrintOptions {
+  showSeal?: boolean;
+  showNotes?: boolean;
+  showBankInfo?: boolean;
+  showTaxBreakdown?: boolean;
+  copiesLabel?: PrintCopyLabel;
+  monochrome?: boolean;
+  forPreviewModal?: boolean;
+}
 
 function formatJapaneseDate(ymd: string): string {
   if (!ymd) return '';
@@ -76,14 +87,33 @@ export function computeInvoiceBreakdown(
   };
 }
 
-export function WorkspaceInvoiceSheet({ invoice }: { invoice: PrintableInvoice }) {
+function copyBadgeText(label: PrintCopyLabel | undefined): string | null {
+  if (label === 'original') return '原本';
+  if (label === 'copy') return '控';
+  if (label === 'draft') return '下書き';
+  return null;
+}
+
+export function WorkspaceInvoiceSheet({
+  invoice,
+  printOptions,
+}: {
+  invoice: PrintableInvoice;
+  printOptions?: InvoicePrintOptions;
+}) {
   const isReceipt = invoice.invoiceType === 'receipt';
-  const docTitle = isReceipt ? '領 収 書' : '請 求 書';
   const taxMode: WorkspaceTaxMode = invoice.taxMode === 'inclusive' ? 'inclusive' : 'exclusive';
   const taxRounding: WorkspaceTaxRounding =
     invoice.taxRounding === 'ceil' || invoice.taxRounding === 'round'
       ? invoice.taxRounding
       : 'floor';
+
+  const showSeal = printOptions?.showSeal ?? true;
+  const showNotes = printOptions?.showNotes ?? true;
+  const showBankInfo = printOptions?.showBankInfo ?? true;
+  const showTaxBreakdown = printOptions?.showTaxBreakdown ?? true;
+  const monochrome = printOptions?.monochrome ?? false;
+  const badge = copyBadgeText(printOptions?.copiesLabel);
 
   const calc = computeInvoiceBreakdown(invoice.items || [], taxMode, taxRounding);
   const roundingLabel =
@@ -92,7 +122,19 @@ export function WorkspaceInvoiceSheet({ invoice }: { invoice: PrintableInvoice }
   if (isReceipt) {
     const namedItems = (invoice.items || []).filter((it) => it.description?.trim());
     return (
-      <div className="bg-white border border-[#222222] print:border-0 p-6 sm:p-10 text-[#000000] space-y-6 print:p-6 print-avoid-break">
+      <div
+        className={`a4-sheet bg-white text-[#000000] relative ${
+          printOptions?.forPreviewModal
+            ? 'w-[210mm] min-h-[297mm] px-[18mm] py-[18mm]'
+            : 'w-full max-w-[210mm] mx-auto px-6 py-8 sm:px-14 sm:py-14 print:w-full print:max-w-none print:min-h-0 print:px-[16mm] print:py-[16mm]'
+        } space-y-6 ${monochrome ? 'grayscale' : ''} print-avoid-break`}
+      >
+        {badge && (
+          <div className="absolute top-6 right-8 print:top-[12mm] print:right-[16mm] text-[12px] font-bold tracking-[0.2em] text-[#000000] border border-[#000000] px-2.5 py-0.5">
+            {badge}
+          </div>
+        )}
+
         {/* Top Meta & Title */}
         <div className="space-y-4">
           <div className="flex justify-end text-[11.5px] text-[#222222] tabular-nums">
@@ -146,7 +188,7 @@ export function WorkspaceInvoiceSheet({ invoice }: { invoice: PrintableInvoice }
           </p>
         </div>
 
-        {/* Optional Simple Monochrome Items (only shown when descriptions are entered) */}
+        {/* Optional Simple Monochrome Items */}
         {namedItems.length > 0 && (
           <div className="pt-1 overflow-x-auto">
             <table className="w-full border-collapse text-[12px] min-w-[360px]">
@@ -184,22 +226,26 @@ export function WorkspaceInvoiceSheet({ invoice }: { invoice: PrintableInvoice }
         {/* Bottom Split: Tax Breakdown (Left) & Issuer (Right) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-5 border-t border-[#000000] text-[11.5px] text-[#111111]">
           <div className="space-y-1 tabular-nums">
-            <div className="font-bold text-[#000000] pb-0.5">内訳</div>
-            <div className="flex justify-between max-w-[240px] border-b border-[#E0E0E0] py-0.5">
-              <span>税抜金額</span>
-              <span>{formatYen(calc.subtotal)}</span>
-            </div>
-            {calc.raw10 > 0 && (
-              <div className="flex justify-between max-w-[240px] border-b border-[#E0E0E0] py-0.5">
-                <span>消費税（10%）</span>
-                <span>{formatYen(calc.tax10)}</span>
-              </div>
-            )}
-            {calc.raw8 > 0 && (
-              <div className="flex justify-between max-w-[240px] border-b border-[#E0E0E0] py-0.5">
-                <span>※消費税（8%）</span>
-                <span>{formatYen(calc.tax8)}</span>
-              </div>
+            {showTaxBreakdown && (
+              <>
+                <div className="font-bold text-[#000000] pb-0.5">内訳</div>
+                <div className="flex justify-between max-w-[240px] border-b border-[#E0E0E0] py-0.5">
+                  <span>税抜金額</span>
+                  <span>{formatYen(calc.subtotal)}</span>
+                </div>
+                {calc.raw10 > 0 && (
+                  <div className="flex justify-between max-w-[240px] border-b border-[#E0E0E0] py-0.5">
+                    <span>消費税（10%）</span>
+                    <span>{formatYen(calc.tax10)}</span>
+                  </div>
+                )}
+                {calc.raw8 > 0 && (
+                  <div className="flex justify-between max-w-[240px] border-b border-[#E0E0E0] py-0.5">
+                    <span>※消費税（8%）</span>
+                    <span>{formatYen(calc.tax8)}</span>
+                  </div>
+                )}
+              </>
             )}
             {invoice.paymentMethod && (
               <div className="pt-2 text-[#222222]">
@@ -207,7 +253,7 @@ export function WorkspaceInvoiceSheet({ invoice }: { invoice: PrintableInvoice }
                 {invoice.paymentMethod}
               </div>
             )}
-            {invoice.notes && (
+            {showNotes && invoice.notes && (
               <div className="pt-1 text-[#333333] whitespace-pre-wrap leading-relaxed">
                 {invoice.notes}
               </div>
@@ -215,7 +261,7 @@ export function WorkspaceInvoiceSheet({ invoice }: { invoice: PrintableInvoice }
           </div>
 
           <div className="relative sm:text-right space-y-0.5 leading-relaxed">
-            {isSafeSealDataUrl(invoice.sealDataUrl) && (
+            {showSeal && isSafeSealDataUrl(invoice.sealDataUrl) && (
               <img
                 src={invoice.sealDataUrl}
                 alt="印鑑"
@@ -242,221 +288,226 @@ export function WorkspaceInvoiceSheet({ invoice }: { invoice: PrintableInvoice }
     );
   }
 
+  // Ultra-minimal A4 Invoice: NO borders, lines, or shaded boxes anywhere except the line-item table.
   return (
-    <div className="bg-white border border-[#C4D0CA] print:border-0 p-6 sm:p-10 text-[#111111] space-y-6 print:p-6 print-avoid-break">
-      {/* Header Row */}
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b-2 border-[#1A2B24] pb-4">
-        <div className="space-y-1">
-          <h2 className="text-[24px] sm:text-[28px] font-bold tracking-[0.2em] text-[#111111]">
-            {docTitle}
-          </h2>
-          {invoice.subject && (
-            <p className="text-[13px] text-[#333333] pt-1">
-              <span className="font-semibold">件名：</span>
-              {invoice.subject}
-            </p>
-          )}
-        </div>
-        <div className="text-[12px] text-[#333333] sm:text-right space-y-0.5 tabular-nums shrink-0">
-          <div>
-            <span className="text-[#666666]">{isReceipt ? '領収書番号：' : '請求書番号：'}</span>
-            <span className="font-bold">{invoice.docNumber}</span>
-          </div>
-          <div>
-            <span className="text-[#666666]">発行日：</span>
-            <span>{formatJapaneseDate(invoice.issueDate)}</span>
-          </div>
-          {!isReceipt && invoice.dueDate && (
-            <div>
-              <span className="text-[#666666]">お支払期限：</span>
-              <span className="font-semibold">{formatJapaneseDate(invoice.dueDate)}</span>
+    <div
+      className={`a4-sheet bg-white text-[#111111] relative flex flex-col justify-between ${
+        printOptions?.forPreviewModal
+          ? 'w-[210mm] min-h-[297mm] px-[18mm] py-[18mm]'
+          : 'w-full max-w-[210mm] min-h-[297mm] mx-auto px-6 py-8 sm:px-14 sm:py-16 print:w-full print:max-w-none print:min-h-[270mm] print:px-[16mm] print:py-[16mm]'
+      } ${monochrome ? 'grayscale' : ''} print-avoid-break`}
+    >
+      <div className="space-y-9">
+        {/* Title & Document Meta (no lines/boxes) */}
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center gap-3">
+              <h2 className="text-[26px] sm:text-[30px] font-bold tracking-[0.28em] text-[#111111]">
+                請求書
+              </h2>
+              {badge && (
+                <span className="text-[11px] font-bold tracking-[0.15em] text-[#333333]">
+                  ［{badge}］
+                </span>
+              )}
             </div>
-          )}
-        </div>
-      </div>
-
-      {/* Recipient & Issuer */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-        <div className="space-y-1.5">
-          <div className="text-[18px] font-bold border-b border-[#222222] pb-1 inline-block min-w-[200px] max-w-full break-words">
-            {invoice.recipientName || '＿＿＿＿＿＿＿＿'}{' '}
-            <span className="text-[14px] font-normal">御中</span>
-          </div>
-          {invoice.recipientAddress && (
-            <p className="text-[12px] text-[#444444] whitespace-pre-wrap leading-relaxed pt-1">
-              {invoice.recipientAddress}
-            </p>
-          )}
-          <p className="text-[12px] text-[#444444] pt-2">
-            {isReceipt
-              ? '上記の金額を正に領収いたしました。'
-              : '下記の通りご請求申し上げます。'}
-          </p>
-        </div>
-
-        <div className="relative sm:text-right text-[12px] text-[#333333] space-y-0.5 leading-relaxed">
-          {isSafeSealDataUrl(invoice.sealDataUrl) && (
-            <img
-              src={invoice.sealDataUrl}
-              alt="電子印鑑"
-              className="w-16 h-16 object-contain opacity-90 sm:absolute sm:right-0 sm:top-4 pointer-events-none select-none mix-blend-multiply"
-            />
-          )}
-          <div className="relative z-10 pr-0 sm:pr-2 space-y-0.5">
-            <div className="text-[14.5px] font-bold text-[#111111]">
-              {invoice.issuerName || '発行元未設定'}
-            </div>
-            {invoice.issuerAddress && (
-              <div className="whitespace-pre-wrap text-[#444444]">{invoice.issuerAddress}</div>
+            {invoice.subject && (
+              <p className="text-[13px] text-[#333333]">
+                {invoice.subject}
+              </p>
             )}
-            {invoice.issuerPhone && <div>TEL: {invoice.issuerPhone}</div>}
-            {invoice.issuerRegNumber && (
-              <div className="font-semibold tabular-nums pt-0.5">
-                登録番号: {invoice.issuerRegNumber}
+          </div>
+          <div className="text-[11.5px] text-[#333333] sm:text-right space-y-1 tabular-nums shrink-0 leading-relaxed">
+            <div>No. {invoice.docNumber || '—'}</div>
+            <div>発行日　{formatJapaneseDate(invoice.issueDate) || '—'}</div>
+            {invoice.dueDate && (
+              <div>お支払期限　{formatJapaneseDate(invoice.dueDate)}</div>
+            )}
+          </div>
+        </div>
+
+        {/* Recipient & Issuer (pure whitespace separation, zero lines/boxes) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 items-start">
+          <div className="space-y-2">
+            <div className="text-[18px] sm:text-[20px] font-bold text-[#111111] break-words">
+              {invoice.recipientName || '＿＿＿＿＿＿＿＿'}
+              <span className="ml-2 text-[14px] font-normal">御中</span>
+            </div>
+            {invoice.recipientAddress && (
+              <p className="text-[11.5px] text-[#444444] whitespace-pre-wrap leading-relaxed">
+                {invoice.recipientAddress}
+              </p>
+            )}
+            <p className="text-[12px] text-[#444444] pt-4">
+              下記の通りご請求申し上げます。
+            </p>
+          </div>
+
+          <div className="relative sm:text-right text-[11.5px] text-[#333333] space-y-0.5 leading-relaxed">
+            {showSeal && isSafeSealDataUrl(invoice.sealDataUrl) && (
+              <img
+                src={invoice.sealDataUrl}
+                alt="電子印鑑"
+                className="w-16 h-16 object-contain opacity-90 sm:absolute sm:right-0 sm:top-2 pointer-events-none select-none mix-blend-multiply"
+              />
+            )}
+            <div className="relative z-10 pr-0 sm:pr-2 space-y-0.5">
+              <div className="text-[14px] font-bold text-[#111111]">
+                {invoice.issuerName || '発行元未設定'}
+              </div>
+              {invoice.issuerAddress && (
+                <div className="whitespace-pre-wrap text-[#444444]">{invoice.issuerAddress}</div>
+              )}
+              {invoice.issuerPhone && <div>TEL {invoice.issuerPhone}</div>}
+              {invoice.issuerRegNumber && (
+                <div className="tabular-nums pt-0.5">
+                  登録番号 {invoice.issuerRegNumber}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Grand Total Amount (no box, no border, no background) */}
+        <div className="pt-2 flex flex-wrap items-baseline gap-x-6 gap-y-1">
+          <span className="text-[12.5px] text-[#444444]">
+            ご請求金額（税込{taxMode === 'inclusive' ? '・内税' : ''}）
+          </span>
+          <span className="text-[30px] sm:text-[36px] font-bold text-[#111111] tabular-nums tracking-tight">
+            {formatYen(calc.total)}
+          </span>
+        </div>
+
+        {/* Line Items Table (the ONLY bordered element on the page) */}
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-[12px] min-w-[440px] border border-[#222222]">
+            <thead>
+              <tr className="border-b border-[#222222] text-[#111111]">
+                <th className="py-2 px-3 text-left font-bold border-r border-[#CCCCCC]">
+                  品目・内容
+                </th>
+                <th className="py-2 px-2 text-right font-bold w-16 border-r border-[#CCCCCC]">
+                  数量
+                </th>
+                <th className="py-2 px-2 text-center font-bold w-14 border-r border-[#CCCCCC]">
+                  単位
+                </th>
+                <th className="py-2 px-2.5 text-right font-bold w-24 border-r border-[#CCCCCC]">
+                  単価
+                </th>
+                <th className="py-2 px-2 text-center font-bold w-14 border-r border-[#CCCCCC]">
+                  税率
+                </th>
+                <th className="py-2 px-3 text-right font-bold w-28">
+                  {taxMode === 'inclusive' ? '金額（税込）' : '金額（税抜）'}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {(invoice.items || []).map((item) => {
+                const amt = Math.round((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0));
+                return (
+                  <tr key={item.id} className="border-b border-[#CCCCCC] last:border-b-0">
+                    <td className="py-2.5 px-3 text-[#111111] border-r border-[#CCCCCC] break-words">
+                      {item.description || '—'}
+                      {item.taxRate === 8 && (
+                        <span className="ml-1 text-[10px] text-[#555555]">※</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-2 text-right tabular-nums border-r border-[#CCCCCC]">
+                      {item.quantity}
+                    </td>
+                    <td className="py-2.5 px-2 text-center text-[#555555] border-r border-[#CCCCCC]">
+                      {item.unit}
+                    </td>
+                    <td className="py-2.5 px-2.5 text-right tabular-nums border-r border-[#CCCCCC]">
+                      {formatYen(item.unitPrice)}
+                    </td>
+                    <td className="py-2.5 px-2 text-center tabular-nums text-[#555555] border-r border-[#CCCCCC]">
+                      {item.taxRate}%
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums text-[#111111]">
+                      {formatYen(amt)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Totals & Tax Breakdown (pure text layout, zero boxes or divider lines) */}
+        <div className="flex flex-col sm:flex-row justify-between gap-6 items-start">
+          <div className="text-[11px] text-[#555555] space-y-1 flex-1 leading-relaxed">
+            {showTaxBreakdown && (
+              <>
+                <div className="text-[#333333] font-semibold">
+                  税率別内訳（{taxMode === 'inclusive' ? '内税' : '外税'}・端数{roundingLabel}）
+                </div>
+                {calc.raw10 > 0 && (
+                  <div className="tabular-nums">
+                    10%対象（{taxMode === 'inclusive' ? '税込' : '税抜'}）{' '}
+                    {formatYen(taxMode === 'inclusive' ? calc.raw10 : calc.net10)}
+                    　消費税 {formatYen(calc.tax10)}
+                  </div>
+                )}
+                {calc.raw8 > 0 && (
+                  <div className="tabular-nums">
+                    ※8%対象（軽減税率・{taxMode === 'inclusive' ? '税込' : '税抜'}）{' '}
+                    {formatYen(taxMode === 'inclusive' ? calc.raw8 : calc.net8)}
+                    　消費税 {formatYen(calc.tax8)}
+                  </div>
+                )}
+                {calc.raw0 > 0 && (
+                  <div className="tabular-nums">非課税（0%） {formatYen(calc.raw0)}</div>
+                )}
+                {calc.raw10 === 0 && calc.raw8 === 0 && calc.raw0 === 0 && (
+                  <div className="tabular-nums">10%対象 ¥0　消費税 ¥0</div>
+                )}
+              </>
+            )}
+          </div>
+
+          <div className="w-full sm:w-[240px] text-[12.5px] space-y-1.5 shrink-0 tabular-nums">
+            <div className="flex justify-between">
+              <span className="text-[#555555]">小計（税抜）</span>
+              <span>{formatYen(calc.subtotal)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[#555555]">
+                {taxMode === 'inclusive' ? '内消費税（10%）' : '消費税（10%）'}
+              </span>
+              <span>{formatYen(calc.tax10)}</span>
+            </div>
+            {calc.tax8 > 0 && (
+              <div className="flex justify-between">
+                <span className="text-[#555555]">
+                  {taxMode === 'inclusive' ? '内消費税（8%）' : '消費税（8%）'}
+                </span>
+                <span>{formatYen(calc.tax8)}</span>
               </div>
             )}
+            <div className="flex justify-between pt-2 font-bold text-[15px] text-[#111111]">
+              <span>合計（税込）</span>
+              <span>{formatYen(calc.total)}</span>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Total Highlight Box */}
-      <div className="border-y-2 border-[#1A2B24] py-3 px-4 bg-[#F7FAF8] flex flex-wrap items-baseline justify-between gap-2">
-        <span className="text-[13.5px] font-bold text-[#222222]">
-          {isReceipt ? '領収金額（税込）' : 'ご請求金額（税込）'}
-          {taxMode === 'inclusive' && (
-            <span className="ml-2 text-[11px] font-semibold text-[#555555]">（内税計算）</span>
-          )}
-        </span>
-        <span className="text-[26px] sm:text-[30px] font-bold text-[#111111] tabular-nums">
-          {formatYen(calc.total)}
-          <span className="text-[13px] font-semibold ml-1 text-[#555555]">-</span>
-        </span>
-      </div>
-
-      {isReceipt && (invoice.proviso || invoice.paymentMethod) && (
-        <div className="text-[12.5px] text-[#333333] space-y-1 border-b border-[#DCE3DF] pb-3">
-          {invoice.proviso && (
-            <div>
-              <span className="font-semibold">但し書き：</span>
-              {invoice.proviso}
-            </div>
-          )}
-          {invoice.paymentMethod && (
-            <div>
-              <span className="font-semibold">受領方法：</span>
-              {invoice.paymentMethod}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Line Items Table */}
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-[12.5px] min-w-[460px]">
-          <thead>
-            <tr className="bg-[#EEF2F0] border-y border-[#9FB0A8] text-[#222222]">
-              <th className="py-2 px-2.5 text-left font-bold">品目・内容</th>
-              <th className="py-2 px-2 text-right font-bold w-16">数量</th>
-              <th className="py-2 px-2 text-center font-bold w-14">単位</th>
-              <th className="py-2 px-2 text-right font-bold w-24">単価</th>
-              <th className="py-2 px-2 text-center font-bold w-14">税率</th>
-              <th className="py-2 px-2.5 text-right font-bold w-28">
-                {taxMode === 'inclusive' ? '金額（税込）' : '金額（税抜）'}
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#DCE3DF]">
-            {(invoice.items || []).map((item) => {
-              const amt = Math.round((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0));
-              return (
-                <tr key={item.id}>
-                  <td className="py-2 px-2.5 text-[#111111] break-words">
-                    {item.description || '—'}
-                    {item.taxRate === 8 && (
-                      <span className="ml-1 text-[10.5px] text-[#555555]">※</span>
-                    )}
-                  </td>
-                  <td className="py-2 px-2 text-right tabular-nums">{item.quantity}</td>
-                  <td className="py-2 px-2 text-center text-[#555555]">{item.unit}</td>
-                  <td className="py-2 px-2 text-right tabular-nums">{formatYen(item.unitPrice)}</td>
-                  <td className="py-2 px-2 text-center tabular-nums text-[#555555]">
-                    {item.taxRate}%
-                  </td>
-                  <td className="py-2 px-2.5 text-right font-semibold tabular-nums">
-                    {formatYen(amt)}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Tax Breakdown & Totals */}
-      <div className="flex flex-col sm:flex-row justify-between gap-4 pt-2">
-        <div className="text-[11.5px] text-[#444444] space-y-1 flex-1">
-          <div className="font-bold text-[#222222] pb-0.5">
-            税率別内訳（インボイス制度対応・{taxMode === 'inclusive' ? '内税' : '外税'} / 端数{roundingLabel}）
-          </div>
-          {calc.raw10 > 0 && (
-            <div className="tabular-nums">
-              10%対象（{taxMode === 'inclusive' ? '税込' : '税抜'}）：
-              {formatYen(taxMode === 'inclusive' ? calc.raw10 : calc.net10)}
-              （{taxMode === 'inclusive' ? 'うち' : ''}消費税 {formatYen(calc.tax10)}）
-            </div>
-          )}
-          {calc.raw8 > 0 && (
-            <div className="tabular-nums">
-              ※8%対象（軽減税率・{taxMode === 'inclusive' ? '税込' : '税抜'}）：
-              {formatYen(taxMode === 'inclusive' ? calc.raw8 : calc.net8)}
-              （{taxMode === 'inclusive' ? 'うち' : ''}消費税 {formatYen(calc.tax8)}）
-            </div>
-          )}
-          {calc.raw0 > 0 && <div className="tabular-nums">非課税（0%）：{formatYen(calc.raw0)}</div>}
-          {calc.raw10 === 0 && calc.raw8 === 0 && calc.raw0 === 0 && (
-            <div className="tabular-nums">10%対象：¥0（消費税 ¥0）</div>
-          )}
-        </div>
-
-        <div className="w-full sm:w-[260px] text-[12.5px] divide-y divide-[#DCE3DF] border border-[#C4D0CA] rounded-[2px] shrink-0">
-          <div className="px-3 py-1.5 flex justify-between tabular-nums">
-            <span className="text-[#555555]">小計（税抜）</span>
-            <span className="font-semibold">{formatYen(calc.subtotal)}</span>
-          </div>
-          <div className="px-3 py-1.5 flex justify-between tabular-nums">
-            <span className="text-[#555555]">
-              {taxMode === 'inclusive' ? '内消費税（10%）' : '消費税（10%）'}
-            </span>
-            <span>{formatYen(calc.tax10)}</span>
-          </div>
-          {calc.tax8 > 0 && (
-            <div className="px-3 py-1.5 flex justify-between tabular-nums">
-              <span className="text-[#555555]">
-                {taxMode === 'inclusive' ? '内消費税（8%）' : '消費税（8%）'}
-              </span>
-              <span>{formatYen(calc.tax8)}</span>
-            </div>
-          )}
-          <div className="px-3 py-2 flex justify-between bg-[#F4F8F6] font-bold text-[14px] tabular-nums">
-            <span>合計（税込）</span>
-            <span>{formatYen(calc.total)}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Bank Info & Notes */}
-      {(!isReceipt && invoice.bankInfo) || invoice.notes ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-[#DCE3DF] text-[12px]">
-          {!isReceipt && invoice.bankInfo && (
+      {/* Footer: Bank Info & Notes (zero divider lines, zero boxes) */}
+      {(showBankInfo && invoice.bankInfo) || (showNotes && invoice.notes) ? (
+        <div className="pt-12 grid grid-cols-1 sm:grid-cols-2 gap-8 text-[11.5px] leading-relaxed">
+          {showBankInfo && invoice.bankInfo && (
             <div className="space-y-1">
               <div className="font-bold text-[#222222]">お振込先</div>
-              <p className="whitespace-pre-wrap text-[#333333] leading-relaxed">{invoice.bankInfo}</p>
+              <p className="whitespace-pre-wrap text-[#333333]">{invoice.bankInfo}</p>
             </div>
           )}
-          {invoice.notes && (
+          {showNotes && invoice.notes && (
             <div className="space-y-1">
               <div className="font-bold text-[#222222]">備考</div>
-              <p className="whitespace-pre-wrap text-[#333333] leading-relaxed">{invoice.notes}</p>
+              <p className="whitespace-pre-wrap text-[#333333]">{invoice.notes}</p>
             </div>
           )}
         </div>

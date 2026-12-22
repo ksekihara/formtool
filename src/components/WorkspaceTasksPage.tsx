@@ -20,8 +20,10 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useContextMenu } from './AppContextMenu';
 import { UserAvatar } from './UserAvatar';
 import { WorkspaceShareModal } from './WorkspaceShareModal';
+import { useUiPreferences } from '../lib/uiPreferences';
 import { workspaceApi } from '../lib/workspaceApi';
 import type {
   TaskPriority,
@@ -86,18 +88,25 @@ function formatDueShort(ymd: string): string {
 }
 
 export function WorkspaceTasksPage({ token, currentUserId }: WorkspaceTasksPageProps) {
+  const [prefs, updatePrefs] = useUiPreferences();
+  const { openMenu } = useContextMenu();
+
   const [tasks, setTasks] = useState<WorkspaceTaskRecord[]>([]);
   const [portalUsers, setPortalUsers] = useState<WorkspaceCollaboratorUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  const [smartView, setSmartView] = useState<SmartView>('active');
+  const smartView = (prefs.tasksSmartView as SmartView) || 'active';
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'list' | 'board'>('list');
+  const viewMode = prefs.tasksViewMode;
   const [search, setSearch] = useState('');
-  const [prioFilter, setPrioFilter] = useState<'all' | TaskPriority>('all');
-  const [sortKey, setSortKey] = useState<SortKey>('due');
+  const prioFilter = prefs.tasksPrioFilter;
+  const sortKey = prefs.tasksSortKey as SortKey;
+  const setSmartView = (val: SmartView) => updatePrefs(() => ({ tasksSmartView: val }));
+  const setViewMode = (val: 'list' | 'board') => updatePrefs(() => ({ tasksViewMode: val }));
+  const setPrioFilter = (val: 'all' | TaskPriority) => updatePrefs(() => ({ tasksPrioFilter: val }));
+  const setSortKey = (val: SortKey) => updatePrefs(() => ({ tasksSortKey: val as 'due' | 'priority' | 'updated' | 'title' }));
 
   const [quickTitle, setQuickTitle] = useState('');
   const [quickBoardTitles, setQuickBoardTitles] = useState<Record<TaskStatus, string>>({
@@ -938,6 +947,67 @@ export function WorkspaceTasksPage({ token, currentUserId }: WorkspaceTasksPageP
                               setDropCol(null);
                             }}
                             onClick={() => setSelectedId(task.id)}
+                            onContextMenu={(e) => {
+                              const readOnly = task.myAccess === 'viewer';
+                              openMenu(
+                                e,
+                                [
+                                  {
+                                    label: '詳細を開く',
+                                    icon: CheckSquare,
+                                    onClick: () => setSelectedId(task.id),
+                                  },
+                                  ...(!readOnly
+                                    ? [
+                                        {
+                                          label: task.status === 'done' ? '未完了に戻す' : '完了にする',
+                                          icon: task.status === 'done' ? Circle : CheckCircle2,
+                                          onClick: () =>
+                                            void handleUpdateTask(task.id, {
+                                              status: task.status === 'done' ? 'todo' : 'done',
+                                            }),
+                                        },
+                                        {
+                                          label: task.isStarred ? 'スターを外す' : 'スターを付ける',
+                                          icon: Star,
+                                          onClick: () =>
+                                            void handleUpdateTask(task.id, {
+                                              isStarred: !task.isStarred,
+                                            }),
+                                        },
+                                        { divider: true },
+                                        { header: true, label: '優先度' },
+                                        {
+                                          label: '高',
+                                          checked: task.priority === 'high',
+                                          onClick: () =>
+                                            void handleUpdateTask(task.id, { priority: 'high' }),
+                                        },
+                                        {
+                                          label: '中',
+                                          checked: task.priority === 'medium',
+                                          onClick: () =>
+                                            void handleUpdateTask(task.id, { priority: 'medium' }),
+                                        },
+                                        {
+                                          label: '低',
+                                          checked: task.priority === 'low',
+                                          onClick: () =>
+                                            void handleUpdateTask(task.id, { priority: 'low' }),
+                                        },
+                                        { divider: true },
+                                        {
+                                          label: '削除',
+                                          icon: Trash2,
+                                          danger: true,
+                                          onClick: () => setDeleteConfirmId(task.id),
+                                        },
+                                      ]
+                                    : []),
+                                ],
+                                task.title
+                              );
+                            }}
                             className={`p-3 rounded-[3px] border bg-white cursor-pointer space-y-2 transition-colors ${
                               selectedId === task.id
                                 ? 'border-[var(--brand)] ring-1 ring-[var(--brand)]'
@@ -1049,6 +1119,67 @@ export function WorkspaceTasksPage({ token, currentUserId }: WorkspaceTasksPageP
                   <div
                     key={task.id}
                     onClick={() => setSelectedId(task.id)}
+                    onContextMenu={(e) => {
+                      const readOnly = task.myAccess === 'viewer';
+                      openMenu(
+                        e,
+                        [
+                          {
+                            label: '詳細を開く',
+                            icon: CheckSquare,
+                            onClick: () => setSelectedId(task.id),
+                          },
+                          ...(!readOnly
+                            ? [
+                                {
+                                  label: task.status === 'done' ? '未完了に戻す' : '完了にする',
+                                  icon: task.status === 'done' ? Circle : CheckCircle2,
+                                  onClick: () =>
+                                    void handleUpdateTask(task.id, {
+                                      status: task.status === 'done' ? 'todo' : 'done',
+                                    }),
+                                },
+                                {
+                                  label: task.isStarred ? 'スターを外す' : 'スターを付ける',
+                                  icon: Star,
+                                  onClick: () =>
+                                    void handleUpdateTask(task.id, {
+                                      isStarred: !task.isStarred,
+                                    }),
+                                },
+                                { divider: true },
+                                { header: true, label: '優先度' },
+                                {
+                                  label: '高',
+                                  checked: task.priority === 'high',
+                                  onClick: () =>
+                                    void handleUpdateTask(task.id, { priority: 'high' }),
+                                },
+                                {
+                                  label: '中',
+                                  checked: task.priority === 'medium',
+                                  onClick: () =>
+                                    void handleUpdateTask(task.id, { priority: 'medium' }),
+                                },
+                                {
+                                  label: '低',
+                                  checked: task.priority === 'low',
+                                  onClick: () =>
+                                    void handleUpdateTask(task.id, { priority: 'low' }),
+                                },
+                                { divider: true },
+                                {
+                                  label: '削除',
+                                  icon: Trash2,
+                                  danger: true,
+                                  onClick: () => setDeleteConfirmId(task.id),
+                                },
+                              ]
+                            : []),
+                        ],
+                        task.title
+                      );
+                    }}
                     className={`px-3 py-2.5 flex items-center gap-2.5 cursor-pointer transition-colors ${
                       selectedId === task.id ? 'bg-[var(--brand-tint)]' : 'hover:bg-[#F7FAF8]'
                     }`}

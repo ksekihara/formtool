@@ -8,14 +8,18 @@ import {
   LogOut,
   Mail,
   Menu,
+  Printer,
   QrCode,
   Settings,
   UserCog,
 } from 'lucide-react';
 import { AccountProfileModal } from './components/AccountProfileModal';
 import { AdminAuthGate } from './components/AdminAuthGate';
+import { ContextMenuProvider } from './components/AppContextMenu';
+import { openPrintDialog, PrintDialogHost } from './components/PrintDialog';
 import type { AdminSettingsTab } from './components/AdminSettingsPage';
 import { UserAvatar } from './components/UserAvatar';
+import { useUiPreferences } from './lib/uiPreferences';
 import {
   AdminAuthSkeleton,
   AdminDashboardSkeleton,
@@ -223,15 +227,32 @@ export default function App() {
   const [accountIdCopied, setAccountIdCopied] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('kikuform_admin_sidebar_collapsed') === '1';
-    } catch {
-      return false;
-    }
-  });
-  const [settingsExpanded, setSettingsExpanded] = useState(false);
-  const [formsExpanded, setFormsExpanded] = useState(false);
+  const [prefs, updatePrefs] = useUiPreferences();
+  const desktopSidebarCollapsed = prefs.desktopSidebarCollapsed;
+  const settingsExpanded = prefs.sidebarGroups.settings;
+  const formsExpanded = prefs.sidebarGroups.forms;
+  const setFormsExpanded = useCallback(
+    (updater: boolean | ((prev: boolean) => boolean)) => {
+      updatePrefs((prev) => ({
+        sidebarGroups: {
+          ...prev.sidebarGroups,
+          forms: typeof updater === 'function' ? updater(prev.sidebarGroups.forms) : updater,
+        },
+      }));
+    },
+    [updatePrefs]
+  );
+  const setSettingsExpanded = useCallback(
+    (updater: boolean | ((prev: boolean) => boolean)) => {
+      updatePrefs((prev) => ({
+        sidebarGroups: {
+          ...prev.sidebarGroups,
+          settings: typeof updater === 'function' ? updater(prev.sidebarGroups.settings) : updater,
+        },
+      }));
+    },
+    [updatePrefs]
+  );
   const [appearance, setAppearance] = useState<AppearanceSettingsView>(() => {
     const cached = readCachedAppearance();
     const initRoute = matchRoute(getInitialPathname());
@@ -244,16 +265,8 @@ export default function App() {
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
   const toggleDesktopSidebar = useCallback(() => {
-    setDesktopSidebarCollapsed((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem('kikuform_admin_sidebar_collapsed', next ? '1' : '0');
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
-  }, []);
+    updatePrefs((prev) => ({ desktopSidebarCollapsed: !prev.desktopSidebarCollapsed }));
+  }, [updatePrefs]);
 
   const handleCopyAccountEmail = useCallback(async (email: string) => {
     if (!email) return;
@@ -434,6 +447,38 @@ export default function App() {
 
   const isAdminAuthenticated = Boolean(authStatus?.authenticated);
   const systemTitle = appearance.pageTitle;
+
+  const triggerRoutePrint = useCallback(() => {
+    if (route.view === 'admin_invoices') {
+      window.dispatchEvent(new CustomEvent('kikuform:request-invoice-print'));
+      return;
+    }
+    if (route.view === 'admin_pages') {
+      openPrintDialog({ kind: 'page' });
+      return;
+    }
+    if (route.view === 'admin_calendar') {
+      openPrintDialog({ kind: 'calendar' });
+      return;
+    }
+    if (route.view === 'admin_mail') {
+      openPrintDialog({ kind: 'mail' });
+      return;
+    }
+    openPrintDialog({ kind: 'generic' });
+  }, [route.view]);
+
+  useEffect(() => {
+    if (!isAdminAuthenticated) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        triggerRoutePrint();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isAdminAuthenticated, triggerRoutePrint]);
 
   const renderSidebarContent = () => (
     <nav aria-label="管理メニュー" className="flex flex-col h-full text-white">
@@ -725,7 +770,14 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="always">
-      <div className={`min-h-dvh flex flex-col text-[#222222] ${route.view === 'public_survey' ? 'font-form ' : ''}${isAdminRoute && isAdminAuthenticated ? 'bg-white' : 'bg-[#F4F6F5]'}`}>
+      <ContextMenuProvider
+        isAdminAuthenticated={isAdminAuthenticated}
+        desktopSidebarCollapsed={desktopSidebarCollapsed}
+        onToggleDesktopSidebar={toggleDesktopSidebar}
+        onNavigate={navigate}
+        onOpenPrint={triggerRoutePrint}
+      >
+        <div className={`min-h-dvh flex flex-col text-[#222222] ${route.view === 'public_survey' ? 'font-form ' : ''}${isAdminRoute && isAdminAuthenticated ? 'bg-white' : 'bg-[#F4F6F5]'}`}>
         {isAdminRoute ? (
           <header className="sticky top-0 z-40 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 flex items-center no-print">
             {/* Left Brand Column aligned with Sidebar */}
@@ -927,6 +979,17 @@ export default function App() {
                           >
                             <Settings className="w-3.5 h-3.5 shrink-0" />
                             システム設定
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAccountMenuOpen(false);
+                              triggerRoutePrint();
+                            }}
+                            className="col-span-2 px-2.5 py-2 rounded-[3px] text-left text-[12px] font-semibold text-[#222222] hover:bg-[var(--brand-tint)] hover:text-[var(--brand)] inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5 shrink-0" />
+                            印刷メニューを開く（Ctrl+P）
                           </button>
                         </div>
 
@@ -1230,6 +1293,8 @@ export default function App() {
           />
         )}
       </div>
+        <PrintDialogHost />
+      </ContextMenuProvider>
     </MotionConfig>
   );
 }

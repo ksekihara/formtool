@@ -18,7 +18,9 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { openPrintDialog } from './PrintDialog';
 import { api } from '../lib/api';
+import { useUiPreferences } from '../lib/uiPreferences';
 import type {
   CalendarEventItem,
   CalendarFormDeadline,
@@ -414,8 +416,10 @@ function parseQuickAddJapanese(
 }
 
 export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPageProps) {
+  const [prefs, updatePrefs] = useUiPreferences();
   const todayYmd = useMemo(() => toYmd(new Date()), []);
-  const [viewMode, setViewMode] = useState<CalendarViewMode>('month');
+  const viewMode = prefs.calendarViewMode;
+  const setViewMode = (val: CalendarViewMode) => updatePrefs(() => ({ calendarViewMode: val }));
   const [cursorDate, setCursorDate] = useState<Date>(() => new Date());
   const [selectedYmd, setSelectedYmd] = useState<string>(() => toYmd(new Date()));
   const [events, setEvents] = useState<CalendarEventItem[]>([]);
@@ -1443,7 +1447,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
 
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => openPrintDialog({ kind: 'calendar' })}
             className="hidden sm:inline-flex h-9 w-9 lg:w-auto lg:px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] items-center justify-center gap-1 cursor-pointer"
             title="カレンダーを印刷"
             aria-label="カレンダーを印刷"
@@ -1516,7 +1520,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
             </button>
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => openPrintDialog({ kind: 'calendar' })}
               className="h-9 px-3 rounded-[3px] border border-[#9FB0A8] bg-white text-[12px] font-bold text-[#222222] inline-flex items-center justify-center gap-1 cursor-pointer"
               aria-label="カレンダーを印刷"
             >

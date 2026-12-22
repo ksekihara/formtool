@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
+import { BarChart3, ChevronDown, ChevronRight, Copy, Edit3, Link2, Printer, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { normalizeSlug, validateSlugFormat } from '../lib/surveyUtils';
+import { useUiPreferences } from '../lib/uiPreferences';
 import type { AuthStatus, SmtpSettingsView, Survey, SurveyStatus } from '../types/survey';
+import { useContextMenu } from './AppContextMenu';
 import { CollectedFilesModal } from './CollectedFilesModal';
+import { openPrintDialog } from './PrintDialog';
 import { AdminDashboardSkeleton } from './Skeletons';
 import { formatJaDateTime, StatusLabel } from './StatusLabel';
 
@@ -17,13 +21,23 @@ export function AdminDashboardPage({
   authStatus,
   onNavigate,
 }: AdminDashboardPageProps) {
+  const [prefs, updatePrefs] = useUiPreferences();
+  const { openMenu } = useContextMenu();
+
   const [surveys, setSurveys] = useState<Survey[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | SurveyStatus>('all');
-  const [modeFilter, setModeFilter] = useState<'all' | 'survey' | 'payment_only'>('all');
+  const statusFilter = prefs.dashboardStatusFilter;
+  const modeFilter = prefs.dashboardModeFilter;
+  const showSummary = prefs.dashboardShowSummary;
+  const setStatusFilter = (val: 'all' | SurveyStatus) =>
+    updatePrefs(() => ({ dashboardStatusFilter: val }));
+  const setModeFilter = (val: 'all' | 'survey' | 'payment_only') =>
+    updatePrefs(() => ({ dashboardModeFilter: val }));
+  const toggleSummary = () =>
+    updatePrefs((prev) => ({ dashboardShowSummary: !prev.dashboardShowSummary }));
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const [editingSlugSurvey, setEditingSlugSurvey] = useState<Survey | null>(null);
@@ -95,6 +109,66 @@ export function AdminDashboardPage({
     } catch {
       // ignore clipboard error
     }
+  };
+
+  const handleSurveyContextMenu = (e: React.MouseEvent, s: Survey) => {
+    const canEdit = s.myPermissions?.canEdit ?? true;
+    const canViewResults = s.myPermissions?.canViewResults ?? true;
+    const canDelete = s.myPermissions?.canDelete ?? true;
+    openMenu(
+      e,
+      [
+        ...(canViewResults
+          ? [
+              {
+                label: '集計を見る',
+                icon: BarChart3,
+                onClick: () => onNavigate(`/admin/surveys/${s.id}/results`),
+              },
+            ]
+          : []),
+        ...(canEdit
+          ? [
+              {
+                label: '編集',
+                icon: Edit3,
+                onClick: () => onNavigate(`/admin/surveys/${s.id}/edit`),
+              },
+              {
+                label: '公開URLを変更',
+                icon: Link2,
+                onClick: () => {
+                  setEditingSlugSurvey(s);
+                  setSlugDraft(s.slug);
+                  setSlugError(null);
+                },
+              },
+            ]
+          : []),
+        {
+          label: '公開URLをコピー',
+          icon: Copy,
+          onClick: () => void handleCopyPermalink(s),
+        },
+        {
+          label: '印刷メニューを開く…',
+          icon: Printer,
+          onClick: () => openPrintDialog({ kind: 'generic' }),
+        },
+        ...(canDelete
+          ? [
+              { divider: true },
+              {
+                label: '削除',
+                icon: Trash2,
+                danger: true,
+                onClick: () => setConfirmDelete(s),
+              },
+            ]
+          : []),
+      ],
+      s.title
+    );
   };
 
   const handleStatusChange = async (survey: Survey, nextStatus: SurveyStatus) => {
@@ -282,12 +356,22 @@ export function AdminDashboardPage({
         </button>
       </section>
 
-      {/* Compact Bordered Summary Table (mirrors corporate banking 未完了データ件数 table) */}
+      {/* Compact Bordered Summary Table (collapsible & persisted) */}
       <section className="space-y-2.5">
-        <h2 className="text-[15px] font-bold text-[#222222]">
+        <button
+          type="button"
+          onClick={toggleSummary}
+          className="inline-flex items-center gap-1.5 text-[15px] font-bold text-[#222222] hover:text-[var(--brand)] cursor-pointer"
+        >
+          {showSummary ? (
+            <ChevronDown className="w-4 h-4" />
+          ) : (
+            <ChevronRight className="w-4 h-4" />
+          )}
           <span>登録データ件数</span>
-        </h2>
+        </button>
 
+        {showSummary && (
         <div className="max-w-3xl border border-[#B8C6BF] rounded-[3px] overflow-x-auto bg-white">
           <table className="w-full border-collapse text-[13px] min-w-[420px]">
             <thead>
@@ -331,7 +415,8 @@ export function AdminDashboardPage({
             </tbody>
           </table>
         </div>
-        {unpublishedChangesCount > 0 && (
+        )}
+        {showSummary && unpublishedChangesCount > 0 && (
           <p className="text-[12px] font-semibold text-[#8A5A00]">
             ※ 下書きに未公開の変更があるフォームが {unpublishedChangesCount}件 あります。
           </p>
@@ -477,7 +562,11 @@ export function AdminDashboardPage({
                 const slugDiffers = Boolean(s.publishedSlug && s.publishedSlug !== s.slug);
                 const isPaymentOnly = s.formMode === 'payment_only';
                 return (
-                  <article key={s.id} className="p-4 space-y-2.5 bg-white">
+                  <article
+                    key={s.id}
+                    onContextMenu={(e) => handleSurveyContextMenu(e, s)}
+                    className="p-4 space-y-2.5 bg-white"
+                  >
                     <div className="min-w-0">
                       <button
                         type="button"
@@ -646,6 +735,7 @@ export function AdminDashboardPage({
                     return (
                       <tr
                         key={s.id}
+                        onContextMenu={(e) => handleSurveyContextMenu(e, s)}
                         className="border-b border-[#D1DAD5] last:border-b-0 hover:bg-[#F4F8F6] align-middle"
                       >
                         <td className="py-2.5 px-3 border-r border-[#DCE3DF] whitespace-nowrap text-[#333333]">

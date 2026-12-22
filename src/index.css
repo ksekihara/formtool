@@ -276,4 +276,11 @@ body::-webkit-scrollbar,
     break-inside: avoid;
     page-break-inside: avoid;
   }
+
+  .a4-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    background: #FFFFFF !important;
+  }
 }

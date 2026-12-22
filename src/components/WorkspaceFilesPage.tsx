@@ -41,6 +41,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { WorkspaceShareModal } from './WorkspaceShareModal';
+import { useUiPreferences } from '../lib/uiPreferences';
 import {
   buildNativePdfShareUrl,
   buildShareUrl,
@@ -139,6 +140,8 @@ function FileTypeIcon({ mime, filename, large = false }: { mime: string; filenam
 }
 
 export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
+  const [prefs, updatePrefs] = useUiPreferences();
+
   const [folders, setFolders] = useState<WorkspaceFolderRecord[]>([]);
   const [files, setFiles] = useState<WorkspaceFileRecord[]>([]);
   const [section, setSection] = useState<DriveSection>('my');
@@ -147,7 +150,8 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<FileTypeFilter>('all');
   const [sortKey, setSortKey] = useState<SortKey>('updated');
-  const [layoutMode, setLayoutMode] = useState<'list' | 'grid'>('grid');
+  const layoutMode = prefs.filesLayoutMode;
+  const setLayoutMode = (val: 'list' | 'grid') => updatePrefs(() => ({ filesLayoutMode: val }));
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadProgressText, setUploadProgressText] = useState<string | null>(null);
@@ -165,9 +169,11 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
   // Sidebars & menus
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
-  const [inspectorOpen, setInspectorOpen] = useState<boolean>(() =>
-    typeof window !== 'undefined' && window.innerWidth >= 1280
-  );
+  const inspectorOpen = prefs.filesInspectorOpen;
+  const setInspectorOpen = (val: boolean | ((prev: boolean) => boolean)) =>
+    updatePrefs((prev) => ({
+      filesInspectorOpen: typeof val === 'function' ? val(prev.filesInspectorOpen) : val,
+    }));
 
   // Context menu (right-click or ⋯)
   const [ctxMenu, setCtxMenu] = useState<{

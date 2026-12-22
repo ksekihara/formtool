@@ -6,6 +6,7 @@ import {
   Download,
   FileCheck2,
   Lock,
+  PanelLeft,
   Plus,
   Printer,
   ReceiptText,
@@ -15,8 +16,11 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
+import { useContextMenu } from './AppContextMenu';
+import { openPrintDialog } from './PrintDialog';
 import { computeInvoiceBreakdown, WorkspaceInvoiceSheet } from './WorkspaceInvoiceSheet';
 import { WorkspaceShareModal } from './WorkspaceShareModal';
+import { useUiPreferences } from '../lib/uiPreferences';
 import { formatYen, workspaceApi } from '../lib/workspaceApi';
 import type {
   WorkspaceInvoiceLineItem,
@@ -100,6 +104,9 @@ function computeTotalsForDraft(
 }
 
 export function WorkspaceInvoicesPage({ token }: WorkspaceInvoicesPageProps) {
+  const [prefs, updatePrefs] = useUiPreferences();
+  const { openMenu } = useContextMenu();
+
   const [invoices, setInvoices] = useState<WorkspaceInvoiceRecord[]>([]);
   const [issuerDefaults, setIssuerDefaults] = useState({
     name: '',
@@ -108,16 +115,23 @@ export function WorkspaceInvoicesPage({ token }: WorkspaceInvoicesPageProps) {
     registrationNumber: '',
     sealImageDataUrl: null as string | null,
   });
-  const [filterType, setFilterType] = useState<'all' | WorkspaceInvoiceType>('all');
-  const [scopeFilter, setScopeFilter] = useState<'all' | 'mine' | 'shared'>('all');
+  const filterType = prefs.invoicesFilterType;
+  const scopeFilter = prefs.invoicesScopeFilter;
+  const viewMode = prefs.invoicesViewMode;
+  const listOpen = prefs.invoicesListOpen;
+  const setFilterType = (val: 'all' | WorkspaceInvoiceType) =>
+    updatePrefs(() => ({ invoicesFilterType: val }));
+  const setScopeFilter = (val: 'all' | 'mine' | 'shared') =>
+    updatePrefs(() => ({ invoicesScopeFilter: val }));
+  const setViewMode = (val: 'edit' | 'preview' | 'split') =>
+    updatePrefs(() => ({ invoicesViewMode: val }));
+  const toggleListOpen = () =>
+    updatePrefs((prev) => ({ invoicesListOpen: !prev.invoicesListOpen }));
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<WorkspaceInvoiceRecord | null>(null);
   const [mobileShowEditor, setMobileShowEditor] = useState(false);
-  const [viewMode, setViewMode] = useState<'edit' | 'preview' | 'split'>(() =>
-    typeof window !== 'undefined' && window.innerWidth >= 1280 ? 'split' : 'edit'
-  );
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -177,14 +191,25 @@ export function WorkspaceInvoicesPage({ token }: WorkspaceInvoicesPageProps) {
     setMobileShowEditor(true);
     if (inv.myAccess === 'viewer') {
       setViewMode('preview');
-    } else if (typeof window !== 'undefined' && window.innerWidth >= 1280) {
-      setViewMode('split');
-    } else {
-      setViewMode('edit');
     }
     setStatusMsg(null);
     setErrorMsg(null);
   };
+
+  useEffect(() => {
+    const onReqPrint = () => {
+      if (draft) {
+        openPrintDialog({
+          kind: draft.invoiceType === 'receipt' ? 'receipt' : 'invoice',
+          invoice: draft,
+        });
+      } else {
+        openPrintDialog({ kind: 'generic' });
+      }
+    };
+    window.addEventListener('kikuform:request-invoice-print', onReqPrint);
+    return () => window.removeEventListener('kikuform:request-invoice-print', onReqPrint);
+  }, [draft]);
 
   const patchDraft = (
     updater: (prev: WorkspaceInvoiceRecord) => WorkspaceInvoiceRecord
@@ -959,7 +984,13 @@ export function WorkspaceInvoicesPage({ token }: WorkspaceInvoicesPageProps) {
       {/* Left List */}
       <aside
         className={`${
-          mobileShowEditor ? 'hidden lg:flex' : 'flex'
+          mobileShowEditor
+            ? listOpen
+              ? 'hidden lg:flex'
+              : 'hidden'
+            : listOpen
+              ? 'flex'
+              : 'flex lg:hidden'
         } w-full lg:w-[290px] xl:w-[308px] shrink-0 flex-col border-r border-[#DCE3DF] bg-[#FBFDFC] no-print`}
       >
         <div className="p-3 border-b border-[#DCE3DF] space-y-2.5">
@@ -1076,6 +1107,63 @@ export function WorkspaceInvoicesPage({ token }: WorkspaceInvoicesPageProps) {
                 <div
                   key={inv.id}
                   onClick={() => handleSelect(inv)}
+                  onContextMenu={(e) => {
+                    openMenu(
+                      e,
+                      [
+                        {
+                          label: '開く・編集',
+                          icon: ReceiptText,
+                          onClick: () => handleSelect(inv),
+                        },
+                        {
+                          label: 'A4印刷メニュー…',
+                          icon: Printer,
+                          onClick: () => {
+                            handleSelect(inv);
+                            openPrintDialog({
+                              kind: inv.invoiceType === 'receipt' ? 'receipt' : 'invoice',
+                              invoice: inv,
+                            });
+                          },
+                        },
+                        {
+                          label: '複製',
+                          icon: Copy,
+                          onClick: () => void handleDuplicate(inv),
+                        },
+                        ...(inv.myAccess !== 'viewer' && inv.invoiceType === 'invoice'
+                          ? [
+                              {
+                                label: '領収書を発行',
+                                icon: FileCheck2,
+                                onClick: () => void handleConvertToReceipt(inv),
+                              },
+                            ]
+                          : []),
+                        {
+                          label: '共有設定',
+                          icon: Share2,
+                          onClick: () => {
+                            handleSelect(inv);
+                            setShareOpen(true);
+                          },
+                        },
+                        ...(inv.myAccess !== 'viewer'
+                          ? [
+                              { divider: true },
+                              {
+                                label: '削除',
+                                icon: Trash2,
+                                danger: true,
+                                onClick: () => setDeleteConfirmId(inv.id),
+                              },
+                            ]
+                          : []),
+                      ],
+                      `${inv.docNumber} · ${inv.recipientName || '宛先未入力'}`
+                    );
+                  }}
                   className={`group px-3 py-2.5 space-y-1 cursor-pointer transition-colors ${
                     active ? 'bg-[var(--brand-tint)]' : 'hover:bg-[#F2F6F4]'
                   }`}
@@ -1210,6 +1298,19 @@ export function WorkspaceInvoicesPage({ token }: WorkspaceInvoicesPageProps) {
                 >
                   <ChevronLeft className="w-5 h-5" />
                 </button>
+                <button
+                  type="button"
+                  onClick={toggleListOpen}
+                  title={listOpen ? '一覧パネルを閉じる' : '一覧パネルを開く'}
+                  aria-label={listOpen ? '一覧パネルを閉じる' : '一覧パネルを開く'}
+                  className={`hidden lg:inline-flex h-8 w-8 rounded-[3px] border items-center justify-center shrink-0 cursor-pointer ${
+                    listOpen
+                      ? 'border-[#C4D0CA] bg-white text-[#444444] hover:bg-[#F2F6F4]'
+                      : 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
+                  }`}
+                >
+                  <PanelLeft className="w-4 h-4" />
+                </button>
                 <span className="text-[14px] font-bold text-[#111111] tabular-nums truncate">
                   {draft.docNumber}
                 </span>
@@ -1285,12 +1386,18 @@ export function WorkspaceInvoicesPage({ token }: WorkspaceInvoicesPageProps) {
                 )}
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  title="A4印刷 / PDF保存"
-                  aria-label="印刷"
-                  className="h-9 w-9 rounded-full border border-[#C4D0CA] hover:bg-[#F5F8F6] inline-flex items-center justify-center cursor-pointer"
+                  onClick={() =>
+                    openPrintDialog({
+                      kind: draft.invoiceType === 'receipt' ? 'receipt' : 'invoice',
+                      invoice: draft,
+                    })
+                  }
+                  title="A4印刷メニュー / PDF保存（Ctrl+P）"
+                  aria-label="印刷メニュー"
+                  className="h-9 px-2.5 rounded-[3px] border border-[#C4D0CA] hover:bg-[#F5F8F6] inline-flex items-center gap-1 cursor-pointer text-[12px] font-semibold text-[#222222]"
                 >
                   <Printer className="w-4 h-4" />
+                  <span className="hidden sm:inline">印刷</span>
                 </button>
                 <button
                   type="button"
@@ -1315,16 +1422,36 @@ export function WorkspaceInvoicesPage({ token }: WorkspaceInvoicesPageProps) {
             )}
 
             {/* Content Area */}
-            <div className="flex-1 overflow-y-auto bg-[#F0F3F1] p-3 sm:p-4 no-print">
+            <div className="flex-1 overflow-y-auto bg-[#F0F3F1] p-3 sm:p-5 no-print">
               {viewMode === 'preview' ? (
-                <div className="max-w-[820px] mx-auto shadow-[0_2px_10px_rgba(0,0,0,0.06)]">
-                  <WorkspaceInvoiceSheet invoice={draft} />
+                <div className="max-w-[210mm] mx-auto shadow-[0_3px_14px_rgba(0,0,0,0.08)]">
+                  <WorkspaceInvoiceSheet
+                    invoice={draft}
+                    printOptions={{
+                      showSeal: prefs.printSettings.showSeal,
+                      showNotes: prefs.printSettings.showNotes,
+                      showBankInfo: prefs.printSettings.showBankInfo,
+                      showTaxBreakdown: prefs.printSettings.showTaxBreakdown,
+                      copiesLabel: prefs.printSettings.copiesLabel,
+                      monochrome: prefs.printSettings.colorMode === 'mono',
+                    }}
+                  />
                 </div>
               ) : viewMode === 'split' ? (
                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
                   <div className="min-w-0">{renderForm()}</div>
-                  <div className="min-w-0 xl:sticky xl:top-0 shadow-[0_2px_10px_rgba(0,0,0,0.06)]">
-                    <WorkspaceInvoiceSheet invoice={draft} />
+                  <div className="min-w-0 xl:sticky xl:top-0 shadow-[0_3px_14px_rgba(0,0,0,0.08)] overflow-x-auto bg-white">
+                    <WorkspaceInvoiceSheet
+                      invoice={draft}
+                      printOptions={{
+                        showSeal: prefs.printSettings.showSeal,
+                        showNotes: prefs.printSettings.showNotes,
+                        showBankInfo: prefs.printSettings.showBankInfo,
+                        showTaxBreakdown: prefs.printSettings.showTaxBreakdown,
+                        copiesLabel: prefs.printSettings.copiesLabel,
+                        monochrome: prefs.printSettings.colorMode === 'mono',
+                      }}
+                    />
                   </div>
                 </div>
               ) : (
@@ -1334,7 +1461,17 @@ export function WorkspaceInvoicesPage({ token }: WorkspaceInvoicesPageProps) {
 
             {/* Clean A4 Printable Sheet */}
             <div className="hidden print:block bg-white">
-              <WorkspaceInvoiceSheet invoice={draft} />
+              <WorkspaceInvoiceSheet
+                invoice={draft}
+                printOptions={{
+                  showSeal: prefs.printSettings.showSeal,
+                  showNotes: prefs.printSettings.showNotes,
+                  showBankInfo: prefs.printSettings.showBankInfo,
+                  showTaxBreakdown: prefs.printSettings.showTaxBreakdown,
+                  copiesLabel: prefs.printSettings.copiesLabel,
+                  monochrome: prefs.printSettings.colorMode === 'mono',
+                }}
+              />
             </div>
           </>
         )}

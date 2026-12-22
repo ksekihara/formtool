@@ -59,6 +59,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { openPrintDialog } from './PrintDialog';
 import { api } from '../lib/api';
 import {
   LinkifiedPlainText,
@@ -1548,7 +1549,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
 
   const handlePrintSelectedMessage = () => {
     if (!selectedMessage) return;
-    window.print();
+    openPrintDialog({ kind: 'mail' });
   };
 
   const openComposeNew = useCallback(() => {

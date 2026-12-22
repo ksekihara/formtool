@@ -14,6 +14,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useContextMenu } from './AppContextMenu';
+import { openPrintDialog } from './PrintDialog';
 import { WorkspaceShareModal } from './WorkspaceShareModal';
 import {
   buildNativePdfShareUrl,
@@ -55,6 +57,7 @@ function isPdfFile(file: WorkspaceFileRecord): boolean {
 }
 
 export function WorkspacePdfSharePage({ token }: WorkspacePdfSharePageProps) {
+  const { openMenu } = useContextMenu();
   const [files, setFiles] = useState<WorkspaceFileRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -344,6 +347,45 @@ export function WorkspacePdfSharePage({ token }: WorkspacePdfSharePageProps) {
               return (
                 <div
                   key={file.id}
+                  onContextMenu={(e) => {
+                    openMenu(
+                      e,
+                      [
+                        {
+                          label: 'ブラウザで開く',
+                          icon: ExternalLink,
+                          onClick: () => {
+                            const a = document.createElement('a');
+                            a.href = nativeAdminUrl;
+                            a.target = '_blank';
+                            a.rel = 'noopener noreferrer';
+                            a.click();
+                          },
+                        },
+                        {
+                          label: '共有設定',
+                          icon: Share2,
+                          onClick: () => setShareFile(file),
+                        },
+                        {
+                          label: '名前を変更',
+                          onClick: () => setRenameTarget({ id: file.id, name: file.filename }),
+                        },
+                        {
+                          label: '印刷メニューを開く…',
+                          onClick: () => openPrintDialog({ kind: 'generic' }),
+                        },
+                        { divider: true },
+                        {
+                          label: '削除',
+                          icon: Trash2,
+                          danger: true,
+                          onClick: () => setDeleteConfirmId(file.id),
+                        },
+                      ],
+                      file.filename
+                    );
+                  }}
                   className="px-3 sm:px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-[#F7FAF8] transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">

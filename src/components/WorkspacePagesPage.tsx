@@ -56,7 +56,10 @@ import {
   isSafePageImageUrl,
   PageBlocksRenderer,
 } from './PageBlocksRenderer';
+import { useContextMenu } from './AppContextMenu';
+import { openPrintDialog } from './PrintDialog';
 import { WorkspaceShareModal } from './WorkspaceShareModal';
+import { useUiPreferences } from '../lib/uiPreferences';
 import {
   compressImageFileToDataUrl,
   exportPageToMarkdown,
@@ -183,19 +186,54 @@ function autoResizeTextarea(el: HTMLTextAreaElement | null) {
 }
 
 export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
+  const [prefs, updatePrefs] = useUiPreferences();
+  const { openMenu } = useContextMenu();
+
   const [pages, setPages] = useState<WorkspacePageRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activePage, setActivePage] = useState<WorkspacePageRecord | null>(null);
   const [pageLoading, setPageLoading] = useState(false);
 
-  const [sidebarOpen, setSidebarOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  const sidebarOpen = prefs.pagesSidebarOpen;
+  const outlineOpen = prefs.pagesOutlineOpen;
+  const viewMode = prefs.pagesViewMode;
+  const expandedIds = useMemo(() => new Set(prefs.pagesExpandedIds), [prefs.pagesExpandedIds]);
+  const setSidebarOpen = useCallback(
+    (val: boolean | ((prev: boolean) => boolean)) => {
+      updatePrefs((prev) => ({
+        pagesSidebarOpen: typeof val === 'function' ? val(prev.pagesSidebarOpen) : val,
+      }));
+    },
+    [updatePrefs]
   );
-  const [outlineOpen, setOutlineOpen] = useState(false);
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const setOutlineOpen = useCallback(
+    (val: boolean | ((prev: boolean) => boolean)) => {
+      updatePrefs((prev) => ({
+        pagesOutlineOpen: typeof val === 'function' ? val(prev.pagesOutlineOpen) : val,
+      }));
+    },
+    [updatePrefs]
+  );
+  const setViewMode = useCallback(
+    (val: 'edit' | 'preview' | ((prev: 'edit' | 'preview') => 'edit' | 'preview')) => {
+      updatePrefs((prev) => ({
+        pagesViewMode: typeof val === 'function' ? val(prev.pagesViewMode) : val,
+      }));
+    },
+    [updatePrefs]
+  );
+  const setExpandedIds = useCallback(
+    (updater: Set<string> | ((prev: Set<string>) => Set<string>)) => {
+      updatePrefs((prev) => {
+        const current = new Set(prev.pagesExpandedIds);
+        const next = typeof updater === 'function' ? updater(current) : updater;
+        return { pagesExpandedIds: Array.from(next) };
+      });
+    },
+    [updatePrefs]
+  );
   const [search, setSearch] = useState('');
-  const [viewMode, setViewMode] = useState<'edit' | 'preview'>('edit');
 
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -835,6 +873,43 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
             }`}
             style={{ paddingLeft: `${8 + depth * 14}px` }}
             onClick={() => void openPage(p.id)}
+            onContextMenu={(e) => {
+              openMenu(
+                e,
+                [
+                  {
+                    label: '開く',
+                    icon: FileText,
+                    onClick: () => void openPage(p.id),
+                  },
+                  ...(!isViewer
+                    ? [
+                        {
+                          label: 'サブページを作成',
+                          icon: Plus,
+                          onClick: () => void handleCreatePage(p.id),
+                        },
+                      ]
+                    : []),
+                  {
+                    label: '印刷メニューを開く…',
+                    icon: Printer,
+                    onClick: () => {
+                      void openPage(p.id);
+                      openPrintDialog({ kind: 'page' });
+                    },
+                  },
+                  {
+                    label: '共有設定',
+                    icon: Share2,
+                    onClick: () => {
+                      void openPage(p.id).then(() => setShareOpen(true));
+                    },
+                  },
+                ],
+                p.title || '無題のページ'
+              );
+            }}
           >
             <button
               type="button"
@@ -1330,7 +1405,7 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
                       type="button"
                       onClick={() => {
                         setMoreOpen(false);
-                        window.print();
+                        openPrintDialog({ kind: 'page' });
                       }}
                       className="w-full px-2.5 py-2 rounded-[2px] hover:bg-[#F2F5F3] flex items-center gap-2 text-[12px] font-semibold text-[#222222] cursor-pointer"
                     >
