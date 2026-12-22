@@ -129,6 +129,7 @@ import {
   type AuthenticatedAdmin,
 } from './security.js';
 import { registerPersonalSuiteRoutes } from './personalSuite.js';
+import { registerWorkspaceSuiteRoutes } from './workspaceSuite.js';
 
 interface SurveyRow {
   id: string;
@@ -7142,6 +7143,21 @@ export function createApiApp(): express.Express {
     buildSystemTransport: buildNodemailerTransport,
     sanitizeHeaderLine,
     formatSmtpError: formatSmtpErrorMessage,
+  });
+
+  registerWorkspaceSuiteRoutes(app, {
+    getDb,
+    requireAdmin,
+    loadIssuerDefaults: async (database) => {
+      const cfg = await loadStripeConfig(database);
+      return {
+        name: cfg.issuer.name || '',
+        address: cfg.issuer.address || '',
+        phone: cfg.issuer.phone || '',
+        registrationNumber: cfg.issuer.registrationNumber || '',
+        sealImageDataUrl: cfg.issuer.sealImageDataUrl || null,
+      };
+    },
   });
 
   app.use('/api', (_req, res) => {

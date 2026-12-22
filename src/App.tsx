@@ -60,6 +60,24 @@ const PersonalMailPage = lazy(() =>
 const PersonalCalendarPage = lazy(() =>
   import('./components/PersonalCalendarPage').then((m) => ({ default: m.PersonalCalendarPage }))
 );
+const WorkspaceDocsPage = lazy(() =>
+  import('./components/WorkspaceDocsPage').then((m) => ({ default: m.WorkspaceDocsPage }))
+);
+const WorkspaceSheetsPage = lazy(() =>
+  import('./components/WorkspaceSheetsPage').then((m) => ({ default: m.WorkspaceSheetsPage }))
+);
+const WorkspaceSlidesPage = lazy(() =>
+  import('./components/WorkspaceSlidesPage').then((m) => ({ default: m.WorkspaceSlidesPage }))
+);
+const WorkspaceInvoicesPage = lazy(() =>
+  import('./components/WorkspaceInvoicesPage').then((m) => ({ default: m.WorkspaceInvoicesPage }))
+);
+const WorkspaceFilesPage = lazy(() =>
+  import('./components/WorkspaceFilesPage').then((m) => ({ default: m.WorkspaceFilesPage }))
+);
+const PublicSharedViewPage = lazy(() =>
+  import('./components/PublicSharedViewPage').then((m) => ({ default: m.PublicSharedViewPage }))
+);
 
 const VALID_SETTINGS_TABS: AdminSettingsTab[] = [
   'appearance',
@@ -83,6 +101,7 @@ type RouteMatch =
   | { view: 'permalink_required' }
   | { view: 'not_found' }
   | { view: 'public_survey'; slug: string }
+  | { view: 'shared_view'; token: string }
   | { view: 'admin_home' }
   | { view: 'admin_list' }
   | { view: 'admin_new'; formMode: SurveyFormMode }
@@ -90,6 +109,11 @@ type RouteMatch =
   | { view: 'admin_verify'; code?: string }
   | { view: 'admin_mail' }
   | { view: 'admin_calendar' }
+  | { view: 'admin_docs' }
+  | { view: 'admin_sheets' }
+  | { view: 'admin_slides' }
+  | { view: 'admin_invoices' }
+  | { view: 'admin_files' }
   | { view: 'admin_edit'; id: string }
   | { view: 'admin_results'; id: string };
 
@@ -101,6 +125,11 @@ function matchRoute(locationPath: string): RouteMatch {
   const publicMatch = clean.match(/^\/s\/([^/]+)$/);
   if (publicMatch) {
     return { view: 'public_survey', slug: decodeURIComponent(publicMatch[1]).toLowerCase() };
+  }
+
+  const sharedMatch = clean.match(/^\/shared\/([^/]+)$/);
+  if (sharedMatch) {
+    return { view: 'shared_view', token: decodeURIComponent(sharedMatch[1]) };
   }
 
   if (clean === '/admin') return { view: 'admin_home' };
@@ -122,6 +151,11 @@ function matchRoute(locationPath: string): RouteMatch {
   }
   if (clean === '/admin/mail') return { view: 'admin_mail' };
   if (clean === '/admin/calendar') return { view: 'admin_calendar' };
+  if (clean === '/admin/docs') return { view: 'admin_docs' };
+  if (clean === '/admin/sheets') return { view: 'admin_sheets' };
+  if (clean === '/admin/slides') return { view: 'admin_slides' };
+  if (clean === '/admin/invoices') return { view: 'admin_invoices' };
+  if (clean === '/admin/files') return { view: 'admin_files' };
 
   const editMatch = clean.match(/^\/admin\/surveys\/([^/]+)\/edit$/);
   if (editMatch) return { view: 'admin_edit', id: decodeURIComponent(editMatch[1]) };
@@ -333,8 +367,21 @@ export default function App() {
     route.view === 'admin_verify' ||
     route.view === 'admin_mail' ||
     route.view === 'admin_calendar' ||
+    route.view === 'admin_docs' ||
+    route.view === 'admin_sheets' ||
+    route.view === 'admin_slides' ||
+    route.view === 'admin_invoices' ||
+    route.view === 'admin_files' ||
     route.view === 'admin_edit' ||
     route.view === 'admin_results';
+
+  const isFullViewportTool =
+    route.view === 'admin_mail' ||
+    route.view === 'admin_calendar' ||
+    route.view === 'admin_docs' ||
+    route.view === 'admin_sheets' ||
+    route.view === 'admin_slides' ||
+    route.view === 'admin_invoices';
 
   const refreshAuthStatus = useCallback(
     (tokenOverride?: string | null) => {
@@ -498,6 +545,66 @@ export default function App() {
           <span>カレンダー</span>
         </button>
 
+        <button
+          type="button"
+          onClick={() => navigate('/admin/docs')}
+          className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
+            route.view === 'admin_docs'
+              ? 'bg-[var(--brand-active)] font-bold text-white'
+              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
+          }`}
+        >
+          <span>ドキュメント</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/admin/sheets')}
+          className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
+            route.view === 'admin_sheets'
+              ? 'bg-[var(--brand-active)] font-bold text-white'
+              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
+          }`}
+        >
+          <span>スプレッドシート</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/admin/slides')}
+          className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
+            route.view === 'admin_slides'
+              ? 'bg-[var(--brand-active)] font-bold text-white'
+              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
+          }`}
+        >
+          <span>スライド</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/admin/invoices')}
+          className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
+            route.view === 'admin_invoices'
+              ? 'bg-[var(--brand-active)] font-bold text-white'
+              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
+          }`}
+        >
+          <span>請求書・領収書</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/admin/files')}
+          className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
+            route.view === 'admin_files'
+              ? 'bg-[var(--brand-active)] font-bold text-white'
+              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
+          }`}
+        >
+          <span>ファイル管理・共有</span>
+        </button>
+
         <div>
           <button
             type="button"
@@ -604,7 +711,7 @@ export default function App() {
     <MotionConfig reducedMotion="always">
       <div className={`min-h-dvh flex flex-col text-[#222222] ${route.view === 'public_survey' ? 'font-form ' : ''}${isAdminRoute && isAdminAuthenticated ? 'bg-white' : 'bg-[#F4F6F5]'}`}>
         {isAdminRoute ? (
-          <header className="sticky top-0 z-40 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 flex items-center">
+          <header className="sticky top-0 z-40 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 flex items-center no-print">
             {/* Left Brand Column aligned with Sidebar */}
             <div
               className={`h-full px-3 sm:px-4 flex items-center gap-2 min-w-0 transition-[width] duration-150 ${
@@ -828,7 +935,7 @@ export default function App() {
             </div>
           </header>
         ) : (
-          <header className="sticky top-0 z-40 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 flex items-center">
+          <header className="sticky top-0 z-40 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 flex items-center no-print">
             <div className="h-full px-3 sm:px-4 flex items-center min-w-0">
               <span className="min-w-0 text-[14px] sm:text-[15px] font-bold text-[#1A2B24] whitespace-nowrap truncate tracking-tight">
                 {systemTitle}
@@ -866,13 +973,13 @@ export default function App() {
             {/* Right Main Column */}
             <div
               className={`flex-1 min-w-0 flex flex-col bg-white print-reset-height ${
-                route.view === 'admin_mail' || route.view === 'admin_calendar'
+                isFullViewportTool
                   ? 'md:h-[calc(100dvh-3.5rem)] md:overflow-hidden'
                   : ''
               }`}
             >
-              {/* Slanted Corporate Banking Process Bar (hidden on Mail & Calendar to maximize reading/canvas height) */}
-              {route.view !== 'admin_mail' && route.view !== 'admin_calendar' && (
+              {/* Slanted Corporate Banking Process Bar (hidden on full-viewport editors to maximize canvas height) */}
+              {!isFullViewportTool && (
                 <div className="hidden md:flex shrink-0 h-8 bg-[#9AA39F] border-b border-[#87918C] overflow-x-auto select-none no-print">
                   {stepItems.map((step) => (
                     <button
@@ -899,7 +1006,7 @@ export default function App() {
                     : `admin-${route.view}-${'id' in route ? route.id : ''}`
                 }
                 className={`flex-1 min-w-0 w-full overflow-x-clip bg-white print-reset-height ${
-                  route.view === 'admin_mail' || route.view === 'admin_calendar'
+                  isFullViewportTool
                     ? 'md:min-h-0 md:flex md:flex-col md:overflow-hidden'
                     : ''
                 }`}
@@ -989,6 +1096,31 @@ export default function App() {
                     <PersonalCalendarPage token={adminToken} onNavigate={navigate} />
                   </Suspense>
                 )}
+                {route.view === 'admin_docs' && (
+                  <Suspense fallback={<AdminDashboardSkeleton />}>
+                    <WorkspaceDocsPage token={adminToken} />
+                  </Suspense>
+                )}
+                {route.view === 'admin_sheets' && (
+                  <Suspense fallback={<AdminDashboardSkeleton />}>
+                    <WorkspaceSheetsPage token={adminToken} />
+                  </Suspense>
+                )}
+                {route.view === 'admin_slides' && (
+                  <Suspense fallback={<AdminDashboardSkeleton />}>
+                    <WorkspaceSlidesPage token={adminToken} />
+                  </Suspense>
+                )}
+                {route.view === 'admin_invoices' && (
+                  <Suspense fallback={<AdminDashboardSkeleton />}>
+                    <WorkspaceInvoicesPage token={adminToken} />
+                  </Suspense>
+                )}
+                {route.view === 'admin_files' && (
+                  <Suspense fallback={<AdminDashboardSkeleton />}>
+                    <WorkspaceFilesPage token={adminToken} />
+                  </Suspense>
+                )}
                 {route.view === 'admin_results' && (
                   <Suspense fallback={<SurveyResultsSkeleton />}>
                     <SurveyResultsPage token={adminToken} surveyId={route.id} onNavigate={navigate} />
@@ -998,10 +1130,8 @@ export default function App() {
 
               {appearance.footerText.trim() && (
                 <footer
-                  className={`relative z-20 shrink-0 bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#666666] px-4 sm:px-6 text-center text-[11px] ${
-                    route.view === 'admin_mail' || route.view === 'admin_calendar'
-                      ? 'py-2'
-                      : 'py-3.5'
+                  className={`relative z-20 shrink-0 bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#666666] px-4 sm:px-6 text-center text-[11px] no-print ${
+                    isFullViewportTool ? 'py-2' : 'py-3.5'
                   }`}
                 >
                   {appearance.footerText.trim()}
@@ -1014,22 +1144,13 @@ export default function App() {
             <div className="flex-1 min-w-0 w-full overflow-x-clip">
               {(route.view === 'permalink_required' || route.view === 'not_found') && (
                 <main className="max-w-lg mx-auto px-4 sm:px-6 py-10 sm:py-16">
-                  <div className="bg-white rounded-[3px] border border-[#C4D0CA] p-6 sm:p-8 space-y-4">
+                  <div className="bg-white rounded-[3px] border border-[#C4D0CA] p-6 sm:p-8 space-y-3">
                     <h1 className="text-[17px] font-bold text-[#222222] pb-3 border-b border-[#DCE3DF] flex items-center gap-2">
                       <span>お手続きURLからアクセスしてください</span>
                     </h1>
                     <p className="text-[14px] text-[#222222] leading-relaxed">
                       ご回答またはお支払い手続きを行うには、案内された専用リンクを直接開いてください。
                     </p>
-                    <div className="pt-2 border-t border-[#E7ECE9]">
-                      <button
-                        type="button"
-                        onClick={() => navigate('/admin')}
-                        className="h-10 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold cursor-pointer transition-colors"
-                      >
-                        総合メニューを開く
-                      </button>
-                    </div>
                   </div>
                 </main>
               )}
@@ -1037,6 +1158,12 @@ export default function App() {
               {route.view === 'public_survey' && (
                 <Suspense fallback={<RespondentSurveySkeleton themeColor={activeCachedFormTheme} />}>
                   <RespondentSurveyPage key={`survey-${route.slug}`} slug={route.slug} />
+                </Suspense>
+              )}
+
+              {route.view === 'shared_view' && (
+                <Suspense fallback={<AdminDashboardSkeleton />}>
+                  <PublicSharedViewPage key={`shared-${route.token}`} shareToken={route.token} />
                 </Suspense>
               )}
 

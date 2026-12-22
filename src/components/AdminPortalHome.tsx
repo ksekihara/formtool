@@ -4,10 +4,15 @@ import {
   CalendarDays,
   CreditCard,
   FilePlus2,
+  FileText,
   FolderKanban,
+  HardDrive,
   Mail,
+  Presentation,
   QrCode,
+  ReceiptText,
   Settings,
+  Table2,
   UserCog,
 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -145,6 +150,36 @@ export function AdminPortalHome({
         !loading && todayEvents.length > 0
           ? `本日 ${todayEvents.length}件`
           : undefined,
+    },
+    {
+      title: 'ドキュメント',
+      description: 'Web文書作成・書式編集・共有リンク・印刷',
+      path: '/admin/docs',
+      icon: FileText,
+    },
+    {
+      title: 'スプレッドシート',
+      description: '数式計算・CSV出力・共有リンク・印刷',
+      path: '/admin/sheets',
+      icon: Table2,
+    },
+    {
+      title: 'スライド',
+      description: 'プレゼン資料作成・全画面発表・PDF印刷',
+      path: '/admin/slides',
+      icon: Presentation,
+    },
+    {
+      title: '請求書・領収書',
+      description: 'インボイス制度・電子印鑑・一発変換・印刷',
+      path: '/admin/invoices',
+      icon: ReceiptText,
+    },
+    {
+      title: 'ファイル管理・共有',
+      description: 'フォルダ整理・パスワード／期限付き共有',
+      path: '/admin/files',
+      icon: HardDrive,
     },
     {
       title: 'フォーム・決済一覧',
