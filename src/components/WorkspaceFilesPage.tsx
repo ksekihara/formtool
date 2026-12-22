@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { TopLoadingTrigger } from './TopLoadingBar';
 import {
   CheckSquare,
   ChevronDown,
@@ -1449,7 +1450,7 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-3 sm:p-4">
           {loading ? (
-            <div className="py-12 text-center text-[13px] text-[#666666]">読み込み中...</div>
+            <TopLoadingTrigger />
           ) : visibleFolders.length === 0 && visibleFiles.length === 0 ? (
             <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center space-y-2 border-2 border-dashed border-[#DCE3DF] rounded-[3px] p-8">
               {section === 'trash' ? (
@@ -2451,7 +2452,7 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
             </div>
             <div className="flex-1 overflow-auto bg-[#F0F3F1] p-4 flex items-center justify-center min-h-[320px]">
               {previewLoading ? (
-                <span className="text-[13px] text-[#555555]">読み込み中...</span>
+                <TopLoadingTrigger />
               ) : previewText !== null ? (
                 <pre className="w-full bg-white p-4 rounded-[3px] border border-[#C4D0CA] text-[12.5px] whitespace-pre-wrap break-words font-mono max-h-[74dvh] overflow-auto">
                   {previewText}

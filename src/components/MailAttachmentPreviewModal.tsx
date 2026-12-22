@@ -6,12 +6,12 @@ import {
   File,
   FileText,
   Image as ImageIcon,
-  Loader2,
   RotateCcw,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { TopLoadingTrigger } from './TopLoadingBar';
 
 export interface MailAttachmentPreviewState {
   messageId: string;
@@ -237,10 +237,7 @@ export function MailAttachmentPreviewModal({
 
         <div className="flex-1 min-h-0 bg-[#EEF2F0] overflow-auto flex items-center justify-center">
           {preview.loading ? (
-            <div className="flex flex-col items-center gap-2 text-[13px] text-[#222222]">
-              <Loader2 className="w-6 h-6 animate-spin text-[var(--brand)]" />
-              <span>添付ファイルを読み込み中...</span>
-            </div>
+            <TopLoadingTrigger />
           ) : preview.error ? (
             <div className="max-w-md m-4 p-6 bg-white border border-[#C83232] rounded-[3px] text-center space-y-3">
               <p className="text-[13px] font-bold text-[#B02020]">{preview.error}</p>

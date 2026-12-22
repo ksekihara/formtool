@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { TopLoadingTrigger } from './TopLoadingBar';
 import {
   ChevronLeft,
   Columns2,
@@ -1094,7 +1095,7 @@ export function WorkspaceInvoicesPage({ token }: WorkspaceInvoicesPageProps) {
 
         <div className="flex-1 overflow-y-auto divide-y divide-[#E7ECE9]">
           {loading ? (
-            <div className="p-4 text-[12.5px] text-[#666666]">読み込み中...</div>
+            <TopLoadingTrigger />
           ) : filtered.length === 0 ? (
             <div className="p-5 text-center text-[12.5px] text-[#666666]">
               該当する書類はありません。

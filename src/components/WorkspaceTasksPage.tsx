@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { TopLoadingTrigger } from './TopLoadingBar';
 import {
   Calendar,
   Check,
@@ -888,7 +889,7 @@ export function WorkspaceTasksPage({ token, currentUserId }: WorkspaceTasksPageP
         {/* Body */}
         <div className="flex-1 overflow-auto p-3 sm:p-4">
           {loading ? (
-            <div className="py-12 text-center text-[13px] text-[#666666]">読み込み中...</div>
+            <TopLoadingTrigger />
           ) : viewMode === 'board' ? (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 min-h-[420px] items-start">
               {(['todo', 'doing', 'done'] as TaskStatus[]).map((colStatus) => {

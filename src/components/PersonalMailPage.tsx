@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { TopLoadingTrigger } from './TopLoadingBar';
 import {
   Archive,
   ArrowLeft,
@@ -3716,15 +3717,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
 
             <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#DCE3DF] pb-20 lg:pb-0">
               {loading ? (
-                <div className="p-4 space-y-3">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <div key={n} className="space-y-1.5">
-                      <div className="h-4 w-1/2 skeleton-glass" />
-                      <div className="h-4 w-5/6 skeleton-glass" />
-                      <div className="h-3 w-2/3 skeleton-glass" />
-                    </div>
-                  ))}
-                </div>
+                <TopLoadingTrigger />
               ) : messages.length === 0 ? (
                 <div className="p-8 text-center space-y-2.5">
                   <Mail className="w-7 h-7 mx-auto text-[#8B9793]" />

@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { MotionConfig } from 'motion/react';
 import {
   CalendarDays,
+  Camera,
   Check,
   Copy,
   Home,
@@ -11,12 +12,13 @@ import {
   Printer,
   QrCode,
   Settings,
-  UserCog,
+  X,
 } from 'lucide-react';
 import { AccountProfileModal } from './components/AccountProfileModal';
 import { AdminAuthGate } from './components/AdminAuthGate';
 import { ContextMenuProvider } from './components/AppContextMenu';
 import { openPrintDialog, PrintDialogHost } from './components/PrintDialog';
+import { GlobalTopLoadingBar } from './components/TopLoadingBar';
 import type { AdminSettingsTab } from './components/AdminSettingsPage';
 import { UserAvatar } from './components/UserAvatar';
 import { useUiPreferences } from './lib/uiPreferences';
@@ -770,6 +772,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="always">
+      <GlobalTopLoadingBar />
       <ContextMenuProvider
         isAdminAuthenticated={isAdminAuthenticated}
         desktopSidebarCollapsed={desktopSidebarCollapsed}
@@ -842,16 +845,8 @@ export default function App() {
               </div>
 
               {isAdminAuthenticated && (
-                <div className="ml-auto flex items-center gap-2 sm:gap-2.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => navigate('/admin/settings')}
-                    className="hidden md:inline-flex h-8 px-3 rounded-[3px] border border-[var(--brand)] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-[12px] font-bold text-white items-center whitespace-nowrap cursor-pointer transition-colors"
-                  >
-                    システム設定
-                  </button>
-
-                  {/* Gmail-like Circular Account ID Trigger & Popover */}
+                <div className="ml-auto flex items-center gap-2 shrink-0">
+                  {/* Google-style Circular Account Avatar Trigger & Popover */}
                   <div ref={accountMenuRef} className="relative flex items-center shrink-0">
                     <button
                       type="button"
@@ -859,68 +854,81 @@ export default function App() {
                       aria-expanded={accountMenuOpen}
                       aria-label={`アカウント: ${authStatus?.displayName || authStatus?.userEmail || ''}`}
                       title={`${authStatus?.displayName || ''}${authStatus?.userEmail ? ` (${authStatus.userEmail})` : ''}`}
-                      className={`h-9 pl-1 pr-1 sm:pr-2.5 inline-flex items-center gap-2 rounded-full border transition-all cursor-pointer ${
+                      className={`w-10 h-10 inline-flex items-center justify-center rounded-full transition-colors cursor-pointer ${
                         accountMenuOpen
-                          ? 'border-[var(--brand)] bg-[var(--brand-tint-soft)] ring-2 ring-[var(--brand)]/25'
-                          : 'border-[#C4D0CA] bg-white hover:bg-[var(--brand-tint-soft)]'
+                          ? 'bg-[var(--brand-tint)] ring-2 ring-[var(--brand)]/30'
+                          : 'hover:bg-[#EFF3F1]'
                       }`}
                     >
                       <UserAvatar
                         displayName={authStatus?.displayName || authStatus?.userEmail}
                         email={authStatus?.userEmail}
                         avatarUrl={authStatus?.avatarUrl ?? null}
-                        size="xs"
+                        size="md"
                       />
-                      <span className="hidden sm:inline-block max-w-[140px] truncate text-[12px] font-semibold text-[#222222] align-middle">
-                        {authStatus?.displayName || authStatus?.userEmail || 'アカウント'}
-                      </span>
                     </button>
 
                     {accountMenuOpen && (
-                      <div className="absolute right-0 top-full mt-1.5 w-[296px] max-w-[calc(100vw-1.5rem)] bg-white rounded-[3px] border border-[#9FB0A8] shadow-[0_10px_28px_rgba(0,0,0,0.16)] z-50 text-[#222222] overflow-hidden">
-                        {/* Gmail-style Top ID & Centered Profile Card */}
-                        <div className="px-4 pt-3.5 pb-4 border-b border-[#D6DFDB] bg-[#F4F8F6] flex flex-col items-center text-center">
-                          <div className="w-full flex items-center justify-center gap-1.5 mb-2.5">
-                            <span className="text-[11px] font-semibold text-[#333333] truncate max-w-[205px]">
+                      <div className="absolute right-0 top-full mt-2 w-[328px] max-w-[calc(100vw-1rem)] bg-[#EEF2F0] rounded-[24px] border border-[#D5DED9] shadow-[0_8px_28px_rgba(0,0,0,0.16)] z-50 text-[#1F1F1F] p-4 space-y-3">
+                        {/* Top email + close row */}
+                        <div className="relative flex items-center justify-center min-h-[28px] px-8">
+                          <div className="flex items-center justify-center gap-1 min-w-0">
+                            <span className="text-[12.5px] font-medium text-[#1F1F1F] truncate">
                               {authStatus?.userEmail}
                             </span>
                             {authStatus?.userEmail && (
                               <button
                                 type="button"
                                 onClick={() => void handleCopyAccountEmail(authStatus.userEmail || '')}
-                                title="ログインID（メールアドレス）をコピー"
-                                className="h-6 px-1.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#EEF2F0] text-[10px] font-bold text-[#222222] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                                title="メールアドレスをコピー"
+                                aria-label="メールアドレスをコピー"
+                                className="w-6 h-6 rounded-full hover:bg-black/5 inline-flex items-center justify-center shrink-0 cursor-pointer text-[#555555]"
                               >
                                 {accountIdCopied ? (
-                                  <>
-                                    <Check className="w-3 h-3 text-[#0F7B4D]" />
-                                    <span className="text-[#0F7B4D]">コピー済</span>
-                                  </>
+                                  <Check className="w-3.5 h-3.5 text-[#0F7B4D]" />
                                 ) : (
-                                  <>
-                                    <Copy className="w-3 h-3" />
-                                    <span>コピー</span>
-                                  </>
+                                  <Copy className="w-3.5 h-3.5" />
                                 )}
                               </button>
                             )}
                           </div>
+                          <button
+                            type="button"
+                            onClick={() => setAccountMenuOpen(false)}
+                            aria-label="閉じる"
+                            className="absolute right-0 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full hover:bg-black/5 inline-flex items-center justify-center text-[#444746] cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
 
-                          <UserAvatar
-                            displayName={authStatus?.displayName || authStatus?.userEmail}
-                            email={authStatus?.userEmail}
-                            avatarUrl={authStatus?.avatarUrl ?? null}
-                            size="lg"
-                          />
-
-                          <div className="mt-2 text-[14px] font-bold text-[#111111] truncate max-w-full">
-                            {authStatus?.displayName || authStatus?.userEmail}
-                          </div>
-                          {authStatus?.userRole && (
-                            <span className="mt-1 px-2 py-0.5 rounded-full border border-[#C4D0CA] bg-white text-[10px] font-bold text-[var(--brand)]">
-                              {authStatus.userRole === 'owner' ? 'オーナー管理者' : '管理者アカウント'}
+                        {/* Centered Google-style Avatar + Greeting + CTA Pill */}
+                        <div className="flex flex-col items-center text-center pt-1 pb-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAccountMenuOpen(false);
+                              setProfileModalOpen(true);
+                            }}
+                            title="プロフィール画像・表示名を変更"
+                            aria-label="プロフィール画像・表示名を変更"
+                            className="relative group cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+                          >
+                            <UserAvatar
+                              displayName={authStatus?.displayName || authStatus?.userEmail}
+                              email={authStatus?.userEmail}
+                              avatarUrl={authStatus?.avatarUrl ?? null}
+                              size="xl"
+                              className="!w-[76px] !h-[76px] !text-[26px]"
+                            />
+                            <span className="absolute -bottom-0.5 -right-0.5 w-7 h-7 rounded-full bg-white border border-[#D5DED9] shadow-sm inline-flex items-center justify-center text-[#1F1F1F] group-hover:bg-[var(--brand-tint)] group-hover:text-[var(--brand)] transition-colors">
+                              <Camera className="w-3.5 h-3.5" />
                             </span>
-                          )}
+                          </button>
+
+                          <div className="mt-3 text-[18px] font-medium text-[#1F1F1F] truncate max-w-full tracking-tight">
+                            こんにちは、{authStatus?.displayName || authStatus?.userEmail}さん
+                          </div>
 
                           <button
                             type="button"
@@ -928,24 +936,24 @@ export default function App() {
                               setAccountMenuOpen(false);
                               setProfileModalOpen(true);
                             }}
-                            className="mt-3 h-8 px-4 rounded-full border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint)] hover:border-[var(--brand)] hover:text-[var(--brand)] text-[12px] font-bold text-[#222222] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                            className="mt-3 h-9 px-5 rounded-full border border-[#747775]/45 bg-transparent hover:bg-white text-[13px] font-medium text-[var(--brand)] inline-flex items-center justify-center cursor-pointer transition-colors"
                           >
-                            <UserCog className="w-3.5 h-3.5" />
-                            アカウント情報を管理
+                            アカウントを管理
                           </button>
                         </div>
 
-                        <div className="p-1.5 grid grid-cols-2 gap-1 border-b border-[#DCE3DF]">
+                        {/* Rounded white action group */}
+                        <div className="rounded-[20px] bg-white overflow-hidden divide-y divide-[#EEF2F0]">
                           <button
                             type="button"
                             onClick={() => {
                               setAccountMenuOpen(false);
                               navigate('/admin/mail');
                             }}
-                            className="px-2.5 py-2 rounded-[3px] text-left text-[12px] font-semibold text-[#222222] hover:bg-[var(--brand-tint)] hover:text-[var(--brand)] inline-flex items-center gap-1.5 cursor-pointer"
+                            className="w-full px-4 py-2.5 text-left text-[13px] font-medium text-[#1F1F1F] hover:bg-[#F5F8F6] inline-flex items-center gap-3 cursor-pointer transition-colors"
                           >
-                            <Mail className="w-3.5 h-3.5 shrink-0" />
-                            メール
+                            <Mail className="w-4 h-4 text-[#444746] shrink-0" />
+                            <span>メール</span>
                           </button>
                           <button
                             type="button"
@@ -953,10 +961,10 @@ export default function App() {
                               setAccountMenuOpen(false);
                               navigate('/admin/calendar');
                             }}
-                            className="px-2.5 py-2 rounded-[3px] text-left text-[12px] font-semibold text-[#222222] hover:bg-[var(--brand-tint)] hover:text-[var(--brand)] inline-flex items-center gap-1.5 cursor-pointer"
+                            className="w-full px-4 py-2.5 text-left text-[13px] font-medium text-[#1F1F1F] hover:bg-[#F5F8F6] inline-flex items-center gap-3 cursor-pointer transition-colors"
                           >
-                            <CalendarDays className="w-3.5 h-3.5 shrink-0" />
-                            カレンダー
+                            <CalendarDays className="w-4 h-4 text-[#444746] shrink-0" />
+                            <span>カレンダー</span>
                           </button>
                           <button
                             type="button"
@@ -964,21 +972,10 @@ export default function App() {
                               setAccountMenuOpen(false);
                               navigate('/admin/verify');
                             }}
-                            className="px-2.5 py-2 rounded-[3px] text-left text-[12px] font-semibold text-[#222222] hover:bg-[var(--brand-tint)] hover:text-[var(--brand)] inline-flex items-center gap-1.5 cursor-pointer"
+                            className="w-full px-4 py-2.5 text-left text-[13px] font-medium text-[#1F1F1F] hover:bg-[#F5F8F6] inline-flex items-center gap-3 cursor-pointer transition-colors"
                           >
-                            <QrCode className="w-3.5 h-3.5 shrink-0" />
-                            QR照合
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAccountMenuOpen(false);
-                              navigate('/admin/settings');
-                            }}
-                            className="px-2.5 py-2 rounded-[3px] text-left text-[12px] font-semibold text-[#222222] hover:bg-[var(--brand-tint)] hover:text-[var(--brand)] inline-flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Settings className="w-3.5 h-3.5 shrink-0" />
-                            システム設定
+                            <QrCode className="w-4 h-4 text-[#444746] shrink-0" />
+                            <span>QR照合</span>
                           </button>
                           <button
                             type="button"
@@ -986,26 +983,36 @@ export default function App() {
                               setAccountMenuOpen(false);
                               triggerRoutePrint();
                             }}
-                            className="col-span-2 px-2.5 py-2 rounded-[3px] text-left text-[12px] font-semibold text-[#222222] hover:bg-[var(--brand-tint)] hover:text-[var(--brand)] inline-flex items-center gap-1.5 cursor-pointer"
+                            className="w-full px-4 py-2.5 text-left text-[13px] font-medium text-[#1F1F1F] hover:bg-[#F5F8F6] inline-flex items-center gap-3 cursor-pointer transition-colors"
                           >
-                            <Printer className="w-3.5 h-3.5 shrink-0" />
-                            印刷メニューを開く（Ctrl+P）
+                            <Printer className="w-4 h-4 text-[#444746] shrink-0" />
+                            <span>印刷メニュー（Ctrl+P）</span>
                           </button>
-                        </div>
-
-                        <div className="p-1.5">
                           <button
                             type="button"
                             onClick={() => {
                               setAccountMenuOpen(false);
-                              handleLogout();
+                              navigate('/admin/settings');
                             }}
-                            className="w-full px-3 py-2 rounded-[3px] text-left text-[12.5px] font-bold text-[#C83232] hover:bg-[#FDF2F2] inline-flex items-center gap-2 cursor-pointer"
+                            className="w-full px-4 py-2.5 text-left text-[13px] font-medium text-[#1F1F1F] hover:bg-[#F5F8F6] inline-flex items-center gap-3 cursor-pointer transition-colors"
                           >
-                            <LogOut className="w-3.5 h-3.5 shrink-0" />
-                            ログアウト
+                            <Settings className="w-4 h-4 text-[#444746] shrink-0" />
+                            <span>システム設定</span>
                           </button>
                         </div>
+
+                        {/* Bottom sign-out card */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            handleLogout();
+                          }}
+                          className="w-full h-11 px-4 rounded-[20px] bg-white hover:bg-[#FCE8E6] text-[13px] font-medium text-[#B3261E] inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                        >
+                          <LogOut className="w-4 h-4 shrink-0" />
+                          <span>ログアウト</span>
+                        </button>
                       </div>
                     )}
                   </div>

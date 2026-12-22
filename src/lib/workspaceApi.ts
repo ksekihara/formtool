@@ -522,6 +522,14 @@ export const workspaceApi = {
     if (!res.ok) throw new Error('共有ファイルの取得に失敗しました。');
     return res.blob();
   },
+
+  resolveMapUrl(token: string | null, url: string) {
+    return reqJson<{ resolvedUrl: string }>(
+      '/api/admin/workspace/pages/resolve-map',
+      { method: 'POST', body: JSON.stringify({ url }) },
+      token
+    );
+  },
 };
 
 export function formatYen(amount: number): string {

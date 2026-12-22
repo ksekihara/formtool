@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { TopLoadingTrigger } from './TopLoadingBar';
 import {
   Check,
   Copy,
@@ -330,7 +331,7 @@ export function WorkspacePdfSharePage({ token }: WorkspacePdfSharePageProps) {
       {/* List */}
       <div className="flex-1 overflow-y-auto p-3 sm:p-5">
         {loading ? (
-          <div className="py-12 text-center text-[13px] text-[#666666]">読み込み中...</div>
+          <TopLoadingTrigger />
         ) : visibleFiles.length === 0 ? (
           <div className="h-full min-h-[280px] flex flex-col items-center justify-center text-center border-2 border-dashed border-[#DCE3DF] rounded-[3px] p-8 space-y-2">
             <FileText className="w-9 h-9 text-[#9AA6A0]" />

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { TopLoadingTrigger } from './TopLoadingBar';
 import {
   Bell,
   Calendar as CalendarIcon,
@@ -1648,10 +1649,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
         {/* Main Calendar Canvas */}
         <section className="flex-1 min-w-0 lg:min-h-0 flex flex-col lg:overflow-hidden bg-white">
           {loading ? (
-            <div className="p-6 space-y-3">
-              <div className="h-6 w-48 skeleton-glass" />
-              <div className="h-72 w-full skeleton-glass" />
-            </div>
+            <TopLoadingTrigger />
           ) : viewMode === 'month' ? (
             <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
               {/* Desktop/Tablet: Equal-height 6-row viewport-fit Month Grid with multi-day drag-to-create */}

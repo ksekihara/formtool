@@ -28,11 +28,13 @@ export function isSafeHttpUrl(url: string | undefined): url is string {
 
 export interface EmbedInfo {
   provider: string;
-  kind: 'iframe' | 'twitter';
+  kind: 'iframe' | 'twitter' | 'map_shortlink';
   src?: string;
   tweetUrl?: string;
+  openUrl?: string;
   defaultHeight?: number;
   aspectVideo?: boolean;
+  isGoogleMaps?: boolean;
 }
 
 function escapeHtmlAttr(val: string): string {
@@ -44,9 +46,34 @@ function escapeHtmlAttr(val: string): string {
     .replace(/>/g, '&gt;');
 }
 
+function decodeHtmlEntities(val: string): string {
+  return val
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
+
 function extractIframeSrc(raw: string): string {
   const m = raw.match(/<iframe[^>]+src\s*=\s*["']([^"']+)["']/i);
-  return m ? m[1].trim() : raw.trim();
+  if (m) return decodeHtmlEntities(m[1].trim());
+  const unquoted = raw.match(/<iframe[^>]+src\s*=\s*([^\s>]+)/i);
+  return unquoted ? decodeHtmlEntities(unquoted[1].trim()) : raw.trim();
+}
+
+export function isGoogleMapsShortLink(raw: string | undefined): boolean {
+  if (!raw) return false;
+  try {
+    const u = new URL(raw.trim());
+    const h = u.hostname.toLowerCase();
+    return (
+      u.protocol === 'https:' &&
+      (h === 'maps.app.goo.gl' || (h === 'goo.gl' && u.pathname.startsWith('/maps')))
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function getSafeEmbedInfo(raw: string | undefined): EmbedInfo | null {
@@ -161,9 +188,91 @@ export function getSafeEmbedInfo(raw: string | undefined): EmbedInfo | null {
       }
     }
 
-    // Google Maps
-    if (host.includes('google.com') && u.pathname.startsWith('/maps/embed')) {
-      return { provider: 'Google マップ', kind: 'iframe', src: u.toString(), defaultHeight: 380 };
+    // Google Maps short links (maps.app.goo.gl / goo.gl/maps)
+    if (host === 'maps.app.goo.gl' || (host === 'goo.gl' && u.pathname.startsWith('/maps'))) {
+      return {
+        provider: 'Google マップ（短縮リンク）',
+        kind: 'map_shortlink',
+        openUrl: u.toString(),
+        defaultHeight: 400,
+        isGoogleMaps: true,
+      };
+    }
+
+    // Google Maps (all country domains, embed URLs, place URLs, search URLs, coords, output=embed)
+    const isGoogleHost = /^((www|maps)\.)?google\.(com|co\.jp|[a-z]{2,3}|com?\.[a-z]{2})$/.test(host);
+    const isMapsPath =
+      host.startsWith('maps.google.') ||
+      u.pathname === '/maps' ||
+      u.pathname.startsWith('/maps/');
+    if (isGoogleHost && isMapsPath) {
+      // Official embed URL or already output=embed
+      if (u.pathname.startsWith('/maps/embed') || u.searchParams.get('output') === 'embed') {
+        const cleanOpen = u.pathname.startsWith('/maps/embed')
+          ? undefined
+          : (() => {
+              const c = new URL(u.toString());
+              c.searchParams.delete('output');
+              return c.toString();
+            })();
+        return {
+          provider: 'Google マップ',
+          kind: 'iframe',
+          src: u.toString(),
+          openUrl: cleanOpen,
+          defaultHeight: 400,
+          isGoogleMaps: true,
+        };
+      }
+
+      // Extract zoom if present (@lat,lng,15z)
+      const atMatch = u.pathname.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,(\d+(?:\.\d+)?)z)?/);
+      const zoom = atMatch?.[3] ? String(Math.min(20, Math.max(3, Math.round(Number(atMatch[3]))))) : '15';
+
+      // Extract query from place / search / dir / ?q= / ?query= / coords
+      let query = '';
+      const qParam = u.searchParams.get('q') || u.searchParams.get('query') || u.searchParams.get('ll');
+      if (qParam) {
+        query = qParam.trim();
+      } else if (u.pathname.startsWith('/maps/place/')) {
+        const rest = u.pathname.slice('/maps/place/'.length).split('/')[0] || '';
+        if (rest) {
+          query = decodeURIComponent(rest.replace(/\+/g, ' ')).trim();
+        }
+      } else if (u.pathname.startsWith('/maps/search/')) {
+        const rest = u.pathname.slice('/maps/search/'.length).split('/')[0] || '';
+        if (rest) {
+          query = decodeURIComponent(rest.replace(/\+/g, ' ')).trim();
+        }
+      } else if (u.pathname.startsWith('/maps/dir/')) {
+        const parts = u.pathname
+          .slice('/maps/dir/'.length)
+          .split('/')
+          .filter((seg) => seg && !seg.startsWith('@') && seg !== 'data=' && !seg.startsWith('data='));
+        if (parts.length > 0) {
+          query = decodeURIComponent(parts[parts.length - 1].replace(/\+/g, ' ')).trim();
+        }
+      }
+      if (!query && atMatch) {
+        query = `${atMatch[1]},${atMatch[2]}`;
+      }
+
+      if (query) {
+        const embedParams = new URLSearchParams({
+          q: query,
+          z: zoom,
+          hl: 'ja',
+          output: 'embed',
+        });
+        return {
+          provider: 'Google マップ',
+          kind: 'iframe',
+          src: `https://maps.google.com/maps?${embedParams.toString()}`,
+          openUrl: u.toString(),
+          defaultHeight: 400,
+          isGoogleMaps: true,
+        };
+      }
     }
 
     // Google Docs / Sheets / Slides / Forms
@@ -782,21 +891,47 @@ export function PageBlocksRenderer({
                 return (
                   <div key={block.id} className="my-4 space-y-1.5">
                     <div
-                      className={`w-full rounded-[3px] overflow-hidden border border-[#C4D0CA] bg-[#111111] ${
-                        info.aspectVideo && !block.height ? 'aspect-video' : ''
-                      }`}
+                      className={`w-full rounded-[3px] overflow-hidden border border-[#C4D0CA] ${
+                        info.isGoogleMaps ? 'bg-white' : 'bg-[#111111]'
+                      } ${info.aspectVideo && !block.height ? 'aspect-video' : ''}`}
                     >
-                      <iframe
-                        src={info.src}
-                        title={block.text || `${info.provider} 埋め込み`}
-                        sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
-                        allowFullScreen
-                        style={!info.aspectVideo || block.height ? { height: `${h}px` } : undefined}
-                        className="w-full h-full border-0 bg-white block"
-                      />
+                      {info.isGoogleMaps ? (
+                        <iframe
+                          src={info.src}
+                          title={block.text || 'Google マップ'}
+                          allowFullScreen
+                          loading="lazy"
+                          referrerPolicy="no-referrer-when-downgrade"
+                          style={{ height: `${h}px` }}
+                          className="w-full border-0 bg-white block"
+                        />
+                      ) : (
+                        <iframe
+                          src={info.src}
+                          title={block.text || `${info.provider} 埋め込み`}
+                          sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                          allowFullScreen
+                          loading="lazy"
+                          style={!info.aspectVideo || block.height ? { height: `${h}px` } : undefined}
+                          className="w-full h-full border-0 bg-white block"
+                        />
+                      )}
                     </div>
-                    {block.text && (
-                      <div className="text-center text-[12px] text-[#666666]">{block.text}</div>
+                    {(block.text || (info.isGoogleMaps && info.openUrl)) && (
+                      <div className="flex flex-wrap items-center justify-center gap-3 text-[12px] text-[#666666]">
+                        {block.text && <span>{block.text}</span>}
+                        {info.isGoogleMaps && info.openUrl && isSafeHttpUrl(info.openUrl) && (
+                          <a
+                            href={info.openUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[var(--brand)] hover:underline inline-flex items-center gap-1"
+                          >
+                            Google マップで開く
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
                     )}
                   </div>
                 );

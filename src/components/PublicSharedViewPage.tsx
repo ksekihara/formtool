@@ -7,6 +7,7 @@ import {
   Printer,
 } from 'lucide-react';
 import { PageBlocksRenderer } from './PageBlocksRenderer';
+import { TopLoadingTrigger } from './TopLoadingBar';
 import { WorkspaceInvoiceSheet } from './WorkspaceInvoiceSheet';
 import { buildNativePdfShareUrl, formatFileSize, workspaceApi } from '../lib/workspaceApi';
 import type { PublicSharedPayload } from '../types/workspace';
@@ -116,11 +117,7 @@ export function PublicSharedViewPage({ shareToken }: PublicSharedViewPageProps) 
   };
 
   if (loading && !payload) {
-    return (
-      <main className="max-w-lg mx-auto px-4 py-16 text-center text-[13.5px] text-[#555555]">
-        読み込み中...
-      </main>
-    );
+    return <TopLoadingTrigger />;
   }
 
   if (errorMsg || !payload) {

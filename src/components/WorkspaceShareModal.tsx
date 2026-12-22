@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { UserAvatar } from './UserAvatar';
+import { TopLoadingTrigger } from './TopLoadingBar';
 import { buildShareUrl, workspaceApi } from '../lib/workspaceApi';
 import type {
   WorkspaceCollaboratorUser,
@@ -370,7 +371,7 @@ export function WorkspaceShareModal({
               <div className="space-y-1.5">
                 <div className="text-[12px] font-bold text-[#444444]">アクセスできるユーザー</div>
                 {loadingCollabs ? (
-                  <div className="py-4 text-center text-[12.5px] text-[#666666]">読み込み中...</div>
+                  <TopLoadingTrigger />
                 ) : (
                   <div className="border border-[#DCE3DF] rounded-[3px] divide-y divide-[#EEF2F0]">
                     {ownerUser && (

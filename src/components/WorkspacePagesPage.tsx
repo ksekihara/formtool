@@ -57,10 +57,12 @@ import {
 } from 'lucide-react';
 import {
   getSafeEmbedInfo,
+  isGoogleMapsShortLink,
   isSafeHttpUrl,
   isSafePageImageUrl,
   PageBlocksRenderer,
 } from './PageBlocksRenderer';
+import { TopLoadingTrigger } from './TopLoadingBar';
 import { useContextMenu } from './AppContextMenu';
 import { openPrintDialog } from './PrintDialog';
 import { WorkspaceShareModal } from './WorkspaceShareModal';
@@ -1273,7 +1275,7 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
 
           <div className="flex-1 overflow-y-auto p-2 space-y-4">
             {loading ? (
-              <div className="px-2 py-4 text-[12px] text-[#777777]">読み込み中...</div>
+              <TopLoadingTrigger />
             ) : (
               <>
                 {starredPages.length > 0 && (
@@ -1794,7 +1796,7 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
         <div className="flex-1 flex min-h-0 overflow-hidden">
           <div className="flex-1 overflow-y-auto print-reset-height">
             {pageLoading ? (
-              <div className="py-16 text-center text-[13px] text-[#777777]">読み込み中...</div>
+              <TopLoadingTrigger />
             ) : !activePage ? (
               <div className="h-full min-h-[380px] flex flex-col items-center justify-center text-center p-8 space-y-4">
                 <FileText className="w-10 h-10 text-[#9AA6A0]" />
@@ -2571,14 +2573,59 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
                                 <input
                                   type="text"
                                   value={block.url || ''}
-                                  onChange={(e) => updateBlock(block.id, { url: e.target.value })}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    updateBlock(block.id, { url: val });
+                                    if (block.type === 'embed' && isGoogleMapsShortLink(val)) {
+                                      void workspaceApi
+                                        .resolveMapUrl(token, val.trim())
+                                        .then((res) => {
+                                          if (res?.resolvedUrl) {
+                                            updateBlock(block.id, { url: res.resolvedUrl });
+                                            flashToast('Google マップの短縮URLを埋め込み用に変換しました');
+                                          }
+                                        })
+                                        .catch(() => {
+                                          /* keep original URL and show manual hint below */
+                                        });
+                                    }
+                                  }}
                                   placeholder={
                                     block.type === 'embed'
-                                      ? 'YouTube / X / Instagram / TikTok / Spotify URL または <iframe> コード'
+                                      ? 'Google マップ / YouTube / X / Instagram / TikTok / Spotify URL または <iframe> コード'
                                       : 'https://... または /api/public/shared/...'
                                   }
                                   className="w-full h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px]"
                                 />
+                                {block.type === 'embed' && isGoogleMapsShortLink(block.url) && (
+                                  <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-[3px] border border-[#E2D6A8] bg-[#FDFBF0] text-[11.5px] text-[#5C4B12]">
+                                    <span>
+                                      短縮リンクを検出しました。自動変換できない場合は、ブラウザで開いた後のURLまたは「地図を埋め込む」のiframeコードを貼り付けてください。
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (!block.url) return;
+                                        void workspaceApi
+                                          .resolveMapUrl(token, block.url.trim())
+                                          .then((res) => {
+                                            if (res?.resolvedUrl) {
+                                              updateBlock(block.id, { url: res.resolvedUrl });
+                                              flashToast('Google マップのURLを展開しました');
+                                            }
+                                          })
+                                          .catch((err) => {
+                                            setErrorMsg(
+                                              err instanceof Error ? err.message : '地図URLを展開できませんでした。'
+                                            );
+                                          });
+                                      }}
+                                      className="h-6 px-2 rounded-[2px] border border-[#C9B97E] bg-white hover:bg-[#F7F2DC] text-[11px] font-bold text-[#4A3C0D] shrink-0 cursor-pointer"
+                                    >
+                                      埋め込みURLに変換
+                                    </button>
+                                  </div>
+                                )}
                                 {block.type === 'bookmark' && (
                                   <input
                                     type="text"
@@ -3326,7 +3373,7 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
             </div>
             <div className="flex-1 overflow-y-auto divide-y divide-[#ECEFED] min-h-[200px]">
               {portalFilesLoading ? (
-                <div className="p-6 text-center text-[12.5px] text-[#666666]">読み込み中...</div>
+                <TopLoadingTrigger />
               ) : portalFiles.length === 0 ? (
                 <div className="p-6 text-center text-[12.5px] text-[#666666]">
                   ファイルがまだありません。「PCからアップロード」から追加できます。

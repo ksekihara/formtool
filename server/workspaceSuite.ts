@@ -2887,4 +2887,74 @@ export function registerWorkspaceSuiteRoutes(
     res.setHeader('Content-Disposition', buildContentDisposition(filename, wantInline));
     res.send(buf);
   });
+
+  // Resolve Google Maps short links (maps.app.goo.gl / goo.gl/maps) safely server-side
+  app.post('/api/admin/workspace/pages/resolve-map', requireAdmin, async (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+    if (!rawUrl) {
+      res.status(400).json({ error: 'URLが空です。' });
+      return;
+    }
+
+    const isAllowedMapHost = (hostname: string): boolean => {
+      const h = hostname.toLowerCase();
+      return (
+        h === 'maps.app.goo.gl' ||
+        h === 'goo.gl' ||
+        /^((www|maps)\.)?google\.(com|co\.jp|[a-z]{2,3}|com?\.[a-z]{2})$/.test(h)
+      );
+    };
+
+    try {
+      let currentUrl = rawUrl;
+      const firstParsed = new URL(currentUrl);
+      if (firstParsed.protocol !== 'https:' || !isAllowedMapHost(firstParsed.hostname)) {
+        res.status(400).json({ error: 'Google マップの共有URLのみ変換できます。' });
+        return;
+      }
+
+      for (let hop = 0; hop < 4; hop += 1) {
+        const parsed = new URL(currentUrl);
+        if (parsed.protocol !== 'https:' || !isAllowedMapHost(parsed.hostname)) {
+          break;
+        }
+        const h = parsed.hostname.toLowerCase();
+        if (h !== 'maps.app.goo.gl' && h !== 'goo.gl') {
+          res.json({ resolvedUrl: currentUrl });
+          return;
+        }
+        if (h === 'goo.gl' && !parsed.pathname.startsWith('/maps')) {
+          res.status(400).json({ error: 'Google マップの短縮URLのみ変換できます。' });
+          return;
+        }
+        const response = await fetch(currentUrl, {
+          method: 'GET',
+          redirect: 'manual',
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+          signal: AbortSignal.timeout(5000),
+        });
+        const location = response.headers.get('location');
+        if (!location) {
+          break;
+        }
+        currentUrl = new URL(location, currentUrl).toString();
+      }
+
+      const finalParsed = new URL(currentUrl);
+      if (
+        finalParsed.protocol === 'https:' &&
+        /^((www|maps)\.)?google\.(com|co\.jp|[a-z]{2,3}|com?\.[a-z]{2})$/.test(
+          finalParsed.hostname.toLowerCase()
+        )
+      ) {
+        res.json({ resolvedUrl: currentUrl });
+        return;
+      }
+
+      res.status(422).json({ error: '地図URLを展開できませんでした。' });
+    } catch {
+      res.status(422).json({ error: '地図URLを展開できませんでした。' });
+    }
+  });
 }

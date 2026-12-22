@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import type { AdminUserRole, AdminUserView } from '../types/survey';
 import { formatJaDateTime } from './StatusLabel';
 import { UserAvatar } from './UserAvatar';
+import { TopLoadingTrigger } from './TopLoadingBar';
 
 export interface UserManagementPanelProps {
   active?: boolean;
@@ -247,9 +248,7 @@ export function UserManagementPanel({
         </h3>
 
         {loading ? (
-          <div className="py-10 text-center text-[13px] text-[#4A5250]">
-            読み込み中...
-          </div>
+          <TopLoadingTrigger />
         ) : (
           <div className="border border-[#A8B3AF] divide-y divide-[#D9DEDC] rounded-[3px]">
             {users.map((user) => {
