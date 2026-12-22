@@ -2816,7 +2816,7 @@ export function SurveyEditorPage({
           <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
             <button
               type="button"
-              onClick={() => void flushAndNavigate('/admin')}
+              onClick={() => void flushAndNavigate('/admin/forms')}
               className="h-9 inline-flex items-center px-3 text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] rounded-[3px] hover:bg-[var(--brand-tint-soft)] cursor-pointer shrink-0 whitespace-nowrap"
             >
               一覧へ戻る

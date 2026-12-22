@@ -1136,7 +1136,30 @@ export const api = {
     );
   },
 
-  syncMailInbox(token: string | null, mailbox?: string) {
+  syncMailInbox(
+    token: string | null,
+    mailboxOrOpts?:
+      | string
+      | {
+          mailbox?: string;
+          mode?: 'recent' | 'older' | 'all';
+          batchSize?: number;
+          beforeUid?: number | null;
+        }
+  ) {
+    const payload =
+      typeof mailboxOrOpts === 'string'
+        ? mailboxOrOpts
+          ? { mailbox: mailboxOrOpts }
+          : {}
+        : mailboxOrOpts
+          ? {
+              ...(mailboxOrOpts.mailbox ? { mailbox: mailboxOrOpts.mailbox } : {}),
+              ...(mailboxOrOpts.mode ? { mode: mailboxOrOpts.mode } : {}),
+              ...(mailboxOrOpts.batchSize ? { batchSize: mailboxOrOpts.batchSize } : {}),
+              ...(mailboxOrOpts.beforeUid ? { beforeUid: mailboxOrOpts.beforeUid } : {}),
+            }
+          : {};
     return requestJson<{
       ok: boolean;
       imported: number;
@@ -1144,9 +1167,13 @@ export const api = {
       skippedErrors?: number;
       syncedAt: string;
       mailbox?: string;
+      totalInMailbox?: number;
+      oldestSyncedUid?: number | null;
+      hasMoreOlder?: boolean;
+      syncedCount?: number;
     }>(
       '/api/admin/mail/sync',
-      { method: 'POST', body: JSON.stringify(mailbox ? { mailbox } : {}) },
+      { method: 'POST', body: JSON.stringify(payload) },
       token
     );
   },
@@ -1161,6 +1188,8 @@ export const api = {
           hasAttachment?: boolean;
           unreadOnly?: boolean;
           inboxTab?: import('../types/survey').PersonalMailInboxTab;
+          limit?: number | 'all';
+          offset?: number;
         }
       | string
   ) {
@@ -1173,11 +1202,16 @@ export const api = {
       if (opts.hasAttachment) params.set('hasAttachment', '1');
       if (opts.unreadOnly) params.set('unreadOnly', '1');
       if (opts.inboxTab && folder === 'inbox') params.set('inboxTab', opts.inboxTab);
+      if (opts.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts.offset && opts.offset > 0) params.set('offset', String(opts.offset));
     }
     return requestJson<{
       messages: import('../types/survey').PersonalMailMessage[];
       counts: import('../types/survey').PersonalMailCounts;
       labelCounts: Record<string, number>;
+      totalMatched?: number;
+      hasMore?: boolean;
+      oldestSyncedUid?: number | null;
     }>(`/api/admin/mail/messages?${params.toString()}`, { method: 'GET' }, token);
   },
 

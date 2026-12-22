@@ -4,10 +4,10 @@ import {
   CalendarDays,
   Check,
   Copy,
+  Home,
   LogOut,
   Mail,
-  PanelLeftClose,
-  PanelLeftOpen,
+  Menu,
   QrCode,
   Settings,
   UserCog,
@@ -33,6 +33,9 @@ import {
 } from './lib/theme';
 import type { AppearanceSettingsView, AuthStatus, SurveyFormMode } from './types/survey';
 
+const AdminPortalHome = lazy(() =>
+  import('./components/AdminPortalHome').then((m) => ({ default: m.AdminPortalHome }))
+);
 const AdminDashboardPage = lazy(() =>
   import('./components/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
 );
@@ -80,6 +83,7 @@ type RouteMatch =
   | { view: 'permalink_required' }
   | { view: 'not_found' }
   | { view: 'public_survey'; slug: string }
+  | { view: 'admin_home' }
   | { view: 'admin_list' }
   | { view: 'admin_new'; formMode: SurveyFormMode }
   | { view: 'admin_settings'; tab: AdminSettingsTab }
@@ -99,7 +103,8 @@ function matchRoute(locationPath: string): RouteMatch {
     return { view: 'public_survey', slug: decodeURIComponent(publicMatch[1]).toLowerCase() };
   }
 
-  if (clean === '/admin') return { view: 'admin_list' };
+  if (clean === '/admin') return { view: 'admin_home' };
+  if (clean === '/admin/forms') return { view: 'admin_list' };
   if (clean === '/admin/new') {
     const modeParam = new URLSearchParams(rawQuery).get('mode');
     return {
@@ -321,6 +326,7 @@ export default function App() {
   }, []);
 
   const isAdminRoute =
+    route.view === 'admin_home' ||
     route.view === 'admin_list' ||
     route.view === 'admin_new' ||
     route.view === 'admin_settings' ||
@@ -398,6 +404,19 @@ export default function App() {
         <button
           type="button"
           onClick={() => navigate('/admin')}
+          className={`w-full px-4 py-3 text-left text-[13px] flex items-center gap-2 cursor-pointer transition-colors ${
+            route.view === 'admin_home'
+              ? 'bg-[var(--brand-active)] font-bold text-white'
+              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
+          }`}
+        >
+          <Home className="w-4 h-4 shrink-0" />
+          <span>総合メニュー</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/admin/forms')}
           className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
             route.view === 'admin_list'
               ? 'bg-[var(--brand-active)] font-bold text-white'
@@ -464,7 +483,7 @@ export default function App() {
               : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
           }`}
         >
-          <span>個人メール</span>
+          <span>メール</span>
         </button>
 
         <button
@@ -533,8 +552,13 @@ export default function App() {
 
   const stepItems: Array<{ label: string; path: string; active: boolean }> = [
     {
-      label: 'フォーム一覧',
+      label: '総合メニュー',
       path: '/admin',
+      active: route.view === 'admin_home',
+    },
+    {
+      label: 'フォーム一覧',
+      path: '/admin/forms',
       active: route.view === 'admin_list',
     },
     {
@@ -551,7 +575,7 @@ export default function App() {
     },
     {
       label: '集計レポート',
-      path: route.view === 'admin_results' ? pathname : '/admin',
+      path: route.view === 'admin_results' ? pathname : '/admin/forms',
       active: route.view === 'admin_results',
     },
     {
@@ -595,24 +619,18 @@ export default function App() {
                     type="button"
                     onClick={() => setSidebarOpen(true)}
                     aria-label="メニューを開く"
-                    className="lg:hidden h-8 w-8 rounded-[3px] border border-[var(--brand)] bg-[var(--brand)] text-white inline-flex flex-col items-center justify-center gap-1 shrink-0 cursor-pointer"
+                    className="lg:hidden h-9 w-9 rounded-full hover:bg-[var(--brand-tint-soft)] text-[#222222] inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                   >
-                    <span className="w-4 h-[1.5px] bg-white block" />
-                    <span className="w-4 h-[1.5px] bg-white block" />
-                    <span className="w-4 h-[1.5px] bg-white block" />
+                    <Menu className="w-5 h-5" />
                   </button>
                   <button
                     type="button"
                     onClick={toggleDesktopSidebar}
                     aria-label={desktopSidebarCollapsed ? '左メニューを表示' : '左メニューを折りたたむ'}
                     title={desktopSidebarCollapsed ? '左メニューを表示（元の幅に戻す）' : '左メニューを折りたたんで作業領域を広げる'}
-                    className="hidden lg:inline-flex h-8 w-8 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[var(--brand-tint-soft)] text-[#222222] items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    className="hidden lg:inline-flex h-9 w-9 rounded-full hover:bg-[var(--brand-tint-soft)] text-[#222222] items-center justify-center shrink-0 cursor-pointer transition-colors"
                   >
-                    {desktopSidebarCollapsed ? (
-                      <PanelLeftOpen className="w-4 h-4" />
-                    ) : (
-                      <PanelLeftClose className="w-4 h-4" />
-                    )}
+                    <Menu className="w-5 h-5" />
                   </button>
                 </>
               )}
@@ -821,10 +839,10 @@ export default function App() {
 
         {/* Authenticated Admin Shell: Dynamic Theme Left Sidebar + Process Step Bar + White Workspace */}
         {isAdminRoute && isAdminAuthenticated ? (
-          <div className="flex-1 flex min-w-0 w-full">
+          <div className="flex-1 flex min-w-0 w-full print-reset-height">
             {/* Desktop collapsible left sidebar */}
             {!desktopSidebarCollapsed && (
-              <aside className="hidden lg:block w-[224px] shrink-0 bg-[var(--brand)] border-r border-[var(--brand-dark)]">
+              <aside className="hidden lg:block w-[224px] shrink-0 bg-[var(--brand)] border-r border-[var(--brand-dark)] no-print">
                 <div className="sticky top-14 h-[calc(100dvh-3.5rem)]">
                   {renderSidebarContent()}
                 </div>
@@ -833,7 +851,7 @@ export default function App() {
 
             {/* Mobile slide-over drawer */}
             {sidebarOpen && (
-              <div className="fixed inset-0 z-50 lg:hidden flex">
+              <div className="fixed inset-0 z-50 lg:hidden flex no-print">
                 <div
                   className="fixed inset-0 bg-black/45"
                   onClick={() => setSidebarOpen(false)}
@@ -847,7 +865,7 @@ export default function App() {
 
             {/* Right Main Column */}
             <div
-              className={`flex-1 min-w-0 flex flex-col bg-white ${
+              className={`flex-1 min-w-0 flex flex-col bg-white print-reset-height ${
                 route.view === 'admin_mail' || route.view === 'admin_calendar'
                   ? 'md:h-[calc(100dvh-3.5rem)] md:overflow-hidden'
                   : ''
@@ -855,7 +873,7 @@ export default function App() {
             >
               {/* Slanted Corporate Banking Process Bar (hidden on Mail & Calendar to maximize reading/canvas height) */}
               {route.view !== 'admin_mail' && route.view !== 'admin_calendar' && (
-                <div className="hidden md:flex shrink-0 h-8 bg-[#9AA39F] border-b border-[#87918C] overflow-x-auto select-none">
+                <div className="hidden md:flex shrink-0 h-8 bg-[#9AA39F] border-b border-[#87918C] overflow-x-auto select-none no-print">
                   {stepItems.map((step) => (
                     <button
                       key={step.label}
@@ -880,12 +898,21 @@ export default function App() {
                     ? `admin-editor-new-${newEditorNonce}`
                     : `admin-${route.view}-${'id' in route ? route.id : ''}`
                 }
-                className={`flex-1 min-w-0 w-full overflow-x-clip bg-white ${
+                className={`flex-1 min-w-0 w-full overflow-x-clip bg-white print-reset-height ${
                   route.view === 'admin_mail' || route.view === 'admin_calendar'
                     ? 'md:min-h-0 md:flex md:flex-col md:overflow-hidden'
                     : ''
                 }`}
               >
+                {route.view === 'admin_home' && (
+                  <Suspense fallback={<AdminDashboardSkeleton />}>
+                    <AdminPortalHome
+                      token={adminToken}
+                      authStatus={authStatus}
+                      onNavigate={navigate}
+                    />
+                  </Suspense>
+                )}
                 {route.view === 'admin_list' && (
                   <Suspense fallback={<AdminDashboardSkeleton />}>
                     <AdminDashboardPage
@@ -987,13 +1014,22 @@ export default function App() {
             <div className="flex-1 min-w-0 w-full overflow-x-clip">
               {(route.view === 'permalink_required' || route.view === 'not_found') && (
                 <main className="max-w-lg mx-auto px-4 sm:px-6 py-10 sm:py-16">
-                  <div className="bg-white rounded-[3px] border border-[#C4D0CA] p-6 sm:p-8 space-y-3">
+                  <div className="bg-white rounded-[3px] border border-[#C4D0CA] p-6 sm:p-8 space-y-4">
                     <h1 className="text-[17px] font-bold text-[#222222] pb-3 border-b border-[#DCE3DF] flex items-center gap-2">
                       <span>お手続きURLからアクセスしてください</span>
                     </h1>
                     <p className="text-[14px] text-[#222222] leading-relaxed">
                       ご回答またはお支払い手続きを行うには、案内された専用リンクを直接開いてください。
                     </p>
+                    <div className="pt-2 border-t border-[#E7ECE9]">
+                      <button
+                        type="button"
+                        onClick={() => navigate('/admin')}
+                        className="h-10 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold cursor-pointer transition-colors"
+                      >
+                        総合メニューを開く
+                      </button>
+                    </div>
                   </div>
                 </main>
               )}

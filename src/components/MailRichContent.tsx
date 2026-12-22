@@ -652,3 +652,224 @@ export function buildOutgoingMailContent(rawText: string, includeHtml: boolean):
 
   return { bodyText: plainText, bodyHtml };
 }
+
+function isSafePrintImgSrc(raw: string | null, allowExternal: boolean): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (/^data:image\/(png|jpe?g|gif|webp|bmp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (allowExternal && /^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  return null;
+}
+
+const PRINT_BLOCKED_TAGS = new Set([
+  'script',
+  'style',
+  'iframe',
+  'object',
+  'embed',
+  'meta',
+  'link',
+  'head',
+  'title',
+  'noscript',
+  'svg',
+  'form',
+  'input',
+  'button',
+  'textarea',
+  'select',
+]);
+
+function domNodeToReact(node: Node, key: string, allowExternalImages: boolean, depth: number): ReactNode {
+  if (depth > 28) return null;
+  if (node.nodeType === Node.TEXT_NODE) {
+    return node.textContent;
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) {
+    return null;
+  }
+  const el = node as Element;
+  const tag = el.tagName.toLowerCase();
+  if (PRINT_BLOCKED_TAGS.has(tag)) return null;
+
+  if (tag === 'br') return <br key={key} />;
+  if (tag === 'hr') return <hr key={key} className="my-3 border-[#C4D0CA]" />;
+  if (tag === 'img') {
+    const src = isSafePrintImgSrc(el.getAttribute('src'), allowExternalImages);
+    if (!src) return null;
+    return (
+      <img
+        key={key}
+        src={src}
+        alt={el.getAttribute('alt') || ''}
+        referrerPolicy="no-referrer"
+        className="max-w-full h-auto my-2 inline-block"
+      />
+    );
+  }
+
+  const children = Array.from(el.childNodes).map((child, i) =>
+    domNodeToReact(child, `${key}-${i}`, allowExternalImages, depth + 1)
+  );
+
+  switch (tag) {
+    case 'a': {
+      const href = el.getAttribute('href') || '';
+      if (isValidHyperlinkUrl(href)) {
+        return (
+          <a key={key} href={href} className="text-[#0B57D0] underline break-all">
+            {children}
+          </a>
+        );
+      }
+      return <span key={key}>{children}</span>;
+    }
+    case 'p':
+      return (
+        <p key={key} className="my-2 leading-[1.7] break-words">
+          {children}
+        </p>
+      );
+    case 'h1':
+      return (
+        <h1 key={key} className="text-[18pt] font-bold my-2 text-[#111111]">
+          {children}
+        </h1>
+      );
+    case 'h2':
+      return (
+        <h2 key={key} className="text-[15pt] font-bold my-2 text-[#111111]">
+          {children}
+        </h2>
+      );
+    case 'h3':
+    case 'h4':
+    case 'h5':
+    case 'h6':
+      return (
+        <h3 key={key} className="text-[12pt] font-bold my-1.5 text-[#111111]">
+          {children}
+        </h3>
+      );
+    case 'ul':
+      return (
+        <ul key={key} className="list-disc pl-5 my-2 space-y-1">
+          {children}
+        </ul>
+      );
+    case 'ol':
+      return (
+        <ol key={key} className="list-decimal pl-5 my-2 space-y-1">
+          {children}
+        </ol>
+      );
+    case 'li':
+      return <li key={key}>{children}</li>;
+    case 'blockquote':
+      return (
+        <blockquote
+          key={key}
+          className="my-2 pl-3 border-l border-[#9FB0A8] text-[#444444]"
+        >
+          {children}
+        </blockquote>
+      );
+    case 'strong':
+    case 'b':
+      return (
+        <strong key={key} className="font-bold">
+          {children}
+        </strong>
+      );
+    case 'em':
+    case 'i':
+      return (
+        <em key={key} className="italic">
+          {children}
+        </em>
+      );
+    case 'u':
+      return (
+        <u key={key} className="underline">
+          {children}
+        </u>
+      );
+    case 'pre':
+      return (
+        <pre key={key} className="my-2 p-2 bg-[#F4F6F5] text-[9pt] whitespace-pre-wrap break-all font-mono">
+          {children}
+        </pre>
+      );
+    case 'code':
+      return (
+        <code key={key} className="font-mono text-[9.5pt]">
+          {children}
+        </code>
+      );
+    case 'table':
+      return (
+        <table key={key} className="w-full border-collapse my-2 text-[10pt]">
+          {children}
+        </table>
+      );
+    case 'thead':
+      return <thead key={key}>{children}</thead>;
+    case 'tbody':
+      return <tbody key={key}>{children}</tbody>;
+    case 'tr':
+      return <tr key={key}>{children}</tr>;
+    case 'th':
+      return (
+        <th
+          key={key}
+          className="border border-[#C4D0CA] px-2 py-1 text-left font-bold bg-[#F4F6F5] align-top"
+        >
+          {children}
+        </th>
+      );
+    case 'td':
+      return (
+        <td key={key} className="border border-[#C4D0CA] px-2 py-1 align-top break-words">
+          {children}
+        </td>
+      );
+    case 'span':
+    case 'small':
+    case 'font':
+      return <span key={key}>{children}</span>;
+    default:
+      return (
+        <div key={key} className="break-words">
+          {children}
+        </div>
+      );
+  }
+}
+
+export function SafePrintableHtmlContent({
+  html,
+  allowExternalImages,
+}: {
+  html: string;
+  allowExternalImages: boolean;
+}) {
+  const rendered = useMemo<ReactNode>(() => {
+    if (typeof window === 'undefined' || !html) return null;
+    try {
+      const cleaned = defenseInDepthCleanHtml(html);
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(cleaned, 'text/html');
+      return Array.from(doc.body.childNodes).map((child, i) =>
+        domNodeToReact(child, `p-${i}`, allowExternalImages, 0)
+      );
+    } catch {
+      return null;
+    }
+  }, [html, allowExternalImages]);
+
+  return <div className="text-[10.5pt] leading-[1.65] text-[#111111]">{rendered}</div>;
+}

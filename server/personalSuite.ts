@@ -1908,7 +1908,7 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     }
   });
 
-  // --- Mail Sync (Real IMAP Fetch) ---
+  // --- Mail Sync (Real IMAP Fetch — supports recent, older batch, and full history) ---
   app.post('/api/admin/mail/sync', requireAdmin, async (req, res) => {
     const db = await getDb();
     const caller = getCaller(req);
@@ -1935,6 +1935,17 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       typeof body.mailbox === 'string' && body.mailbox.trim()
         ? sanitizeHeaderLine(body.mailbox).slice(0, 120)
         : account.imap_mailbox || 'INBOX';
+    const rawMode = String(body.mode ?? 'recent');
+    const mode: 'recent' | 'older' | 'all' =
+      rawMode === 'older' || rawMode === 'all' ? rawMode : 'recent';
+    const rawBatchSize = Number(body.batchSize);
+    const batchSize =
+      Number.isFinite(rawBatchSize) && rawBatchSize > 0
+        ? Math.min(300, Math.max(20, Math.floor(rawBatchSize)))
+        : 100;
+    const rawBeforeUid = Number(body.beforeUid);
+    const requestedBeforeUid =
+      Number.isFinite(rawBeforeUid) && rawBeforeUid > 1 ? Math.floor(rawBeforeUid) : null;
 
     const conn = resolveImapConnection(
       account.imap_port,
@@ -1955,6 +1966,9 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     let imported = 0;
     let updated = 0;
     let skippedErrors = 0;
+    let totalInMailbox = 0;
+    let oldestSyncedUid: number | null = null;
+    let hasMoreOlder = false;
     const now = new Date().toISOString();
 
     try {
@@ -1969,176 +1983,283 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
           contactRows.map((c) => (c.email || '').trim().toLowerCase()).filter(Boolean)
         );
         const exists = client.mailbox ? client.mailbox.exists : 0;
+        totalInMailbox = exists;
+
+        const minUidRow = await db.queryOne<{ min_uid: number | null }>(
+          'SELECT MIN(imap_uid) AS min_uid FROM personal_mail_messages WHERE owner_user_id = ? AND imap_uid IS NOT NULL',
+          [caller.id]
+        );
+        let dbMinUid =
+          minUidRow && typeof minUidRow.min_uid === 'number' && minUidRow.min_uid > 0
+            ? minUidRow.min_uid
+            : null;
+        if (dbMinUid === null && minUidRow && minUidRow.min_uid !== null) {
+          const parsedMin = Number(minUidRow.min_uid);
+          if (Number.isFinite(parsedMin) && parsedMin > 0) dbMinUid = parsedMin;
+        }
+
         if (exists > 0) {
-          const fetchLimit = 50;
-          const startSeq = Math.max(1, exists - fetchLimit + 1);
-          const range = `${startSeq}:${exists}`;
+          let fetchTarget: string | { uid: number[] } | null = null;
+          let fetchByUid = false;
 
-          for await (const msg of client.fetch(range, {
-            uid: true,
-            flags: true,
-            source: true,
-            internalDate: true,
-          })) {
-            try {
-              if (!msg.source) continue;
-              const parsed = await simpleParser(msg.source);
-              const messageId = (parsed.messageId || '').trim().slice(0, 300) || null;
-              const uid = typeof msg.uid === 'number' ? msg.uid : null;
-
-              let existingDup: { id: string; body_html?: string; security_meta_json?: string } | undefined;
-              if (messageId) {
-                existingDup = await db.queryOne<{ id: string; body_html?: string; security_meta_json?: string }>(
-                  'SELECT id, body_html, security_meta_json FROM personal_mail_messages WHERE owner_user_id = ? AND message_id = ? LIMIT 1',
-                  [caller.id, messageId]
+          if (mode === 'all') {
+            fetchTarget = `1:${exists}`;
+            fetchByUid = false;
+          } else if (mode === 'older') {
+            const upperUid = requestedBeforeUid ?? dbMinUid;
+            if (upperUid && upperUid > 1) {
+              let olderUids: number[] = [];
+              try {
+                const searchRes = await client.search(
+                  { uid: `1:${upperUid - 1}` },
+                  { uid: true }
                 );
-              } else if (uid !== null) {
-                existingDup = await db.queryOne<{ id: string; body_html?: string; security_meta_json?: string }>(
-                  'SELECT id, body_html, security_meta_json FROM personal_mail_messages WHERE owner_user_id = ? AND imap_uid = ? LIMIT 1',
-                  [caller.id, uid]
-                );
-              }
-
-              const rawAtts = (parsed.attachments || []).slice(0, 20);
-              const fromList = extractAddresses(parsed.from);
-              const fromEntry = fromList[0] ?? { name: '', address: '' };
-              const rawHtmlWithCid =
-                typeof parsed.html === 'string' && parsed.html.trim()
-                  ? replaceInlineCidImages(parsed.html, rawAtts)
-                  : '';
-              const bodyHtml = rawHtmlWithCid ? await sanitizeEmailHtml(rawHtmlWithCid) : '';
-
-              // Backfill HTML body, BIMI/S-MIME/TLS metadata, and attachments on already-synced messages
-              if (existingDup) {
-                let didUpdate = false;
-                const needsHtml = !existingDup.body_html && Boolean(bodyHtml);
-                const needsSecMeta = !existingDup.security_meta_json || existingDup.security_meta_json === '{}';
-                if (needsHtml || needsSecMeta) {
-                  const secMeta = await extractSecurityMeta({
-                    headers: parsed.headers,
-                    headerLines: parsed.headerLines,
-                    fromEmail: fromEntry.address,
-                  });
-                  await db.execute(
-                    `UPDATE personal_mail_messages
-                     SET body_html = CASE WHEN ? != '' THEN ? ELSE body_html END,
-                         security_meta_json = ?,
-                         updated_at = ?
-                     WHERE id = ? AND owner_user_id = ?`,
-                    [
-                      needsHtml ? bodyHtml : '',
-                      needsHtml ? bodyHtml : '',
-                      JSON.stringify(secMeta),
-                      now,
-                      existingDup.id,
-                      caller.id,
-                    ]
-                  );
-                  didUpdate = true;
+                if (Array.isArray(searchRes)) {
+                  olderUids = searchRes
+                    .filter((u): u is number => typeof u === 'number' && u < upperUid)
+                    .sort((a, b) => a - b);
                 }
-                if (rawAtts.length > 0) {
-                  await ensureAttachmentsTable(db);
-                  const existingAtt = await db.queryOne<{ id: string }>(
-                    'SELECT id FROM personal_mail_attachments WHERE message_id = ? AND owner_user_id = ? LIMIT 1',
-                    [existingDup.id, caller.id]
-                  );
-                  if (!existingAtt) {
-                    await saveParsedAttachments(db, caller.id, existingDup.id, rawAtts, now);
-                    didUpdate = true;
+              } catch {
+                olderUids = [];
+              }
+              if (olderUids.length > 0) {
+                const sliceStart = Math.max(0, olderUids.length - batchSize);
+                const targetUids = olderUids.slice(sliceStart);
+                fetchTarget = targetUids.join(',');
+                fetchByUid = true;
+                hasMoreOlder = sliceStart > 0;
+                oldestSyncedUid = targetUids[0] ?? dbMinUid;
+              } else {
+                fetchTarget = null;
+                hasMoreOlder = false;
+                oldestSyncedUid = dbMinUid;
+              }
+            } else if (upperUid === 1) {
+              fetchTarget = null;
+              hasMoreOlder = false;
+              oldestSyncedUid = 1;
+            } else {
+              // No UIDs synced yet — grab latest batch
+              const startSeq = Math.max(1, exists - batchSize + 1);
+              fetchTarget = `${startSeq}:${exists}`;
+              fetchByUid = false;
+              hasMoreOlder = startSeq > 1;
+            }
+          } else {
+            // 'recent' mode: fetch latest batchSize (100 by default)
+            const startSeq = Math.max(1, exists - batchSize + 1);
+            fetchTarget = `${startSeq}:${exists}`;
+            fetchByUid = false;
+          }
+
+          if (fetchTarget) {
+            let batchMinUid: number | null = null;
+            for await (const msg of client.fetch(
+              fetchTarget,
+              {
+                uid: true,
+                flags: true,
+                source: true,
+                internalDate: true,
+              },
+              fetchByUid ? { uid: true } : undefined
+            )) {
+              try {
+                if (typeof msg.uid === 'number' && msg.uid > 0) {
+                  if (batchMinUid === null || msg.uid < batchMinUid) {
+                    batchMinUid = msg.uid;
                   }
                 }
-                if (didUpdate) updated += 1;
-                continue;
-              }
+                if (!msg.source) continue;
+                const parsed = await simpleParser(msg.source);
+                const messageId = (parsed.messageId || '').trim().slice(0, 300) || null;
+                const uid = typeof msg.uid === 'number' ? msg.uid : null;
 
-              const toEmails = extractAddresses(parsed.to).map((a) => a.address);
-              const ccEmails = extractAddresses(parsed.cc).map((a) => a.address);
-              const subject = (parsed.subject || '').trim().slice(0, 300) || '(件名なし)';
-              const rawText = (parsed.text || '').replace(/\r\n/g, '\n').trim();
-              const bodyText = (
-                rawText ||
-                (typeof parsed.html === 'string' ? htmlToSafePlainText(parsed.html) : '')
-              ).slice(0, 200000);
-              const snippet = makeSnippet(bodyText || subject);
-              const attachments = rawAtts.map((att) => ({
-                filename: (att.filename || 'attachment').slice(0, 200),
-                contentType: (att.contentType || 'application/octet-stream').slice(0, 120),
-                size: typeof att.size === 'number' ? att.size : (att.content?.length ?? 0),
-              }));
+                let existingDup: { id: string; body_html?: string; security_meta_json?: string } | undefined;
+                if (messageId) {
+                  existingDup = await db.queryOne<{ id: string; body_html?: string; security_meta_json?: string }>(
+                    'SELECT id, body_html, security_meta_json FROM personal_mail_messages WHERE owner_user_id = ? AND message_id = ? LIMIT 1',
+                    [caller.id, messageId]
+                  );
+                } else if (uid !== null) {
+                  existingDup = await db.queryOne<{ id: string; body_html?: string; security_meta_json?: string }>(
+                    'SELECT id, body_html, security_meta_json FROM personal_mail_messages WHERE owner_user_id = ? AND imap_uid = ? LIMIT 1',
+                    [caller.id, uid]
+                  );
+                }
 
-              const flags = msg.flags instanceof Set ? msg.flags : new Set<string>();
-              const isRead = flags.has('\\Seen') ? 1 : 0;
-              const isStarred = flags.has('\\Flagged') ? 1 : 0;
-              const rawDate = parsed.date || msg.internalDate;
-              const sentAt =
-                rawDate instanceof Date && !Number.isNaN(rawDate.getTime())
-                  ? rawDate.toISOString()
-                  : now;
+                const rawAtts = (parsed.attachments || []).slice(0, 20);
+                const fromList = extractAddresses(parsed.from);
+                const fromEntry = fromList[0] ?? { name: '', address: '' };
+                const rawHtmlWithCid =
+                  typeof parsed.html === 'string' && parsed.html.trim()
+                    ? replaceInlineCidImages(parsed.html, rawAtts)
+                    : '';
+                const bodyHtml = rawHtmlWithCid ? await sanitizeEmailHtml(rawHtmlWithCid) : '';
 
-              const inReplyToStr =
-                typeof parsed.inReplyTo === 'string' ? parsed.inReplyTo.slice(0, 300) : null;
-              const refs = Array.isArray(parsed.references)
-                ? parsed.references.join(' ').slice(0, 500)
-                : typeof parsed.references === 'string'
-                  ? parsed.references.slice(0, 500)
-                  : null;
+                // Backfill HTML body, BIMI/S-MIME/TLS metadata, and attachments on already-synced messages
+                if (existingDup) {
+                  let didUpdate = false;
+                  const needsHtml = !existingDup.body_html && Boolean(bodyHtml);
+                  const needsSecMeta = !existingDup.security_meta_json || existingDup.security_meta_json === '{}';
+                  if (needsHtml || needsSecMeta) {
+                    const secMeta = await extractSecurityMeta({
+                      headers: parsed.headers,
+                      headerLines: parsed.headerLines,
+                      fromEmail: fromEntry.address,
+                    });
+                    await db.execute(
+                      `UPDATE personal_mail_messages
+                       SET body_html = CASE WHEN ? != '' THEN ? ELSE body_html END,
+                           security_meta_json = ?,
+                           imap_uid = CASE WHEN imap_uid IS NULL AND ? IS NOT NULL THEN ? ELSE imap_uid END,
+                           updated_at = ?
+                       WHERE id = ? AND owner_user_id = ?`,
+                      [
+                        needsHtml ? bodyHtml : '',
+                        needsHtml ? bodyHtml : '',
+                        JSON.stringify(secMeta),
+                        uid,
+                        uid,
+                        now,
+                        existingDup.id,
+                        caller.id,
+                      ]
+                    );
+                    didUpdate = true;
+                  }
+                  if (rawAtts.length > 0) {
+                    await ensureAttachmentsTable(db);
+                    const existingAtt = await db.queryOne<{ id: string }>(
+                      'SELECT id FROM personal_mail_attachments WHERE message_id = ? AND owner_user_id = ? LIMIT 1',
+                      [existingDup.id, caller.id]
+                    );
+                    if (!existingAtt) {
+                      await saveParsedAttachments(db, caller.id, existingDup.id, rawAtts, now);
+                      didUpdate = true;
+                    }
+                  }
+                  if (didUpdate) updated += 1;
+                  continue;
+                }
 
-              const inboxCategory = classifyInboxCategory({
-                fromEmail: fromEntry.address,
-                fromName: fromEntry.name,
-                subject,
-                bodyText,
-                inReplyTo: inReplyToStr,
-                headers: parsed.headers,
-                contactEmails,
-              });
+                const toEmails = extractAddresses(parsed.to).map((a) => a.address);
+                const ccEmails = extractAddresses(parsed.cc).map((a) => a.address);
+                const subject = (parsed.subject || '').trim().slice(0, 300) || '(件名なし)';
+                const rawText = (parsed.text || '').replace(/\r\n/g, '\n').trim();
+                const bodyText = (
+                  rawText ||
+                  (typeof parsed.html === 'string' ? htmlToSafePlainText(parsed.html) : '')
+                ).slice(0, 200000);
+                const snippet = makeSnippet(bodyText || subject);
+                const attachments = rawAtts.map((att) => ({
+                  filename: (att.filename || 'attachment').slice(0, 200),
+                  contentType: (att.contentType || 'application/octet-stream').slice(0, 120),
+                  size: typeof att.size === 'number' ? att.size : (att.content?.length ?? 0),
+                }));
 
-              const secMeta = await extractSecurityMeta({
-                headers: parsed.headers,
-                headerLines: parsed.headerLines,
-                fromEmail: fromEntry.address,
-              });
+                const flags = msg.flags instanceof Set ? msg.flags : new Set<string>();
+                const isRead = flags.has('\\Seen') ? 1 : 0;
+                const isStarred = flags.has('\\Flagged') ? 1 : 0;
+                const rawDate = parsed.date || msg.internalDate;
+                const sentAt =
+                  rawDate instanceof Date && !Number.isNaN(rawDate.getTime())
+                    ? rawDate.toISOString()
+                    : now;
 
-              const newMailRowId = `mail_${crypto.randomUUID()}`;
-              await db.execute(
-                `INSERT INTO personal_mail_messages (
-                  id, owner_user_id, folder, message_id, imap_uid,
-                  in_reply_to, references_header,
-                  from_name, from_email, to_emails_json, cc_emails_json, bcc_emails_json,
-                  subject, body_text, body_html, snippet, attachments_json, labels_json, inbox_category,
-                  security_meta_json, is_read, is_starred, sent_at, created_at, updated_at
-                ) VALUES (?, ?, 'inbox', ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?)`,
-                [
-                  newMailRowId,
-                  caller.id,
-                  messageId,
-                  uid,
-                  inReplyToStr,
-                  refs,
-                  fromEntry.name.slice(0, 160),
-                  fromEntry.address.slice(0, 200),
-                  JSON.stringify(toEmails),
-                  JSON.stringify(ccEmails),
+                const inReplyToStr =
+                  typeof parsed.inReplyTo === 'string' ? parsed.inReplyTo.slice(0, 300) : null;
+                const refs = Array.isArray(parsed.references)
+                  ? parsed.references.join(' ').slice(0, 500)
+                  : typeof parsed.references === 'string'
+                    ? parsed.references.slice(0, 500)
+                    : null;
+
+                const inboxCategory = classifyInboxCategory({
+                  fromEmail: fromEntry.address,
+                  fromName: fromEntry.name,
                   subject,
                   bodyText,
-                  bodyHtml,
-                  snippet,
-                  JSON.stringify(attachments),
-                  inboxCategory,
-                  JSON.stringify(secMeta),
-                  isRead,
-                  isStarred,
-                  sentAt,
-                  now,
-                  now,
-                ]
-              );
-              if (rawAtts.length > 0) {
-                await saveParsedAttachments(db, caller.id, newMailRowId, rawAtts, now);
+                  inReplyTo: inReplyToStr,
+                  headers: parsed.headers,
+                  contactEmails,
+                });
+
+                const secMeta = await extractSecurityMeta({
+                  headers: parsed.headers,
+                  headerLines: parsed.headerLines,
+                  fromEmail: fromEntry.address,
+                });
+
+                const newMailRowId = `mail_${crypto.randomUUID()}`;
+                await db.execute(
+                  `INSERT INTO personal_mail_messages (
+                    id, owner_user_id, folder, message_id, imap_uid,
+                    in_reply_to, references_header,
+                    from_name, from_email, to_emails_json, cc_emails_json, bcc_emails_json,
+                    subject, body_text, body_html, snippet, attachments_json, labels_json, inbox_category,
+                    security_meta_json, is_read, is_starred, sent_at, created_at, updated_at
+                  ) VALUES (?, ?, 'inbox', ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?)`,
+                  [
+                    newMailRowId,
+                    caller.id,
+                    messageId,
+                    uid,
+                    inReplyToStr,
+                    refs,
+                    fromEntry.name.slice(0, 160),
+                    fromEntry.address.slice(0, 200),
+                    JSON.stringify(toEmails),
+                    JSON.stringify(ccEmails),
+                    subject,
+                    bodyText,
+                    bodyHtml,
+                    snippet,
+                    JSON.stringify(attachments),
+                    inboxCategory,
+                    JSON.stringify(secMeta),
+                    isRead,
+                    isStarred,
+                    sentAt,
+                    now,
+                    now,
+                  ]
+                );
+                if (rawAtts.length > 0) {
+                  await saveParsedAttachments(db, caller.id, newMailRowId, rawAtts, now);
+                }
+                imported += 1;
+              } catch {
+                skippedErrors += 1;
               }
-              imported += 1;
-            } catch {
-              skippedErrors += 1;
+            }
+
+            if (mode !== 'older') {
+              const afterMinRow = await db.queryOne<{ min_uid: number | null }>(
+                'SELECT MIN(imap_uid) AS min_uid FROM personal_mail_messages WHERE owner_user_id = ? AND imap_uid IS NOT NULL',
+                [caller.id]
+              );
+              const afterMin = afterMinRow?.min_uid ? Number(afterMinRow.min_uid) : batchMinUid;
+              oldestSyncedUid =
+                afterMin && Number.isFinite(afterMin) && afterMin > 0 ? afterMin : batchMinUid;
+              if (mode === 'all') {
+                hasMoreOlder = false;
+              } else if (oldestSyncedUid && oldestSyncedUid > 1) {
+                try {
+                  const olderCheck = await client.search(
+                    { uid: `1:${oldestSyncedUid - 1}` },
+                    { uid: true }
+                  );
+                  hasMoreOlder = Array.isArray(olderCheck) && olderCheck.some((u) => u < oldestSyncedUid!);
+                } catch {
+                  hasMoreOlder = exists > batchSize;
+                }
+              } else {
+                hasMoreOlder = false;
+              }
+            } else if (batchMinUid !== null) {
+              oldestSyncedUid =
+                oldestSyncedUid === null ? batchMinUid : Math.min(oldestSyncedUid, batchMinUid);
             }
           }
         }
@@ -2147,11 +2268,28 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       }
       await client.logout();
 
+      const syncedCountRow = await db.queryOne<{ cnt: number }>(
+        'SELECT COUNT(*) AS cnt FROM personal_mail_messages WHERE owner_user_id = ? AND folder != \'trash\' AND imap_uid IS NOT NULL',
+        [caller.id]
+      );
+      const syncedCount = Number(syncedCountRow?.cnt ?? 0);
+
       await db.execute(
         'UPDATE personal_mail_accounts SET last_synced_at = ?, last_sync_error = NULL, updated_at = ? WHERE user_id = ?',
         [now, now, caller.id]
       );
-      res.json({ ok: true, imported, updated, skippedErrors, syncedAt: now, mailbox });
+      res.json({
+        ok: true,
+        imported,
+        updated,
+        skippedErrors,
+        syncedAt: now,
+        mailbox,
+        totalInMailbox,
+        oldestSyncedUid,
+        hasMoreOlder,
+        syncedCount,
+      });
     } catch (err) {
       try {
         client.close();
@@ -2188,6 +2326,16 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     const rawInboxTab = String(req.query.inboxTab ?? 'all');
     const inboxTab: 'primary' | 'updates' | 'all' =
       rawInboxTab === 'primary' || rawInboxTab === 'updates' ? rawInboxTab : 'all';
+    const rawLimit = String(req.query.limit ?? '500');
+    const loadAllRows = rawLimit === 'all';
+    const parsedLimit = Number(rawLimit);
+    const limit = loadAllRows
+      ? 10000
+      : Number.isFinite(parsedLimit) && parsedLimit > 0
+        ? Math.min(10000, Math.floor(parsedLimit))
+        : 500;
+    const rawOffset = Number(req.query.offset ?? '0');
+    const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0;
 
     // Retroactively auto-classify any previously-synced messages with empty inbox_category
     const unclassifiedRows = await db.queryAll<
@@ -2230,21 +2378,21 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       rows = await db.queryAll<MailMessageRow>(
         `SELECT * FROM personal_mail_messages
          WHERE owner_user_id = ? AND is_starred = 1 AND folder != 'trash'
-         ORDER BY sent_at DESC LIMIT 300`,
+         ORDER BY sent_at DESC`,
         [caller.id]
       );
     } else if (folder === 'unread') {
       rows = await db.queryAll<MailMessageRow>(
         `SELECT * FROM personal_mail_messages
          WHERE owner_user_id = ? AND is_read = 0 AND folder != 'trash'
-         ORDER BY sent_at DESC LIMIT 300`,
+         ORDER BY sent_at DESC`,
         [caller.id]
       );
     } else {
       rows = await db.queryAll<MailMessageRow>(
         `SELECT * FROM personal_mail_messages
          WHERE owner_user_id = ? AND folder = ?
-         ORDER BY sent_at DESC LIMIT 300`,
+         ORDER BY sent_at DESC`,
         [caller.id, folder]
       );
     }
@@ -2268,14 +2416,19 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       rows = rows.filter((r) => !Number(r.is_read));
     }
 
+    const totalMatched = rows.length;
+    const pagedRows = loadAllRows ? rows : rows.slice(offset, offset + limit);
+    const hasMore = !loadAllRows && offset + pagedRows.length < totalMatched;
+
     const allMetaRows = await db.queryAll<{
       folder: string;
       is_read: number;
       is_starred: number;
       labels_json: string | null;
       inbox_category: string | null;
+      imap_uid: number | null;
     }>(
-      `SELECT folder, is_read, is_starred, labels_json, inbox_category
+      `SELECT folder, is_read, is_starred, labels_json, inbox_category, imap_uid
        FROM personal_mail_messages
        WHERE owner_user_id = ?`,
       [caller.id]
@@ -2296,7 +2449,13 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
       starred: 0,
     };
     const labelCounts: Record<string, number> = {};
+    let oldestSyncedUid: number | null = null;
     for (const r of allMetaRows) {
+      if (typeof r.imap_uid === 'number' && r.imap_uid > 0) {
+        if (oldestSyncedUid === null || r.imap_uid < oldestSyncedUid) {
+          oldestSyncedUid = r.imap_uid;
+        }
+      }
       const isUnread = !Number(r.is_read);
       const isStar = Boolean(Number(r.is_starred));
       if (r.folder === 'inbox') {
@@ -2329,9 +2488,12 @@ export function registerPersonalSuiteRoutes<TSmtp extends SystemSmtpConfigBase>(
     }
 
     res.json({
-      messages: rows.map(mapMailMessageRow),
+      messages: pagedRows.map(mapMailMessageRow),
       counts,
       labelCounts,
+      totalMatched,
+      hasMore,
+      oldestSyncedUid,
     });
   });
 

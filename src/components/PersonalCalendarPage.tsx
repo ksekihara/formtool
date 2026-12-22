@@ -11,6 +11,7 @@ import {
   Mail,
   MapPin,
   Plus,
+  Printer,
   Repeat,
   Search,
   Trash2,
@@ -1296,9 +1297,9 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
   );
 
   return (
-    <main className="w-full flex flex-col bg-white lg:h-full lg:min-h-0 lg:overflow-hidden">
+    <main className="w-full flex flex-col bg-white lg:h-full lg:min-h-0 lg:overflow-hidden print-reset-height">
       {/* Compact Single-Row Toolbar */}
-      <div className="shrink-0 px-3 sm:px-4 py-2.5 border-b border-[#C4D0CA] bg-white flex flex-wrap lg:flex-nowrap items-center gap-2">
+      <div className="shrink-0 px-2.5 sm:px-4 py-2 sm:py-2.5 border-b border-[#C4D0CA] bg-white flex flex-wrap lg:flex-nowrap items-center gap-1.5 sm:gap-2 no-print">
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
@@ -1442,6 +1443,17 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
 
           <button
             type="button"
+            onClick={() => window.print()}
+            className="hidden sm:inline-flex h-9 w-9 lg:w-auto lg:px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] items-center justify-center gap-1 cursor-pointer"
+            title="カレンダーを印刷"
+            aria-label="カレンダーを印刷"
+          >
+            <Printer className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden xl:inline">印刷</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => openNewEventModal(activeMobileDay)}
             className="hidden sm:inline-flex h-9 px-3 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
           >
@@ -1453,7 +1465,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
 
       {/* Collapsible Mobile Filter & Quick Add Bar */}
       {mobileFiltersOpen && (
-        <div className="lg:hidden shrink-0 px-3 py-3 border-b border-[#C4D0CA] bg-[#F8FAF9] space-y-3">
+        <div className="lg:hidden shrink-0 px-3 py-3 border-b border-[#C4D0CA] bg-[#F8FAF9] space-y-3 no-print">
           <form onSubmit={handleQuickAdd} className="flex items-center gap-1.5">
             <input
               type="text"
@@ -1502,13 +1514,22 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
               <Download className="w-3.5 h-3.5" />
               .ics書出
             </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="h-9 px-3 rounded-[3px] border border-[#9FB0A8] bg-white text-[12px] font-bold text-[#222222] inline-flex items-center justify-center gap-1 cursor-pointer"
+              aria-label="カレンダーを印刷"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              印刷
+            </button>
           </div>
         </div>
       )}
 
       {/* Slim Status Strip */}
       {(error || notice) && (
-        <div className="shrink-0 px-3 sm:px-4 py-1.5 border-b border-[#DCE3DF] bg-[#F8FAF9] space-y-1">
+        <div className="shrink-0 px-3 sm:px-4 py-1.5 border-b border-[#DCE3DF] bg-[#F8FAF9] space-y-1 no-print">
           {error && (
             <div
               role="alert"
@@ -1535,7 +1556,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
       )}
 
       {/* Main 2-Pane Split (Desktop: exact viewport-fit, Mobile: zero horizontal scroll) */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden bg-white">
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden bg-white no-print">
         {/* Left Sidebar (Desktop) */}
         <aside className="hidden lg:flex w-[224px] shrink-0 border-r border-[#C4D0CA] bg-[#F8FAF9] flex-col overflow-y-auto p-3 space-y-4">
           {/* Mini Month Calendar */}
@@ -2578,13 +2599,133 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
         </section>
       </div>
 
+      {/* Dedicated Clean Printable Calendar View (Month grid or Schedule list) */}
+      <section className="hidden print:block w-full bg-white text-[#111111] space-y-3">
+        <div className="pb-2 border-b-2 border-[#111111] flex items-baseline justify-between gap-4">
+          <h1 className="text-[16pt] font-bold">{headingText} カレンダー</h1>
+          <span className="text-[8.5pt] text-[#555555] tabular-nums">
+            表示: {viewMode === 'month' ? '月間' : viewMode === 'week' ? '週間' : viewMode === 'day' ? '日間' : '一覧'}
+          </span>
+        </div>
+
+        {viewMode === 'month' ? (
+          <table className="w-full border-collapse table-fixed text-[8.5pt]">
+            <thead>
+              <tr>
+                {WEEKDAYS_JA.map((w, idx) => (
+                  <th
+                    key={w}
+                    className={`border border-[#8E9B95] py-1 text-center font-bold bg-[#E8F0ED] ${
+                      idx === 0 ? 'text-[#B02020]' : idx === 6 ? 'text-[#1B4965]' : 'text-[#111111]'
+                    }`}
+                  >
+                    {w}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {Array.from({ length: 6 }, (_, weekIdx) => (
+                <tr key={weekIdx}>
+                  {monthCells.slice(weekIdx * 7, weekIdx * 7 + 7).map((cell) => {
+                    const dayOccs = getOccurrencesForDay(cell.ymd);
+                    const dayDeadlines = getDeadlinesForDay(cell.ymd);
+                    return (
+                      <td
+                        key={cell.ymd}
+                        className={`border border-[#B8C4BE] align-top p-1 h-[24mm] ${
+                          cell.inMonth ? 'bg-white' : 'bg-[#F5F7F6] text-[#777777]'
+                        }`}
+                      >
+                        <div className="font-bold text-[8.5pt] tabular-nums mb-0.5">
+                          {cell.date.getDate()}
+                        </div>
+                        <div className="space-y-0.5">
+                          {dayOccs.map((occ) => (
+                            <div
+                              key={occ.occKey}
+                              className="px-1 py-0.5 rounded-[2px] text-[7pt] leading-tight text-white break-words"
+                              style={{ backgroundColor: occ.event.color || '#004B34' }}
+                            >
+                              {!occ.event.allDay && (
+                                <span className="tabular-nums mr-0.5">{occ.startTimeHm}</span>
+                              )}
+                              {occ.event.title}
+                            </div>
+                          ))}
+                          {dayDeadlines.map((dl) => (
+                            <div
+                              key={`pdl-${dl.surveyId}`}
+                              className="px-1 py-0.5 rounded-[2px] border border-[#C83232] text-[#B02020] text-[7pt] leading-tight break-words"
+                            >
+                              締切: {dl.title}
+                            </div>
+                          ))}
+                        </div>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <div className="space-y-2">
+            {(viewMode === 'week'
+              ? weekDays.map((wd) => wd.ymd)
+              : viewMode === 'day'
+                ? [cursorYmd]
+                : listGrouped.map(([ymd]) => ymd)
+            ).map((ymd) => {
+              const d = parseYmd(ymd);
+              const dayOccs = getOccurrencesForDay(ymd);
+              const dayDls = getDeadlinesForDay(ymd);
+              if (viewMode === 'list' && dayOccs.length === 0 && dayDls.length === 0) return null;
+              return (
+                <div key={`pr-${ymd}`} className="border-b border-[#C4D0CA] pb-1.5 print-avoid-break">
+                  <div className="font-bold text-[10pt] mb-1 tabular-nums">
+                    {d.getFullYear()}年{d.getMonth() + 1}月{d.getDate()}日（{WEEKDAYS_JA[d.getDay()]}）
+                  </div>
+                  {dayOccs.length === 0 && dayDls.length === 0 ? (
+                    <div className="text-[8.5pt] text-[#777777] pl-2">予定なし</div>
+                  ) : (
+                    <div className="space-y-1 pl-2">
+                      {dayOccs.map((occ) => (
+                        <div key={`pro-${occ.occKey}`} className="flex items-baseline gap-2 text-[9pt]">
+                          <span
+                            className="inline-block w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: occ.event.color || '#004B34' }}
+                          />
+                          <span className="tabular-nums font-semibold w-24 shrink-0">
+                            {occ.event.allDay ? '終日' : `${occ.startTimeHm}〜${occ.endTimeHm}`}
+                          </span>
+                          <span className="font-bold">{occ.event.title}</span>
+                          {occ.event.location && (
+                            <span className="text-[8pt] text-[#555555]">({occ.event.location})</span>
+                          )}
+                        </div>
+                      ))}
+                      {dayDls.map((dl) => (
+                        <div key={`prdl-${dl.surveyId}`} className="text-[9pt] text-[#B02020] font-bold">
+                          フォーム受付締切: {dl.title}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       {/* Mobile Floating Add Event Button */}
       {!modalOpen && (
         <button
           type="button"
           onClick={() => openNewEventModal(activeMobileDay)}
           aria-label="予定を追加"
-          className="sm:hidden fixed bottom-5 right-5 z-30 h-12 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold shadow-lg inline-flex items-center gap-1.5 cursor-pointer"
+          className="sm:hidden fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-30 h-12 px-4 rounded-full bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold shadow-lg inline-flex items-center gap-1.5 cursor-pointer no-print"
         >
           <Plus className="w-4 h-4" />
           <span>予定</span>

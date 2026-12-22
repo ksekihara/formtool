@@ -23,6 +23,7 @@ import {
   FileText,
   Forward,
   GripVertical,
+  History,
   Image as ImageIcon,
   ImageOff,
   Inbox,
@@ -37,6 +38,7 @@ import {
   Paperclip,
   PenSquare,
   Plus,
+  Printer,
   RefreshCw,
   Reply,
   ReplyAll,
@@ -63,6 +65,7 @@ import {
   MailSecurityBadges,
   MailSecurityDetailCard,
   SafeHtmlEmailFrame,
+  SafePrintableHtmlContent,
   SenderAvatar,
   buildOutgoingMailContent,
   getAvatarBg,
@@ -413,6 +416,16 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
 
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [totalMatched, setTotalMatched] = useState(0);
+  const [hasMoreLocal, setHasMoreLocal] = useState(false);
+  const [loadingMoreLocal, setLoadingMoreLocal] = useState(false);
+  const [oldestSyncedUid, setOldestSyncedUid] = useState<number | null>(null);
+  const [hasMoreOlderServer, setHasMoreOlderServer] = useState(true);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [syncAllProgress, setSyncAllProgress] = useState<{
+    fetched: number;
+    total: number;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [availableMailboxes, setAvailableMailboxes] = useState<string[]>(['INBOX']);
@@ -515,6 +528,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const idCardRef = useRef<HTMLDivElement | null>(null);
   const initialDoneRef = useRef(false);
+  const stopSyncAllRef = useRef(false);
 
   // Persist layout preferences
   useEffect(() => {
@@ -950,14 +964,33 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
         unreadOnly: boolean;
         hasAttachment: boolean;
         inboxTab: PersonalMailInboxTab;
+        limit?: number | 'all';
+        offset?: number;
+        append?: boolean;
       }
     ) => {
-      const res = await api.getMailMessages(token, targetFolder, opts);
-      setMessages(res.messages);
+      const { append, ...queryOpts } = opts;
+      const res = await api.getMailMessages(token, targetFolder, {
+        ...queryOpts,
+        limit: queryOpts.limit ?? 500,
+      });
+      if (append) {
+        setMessages((prev) => {
+          const seen = new Set(prev.map((m) => m.id));
+          return [...prev, ...res.messages.filter((m) => !seen.has(m.id))];
+        });
+      } else {
+        setMessages(res.messages);
+        setSelectedId((prev) => (prev && res.messages.some((m) => m.id === prev) ? prev : null));
+        setCheckedIds((prev) => prev.filter((id) => res.messages.some((m) => m.id === id)));
+      }
       setCounts(res.counts);
       setLabelCounts(res.labelCounts || {});
-      setSelectedId((prev) => (prev && res.messages.some((m) => m.id === prev) ? prev : null));
-      setCheckedIds((prev) => prev.filter((id) => res.messages.some((m) => m.id === id)));
+      setTotalMatched(res.totalMatched ?? res.messages.length);
+      setHasMoreLocal(Boolean(res.hasMore));
+      if (res.oldestSyncedUid !== undefined) {
+        setOldestSyncedUid(res.oldestSyncedUid ?? null);
+      }
     },
     [token]
   );
@@ -1373,14 +1406,17 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
     setError(null);
     setNotice(null);
     try {
-      const res = await api.syncMailInbox(token, account?.imapMailbox || 'INBOX');
-      const skipNote = res.skippedErrors ? `（解析スキップ ${res.skippedErrors} 件）` : '';
-      const updatedNote = res.updated ? `・HTML/認証情報更新 ${res.updated} 件` : '';
-      setNotice(
-        res.imported > 0 || (res.updated ?? 0) > 0
-          ? `受信トレイを同期しました（新着 ${res.imported} 件${updatedNote}）${skipNote}。`
-          : `受信トレイは最新です（新着なし）${skipNote}。`
-      );
+      const res = await api.syncMailInbox(token, {
+        mailbox: account?.imapMailbox || 'INBOX',
+        mode: 'recent',
+        batchSize: 100,
+      });
+      if (res.oldestSyncedUid !== undefined) {
+        setOldestSyncedUid(res.oldestSyncedUid ?? null);
+      }
+      if (res.hasMoreOlder !== undefined) {
+        setHasMoreOlderServer(Boolean(res.hasMoreOlder));
+      }
       await Promise.all([loadAccount(), refreshCurrent()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : '受信トレイの同期に失敗しました。');
@@ -1388,6 +1424,131 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
     } finally {
       setSyncing(false);
     }
+  };
+
+  const handleLoadMoreLocal = async () => {
+    if (loadingMoreLocal) return;
+    setLoadingMoreLocal(true);
+    try {
+      await loadMessages(folder, {
+        q: searchQuery,
+        label: activeLabel,
+        unreadOnly: filterUnread,
+        hasAttachment: filterAttachment,
+        inboxTab,
+        limit: 500,
+        offset: messages.length,
+        append: true,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'メールの追加読み込みに失敗しました。');
+    } finally {
+      setLoadingMoreLocal(false);
+    }
+  };
+
+  const handleLoadAllLocal = async () => {
+    if (loadingMoreLocal) return;
+    setLoadingMoreLocal(true);
+    try {
+      await loadMessages(folder, {
+        q: searchQuery,
+        label: activeLabel,
+        unreadOnly: filterUnread,
+        hasAttachment: filterAttachment,
+        inboxTab,
+        limit: 'all',
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '全件読み込みに失敗しました。');
+    } finally {
+      setLoadingMoreLocal(false);
+    }
+  };
+
+  const handleSyncOlderBatch = async () => {
+    if (loadingOlder || syncing) return;
+    setLoadingOlder(true);
+    setError(null);
+    try {
+      const res = await api.syncMailInbox(token, {
+        mailbox: account?.imapMailbox || 'INBOX',
+        mode: 'older',
+        batchSize: 100,
+        beforeUid: oldestSyncedUid,
+      });
+      if (res.oldestSyncedUid !== undefined) {
+        setOldestSyncedUid(res.oldestSyncedUid ?? null);
+      }
+      setHasMoreOlderServer(Boolean(res.hasMoreOlder));
+      await loadMessages(folder, {
+        q: searchQuery,
+        label: activeLabel,
+        unreadOnly: filterUnread,
+        hasAttachment: filterAttachment,
+        inboxTab,
+        limit: Math.max(500, messages.length + (res.imported || 0)),
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '過去のメール取得に失敗しました。');
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  const handleSyncAllHistory = async () => {
+    if (loadingOlder || syncing || !account?.imapConfigured) return;
+    stopSyncAllRef.current = false;
+    setLoadingOlder(true);
+    setError(null);
+    let cursorUid = oldestSyncedUid;
+    let totalImported = 0;
+    try {
+      for (let round = 0; round < 200; round++) {
+        if (stopSyncAllRef.current) break;
+        const res = await api.syncMailInbox(token, {
+          mailbox: account.imapMailbox || 'INBOX',
+          mode: cursorUid === null ? 'recent' : 'older',
+          batchSize: 150,
+          beforeUid: cursorUid,
+        });
+        totalImported += res.imported || 0;
+        const total = res.totalInMailbox ?? 0;
+        const synced = res.syncedCount ?? totalImported;
+        setSyncAllProgress({ fetched: synced, total });
+        const nextUid = res.oldestSyncedUid ?? null;
+        const madeUidProgress = nextUid !== null && (cursorUid === null || nextUid < cursorUid);
+        cursorUid = nextUid;
+        setOldestSyncedUid(nextUid);
+        setHasMoreOlderServer(Boolean(res.hasMoreOlder));
+        if (!res.hasMoreOlder || !madeUidProgress) {
+          break;
+        }
+      }
+      await loadMessages(folder, {
+        q: searchQuery,
+        label: activeLabel,
+        unreadOnly: filterUnread,
+        hasAttachment: filterAttachment,
+        inboxTab,
+        limit: 'all',
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '過去メールの全件取得に失敗しました。');
+    } finally {
+      setSyncAllProgress(null);
+      setLoadingOlder(false);
+      stopSyncAllRef.current = false;
+    }
+  };
+
+  const handleStopSyncAll = () => {
+    stopSyncAllRef.current = true;
+  };
+
+  const handlePrintSelectedMessage = () => {
+    if (!selectedMessage) return;
+    window.print();
   };
 
   const openComposeNew = useCallback(() => {
@@ -2034,17 +2195,11 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
 
   const allChecked = messages.length > 0 && checkedIds.length === messages.length;
   const cleanedGmailPassLen = stripSpaces(toHalfWidthAscii(gmailAppPassword)).length;
-  const hasAnyBanner = Boolean(
-    error ||
-      notice ||
-      (!loading && account?.lastSyncError && !settingsOpen) ||
-      (!loading && account && !account.imapConfigured && !settingsOpen)
-  );
 
   return (
-    <main className="w-full flex flex-col bg-white md:h-full md:min-h-0 md:overflow-hidden">
+    <main className="w-full flex flex-col bg-white md:h-full md:min-h-0 md:overflow-hidden print-reset-height">
       {/* Sleek Single-Row Minimal Icon Toolbar (44px) */}
-      <div className="shrink-0 h-11 px-2.5 sm:px-3 border-b border-[#DCE3DF] bg-[#FAFBFB] flex items-center gap-2">
+      <div className="shrink-0 h-11 px-2 sm:px-3 border-b border-[#DCE3DF] bg-[#FAFBFB] flex items-center gap-1.5 sm:gap-2 no-print">
         <button
           type="button"
           onClick={openComposeNew}
@@ -2117,7 +2272,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
             onClick={() => setContactsOpen(true)}
             aria-label="連絡先"
             title="連絡先帳"
-            className="h-8 w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111] inline-flex items-center justify-center cursor-pointer transition-colors"
+            className="hidden sm:inline-flex h-8 w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111] items-center justify-center cursor-pointer transition-colors"
           >
             <BookOpen className="w-4 h-4" />
           </button>
@@ -2126,14 +2281,14 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
             onClick={() => setTemplatesOpen(true)}
             aria-label="定型文"
             title="定型文管理"
-            className="h-8 w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111] inline-flex items-center justify-center cursor-pointer transition-colors"
+            className="hidden sm:inline-flex h-8 w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111] items-center justify-center cursor-pointer transition-colors"
           >
             <FileText className="w-4 h-4" />
           </button>
 
           {/* Layout / Density / Zoom Popover Trigger (Icon-Only) */}
           {!settingsOpen && (
-            <div ref={layoutMenuRef} className="relative">
+            <div ref={layoutMenuRef} className="relative hidden sm:block">
               <button
                 type="button"
                 onClick={() => {
@@ -2341,6 +2496,23 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                       )}
                     </button>
                   </div>
+
+                  {account?.imapConfigured && (
+                    <div className="pt-2 border-t border-[#DCE3DF] space-y-1">
+                      <button
+                        type="button"
+                        disabled={loadingOlder || syncing}
+                        onClick={() => {
+                          setLayoutMenuOpen(false);
+                          void handleSyncAllHistory();
+                        }}
+                        className="w-full h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[var(--brand-tint-soft)] text-[11px] font-bold text-[#222222] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <History className="w-3.5 h-3.5 text-[var(--brand)]" />
+                        <span>過去メールをすべて同期</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -2490,6 +2662,21 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                   </button>
                 </div>
 
+                {account?.imapConfigured && (
+                  <button
+                    type="button"
+                    disabled={loadingOlder || syncing}
+                    onClick={() => {
+                      setAccountPopoverOpen(false);
+                      void handleSyncAllHistory();
+                    }}
+                    className="w-full h-8 px-2 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[var(--brand-tint-soft)] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <History className="w-3.5 h-3.5 text-[var(--brand)]" />
+                    <span>過去メールをすべて同期</span>
+                  </button>
+                )}
+
                 {account?.lastSyncedAt && (
                   <div className="pt-1.5 border-t border-[#DCE3DF] text-[10px] text-[#666666] tabular-nums">
                     最終同期: {formatMailDateTime(account.lastSyncedAt)}
@@ -2501,90 +2688,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
         </div>
       </div>
 
-      {/* Slim Status / Alert Strip */}
-      {hasAnyBanner && (
-        <div className="shrink-0 px-3 sm:px-4 py-2 border-b border-[#DCE3DF] bg-[#F8FAF9] space-y-1.5">
-          {error && (
-            <div
-              role="alert"
-              className="px-3 py-2 rounded-[3px] border border-[#C83232] bg-white text-[12px] font-bold text-[#B02020] flex items-start justify-between gap-2"
-            >
-              <span className="leading-relaxed">{error}</span>
-              <button
-                type="button"
-                onClick={() => setError(null)}
-                className="text-[#B02020] cursor-pointer px-1 shrink-0"
-                aria-label="閉じる"
-              >
-                ×
-              </button>
-            </div>
-          )}
-
-          {notice && (
-            <div
-              role="status"
-              className="px-3 py-1.5 rounded-[3px] border border-[var(--brand)] bg-[var(--brand-tint)] text-[12px] font-bold text-[var(--brand)] flex items-center justify-between gap-2"
-            >
-              <span className="min-w-0 flex-1">{notice}</span>
-              <div className="flex items-center gap-2 shrink-0">
-                {undoAction && (
-                  <button
-                    type="button"
-                    onClick={() => void undoAction.run()}
-                    className="h-6 px-2 rounded-[3px] border border-[var(--brand)] bg-white hover:bg-[var(--brand-tint-soft)] text-[11px] font-bold text-[var(--brand)] inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Undo2 className="w-3 h-3" />
-                    {undoAction.label}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNotice(null);
-                    setUndoAction(null);
-                  }}
-                  className="text-[var(--brand)] cursor-pointer px-1 shrink-0"
-                  aria-label="閉じる"
-                >
-                  ×
-                </button>
-              </div>
-            </div>
-          )}
-
-          {!loading && account?.lastSyncError && !settingsOpen && (
-            <div className="px-3 py-2 rounded-[3px] border border-[#C83232] bg-white flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#222222]">
-              <div className="min-w-0 flex-1">
-                <span className="font-bold text-[#B02020] mr-1.5">前回の同期エラー:</span>
-                <span>{account.lastSyncError}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                className="h-8 px-3 rounded-[3px] border border-[#C83232] text-[#B02020] bg-white hover:bg-[#FDF2F2] text-[12px] font-bold cursor-pointer whitespace-nowrap"
-              >
-                設定を修正
-              </button>
-            </div>
-          )}
-
-          {!loading && account && !account.imapConfigured && !settingsOpen && (
-            <div className="px-3 py-2 rounded-[3px] border border-[#C4D0CA] bg-white flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#222222]">
-              <span>
-                Gmailや独自ドメインメールを受信するには、<strong>「設定」</strong>からアカウントを接続してください。
-              </span>
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                className="h-8 px-3 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold cursor-pointer whitespace-nowrap"
-              >
-                Gmail・メールを接続
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      {/* Top notice/notification bar intentionally removed per user preference */}
 
       {/* SETTINGS VIEW (replaces main workspace smoothly) */}
       {settingsOpen ? (
@@ -3173,14 +3277,14 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
         /* MAIN 3-PANE WORKSPACE (Responsive from md+, manual split/stacked/list modes, resizable split bars) */
         <div
           ref={workspaceRef}
-          className={`flex-1 min-h-0 flex flex-col md:overflow-hidden bg-white ${
+          className={`flex-1 min-h-0 flex flex-col md:overflow-hidden bg-white print-reset-height ${
             layoutPrefs.layoutMode === 'stacked' ? 'md:flex-col' : 'md:flex-row'
           }`}
         >
           {/* Left Folder Rail (Desktop/Tablet collapsible full/icon-only, Mobile horizontal tabs) */}
           {!(readingFullscreen && selectedMessage) && (
             <aside
-              className={`shrink-0 border-b border-[#C4D0CA] bg-[#F8FAF9] md:flex md:flex-col md:overflow-y-auto transition-[width] duration-150 ${
+              className={`shrink-0 border-b border-[#C4D0CA] bg-[#F8FAF9] md:flex md:flex-col md:overflow-y-auto transition-[width] duration-150 no-print ${
                 layoutPrefs.layoutMode === 'stacked'
                   ? 'md:border-b md:border-r-0 md:w-full'
                   : `md:border-b-0 md:border-r ${
@@ -3901,6 +4005,80 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                   );
                 })
               )}
+
+              {/* Bottom-of-list history loaders: load more stored / load ALL past emails from IMAP */}
+              {!loading && (hasMoreLocal || (folder === 'inbox' && account?.imapConfigured)) && (
+                <div className="p-2.5 border-t border-[#E5EAE7] bg-[#FAFBFB] flex flex-col gap-1.5 pb-20 md:pb-3">
+                  {hasMoreLocal && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={loadingMoreLocal}
+                        onClick={() => void handleLoadMoreLocal()}
+                        className="flex-1 h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#EEF2F0] text-[11px] font-bold text-[#222222] cursor-pointer disabled:opacity-50"
+                      >
+                        {loadingMoreLocal
+                          ? '読み込み中...'
+                          : `さらに読み込む（残り ${Math.max(0, totalMatched - messages.length)}件）`}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={loadingMoreLocal}
+                        onClick={() => void handleLoadAllLocal()}
+                        className="h-8 px-2.5 rounded-[3px] border border-[var(--brand)] bg-white hover:bg-[var(--brand-tint)] text-[11px] font-bold text-[var(--brand)] cursor-pointer whitespace-nowrap disabled:opacity-50"
+                      >
+                        すべて表示
+                      </button>
+                    </div>
+                  )}
+
+                  {folder === 'inbox' && account?.imapConfigured && (
+                    <div className="flex flex-col gap-1">
+                      {syncAllProgress ? (
+                        <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-[3px] border border-[var(--brand)] bg-[var(--brand-tint-soft)] text-[11px] text-[var(--brand)] font-semibold">
+                          <span className="inline-flex items-center gap-1.5 min-w-0 truncate tabular-nums">
+                            <RefreshCw className="w-3 h-3 animate-spin shrink-0" />
+                            取得中: {syncAllProgress.fetched}
+                            {syncAllProgress.total > 0 ? ` / ${syncAllProgress.total}通` : '通'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleStopSyncAll}
+                            className="px-2 py-0.5 rounded-[3px] bg-white border border-[var(--brand)] text-[10.5px] font-bold cursor-pointer shrink-0"
+                          >
+                            停止
+                          </button>
+                        </div>
+                      ) : hasMoreOlderServer ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={loadingOlder || syncing}
+                            onClick={() => void handleSyncOlderBatch()}
+                            className="flex-1 h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#EEF2F0] text-[11px] font-bold text-[#222222] inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <History className="w-3.5 h-3.5 shrink-0" />
+                            <span>{loadingOlder ? '読込中...' : '過去のメールを読込'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={loadingOlder || syncing}
+                            onClick={() => void handleSyncAllHistory()}
+                            title="サーバー上の過去メールを最後まで一括で読み込みます"
+                            className="h-8 px-2.5 rounded-[3px] border border-[var(--brand)] bg-white hover:bg-[var(--brand-tint)] text-[11px] font-bold text-[var(--brand)] cursor-pointer whitespace-nowrap disabled:opacity-50"
+                          >
+                            全件読込
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="text-center text-[10.5px] text-[#666666] py-0.5 tabular-nums">
+                          過去のメールをすべて読み込み済み（{messages.length}件表示）
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </section>
 
@@ -3912,7 +4090,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
               aria-label="メール一覧の幅を調整"
               title="左右にドラッグして一覧と本文の幅を調整"
               onPointerDown={handleStartListResize}
-              className="hidden md:flex w-[8px] -ml-[4px] -mr-[4px] z-10 shrink-0 cursor-col-resize items-center justify-center group hover:bg-[var(--brand)]/20 active:bg-[var(--brand)]/35 transition-colors"
+              className="hidden md:flex w-[8px] -ml-[4px] -mr-[4px] z-10 shrink-0 cursor-col-resize items-center justify-center group hover:bg-[var(--brand)]/20 active:bg-[var(--brand)]/35 transition-colors no-print"
             >
               <div className="w-[2px] h-12 rounded-full bg-[#C4D0CA] group-hover:bg-[var(--brand)] transition-colors" />
             </div>
@@ -3938,8 +4116,8 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
           <section
             className={
               readingFullscreen && selectedMessage
-                ? 'fixed inset-0 z-50 flex flex-col bg-white overflow-hidden'
-                : `flex-1 min-w-0 md:min-h-0 flex flex-col bg-white md:overflow-hidden ${
+                ? 'fixed inset-0 z-50 flex flex-col bg-white overflow-hidden print-reset-height'
+                : `flex-1 min-w-0 md:min-h-0 flex flex-col bg-white md:overflow-hidden print-reset-height ${
                     layoutPrefs.layoutMode === 'list'
                       ? selectedMessage
                         ? 'flex'
@@ -3951,7 +4129,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
             }
           >
             {!selectedMessage ? (
-              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-[13px] text-[#666666] space-y-2">
+              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-[13px] text-[#666666] space-y-2 no-print">
                 <Mail className="w-8 h-8 text-[#9FB0A8]" />
                 <div>一覧からメールを選択すると内容が表示されます。</div>
                 <div className="text-[11px] text-[#666666]">
@@ -3959,9 +4137,9 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                 </div>
               </div>
             ) : (
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden print-reset-height">
                 {/* Ultra-Slim Single-Row Icon-Only Action Bar (40px — zero wrapping!) */}
-                <div className="shrink-0 h-10 px-2 sm:px-3 border-b border-[#E5EAE7] bg-[#FAFBFB] flex items-center gap-0.5 overflow-x-auto no-scrollbar">
+                <div className="shrink-0 h-10 px-2 sm:px-3 border-b border-[#E5EAE7] bg-[#FAFBFB] flex items-center gap-0.5 overflow-x-auto no-scrollbar no-print">
                   <button
                     type="button"
                     onClick={() => {
@@ -4199,6 +4377,16 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
 
                     <button
                       type="button"
+                      onClick={handlePrintSelectedMessage}
+                      aria-label="このメールを印刷"
+                      title="このメールを印刷"
+                      className="h-8 w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111] inline-flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      <Printer className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => setReadingFullscreen((v) => !v)}
                       aria-label={readingFullscreen ? '元の表示に戻す' : '画面いっぱいに拡大表示'}
                       title={readingFullscreen ? '元の表示に戻す（Esc）' : '画面いっぱいに拡大表示'}
@@ -4249,8 +4437,8 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                   </div>
                 </div>
 
-                {/* Compact Airy Email Subject + Sender Header */}
-                <div className="shrink-0 px-3.5 sm:px-5 py-2.5 border-b border-[#E7ECE9] space-y-2 bg-white">
+                {/* Compact Airy Email Subject + Sender Header (hidden in print; replaced by print sheet below) */}
+                <div className="shrink-0 px-3.5 sm:px-5 py-2.5 border-b border-[#E7ECE9] space-y-2 bg-white no-print">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-[17px] sm:text-[19px] font-bold leading-[1.3] text-[#111111] tracking-[-0.01em] break-words [overflow-wrap:anywhere] flex-1 min-w-0">
                       {selectedMessage.subject}
@@ -4669,7 +4857,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
 
                 {/* Compact Single-Row Horizontal Attachment Chip Strip */}
                 {selectedMessage.attachments.length > 0 && (
-                  <div className="shrink-0 px-3 sm:px-4 py-1.5 border-b border-[#E7ECE9] bg-[#FAFBFB] flex items-center gap-1.5 overflow-x-auto">
+                  <div className="shrink-0 px-3 sm:px-4 py-1.5 border-b border-[#E7ECE9] bg-[#FAFBFB] flex items-center gap-1.5 overflow-x-auto no-print">
                     <Paperclip className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" aria-hidden="true" />
                     {selectedMessage.attachments.map((att, idx) => {
                       const previewable = canPreviewAttachment(att.contentType, att.filename);
@@ -4755,7 +4943,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                 )}
 
                 {selectedMessage.bodyHtml && viewHtmlMode === 'html' ? (
-                  <div className="flex-1 min-h-0 flex flex-col bg-white overflow-hidden">
+                  <div className="flex-1 min-h-0 flex flex-col bg-white overflow-hidden no-print">
                     <SafeHtmlEmailFrame
                       html={selectedMessage.bodyHtml}
                       allowExternalImages={allowExternalImages}
@@ -4764,7 +4952,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     />
                   </div>
                 ) : (
-                  <div className="flex-1 min-h-0 p-4 sm:p-6 overflow-y-auto pb-20 md:pb-6">
+                  <div className="flex-1 min-h-0 p-4 sm:p-6 overflow-y-auto pb-20 md:pb-6 no-print">
                     <LinkifiedPlainText
                       text={selectedMessage.bodyText}
                       zoomPercent={layoutPrefs.readZoom}
@@ -4774,19 +4962,116 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     />
                   </div>
                 )}
+
+                {/* Dedicated Clean Multi-Page Print Sheet (XSS-safe React rendering) */}
+                <article className="hidden print:block w-full bg-white text-[#111111] space-y-4">
+                  <div className="pb-3 border-b-2 border-[#111111] space-y-2">
+                    <h1 className="text-[16pt] font-bold leading-snug break-words">
+                      {selectedMessage.subject}
+                    </h1>
+                    <dl className="grid grid-cols-[64px_1fr] gap-x-2 gap-y-1 text-[9.5pt] text-[#222222]">
+                      <dt className="font-bold text-[#555555]">差出人</dt>
+                      <dd className="break-all">
+                        {selectedMessage.fromName
+                          ? `${selectedMessage.fromName} <${selectedMessage.fromEmail}>`
+                          : selectedMessage.fromEmail || '（不明）'}
+                      </dd>
+                      <dt className="font-bold text-[#555555]">日時</dt>
+                      <dd className="tabular-nums">{formatMailDateTime(selectedMessage.sentAt)}</dd>
+                      <dt className="font-bold text-[#555555]">宛先</dt>
+                      <dd className="break-all">{selectedMessage.toEmails.join(', ') || '（なし）'}</dd>
+                      {selectedMessage.ccEmails.length > 0 && (
+                        <>
+                          <dt className="font-bold text-[#555555]">CC</dt>
+                          <dd className="break-all">{selectedMessage.ccEmails.join(', ')}</dd>
+                        </>
+                      )}
+                      {selectedMessage.attachments.length > 0 && (
+                        <>
+                          <dt className="font-bold text-[#555555]">添付</dt>
+                          <dd className="break-words">
+                            {selectedMessage.attachments
+                              .map((a) => `${a.filename} (${formatBytes(a.size)})`)
+                              .join('、')}
+                          </dd>
+                        </>
+                      )}
+                    </dl>
+                  </div>
+                  <div className="pt-1">
+                    {selectedMessage.bodyHtml && viewHtmlMode === 'html' ? (
+                      <SafePrintableHtmlContent
+                        html={selectedMessage.bodyHtml}
+                        allowExternalImages={allowExternalImages}
+                      />
+                    ) : (
+                      <div className="text-[10.5pt] leading-[1.7] whitespace-pre-wrap break-words">
+                        {selectedMessage.bodyText || '（本文なし）'}
+                      </div>
+                    )}
+                  </div>
+                </article>
               </div>
             )}
           </section>
         </div>
       )}
 
-      {/* Mobile Floating Compose Button */}
-      {!settingsOpen && !composeOpen && (
+      {/* Non-intrusive Bottom-Left Floating Toast (errors & undo only — zero top banner!) */}
+      {(error || (undoAction && notice)) && (
+        <div className="fixed bottom-4 left-4 z-40 max-w-[min(380px,calc(100vw-2rem))] space-y-2 no-print">
+          {error && (
+            <div
+              role="alert"
+              className="px-3.5 py-2.5 rounded-[3px] border border-[#C83232] bg-white shadow-lg text-[12px] font-bold text-[#B02020] flex items-start justify-between gap-2"
+            >
+              <span className="leading-snug">{error}</span>
+              <button
+                type="button"
+                onClick={() => setError(null)}
+                className="text-[#B02020] cursor-pointer px-1 shrink-0"
+                aria-label="閉じる"
+              >
+                ×
+              </button>
+            </div>
+          )}
+          {undoAction && notice && (
+            <div
+              role="status"
+              className="px-3.5 py-2 rounded-[3px] bg-[#222222] text-white shadow-lg text-[12px] font-semibold flex items-center gap-3"
+            >
+              <span className="truncate min-w-0">{notice}</span>
+              <button
+                type="button"
+                onClick={() => void undoAction.run()}
+                className="text-[#9EE6C4] hover:underline font-bold cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {undoAction.label}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNotice(null);
+                  setUndoAction(null);
+                }}
+                className="text-white/70 hover:text-white cursor-pointer shrink-0"
+                aria-label="閉じる"
+              >
+                ×
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Mobile Floating Compose Button (hidden while reading a message on mobile) */}
+      {!settingsOpen && !composeOpen && !selectedMessage && (
         <button
           type="button"
           onClick={openComposeNew}
           aria-label="新規メール作成"
-          className="sm:hidden fixed bottom-5 right-5 z-30 h-12 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold shadow-lg inline-flex items-center gap-1.5 cursor-pointer"
+          className="sm:hidden fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-30 h-12 px-4 rounded-full bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold shadow-lg inline-flex items-center gap-1.5 cursor-pointer no-print"
         >
           <PenSquare className="w-4 h-4" />
           <span>作成</span>

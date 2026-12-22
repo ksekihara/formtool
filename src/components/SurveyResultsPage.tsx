@@ -746,10 +746,10 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
           <div className="flex items-center gap-2 text-[12px] text-[#222222] min-w-0">
             <button
               type="button"
-              onClick={() => onNavigate('/admin')}
+              onClick={() => onNavigate('/admin/forms')}
               className="h-8 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white text-[12px] font-semibold text-[#222222] hover:bg-[var(--brand-tint-soft)] cursor-pointer shrink-0"
             >
-              管理一覧へ戻る
+              フォーム一覧へ戻る
             </button>
             <span aria-hidden="true" className="text-[#9FB0A8] shrink-0">
               /
