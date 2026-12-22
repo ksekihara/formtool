@@ -381,7 +381,8 @@ export default function App() {
     route.view === 'admin_docs' ||
     route.view === 'admin_sheets' ||
     route.view === 'admin_slides' ||
-    route.view === 'admin_invoices';
+    route.view === 'admin_invoices' ||
+    route.view === 'admin_files';
 
   const refreshAuthStatus = useCallback(
     (tokenOverride?: string | null) => {
@@ -1118,7 +1119,7 @@ export default function App() {
                 )}
                 {route.view === 'admin_files' && (
                   <Suspense fallback={<AdminDashboardSkeleton />}>
-                    <WorkspaceFilesPage token={adminToken} />
+                    <WorkspaceFilesPage token={adminToken} onNavigate={navigate} />
                   </Suspense>
                 )}
                 {route.view === 'admin_results' && (

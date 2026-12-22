@@ -1,5 +1,10 @@
 import { formatYen } from '../lib/workspaceApi';
-import type { WorkspaceInvoiceRecord } from '../types/workspace';
+import type {
+  WorkspaceInvoiceLineItem,
+  WorkspaceInvoiceRecord,
+  WorkspaceTaxMode,
+  WorkspaceTaxRounding,
+} from '../types/workspace';
 
 type PrintableInvoice = Omit<WorkspaceInvoiceRecord, 'shareToken' | 'shareEnabled'>;
 
@@ -15,23 +20,74 @@ function isSafeSealDataUrl(url: string | null | undefined): url is string {
   return /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(url);
 }
 
+export function applyTaxRounding(value: number, rounding: WorkspaceTaxRounding = 'floor'): number {
+  if (rounding === 'ceil') return Math.ceil(value);
+  if (rounding === 'round') return Math.round(value);
+  return Math.floor(value);
+}
+
+export function computeInvoiceBreakdown(
+  items: WorkspaceInvoiceLineItem[] = [],
+  taxMode: WorkspaceTaxMode = 'exclusive',
+  taxRounding: WorkspaceTaxRounding = 'floor'
+) {
+  let raw10 = 0;
+  let raw8 = 0;
+  let raw0 = 0;
+  for (const item of items) {
+    const lineAmt = Math.round((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0));
+    if (item.taxRate === 10) raw10 += lineAmt;
+    else if (item.taxRate === 8) raw8 += lineAmt;
+    else raw0 += lineAmt;
+  }
+
+  if (taxMode === 'inclusive') {
+    const tax10 = applyTaxRounding((raw10 * 10) / 110, taxRounding);
+    const tax8 = applyTaxRounding((raw8 * 8) / 108, taxRounding);
+    const total = raw10 + raw8 + raw0;
+    const subtotal = total - tax10 - tax8;
+    return {
+      raw10,
+      raw8,
+      raw0,
+      net10: raw10 - tax10,
+      net8: raw8 - tax8,
+      tax10,
+      tax8,
+      subtotal,
+      total,
+    };
+  }
+
+  const tax10 = applyTaxRounding(raw10 * 0.1, taxRounding);
+  const tax8 = applyTaxRounding(raw8 * 0.08, taxRounding);
+  const subtotal = raw10 + raw8 + raw0;
+  const total = subtotal + tax10 + tax8;
+  return {
+    raw10,
+    raw8,
+    raw0,
+    net10: raw10,
+    net8: raw8,
+    tax10,
+    tax8,
+    subtotal,
+    total,
+  };
+}
+
 export function WorkspaceInvoiceSheet({ invoice }: { invoice: PrintableInvoice }) {
   const isReceipt = invoice.invoiceType === 'receipt';
   const docTitle = isReceipt ? '領 収 書' : '請 求 書';
+  const taxMode: WorkspaceTaxMode = invoice.taxMode === 'inclusive' ? 'inclusive' : 'exclusive';
+  const taxRounding: WorkspaceTaxRounding =
+    invoice.taxRounding === 'ceil' || invoice.taxRounding === 'round'
+      ? invoice.taxRounding
+      : 'floor';
 
-  let sub10 = 0;
-  let sub8 = 0;
-  let sub0 = 0;
-  for (const item of invoice.items || []) {
-    const lineAmt = Math.round((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0));
-    if (item.taxRate === 10) sub10 += lineAmt;
-    else if (item.taxRate === 8) sub8 += lineAmt;
-    else sub0 += lineAmt;
-  }
-  const tax10 = Math.floor(sub10 * 0.1);
-  const tax8 = Math.floor(sub8 * 0.08);
-  const subtotal = sub10 + sub8 + sub0;
-  const total = subtotal + tax10 + tax8;
+  const calc = computeInvoiceBreakdown(invoice.items || [], taxMode, taxRounding);
+  const roundingLabel =
+    taxRounding === 'ceil' ? '切上げ' : taxRounding === 'round' ? '四捨五入' : '切捨て';
 
   return (
     <div className="bg-white border border-[#C4D0CA] print:border-0 p-6 sm:p-10 text-[#111111] space-y-6 print:p-6 print-avoid-break">
@@ -114,9 +170,12 @@ export function WorkspaceInvoiceSheet({ invoice }: { invoice: PrintableInvoice }
       <div className="border-y-2 border-[#1A2B24] py-3 px-4 bg-[#F7FAF8] flex flex-wrap items-baseline justify-between gap-2">
         <span className="text-[13.5px] font-bold text-[#222222]">
           {isReceipt ? '領収金額（税込）' : 'ご請求金額（税込）'}
+          {taxMode === 'inclusive' && (
+            <span className="ml-2 text-[11px] font-semibold text-[#555555]">（内税計算）</span>
+          )}
         </span>
         <span className="text-[26px] sm:text-[30px] font-bold text-[#111111] tabular-nums">
-          {formatYen(total)}
+          {formatYen(calc.total)}
           <span className="text-[13px] font-semibold ml-1 text-[#555555]">-</span>
         </span>
       </div>
@@ -148,7 +207,9 @@ export function WorkspaceInvoiceSheet({ invoice }: { invoice: PrintableInvoice }
               <th className="py-2 px-2 text-center font-bold w-14">単位</th>
               <th className="py-2 px-2 text-right font-bold w-24">単価</th>
               <th className="py-2 px-2 text-center font-bold w-14">税率</th>
-              <th className="py-2 px-2.5 text-right font-bold w-28">金額（税抜）</th>
+              <th className="py-2 px-2.5 text-right font-bold w-28">
+                {taxMode === 'inclusive' ? '金額（税込）' : '金額（税抜）'}
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#DCE3DF]">
@@ -181,34 +242,51 @@ export function WorkspaceInvoiceSheet({ invoice }: { invoice: PrintableInvoice }
       {/* Tax Breakdown & Totals */}
       <div className="flex flex-col sm:flex-row justify-between gap-4 pt-2">
         <div className="text-[11.5px] text-[#444444] space-y-1 flex-1">
-          <div className="font-bold text-[#222222] pb-0.5">税率別内訳（インボイス制度対応）</div>
-          <div className="tabular-nums">10%対象：{formatYen(sub10)}（消費税 {formatYen(tax10)}）</div>
-          {sub8 > 0 && (
+          <div className="font-bold text-[#222222] pb-0.5">
+            税率別内訳（インボイス制度対応・{taxMode === 'inclusive' ? '内税' : '外税'} / 端数{roundingLabel}）
+          </div>
+          {calc.raw10 > 0 && (
             <div className="tabular-nums">
-              ※8%対象（軽減税率）：{formatYen(sub8)}（消費税 {formatYen(tax8)}）
+              10%対象（{taxMode === 'inclusive' ? '税込' : '税抜'}）：
+              {formatYen(taxMode === 'inclusive' ? calc.raw10 : calc.net10)}
+              （{taxMode === 'inclusive' ? 'うち' : ''}消費税 {formatYen(calc.tax10)}）
             </div>
           )}
-          {sub0 > 0 && <div className="tabular-nums">非課税（0%）：{formatYen(sub0)}</div>}
+          {calc.raw8 > 0 && (
+            <div className="tabular-nums">
+              ※8%対象（軽減税率・{taxMode === 'inclusive' ? '税込' : '税抜'}）：
+              {formatYen(taxMode === 'inclusive' ? calc.raw8 : calc.net8)}
+              （{taxMode === 'inclusive' ? 'うち' : ''}消費税 {formatYen(calc.tax8)}）
+            </div>
+          )}
+          {calc.raw0 > 0 && <div className="tabular-nums">非課税（0%）：{formatYen(calc.raw0)}</div>}
+          {calc.raw10 === 0 && calc.raw8 === 0 && calc.raw0 === 0 && (
+            <div className="tabular-nums">10%対象：¥0（消費税 ¥0）</div>
+          )}
         </div>
 
         <div className="w-full sm:w-[260px] text-[12.5px] divide-y divide-[#DCE3DF] border border-[#C4D0CA] rounded-[2px] shrink-0">
           <div className="px-3 py-1.5 flex justify-between tabular-nums">
             <span className="text-[#555555]">小計（税抜）</span>
-            <span className="font-semibold">{formatYen(subtotal)}</span>
+            <span className="font-semibold">{formatYen(calc.subtotal)}</span>
           </div>
           <div className="px-3 py-1.5 flex justify-between tabular-nums">
-            <span className="text-[#555555]">消費税（10%）</span>
-            <span>{formatYen(tax10)}</span>
+            <span className="text-[#555555]">
+              {taxMode === 'inclusive' ? '内消費税（10%）' : '消費税（10%）'}
+            </span>
+            <span>{formatYen(calc.tax10)}</span>
           </div>
-          {tax8 > 0 && (
+          {calc.tax8 > 0 && (
             <div className="px-3 py-1.5 flex justify-between tabular-nums">
-              <span className="text-[#555555]">消費税（8%）</span>
-              <span>{formatYen(tax8)}</span>
+              <span className="text-[#555555]">
+                {taxMode === 'inclusive' ? '内消費税（8%）' : '消費税（8%）'}
+              </span>
+              <span>{formatYen(calc.tax8)}</span>
             </div>
           )}
           <div className="px-3 py-2 flex justify-between bg-[#F4F8F6] font-bold text-[14px] tabular-nums">
             <span>合計（税込）</span>
-            <span>{formatYen(total)}</span>
+            <span>{formatYen(calc.total)}</span>
           </div>
         </div>
       </div>

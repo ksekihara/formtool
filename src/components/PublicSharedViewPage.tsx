@@ -47,6 +47,9 @@ export function PublicSharedViewPage({ shareToken }: PublicSharedViewPageProps) 
   const [slideIdx, setSlideIdx] = useState(0);
   const [presenting, setPresenting] = useState(false);
 
+  // Sheet viewer tab state
+  const [sheetTabIdx, setSheetTabIdx] = useState(0);
+
   // File preview state
   const [filePreviewUrl, setFilePreviewUrl] = useState<string | null>(null);
   const [filePreviewText, setFilePreviewText] = useState<string | null>(null);
@@ -287,16 +290,32 @@ export function PublicSharedViewPage({ shareToken }: PublicSharedViewPageProps) 
   }
 
   if (payload.docType === 'sheet') {
-    let data: SheetContentData = { colCount: 10, rowCount: 20, cells: {}, formats: {} };
+    let rawData: SheetContentData = { colCount: 10, rowCount: 20, cells: {}, formats: {} };
     try {
-      data = JSON.parse(payload.contentJson) as SheetContentData;
+      rawData = JSON.parse(payload.contentJson) as SheetContentData;
     } catch {
       // ignore
     }
+    const tabs =
+      Array.isArray(rawData.sheets) && rawData.sheets.length > 0
+        ? rawData.sheets
+        : [
+            {
+              id: 'legacy',
+              name: 'シート1',
+              colCount: rawData.colCount || 14,
+              rowCount: rawData.rowCount || 35,
+              cells: rawData.cells || {},
+              formats: rawData.formats || {},
+            },
+          ];
+    const safeIdx = Math.min(sheetTabIdx, tabs.length - 1);
+    const activeTab = tabs[safeIdx] ?? tabs[0];
+
     let maxR = 10;
     let maxC = 5;
-    for (const key of Object.keys(data.cells || {})) {
-      if (!(data.cells[key] ?? '').trim()) continue;
+    for (const key of Object.keys(activeTab.cells || {})) {
+      if (!(activeTab.cells[key] ?? '').trim()) continue;
       const m = /^([A-Z]+)(\d+)$/.exec(key);
       if (!m) continue;
       let c = 0;
@@ -305,11 +324,11 @@ export function PublicSharedViewPage({ shareToken }: PublicSharedViewPageProps) 
       if (c > maxC) maxC = c;
       if (r > maxR) maxR = r;
     }
-    const cols = Math.min(data.colCount || 14, maxC + 1);
-    const rows = Math.min(data.rowCount || 35, maxR + 1);
+    const cols = Math.min(activeTab.colCount || 14, maxC + 1);
+    const rows = Math.min(activeTab.rowCount || 35, maxR + 1);
 
     return (
-      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-8 space-y-4">
+      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-8 space-y-3">
         <div className="flex items-center justify-between gap-2 no-print">
           <h1 className="text-[17px] font-bold text-[#111111] truncate">{payload.title}</h1>
           <button
@@ -344,9 +363,11 @@ export function PublicSharedViewPage({ shareToken }: PublicSharedViewPageProps) 
                   </td>
                   {Array.from({ length: cols }).map((_, c) => {
                     const k = cellKey(c, r);
-                    const raw = data.cells?.[k] ?? '';
-                    const fmt = data.formats?.[k];
-                    const evaluated = raw.startsWith('=') ? evaluateSheetCell(k, data.cells) : raw;
+                    const raw = activeTab.cells?.[k] ?? '';
+                    const fmt = activeTab.formats?.[k];
+                    const evaluated = raw.startsWith('=')
+                      ? evaluateSheetCell(k, activeTab.cells)
+                      : raw;
                     const display = formatSheetDisplayValue(raw, evaluated, fmt);
                     const align =
                       fmt?.align ||
@@ -354,10 +375,14 @@ export function PublicSharedViewPage({ shareToken }: PublicSharedViewPageProps) 
                     return (
                       <td
                         key={k}
-                        style={{ backgroundColor: fmt?.bg || '#FFFFFF', textAlign: align }}
+                        style={{
+                          backgroundColor: fmt?.bg || '#FFFFFF',
+                          color: fmt?.fg || '#111111',
+                          textAlign: align,
+                        }}
                         className={`h-8 px-2 border-b border-r border-[#DCE3DF] tabular-nums ${
                           fmt?.bold ? 'font-bold' : ''
-                        }`}
+                        } ${fmt?.italic ? 'italic' : ''} ${fmt?.underline ? 'underline' : ''}`}
                       >
                         {display}
                       </td>
@@ -368,6 +393,24 @@ export function PublicSharedViewPage({ shareToken }: PublicSharedViewPageProps) 
             </tbody>
           </table>
         </div>
+        {tabs.length > 1 && (
+          <div className="flex items-center gap-1 overflow-x-auto no-print">
+            {tabs.map((t, i) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSheetTabIdx(i)}
+                className={`h-8 px-3 rounded-[3px] border text-[12px] font-bold shrink-0 cursor-pointer ${
+                  i === safeIdx
+                    ? 'bg-[var(--brand)] text-white border-[var(--brand)]'
+                    : 'bg-white text-[#444444] border-[#C4D0CA] hover:bg-[#F2F6F4]'
+                }`}
+              >
+                {t.name}
+              </button>
+            ))}
+          </div>
+        )}
       </main>
     );
   }

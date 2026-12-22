@@ -1,6 +1,36 @@
 export type WorkspaceDocType = 'doc' | 'sheet' | 'slide';
+export type WorkspaceResourceType = 'doc' | 'invoice' | 'file' | 'folder';
+export type WorkspaceAccessRole = 'owner' | 'editor' | 'viewer';
 
-export interface WorkspaceDocumentSummary {
+export interface WorkspaceCollaboratorUser {
+  id: string;
+  email: string;
+  displayName: string;
+  avatarUrl: string | null;
+  role: 'owner' | 'admin';
+}
+
+export interface WorkspaceCollaboratorView {
+  id: string;
+  resourceType: WorkspaceResourceType;
+  resourceId: string;
+  userId: string;
+  email: string;
+  displayName: string;
+  avatarUrl: string | null;
+  role: 'editor' | 'viewer';
+  createdAt: string;
+}
+
+export interface WorkspaceAccessMeta {
+  ownerUserId?: string;
+  ownerName?: string;
+  myAccess?: WorkspaceAccessRole;
+  isSharedWithMe?: boolean;
+  sharedWithCount?: number;
+}
+
+export interface WorkspaceDocumentSummary extends WorkspaceAccessMeta {
   id: string;
   docType: WorkspaceDocType;
   title: string;
@@ -17,31 +47,78 @@ export interface WorkspaceDocumentRecord extends WorkspaceDocumentSummary {
 
 export interface SheetCellFormat {
   bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
   align?: 'left' | 'center' | 'right';
-  fmt?: 'text' | 'number' | 'yen' | 'percent';
+  fmt?: 'text' | 'number' | 'number2' | 'yen' | 'percent' | 'date';
   bg?: string;
+  fg?: string;
+  border?: 'none' | 'all' | 'outer' | 'bottom';
+  wrap?: boolean;
+}
+
+export interface SheetTabData {
+  id: string;
+  name: string;
+  colCount: number;
+  rowCount: number;
+  cells: Record<string, string>;
+  formats: Record<string, SheetCellFormat>;
+  colWidths?: Record<number, number>;
+  freezeRow?: boolean;
 }
 
 export interface SheetContentData {
+  // Legacy single-sheet fields (still supported seamlessly)
   colCount: number;
   rowCount: number;
-  cells: Record<string, string>; // key like "A1" -> raw value or formula "=SUM(A1:A5)"
+  cells: Record<string, string>;
   formats: Record<string, SheetCellFormat>;
   colWidths?: Record<number, number>;
+  freezeRow?: boolean;
+  // Multi-tab Google Sheets format
+  sheets?: SheetTabData[];
+  activeSheetId?: string;
 }
+
+export type SlideLayout =
+  | 'title'
+  | 'section'
+  | 'bullets'
+  | 'two-column'
+  | 'comparison'
+  | 'image-text'
+  | 'kpi'
+  | 'blank';
 
 export interface SlideItem {
   id: string;
-  layout: 'title' | 'bullets' | 'two-column' | 'blank';
+  layout: SlideLayout;
   title: string;
   subtitle: string;
   body: string;
   bodyRight?: string;
+  kpiValue?: string;
+  kpiLabel?: string;
+  imageUrl?: string | null;
+  bgOverride?: string;
+  textAlign?: 'left' | 'center' | 'right';
+  fontScale?: number;
   notes?: string;
 }
 
+export type SlideThemeKey =
+  | 'forest'
+  | 'navy'
+  | 'slate'
+  | 'paper'
+  | 'charcoal'
+  | 'sand'
+  | 'burgundy'
+  | 'teal';
+
 export interface SlideDeckContentData {
-  theme: 'forest' | 'navy' | 'slate' | 'paper' | 'charcoal';
+  theme: SlideThemeKey;
   slides: SlideItem[];
 }
 
@@ -49,11 +126,15 @@ export interface DocContentData {
   html: string;
   plainText: string;
   fontFamily?: string;
+  pageWidth?: 'a4' | 'wide';
+  lineHeight?: string;
 }
 
 export type WorkspaceInvoiceType = 'invoice' | 'receipt';
 export type WorkspaceInvoiceStatus = 'draft' | 'issued' | 'paid' | 'cancelled';
 export type WorkspaceTaxRate = 10 | 8 | 0;
+export type WorkspaceTaxMode = 'exclusive' | 'inclusive';
+export type WorkspaceTaxRounding = 'floor' | 'round' | 'ceil';
 
 export interface WorkspaceInvoiceLineItem {
   id: string;
@@ -64,7 +145,7 @@ export interface WorkspaceInvoiceLineItem {
   taxRate: WorkspaceTaxRate;
 }
 
-export interface WorkspaceInvoiceRecord {
+export interface WorkspaceInvoiceRecord extends WorkspaceAccessMeta {
   id: string;
   invoiceType: WorkspaceInvoiceType;
   docNumber: string;
@@ -85,6 +166,8 @@ export interface WorkspaceInvoiceRecord {
   sealDataUrl: string | null;
   paymentMethod: string;
   proviso: string; // 但し書き (for receipts)
+  taxMode?: WorkspaceTaxMode;
+  taxRounding?: WorkspaceTaxRounding;
   subtotalAmount: number;
   tax8Amount: number;
   tax10Amount: number;
@@ -95,20 +178,23 @@ export interface WorkspaceInvoiceRecord {
   updatedAt: string;
 }
 
-export interface WorkspaceFolderRecord {
+export interface WorkspaceFolderRecord extends WorkspaceAccessMeta {
   id: string;
   name: string;
   parentId: string | null;
+  isStarred?: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface WorkspaceFileRecord {
+export interface WorkspaceFileRecord extends WorkspaceAccessMeta {
   id: string;
   folderId: string | null;
   filename: string;
   contentType: string;
   sizeBytes: number;
+  isStarred?: boolean;
+  memo?: string;
   shareToken: string | null;
   shareEnabled: boolean;
   hasSharePassword: boolean;

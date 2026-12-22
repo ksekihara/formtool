@@ -1,5 +1,7 @@
 import type {
   PublicSharedPayload,
+  WorkspaceCollaboratorUser,
+  WorkspaceCollaboratorView,
   WorkspaceDocType,
   WorkspaceDocumentRecord,
   WorkspaceDocumentSummary,
@@ -9,6 +11,9 @@ import type {
   WorkspaceInvoiceRecord,
   WorkspaceInvoiceStatus,
   WorkspaceInvoiceType,
+  WorkspaceResourceType,
+  WorkspaceTaxMode,
+  WorkspaceTaxRounding,
 } from '../types/workspace';
 
 function buildHeaders(token: string | null, extra?: Record<string, string>): HeadersInit {
@@ -44,6 +49,68 @@ async function reqJson<T>(url: string, init: RequestInit, token: string | null):
 }
 
 export const workspaceApi = {
+  // Portal collaborators (internal sharing, same pattern as Forms/Surveys)
+  listPortalUsers(token: string | null) {
+    return reqJson<{ users: WorkspaceCollaboratorUser[] }>(
+      '/api/admin/workspace/portal-users',
+      { method: 'GET' },
+      token
+    );
+  },
+
+  getCollaborators(token: string | null, resourceType: WorkspaceResourceType, resourceId: string) {
+    return reqJson<{
+      collaborators: WorkspaceCollaboratorView[];
+      canManage: boolean;
+      ownerUserId: string | null;
+      availableUsers: WorkspaceCollaboratorUser[];
+    }>(
+      `/api/admin/workspace/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}/collaborators`,
+      { method: 'GET' },
+      token
+    );
+  },
+
+  addCollaborator(
+    token: string | null,
+    resourceType: WorkspaceResourceType,
+    resourceId: string,
+    payload: { userId: string; role: 'editor' | 'viewer' }
+  ) {
+    return reqJson<{ collaborator: WorkspaceCollaboratorView }>(
+      `/api/admin/workspace/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}/collaborators`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  updateCollaboratorRole(
+    token: string | null,
+    resourceType: WorkspaceResourceType,
+    resourceId: string,
+    userId: string,
+    role: 'editor' | 'viewer'
+  ) {
+    return reqJson<{ ok: boolean; role: 'editor' | 'viewer' }>(
+      `/api/admin/workspace/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}/collaborators/${encodeURIComponent(userId)}`,
+      { method: 'PATCH', body: JSON.stringify({ role }) },
+      token
+    );
+  },
+
+  removeCollaborator(
+    token: string | null,
+    resourceType: WorkspaceResourceType,
+    resourceId: string,
+    userId: string
+  ) {
+    return reqJson<{ ok: boolean }>(
+      `/api/admin/workspace/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}/collaborators/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
+      token
+    );
+  },
+
   // Docs / Sheets / Slides
   listDocuments(token: string | null, type?: WorkspaceDocType) {
     const q = type ? `?type=${encodeURIComponent(type)}` : '';
@@ -143,6 +210,8 @@ export const workspaceApi = {
       sealDataUrl: string | null;
       paymentMethod: string;
       proviso: string;
+      taxMode: WorkspaceTaxMode;
+      taxRounding: WorkspaceTaxRounding;
     }>
   ) {
     return reqJson<{ invoice: WorkspaceInvoiceRecord }>(
@@ -175,7 +244,10 @@ export const workspaceApi = {
       sealDataUrl: string | null;
       paymentMethod: string;
       proviso: string;
+      taxMode: WorkspaceTaxMode;
+      taxRounding: WorkspaceTaxRounding;
       shareEnabled: boolean;
+      regenerateShareToken: boolean;
     }>
   ) {
     return reqJson<{ invoice: WorkspaceInvoiceRecord }>(
@@ -210,10 +282,10 @@ export const workspaceApi = {
     );
   },
 
-  renameFolder(token: string | null, id: string, name: string) {
+  renameFolder(token: string | null, id: string, name: string, isStarred?: boolean) {
     return reqJson<{ ok: boolean }>(
       `/api/admin/workspace/folders/${encodeURIComponent(id)}`,
-      { method: 'PATCH', body: JSON.stringify({ name }) },
+      { method: 'PATCH', body: JSON.stringify({ name, isStarred }) },
       token
     );
   },
@@ -242,12 +314,30 @@ export const workspaceApi = {
     );
   },
 
+  bulkFiles(
+    token: string | null,
+    payload: {
+      action: 'move' | 'star' | 'delete';
+      fileIds: string[];
+      folderId?: string | null;
+      starred?: boolean;
+    }
+  ) {
+    return reqJson<{ ok: boolean }>(
+      '/api/admin/workspace/files/bulk',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
   updateFile(
     token: string | null,
     id: string,
     payload: {
       filename?: string;
       folderId?: string | null;
+      isStarred?: boolean;
+      memo?: string;
       shareEnabled?: boolean;
       regenerateShareToken?: boolean;
       sharePassword?: string;

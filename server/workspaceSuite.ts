@@ -18,10 +18,15 @@ export interface WorkspaceSuiteDeps {
 }
 
 type DocType = 'doc' | 'sheet' | 'slide';
+type ResourceType = 'doc' | 'invoice' | 'file' | 'folder';
+type AccessRole = 'owner' | 'editor' | 'viewer';
 type InvoiceType = 'invoice' | 'receipt';
 type InvoiceStatus = 'draft' | 'issued' | 'paid' | 'cancelled';
+type TaxMode = 'exclusive' | 'inclusive';
+type TaxRounding = 'floor' | 'round' | 'ceil';
 
 const VALID_DOC_TYPES = new Set<DocType>(['doc', 'sheet', 'slide']);
+const VALID_RESOURCE_TYPES = new Set<ResourceType>(['doc', 'invoice', 'file', 'folder']);
 const VALID_INVOICE_TYPES = new Set<InvoiceType>(['invoice', 'receipt']);
 const VALID_INVOICE_STATUSES = new Set<InvoiceStatus>(['draft', 'issued', 'paid', 'cancelled']);
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB per file
@@ -90,8 +95,16 @@ function buildContentDisposition(filename: string, inline: boolean): string {
   return `${inline ? 'inline' : 'attachment'}; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
 }
 
+function applyRounding(value: number, rounding: TaxRounding): number {
+  if (rounding === 'round') return Math.round(value);
+  if (rounding === 'ceil') return Math.ceil(value);
+  return Math.floor(value);
+}
+
 function computeInvoiceTotals(
-  rawItems: unknown[]
+  rawItems: unknown[],
+  taxMode: TaxMode = 'exclusive',
+  taxRounding: TaxRounding = 'floor'
 ): {
   items: Array<{
     id: string;
@@ -109,9 +122,9 @@ function computeInvoiceTotals(
   let sub8 = 0;
   let sub10 = 0;
   let sub0 = 0;
-  const items = rawItems.slice(0, 200).map((raw, idx) => {
+  const items = rawItems.slice(0, 300).map((raw, idx) => {
     const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-    const quantity = Number.isFinite(Number(obj.quantity)) ? Math.max(0, Number(obj.quantity)) : 0;
+    const quantity = Number.isFinite(Number(obj.quantity)) ? Number(obj.quantity) : 0;
     const unitPrice = Number.isFinite(Number(obj.unitPrice))
       ? Math.round(Number(obj.unitPrice))
       : 0;
@@ -130,9 +143,18 @@ function computeInvoiceTotals(
       taxRate,
     };
   });
+
+  if (taxMode === 'inclusive') {
+    const tax8Amount = applyRounding((sub8 * 8) / 108, taxRounding);
+    const tax10Amount = applyRounding((sub10 * 10) / 110, taxRounding);
+    const totalAmount = sub0 + sub8 + sub10;
+    const subtotalAmount = totalAmount - tax8Amount - tax10Amount;
+    return { items, subtotalAmount, tax8Amount, tax10Amount, totalAmount };
+  }
+
   const subtotalAmount = sub0 + sub8 + sub10;
-  const tax8Amount = Math.floor(sub8 * 0.08);
-  const tax10Amount = Math.floor(sub10 * 0.1);
+  const tax8Amount = applyRounding(sub8 * 0.08, taxRounding);
+  const tax10Amount = applyRounding(sub10 * 0.1, taxRounding);
   const totalAmount = subtotalAmount + tax8Amount + tax10Amount;
   return { items, subtotalAmount, tax8Amount, tax10Amount, totalAmount };
 }
@@ -147,12 +169,29 @@ function isSafeSealDataUrl(raw: unknown): string | null {
   return null;
 }
 
+function mapUrlKindToResourceType(raw: string): ResourceType | null {
+  const k = raw.trim().toLowerCase();
+  if (k === 'doc' || k === 'docs' || k === 'documents' || k === 'document') return 'doc';
+  if (k === 'invoice' || k === 'invoices') return 'invoice';
+  if (k === 'file' || k === 'files') return 'file';
+  if (k === 'folder' || k === 'folders') return 'folder';
+  return VALID_RESOURCE_TYPES.has(k as ResourceType) ? (k as ResourceType) : null;
+}
+
 export function registerWorkspaceSuiteRoutes(
   app: express.Express,
   deps: WorkspaceSuiteDeps
 ): void {
   const { getDb, requireAdmin, loadIssuerDefaults } = deps;
   const ensuredDbs = new WeakSet<DbAdapter>();
+
+  async function tryAddColumn(db: DbAdapter, sql: string): Promise<void> {
+    try {
+      await db.execute(sql);
+    } catch {
+      // Column already exists
+    }
+  }
 
   async function ensureTables(db: DbAdapter): Promise<void> {
     if (ensuredDbs.has(db)) return;
@@ -194,6 +233,8 @@ export function registerWorkspaceSuiteRoutes(
         seal_data_url TEXT,
         payment_method TEXT NOT NULL DEFAULT '',
         proviso TEXT NOT NULL DEFAULT '',
+        tax_mode TEXT NOT NULL DEFAULT 'exclusive',
+        tax_rounding TEXT NOT NULL DEFAULT 'floor',
         subtotal_amount INTEGER NOT NULL DEFAULT 0,
         tax_8_amount INTEGER NOT NULL DEFAULT 0,
         tax_10_amount INTEGER NOT NULL DEFAULT 0,
@@ -210,6 +251,7 @@ export function registerWorkspaceSuiteRoutes(
         owner_user_id TEXT NOT NULL,
         name TEXT NOT NULL,
         parent_id TEXT,
+        is_starred INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       )
@@ -223,6 +265,8 @@ export function registerWorkspaceSuiteRoutes(
         content_type TEXT NOT NULL,
         size_bytes INTEGER NOT NULL DEFAULT 0,
         content_base64 TEXT NOT NULL,
+        is_starred INTEGER NOT NULL DEFAULT 0,
+        memo TEXT NOT NULL DEFAULT '',
         share_token TEXT,
         share_enabled INTEGER NOT NULL DEFAULT 0,
         share_password_hash TEXT,
@@ -232,10 +276,141 @@ export function registerWorkspaceSuiteRoutes(
         updated_at TEXT NOT NULL
       )
     `);
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS workspace_collaborators (
+        id TEXT PRIMARY KEY,
+        resource_type TEXT NOT NULL,
+        resource_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'editor',
+        invited_by_user_id TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE(resource_type, resource_id, user_id)
+      )
+    `);
+
+    // Safe forward migrations for existing installations
+    await tryAddColumn(db, "ALTER TABLE workspace_invoices ADD COLUMN tax_mode TEXT NOT NULL DEFAULT 'exclusive'");
+    await tryAddColumn(db, "ALTER TABLE workspace_invoices ADD COLUMN tax_rounding TEXT NOT NULL DEFAULT 'floor'");
+    await tryAddColumn(db, 'ALTER TABLE workspace_folders ADD COLUMN is_starred INTEGER NOT NULL DEFAULT 0');
+    await tryAddColumn(db, 'ALTER TABLE workspace_files ADD COLUMN is_starred INTEGER NOT NULL DEFAULT 0');
+    await tryAddColumn(db, "ALTER TABLE workspace_files ADD COLUMN memo TEXT NOT NULL DEFAULT ''");
+
     ensuredDbs.add(db);
   }
 
-  function mapDocRow(row: Record<string, unknown>, includeContent = false) {
+  async function loadUserNameMap(db: DbAdapter): Promise<Map<string, string>> {
+    try {
+      const users = await db.queryAll<{ id: string; email: string; display_name: string }>(
+        'SELECT id, email, display_name FROM admin_users'
+      );
+      return new Map(users.map((u) => [u.id, u.display_name || u.email]));
+    } catch {
+      return new Map();
+    }
+  }
+
+  async function loadCollabCounts(db: DbAdapter, resourceType: ResourceType): Promise<Map<string, number>> {
+    const rows = await db.queryAll<{ resource_id: string; cnt: number }>(
+      'SELECT resource_id, COUNT(*) AS cnt FROM workspace_collaborators WHERE resource_type = ? GROUP BY resource_id',
+      [resourceType]
+    );
+    return new Map(rows.map((r) => [String(r.resource_id), Number(r.cnt || 0)]));
+  }
+
+  async function getResourceOwner(
+    db: DbAdapter,
+    resourceType: ResourceType,
+    resourceId: string
+  ): Promise<{ ownerUserId: string; folderId?: string | null; title: string } | null> {
+    if (resourceType === 'doc') {
+      const r = await db.queryOne<{ owner_user_id: string; title: string }>(
+        'SELECT owner_user_id, title FROM workspace_documents WHERE id = ? LIMIT 1',
+        [resourceId]
+      );
+      return r ? { ownerUserId: r.owner_user_id, title: r.title } : null;
+    }
+    if (resourceType === 'invoice') {
+      const r = await db.queryOne<{ owner_user_id: string; doc_number: string }>(
+        'SELECT owner_user_id, doc_number FROM workspace_invoices WHERE id = ? LIMIT 1',
+        [resourceId]
+      );
+      return r ? { ownerUserId: r.owner_user_id, title: r.doc_number } : null;
+    }
+    if (resourceType === 'file') {
+      const r = await db.queryOne<{ owner_user_id: string; folder_id: string | null; filename: string }>(
+        'SELECT owner_user_id, folder_id, filename FROM workspace_files WHERE id = ? LIMIT 1',
+        [resourceId]
+      );
+      return r ? { ownerUserId: r.owner_user_id, folderId: r.folder_id, title: r.filename } : null;
+    }
+    if (resourceType === 'folder') {
+      const r = await db.queryOne<{ owner_user_id: string; parent_id: string | null; name: string }>(
+        'SELECT owner_user_id, parent_id, name FROM workspace_folders WHERE id = ? LIMIT 1',
+        [resourceId]
+      );
+      return r ? { ownerUserId: r.owner_user_id, folderId: r.parent_id, title: r.name } : null;
+    }
+    return null;
+  }
+
+  async function resolveAccess(
+    db: DbAdapter,
+    caller: AuthenticatedAdmin,
+    resourceType: ResourceType,
+    resourceId: string
+  ): Promise<{ allowed: boolean; role: AccessRole | null; ownerUserId: string | null }> {
+    const info = await getResourceOwner(db, resourceType, resourceId);
+    if (!info) return { allowed: false, role: null, ownerUserId: null };
+    if (info.ownerUserId === caller.id || caller.role === 'owner') {
+      return { allowed: true, role: 'owner', ownerUserId: info.ownerUserId };
+    }
+    const direct = await db.queryOne<{ role: string }>(
+      `SELECT role FROM workspace_collaborators
+       WHERE resource_type = ? AND resource_id = ? AND user_id = ? LIMIT 1`,
+      [resourceType, resourceId, caller.id]
+    );
+    if (direct) {
+      return {
+        allowed: true,
+        role: direct.role === 'viewer' ? 'viewer' : 'editor',
+        ownerUserId: info.ownerUserId,
+      };
+    }
+    // Files inherit access from shared parent folders
+    if (resourceType === 'file' && info.folderId) {
+      let curFolder: string | null = info.folderId;
+      const seen = new Set<string>();
+      while (curFolder && !seen.has(curFolder)) {
+        seen.add(curFolder);
+        const fc = await db.queryOne<{ role: string }>(
+          `SELECT role FROM workspace_collaborators
+           WHERE resource_type = 'folder' AND resource_id = ? AND user_id = ? LIMIT 1`,
+          [curFolder, caller.id]
+        );
+        if (fc) {
+          return {
+            allowed: true,
+            role: fc.role === 'viewer' ? 'viewer' : 'editor',
+            ownerUserId: info.ownerUserId,
+          };
+        }
+        const pf: { parent_id: string | null } | undefined = await db.queryOne<{ parent_id: string | null }>(
+          'SELECT parent_id FROM workspace_folders WHERE id = ? LIMIT 1',
+          [curFolder]
+        );
+        curFolder = pf?.parent_id ?? null;
+      }
+    }
+    return { allowed: false, role: null, ownerUserId: info.ownerUserId };
+  }
+
+  function mapDocRow(
+    row: Record<string, unknown>,
+    includeContent: boolean,
+    meta?: { myAccess: AccessRole; ownerName?: string; sharedWithCount?: number }
+  ) {
+    const ownerUserId = String(row.owner_user_id ?? '');
     const base = {
       id: String(row.id),
       docType: (VALID_DOC_TYPES.has(String(row.doc_type) as DocType)
@@ -245,6 +420,11 @@ export function registerWorkspaceSuiteRoutes(
       isStarred: Boolean(Number(row.is_starred)),
       shareToken: row.share_token ? String(row.share_token) : null,
       shareEnabled: Boolean(Number(row.share_enabled)),
+      ownerUserId,
+      ownerName: meta?.ownerName ?? '',
+      myAccess: meta?.myAccess ?? 'owner',
+      isSharedWithMe: meta ? meta.myAccess !== 'owner' : false,
+      sharedWithCount: meta?.sharedWithCount ?? 0,
       createdAt: String(row.created_at),
       updatedAt: String(row.updated_at),
     };
@@ -254,7 +434,11 @@ export function registerWorkspaceSuiteRoutes(
     return base;
   }
 
-  function mapInvoiceRow(row: Record<string, unknown>, includeShare = true) {
+  function mapInvoiceRow(
+    row: Record<string, unknown>,
+    includeShare = true,
+    meta?: { myAccess: AccessRole; ownerName?: string; sharedWithCount?: number }
+  ) {
     let items: unknown[] = [];
     try {
       const parsed = JSON.parse(String(row.items_json ?? '[]'));
@@ -285,10 +469,19 @@ export function registerWorkspaceSuiteRoutes(
       sealDataUrl: row.seal_data_url ? String(row.seal_data_url) : null,
       paymentMethod: String(row.payment_method ?? ''),
       proviso: String(row.proviso ?? ''),
+      taxMode: (String(row.tax_mode) === 'inclusive' ? 'inclusive' : 'exclusive') as TaxMode,
+      taxRounding: (['floor', 'round', 'ceil'].includes(String(row.tax_rounding))
+        ? String(row.tax_rounding)
+        : 'floor') as TaxRounding,
       subtotalAmount: Number(row.subtotal_amount ?? 0),
       tax8Amount: Number(row.tax_8_amount ?? 0),
       tax10Amount: Number(row.tax_10_amount ?? 0),
       totalAmount: Number(row.total_amount ?? 0),
+      ownerUserId: String(row.owner_user_id ?? ''),
+      ownerName: meta?.ownerName ?? '',
+      myAccess: meta?.myAccess ?? 'owner',
+      isSharedWithMe: meta ? meta.myAccess !== 'owner' : false,
+      sharedWithCount: meta?.sharedWithCount ?? 0,
       createdAt: String(row.created_at),
       updatedAt: String(row.updated_at),
     };
@@ -300,22 +493,238 @@ export function registerWorkspaceSuiteRoutes(
     };
   }
 
-  function mapFileRow(row: Record<string, unknown>) {
+  function mapFileRow(
+    row: Record<string, unknown>,
+    meta?: { myAccess: AccessRole; ownerName?: string; sharedWithCount?: number }
+  ) {
     return {
       id: String(row.id),
       folderId: row.folder_id ? String(row.folder_id) : null,
       filename: String(row.filename ?? 'file'),
       contentType: String(row.content_type ?? 'application/octet-stream'),
       sizeBytes: Number(row.size_bytes ?? 0),
+      isStarred: Boolean(Number(row.is_starred ?? 0)),
+      memo: String(row.memo ?? ''),
       shareToken: row.share_token ? String(row.share_token) : null,
       shareEnabled: Boolean(Number(row.share_enabled)),
       hasSharePassword: Boolean(row.share_password_hash),
       shareExpiresAt: row.share_expires_at ? String(row.share_expires_at) : null,
       downloadCount: Number(row.download_count ?? 0),
+      ownerUserId: String(row.owner_user_id ?? ''),
+      ownerName: meta?.ownerName ?? '',
+      myAccess: meta?.myAccess ?? 'owner',
+      isSharedWithMe: meta ? meta.myAccess !== 'owner' : false,
+      sharedWithCount: meta?.sharedWithCount ?? 0,
       createdAt: String(row.created_at),
       updatedAt: String(row.updated_at),
     };
   }
+
+  // ===================== PORTAL COLLABORATORS (INTERNAL SHARING) =====================
+
+  app.get('/api/admin/workspace/portal-users', requireAdmin, async (_req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const rows = await db.queryAll<{
+      id: string;
+      email: string;
+      display_name: string;
+      avatar_url: string | null;
+      role: string;
+    }>('SELECT id, email, display_name, avatar_url, role FROM admin_users WHERE is_active = 1 ORDER BY email ASC');
+    res.json({
+      users: rows.map((u) => ({
+        id: u.id,
+        email: u.email,
+        displayName: u.display_name || u.email,
+        avatarUrl: u.avatar_url ?? null,
+        role: u.role === 'owner' ? 'owner' : 'admin',
+      })),
+    });
+  });
+
+  app.get('/api/admin/workspace/:kind/:id/collaborators', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const resourceType = mapUrlKindToResourceType(String(req.params.kind ?? ''));
+    const resourceId = String(req.params.id ?? '');
+    if (!resourceType) {
+      res.status(400).json({ error: '不正なリソース種別です。' });
+      return;
+    }
+    const access = await resolveAccess(db, caller, resourceType, resourceId);
+    if (!access.allowed) {
+      res.status(403).json({ error: 'この項目の共有情報にアクセスする権限がありません。' });
+      return;
+    }
+    const collabRows = await db.queryAll<{
+      id: string;
+      resource_type: string;
+      resource_id: string;
+      user_id: string;
+      role: string;
+      created_at: string;
+      email: string;
+      display_name: string;
+      avatar_url: string | null;
+    }>(
+      `SELECT wc.id, wc.resource_type, wc.resource_id, wc.user_id, wc.role, wc.created_at,
+              u.email, u.display_name, u.avatar_url
+       FROM workspace_collaborators wc
+       INNER JOIN admin_users u ON u.id = wc.user_id
+       WHERE wc.resource_type = ? AND wc.resource_id = ?
+       ORDER BY wc.created_at ASC`,
+      [resourceType, resourceId]
+    );
+    const availableRows = await db.queryAll<{
+      id: string;
+      email: string;
+      display_name: string;
+      avatar_url: string | null;
+      role: string;
+    }>('SELECT id, email, display_name, avatar_url, role FROM admin_users WHERE is_active = 1 ORDER BY email ASC');
+
+    res.json({
+      collaborators: collabRows.map((c) => ({
+        id: c.id,
+        resourceType: c.resource_type as ResourceType,
+        resourceId: c.resource_id,
+        userId: c.user_id,
+        email: c.email,
+        displayName: c.display_name || c.email,
+        avatarUrl: c.avatar_url ?? null,
+        role: c.role === 'viewer' ? 'viewer' : 'editor',
+        createdAt: c.created_at,
+      })),
+      canManage: access.role === 'owner',
+      ownerUserId: access.ownerUserId,
+      availableUsers: availableRows.map((u) => ({
+        id: u.id,
+        email: u.email,
+        displayName: u.display_name || u.email,
+        avatarUrl: u.avatar_url ?? null,
+        role: u.role === 'owner' ? 'owner' : 'admin',
+      })),
+    });
+  });
+
+  app.post('/api/admin/workspace/:kind/:id/collaborators', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const resourceType = mapUrlKindToResourceType(String(req.params.kind ?? ''));
+    const resourceId = String(req.params.id ?? '');
+    if (!resourceType) {
+      res.status(400).json({ error: '不正なリソース種別です。' });
+      return;
+    }
+    const access = await resolveAccess(db, caller, resourceType, resourceId);
+    if (!access.allowed || access.role !== 'owner') {
+      res.status(403).json({ error: '共有メンバーを追加する権限がありません。' });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const targetUserId = typeof body.userId === 'string' ? body.userId.trim() : '';
+    const role: 'editor' | 'viewer' = body.role === 'viewer' ? 'viewer' : 'editor';
+    if (!targetUserId) {
+      res.status(400).json({ error: '共有先ユーザーを選択してください。' });
+      return;
+    }
+    const targetUser = await db.queryOne<{
+      id: string;
+      email: string;
+      display_name: string;
+      avatar_url: string | null;
+    }>('SELECT id, email, display_name, avatar_url FROM admin_users WHERE id = ? AND is_active = 1 LIMIT 1', [
+      targetUserId,
+    ]);
+    if (!targetUser) {
+      res.status(404).json({ error: '指定されたユーザーが見つかりません。' });
+      return;
+    }
+    const existing = await db.queryOne<{ id: string }>(
+      'SELECT id FROM workspace_collaborators WHERE resource_type = ? AND resource_id = ? AND user_id = ? LIMIT 1',
+      [resourceType, resourceId, targetUserId]
+    );
+    const now = new Date().toISOString();
+    let rowId: string;
+    if (existing) {
+      rowId = existing.id;
+      await db.execute(
+        'UPDATE workspace_collaborators SET role = ? WHERE id = ?',
+        [role, existing.id]
+      );
+    } else {
+      rowId = `wcol_${crypto.randomUUID()}`;
+      await db.execute(
+        `INSERT INTO workspace_collaborators (id, resource_type, resource_id, user_id, role, invited_by_user_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [rowId, resourceType, resourceId, targetUserId, role, caller.id, now]
+      );
+    }
+    res.status(201).json({
+      collaborator: {
+        id: rowId,
+        resourceType,
+        resourceId,
+        userId: targetUser.id,
+        email: targetUser.email,
+        displayName: targetUser.display_name || targetUser.email,
+        avatarUrl: targetUser.avatar_url ?? null,
+        role,
+        createdAt: now,
+      },
+    });
+  });
+
+  app.patch('/api/admin/workspace/:kind/:id/collaborators/:userId', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const resourceType = mapUrlKindToResourceType(String(req.params.kind ?? ''));
+    const resourceId = String(req.params.id ?? '');
+    const targetUserId = String(req.params.userId ?? '');
+    if (!resourceType) {
+      res.status(400).json({ error: '不正なリソース種別です。' });
+      return;
+    }
+    const access = await resolveAccess(db, caller, resourceType, resourceId);
+    if (!access.allowed || access.role !== 'owner') {
+      res.status(403).json({ error: '権限を変更する権限がありません。' });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const role: 'editor' | 'viewer' = body.role === 'viewer' ? 'viewer' : 'editor';
+    await db.execute(
+      'UPDATE workspace_collaborators SET role = ? WHERE resource_type = ? AND resource_id = ? AND user_id = ?',
+      [role, resourceType, resourceId, targetUserId]
+    );
+    res.json({ ok: true, role });
+  });
+
+  app.delete('/api/admin/workspace/:kind/:id/collaborators/:userId', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const resourceType = mapUrlKindToResourceType(String(req.params.kind ?? ''));
+    const resourceId = String(req.params.id ?? '');
+    const targetUserId = String(req.params.userId ?? '');
+    if (!resourceType) {
+      res.status(400).json({ error: '不正なリソース種別です。' });
+      return;
+    }
+    const access = await resolveAccess(db, caller, resourceType, resourceId);
+    if (!access.allowed || (access.role !== 'owner' && caller.id !== targetUserId)) {
+      res.status(403).json({ error: '共有を解除する権限がありません。' });
+      return;
+    }
+    await db.execute(
+      'DELETE FROM workspace_collaborators WHERE resource_type = ? AND resource_id = ? AND user_id = ?',
+      [resourceType, resourceId, targetUserId]
+    );
+    res.json({ ok: true });
+  });
 
   // ===================== DOCS / SHEETS / SLIDES =====================
 
@@ -324,40 +733,78 @@ export function registerWorkspaceSuiteRoutes(
     await ensureTables(db);
     const caller = getCaller(req);
     const rawType = String(req.query.type ?? '');
-    if (VALID_DOC_TYPES.has(rawType as DocType)) {
-      const rows = await db.queryAll<Record<string, unknown>>(
-        `SELECT id, owner_user_id, doc_type, title, is_starred, share_token, share_enabled, created_at, updated_at
-         FROM workspace_documents
-         WHERE owner_user_id = ? AND doc_type = ?
-         ORDER BY is_starred DESC, updated_at DESC`,
-        [caller.id, rawType]
-      );
-      res.json({ documents: rows.map((r) => mapDocRow(r, false)) });
-      return;
-    }
-    const rows = await db.queryAll<Record<string, unknown>>(
-      `SELECT id, owner_user_id, doc_type, title, is_starred, share_token, share_enabled, created_at, updated_at
-       FROM workspace_documents
-       WHERE owner_user_id = ?
-       ORDER BY is_starred DESC, updated_at DESC`,
-      [caller.id]
+    const [userNames, collabCounts, myCollabs] = await Promise.all([
+      loadUserNameMap(db),
+      loadCollabCounts(db, 'doc'),
+      db.queryAll<{ resource_id: string; role: string }>(
+        "SELECT resource_id, role FROM workspace_collaborators WHERE resource_type = 'doc' AND user_id = ?",
+        [caller.id]
+      ),
+    ]);
+    const myCollabMap = new Map(
+      myCollabs.map((c) => [String(c.resource_id), (c.role === 'viewer' ? 'viewer' : 'editor') as AccessRole])
     );
-    res.json({ documents: rows.map((r) => mapDocRow(r, false)) });
+
+    const rows = VALID_DOC_TYPES.has(rawType as DocType)
+      ? await db.queryAll<Record<string, unknown>>(
+          `SELECT id, owner_user_id, doc_type, title, is_starred, share_token, share_enabled, created_at, updated_at
+           FROM workspace_documents
+           WHERE doc_type = ?
+           ORDER BY is_starred DESC, updated_at DESC`,
+          [rawType]
+        )
+      : await db.queryAll<Record<string, unknown>>(
+          `SELECT id, owner_user_id, doc_type, title, is_starred, share_token, share_enabled, created_at, updated_at
+           FROM workspace_documents
+           ORDER BY is_starred DESC, updated_at DESC`
+        );
+
+    const accessible = rows
+      .filter((r) => {
+        const oid = String(r.owner_user_id);
+        return oid === caller.id || caller.role === 'owner' || myCollabMap.has(String(r.id));
+      })
+      .map((r) => {
+        const id = String(r.id);
+        const oid = String(r.owner_user_id);
+        const myAccess: AccessRole =
+          oid === caller.id || caller.role === 'owner' ? 'owner' : myCollabMap.get(id) || 'viewer';
+        return mapDocRow(r, false, {
+          myAccess,
+          ownerName: userNames.get(oid) || '',
+          sharedWithCount: collabCounts.get(id) || 0,
+        });
+      });
+
+    res.json({ documents: accessible });
   });
 
   app.get('/api/admin/workspace/documents/:id', requireAdmin, async (req, res) => {
     const db = await getDb();
     await ensureTables(db);
     const caller = getCaller(req);
+    const id = String(req.params.id);
+    const access = await resolveAccess(db, caller, 'doc', id);
+    if (!access.allowed || !access.role) {
+      res.status(404).json({ error: 'ドキュメントが見つかりません。' });
+      return;
+    }
     const row = await db.queryOne<Record<string, unknown>>(
-      'SELECT * FROM workspace_documents WHERE id = ? AND owner_user_id = ? LIMIT 1',
-      [String(req.params.id), caller.id]
+      'SELECT * FROM workspace_documents WHERE id = ? LIMIT 1',
+      [id]
     );
     if (!row) {
       res.status(404).json({ error: 'ドキュメントが見つかりません。' });
       return;
     }
-    res.json({ document: mapDocRow(row, true) });
+    const [userNames, collabCounts] = await Promise.all([loadUserNameMap(db), loadCollabCounts(db, 'doc')]);
+    res.json({
+      document: mapDocRow(row, true, {
+        myAccess: access.role,
+        ownerName: userNames.get(String(row.owner_user_id)) || '',
+        sharedWithCount: collabCounts.get(id) || 0,
+      }),
+    });
   });
 
   app.post('/api/admin/workspace/documents', requireAdmin, async (req, res) => {
@@ -372,7 +819,7 @@ export function registerWorkspaceSuiteRoutes(
     }
     const title = (typeof body.title === 'string' && body.title.trim() ? body.title.trim() : '無題').slice(0, 200);
     const contentJson =
-      typeof body.contentJson === 'string' && body.contentJson.length < 5_000_000
+      typeof body.contentJson === 'string' && body.contentJson.length < 15_000_000
         ? body.contentJson
         : '{}';
     const id = `wdoc_${crypto.randomUUID()}`;
@@ -387,7 +834,13 @@ export function registerWorkspaceSuiteRoutes(
       'SELECT * FROM workspace_documents WHERE id = ?',
       [id]
     );
-    res.status(201).json({ document: mapDocRow(created!, true) });
+    res.status(201).json({
+      document: mapDocRow(created!, true, {
+        myAccess: 'owner',
+        ownerName: caller.displayName || caller.email,
+        sharedWithCount: 0,
+      }),
+    });
   });
 
   app.put('/api/admin/workspace/documents/:id', requireAdmin, async (req, res) => {
@@ -395,9 +848,18 @@ export function registerWorkspaceSuiteRoutes(
     await ensureTables(db);
     const caller = getCaller(req);
     const id = String(req.params.id);
+    const access = await resolveAccess(db, caller, 'doc', id);
+    if (!access.allowed || !access.role) {
+      res.status(404).json({ error: 'ドキュメントが見つかりません。' });
+      return;
+    }
+    if (access.role === 'viewer') {
+      res.status(403).json({ error: '閲覧権限のみのため編集できません。' });
+      return;
+    }
     const existing = await db.queryOne<Record<string, unknown>>(
-      'SELECT * FROM workspace_documents WHERE id = ? AND owner_user_id = ? LIMIT 1',
-      [id, caller.id]
+      'SELECT * FROM workspace_documents WHERE id = ? LIMIT 1',
+      [id]
     );
     if (!existing) {
       res.status(404).json({ error: 'ドキュメントが見つかりません。' });
@@ -410,43 +872,55 @@ export function registerWorkspaceSuiteRoutes(
         : String(existing.title);
     const contentJson =
       typeof body.contentJson === 'string'
-        ? body.contentJson.slice(0, 5_000_000)
+        ? body.contentJson.slice(0, 15_000_000)
         : String(existing.content_json);
     const isStarred =
       typeof body.isStarred === 'boolean' ? (body.isStarred ? 1 : 0) : Number(existing.is_starred);
     let shareToken = existing.share_token ? String(existing.share_token) : null;
     let shareEnabled = Number(existing.share_enabled);
-    if (typeof body.shareEnabled === 'boolean') {
-      shareEnabled = body.shareEnabled ? 1 : 0;
-      if (body.shareEnabled && !shareToken) {
-        shareToken = genShareToken();
+    if (access.role === 'owner') {
+      if (typeof body.shareEnabled === 'boolean') {
+        shareEnabled = body.shareEnabled ? 1 : 0;
+        if (body.shareEnabled && !shareToken) shareToken = genShareToken();
       }
-    }
-    if (body.regenerateShareToken === true) {
-      shareToken = genShareToken();
+      if (body.regenerateShareToken === true) shareToken = genShareToken();
     }
     const now = new Date().toISOString();
     await db.execute(
       `UPDATE workspace_documents
        SET title = ?, content_json = ?, is_starred = ?, share_token = ?, share_enabled = ?, updated_at = ?
-       WHERE id = ? AND owner_user_id = ?`,
-      [title, contentJson, isStarred, shareToken, shareEnabled, now, id, caller.id]
+       WHERE id = ?`,
+      [title, contentJson, isStarred, shareToken, shareEnabled, now, id]
     );
-    const updated = await db.queryOne<Record<string, unknown>>(
-      'SELECT * FROM workspace_documents WHERE id = ?',
-      [id]
-    );
-    res.json({ document: mapDocRow(updated!, true) });
+    const [updated, userNames, collabCounts] = await Promise.all([
+      db.queryOne<Record<string, unknown>>('SELECT * FROM workspace_documents WHERE id = ?', [id]),
+      loadUserNameMap(db),
+      loadCollabCounts(db, 'doc'),
+    ]);
+    res.json({
+      document: mapDocRow(updated!, true, {
+        myAccess: access.role,
+        ownerName: userNames.get(String(updated!.owner_user_id)) || '',
+        sharedWithCount: collabCounts.get(id) || 0,
+      }),
+    });
   });
 
   app.delete('/api/admin/workspace/documents/:id', requireAdmin, async (req, res) => {
     const db = await getDb();
     await ensureTables(db);
     const caller = getCaller(req);
+    const id = String(req.params.id);
+    const access = await resolveAccess(db, caller, 'doc', id);
+    if (!access.allowed || access.role !== 'owner') {
+      res.status(403).json({ error: '削除権限がありません。' });
+      return;
+    }
     await db.execute(
-      'DELETE FROM workspace_documents WHERE id = ? AND owner_user_id = ?',
-      [String(req.params.id), caller.id]
+      "DELETE FROM workspace_collaborators WHERE resource_type = 'doc' AND resource_id = ?",
+      [id]
     );
+    await db.execute('DELETE FROM workspace_documents WHERE id = ?', [id]);
     res.json({ ok: true });
   });
 
@@ -464,23 +938,45 @@ export function registerWorkspaceSuiteRoutes(
     await ensureTables(db);
     const caller = getCaller(req);
     const rawType = String(req.query.type ?? '');
-    if (VALID_INVOICE_TYPES.has(rawType as InvoiceType)) {
-      const rows = await db.queryAll<Record<string, unknown>>(
-        `SELECT * FROM workspace_invoices
-         WHERE owner_user_id = ? AND invoice_type = ?
-         ORDER BY issue_date DESC, created_at DESC`,
-        [caller.id, rawType]
-      );
-      res.json({ invoices: rows.map((r) => mapInvoiceRow(r, true)) });
-      return;
-    }
-    const rows = await db.queryAll<Record<string, unknown>>(
-      `SELECT * FROM workspace_invoices
-       WHERE owner_user_id = ?
-       ORDER BY issue_date DESC, created_at DESC`,
-      [caller.id]
+    const [userNames, collabCounts, myCollabs] = await Promise.all([
+      loadUserNameMap(db),
+      loadCollabCounts(db, 'invoice'),
+      db.queryAll<{ resource_id: string; role: string }>(
+        "SELECT resource_id, role FROM workspace_collaborators WHERE resource_type = 'invoice' AND user_id = ?",
+        [caller.id]
+      ),
+    ]);
+    const myCollabMap = new Map(
+      myCollabs.map((c) => [String(c.resource_id), (c.role === 'viewer' ? 'viewer' : 'editor') as AccessRole])
     );
-    res.json({ invoices: rows.map((r) => mapInvoiceRow(r, true)) });
+
+    const rows = VALID_INVOICE_TYPES.has(rawType as InvoiceType)
+      ? await db.queryAll<Record<string, unknown>>(
+          'SELECT * FROM workspace_invoices WHERE invoice_type = ? ORDER BY issue_date DESC, created_at DESC',
+          [rawType]
+        )
+      : await db.queryAll<Record<string, unknown>>(
+          'SELECT * FROM workspace_invoices ORDER BY issue_date DESC, created_at DESC'
+        );
+
+    const accessible = rows
+      .filter((r) => {
+        const oid = String(r.owner_user_id);
+        return oid === caller.id || caller.role === 'owner' || myCollabMap.has(String(r.id));
+      })
+      .map((r) => {
+        const id = String(r.id);
+        const oid = String(r.owner_user_id);
+        const myAccess: AccessRole =
+          oid === caller.id || caller.role === 'owner' ? 'owner' : myCollabMap.get(id) || 'viewer';
+        return mapInvoiceRow(r, true, {
+          myAccess,
+          ownerName: userNames.get(oid) || '',
+          sharedWithCount: collabCounts.get(id) || 0,
+        });
+      });
+
+    res.json({ invoices: accessible });
   });
 
   app.post('/api/admin/workspace/invoices', requireAdmin, async (req, res) => {
@@ -513,7 +1009,11 @@ export function registerWorkspaceSuiteRoutes(
       typeof body.dueDate === 'string' && (/^\d{4}-\d{2}-\d{2}$/.test(body.dueDate) || body.dueDate === '')
         ? body.dueDate
         : '';
-    const totals = computeInvoiceTotals(Array.isArray(body.items) ? body.items : []);
+    const taxMode: TaxMode = body.taxMode === 'inclusive' ? 'inclusive' : 'exclusive';
+    const taxRounding: TaxRounding = ['floor', 'round', 'ceil'].includes(String(body.taxRounding))
+      ? (String(body.taxRounding) as TaxRounding)
+      : 'floor';
+    const totals = computeInvoiceTotals(Array.isArray(body.items) ? body.items : [], taxMode, taxRounding);
     const issuerDefaults = await loadIssuerDefaults(db);
 
     const id = `winv_${crypto.randomUUID()}`;
@@ -523,10 +1023,10 @@ export function registerWorkspaceSuiteRoutes(
         id, owner_user_id, invoice_type, doc_number, status, issue_date, due_date,
         recipient_name, recipient_address, recipient_email, subject, items_json,
         notes, bank_info, issuer_name, issuer_address, issuer_phone, issuer_reg_number,
-        seal_data_url, payment_method, proviso,
+        seal_data_url, payment_method, proviso, tax_mode, tax_rounding,
         subtotal_amount, tax_8_amount, tax_10_amount, total_amount,
         share_token, share_enabled, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?)`,
       [
         id,
         caller.id,
@@ -553,6 +1053,8 @@ export function registerWorkspaceSuiteRoutes(
           : isSafeSealDataUrl(body.sealDataUrl) ?? issuerDefaults.sealImageDataUrl,
         typeof body.paymentMethod === 'string' ? body.paymentMethod.slice(0, 120) : '',
         typeof body.proviso === 'string' ? body.proviso.slice(0, 240) : '上記、正に領収いたしました。',
+        taxMode,
+        taxRounding,
         totals.subtotalAmount,
         totals.tax8Amount,
         totals.tax10Amount,
@@ -565,7 +1067,13 @@ export function registerWorkspaceSuiteRoutes(
       'SELECT * FROM workspace_invoices WHERE id = ?',
       [id]
     );
-    res.status(201).json({ invoice: mapInvoiceRow(created!, true) });
+    res.status(201).json({
+      invoice: mapInvoiceRow(created!, true, {
+        myAccess: 'owner',
+        ownerName: caller.displayName || caller.email,
+        sharedWithCount: 0,
+      }),
+    });
   });
 
   app.put('/api/admin/workspace/invoices/:id', requireAdmin, async (req, res) => {
@@ -573,9 +1081,18 @@ export function registerWorkspaceSuiteRoutes(
     await ensureTables(db);
     const caller = getCaller(req);
     const id = String(req.params.id);
+    const access = await resolveAccess(db, caller, 'invoice', id);
+    if (!access.allowed || !access.role) {
+      res.status(404).json({ error: 'データが見つかりません。' });
+      return;
+    }
+    if (access.role === 'viewer') {
+      res.status(403).json({ error: '閲覧権限のみのため編集できません。' });
+      return;
+    }
     const existing = await db.queryOne<Record<string, unknown>>(
-      'SELECT * FROM workspace_invoices WHERE id = ? AND owner_user_id = ? LIMIT 1',
-      [id, caller.id]
+      'SELECT * FROM workspace_invoices WHERE id = ? LIMIT 1',
+      [id]
     );
     if (!existing) {
       res.status(404).json({ error: 'データが見つかりません。' });
@@ -601,6 +1118,17 @@ export function registerWorkspaceSuiteRoutes(
         : String(existing.issue_date);
     const dueDate =
       typeof body.dueDate === 'string' ? body.dueDate.slice(0, 20) : String(existing.due_date ?? '');
+    const taxMode: TaxMode =
+      body.taxMode === 'inclusive' || body.taxMode === 'exclusive'
+        ? body.taxMode
+        : String(existing.tax_mode) === 'inclusive'
+          ? 'inclusive'
+          : 'exclusive';
+    const taxRounding: TaxRounding = ['floor', 'round', 'ceil'].includes(String(body.taxRounding))
+      ? (String(body.taxRounding) as TaxRounding)
+      : ['floor', 'round', 'ceil'].includes(String(existing.tax_rounding))
+        ? (String(existing.tax_rounding) as TaxRounding)
+        : 'floor';
     const rawItems = Array.isArray(body.items)
       ? body.items
       : (() => {
@@ -611,12 +1139,15 @@ export function registerWorkspaceSuiteRoutes(
             return [];
           }
         })();
-    const totals = computeInvoiceTotals(rawItems);
+    const totals = computeInvoiceTotals(rawItems, taxMode, taxRounding);
     let shareToken = existing.share_token ? String(existing.share_token) : null;
     let shareEnabled = Number(existing.share_enabled);
-    if (typeof body.shareEnabled === 'boolean') {
-      shareEnabled = body.shareEnabled ? 1 : 0;
-      if (body.shareEnabled && !shareToken) shareToken = genShareToken();
+    if (access.role === 'owner') {
+      if (typeof body.shareEnabled === 'boolean') {
+        shareEnabled = body.shareEnabled ? 1 : 0;
+        if (body.shareEnabled && !shareToken) shareToken = genShareToken();
+      }
+      if (body.regenerateShareToken === true) shareToken = genShareToken();
     }
     const sealDataUrl =
       body.sealDataUrl === null
@@ -633,10 +1164,10 @@ export function registerWorkspaceSuiteRoutes(
            recipient_name = ?, recipient_address = ?, recipient_email = ?, subject = ?,
            items_json = ?, notes = ?, bank_info = ?,
            issuer_name = ?, issuer_address = ?, issuer_phone = ?, issuer_reg_number = ?,
-           seal_data_url = ?, payment_method = ?, proviso = ?,
+           seal_data_url = ?, payment_method = ?, proviso = ?, tax_mode = ?, tax_rounding = ?,
            subtotal_amount = ?, tax_8_amount = ?, tax_10_amount = ?, total_amount = ?,
            share_token = ?, share_enabled = ?, updated_at = ?
-       WHERE id = ? AND owner_user_id = ?`,
+       WHERE id = ?`,
       [
         invoiceType,
         docNumber,
@@ -657,6 +1188,8 @@ export function registerWorkspaceSuiteRoutes(
         sealDataUrl,
         typeof body.paymentMethod === 'string' ? body.paymentMethod.slice(0, 120) : String(existing.payment_method ?? ''),
         typeof body.proviso === 'string' ? body.proviso.slice(0, 240) : String(existing.proviso ?? ''),
+        taxMode,
+        taxRounding,
         totals.subtotalAmount,
         totals.tax8Amount,
         totals.tax10Amount,
@@ -665,24 +1198,37 @@ export function registerWorkspaceSuiteRoutes(
         shareEnabled,
         now,
         id,
-        caller.id,
       ]
     );
-    const updated = await db.queryOne<Record<string, unknown>>(
-      'SELECT * FROM workspace_invoices WHERE id = ?',
-      [id]
-    );
-    res.json({ invoice: mapInvoiceRow(updated!, true) });
+    const [updated, userNames, collabCounts] = await Promise.all([
+      db.queryOne<Record<string, unknown>>('SELECT * FROM workspace_invoices WHERE id = ?', [id]),
+      loadUserNameMap(db),
+      loadCollabCounts(db, 'invoice'),
+    ]);
+    res.json({
+      invoice: mapInvoiceRow(updated!, true, {
+        myAccess: access.role,
+        ownerName: userNames.get(String(updated!.owner_user_id)) || '',
+        sharedWithCount: collabCounts.get(id) || 0,
+      }),
+    });
   });
 
   app.delete('/api/admin/workspace/invoices/:id', requireAdmin, async (req, res) => {
     const db = await getDb();
     await ensureTables(db);
     const caller = getCaller(req);
+    const id = String(req.params.id);
+    const access = await resolveAccess(db, caller, 'invoice', id);
+    if (!access.allowed || access.role !== 'owner') {
+      res.status(403).json({ error: '削除権限がありません。' });
+      return;
+    }
     await db.execute(
-      'DELETE FROM workspace_invoices WHERE id = ? AND owner_user_id = ?',
-      [String(req.params.id), caller.id]
+      "DELETE FROM workspace_collaborators WHERE resource_type = 'invoice' AND resource_id = ?",
+      [id]
     );
+    await db.execute('DELETE FROM workspace_invoices WHERE id = ?', [id]);
     res.json({ ok: true });
   });
 
@@ -692,29 +1238,102 @@ export function registerWorkspaceSuiteRoutes(
     const db = await getDb();
     await ensureTables(db);
     const caller = getCaller(req);
-    const folders = await db.queryAll<Record<string, unknown>>(
-      'SELECT * FROM workspace_folders WHERE owner_user_id = ? ORDER BY name ASC',
-      [caller.id]
+    const [userNames, fileCollabCounts, folderCollabCounts, myFileCollabs, myFolderCollabs] =
+      await Promise.all([
+        loadUserNameMap(db),
+        loadCollabCounts(db, 'file'),
+        loadCollabCounts(db, 'folder'),
+        db.queryAll<{ resource_id: string; role: string }>(
+          "SELECT resource_id, role FROM workspace_collaborators WHERE resource_type = 'file' AND user_id = ?",
+          [caller.id]
+        ),
+        db.queryAll<{ resource_id: string; role: string }>(
+          "SELECT resource_id, role FROM workspace_collaborators WHERE resource_type = 'folder' AND user_id = ?",
+          [caller.id]
+        ),
+      ]);
+
+    const myFileMap = new Map(
+      myFileCollabs.map((c) => [String(c.resource_id), (c.role === 'viewer' ? 'viewer' : 'editor') as AccessRole])
     );
-    const files = await db.queryAll<Record<string, unknown>>(
-      `SELECT id, owner_user_id, folder_id, filename, content_type, size_bytes,
-              share_token, share_enabled, share_password_hash, share_expires_at,
-              download_count, created_at, updated_at
-       FROM workspace_files
-       WHERE owner_user_id = ?
-       ORDER BY created_at DESC`,
-      [caller.id]
+    const myFolderMap = new Map(
+      myFolderCollabs.map((c) => [String(c.resource_id), (c.role === 'viewer' ? 'viewer' : 'editor') as AccessRole])
     );
-    res.json({
-      folders: folders.map((f) => ({
-        id: String(f.id),
-        name: String(f.name),
-        parentId: f.parent_id ? String(f.parent_id) : null,
-        createdAt: String(f.created_at),
-        updatedAt: String(f.updated_at),
-      })),
-      files: files.map(mapFileRow),
-    });
+
+    const [allFolders, allFiles] = await Promise.all([
+      db.queryAll<Record<string, unknown>>('SELECT * FROM workspace_folders ORDER BY name ASC'),
+      db.queryAll<Record<string, unknown>>(
+        `SELECT id, owner_user_id, folder_id, filename, content_type, size_bytes, is_starred, memo,
+                share_token, share_enabled, share_password_hash, share_expires_at,
+                download_count, created_at, updated_at
+         FROM workspace_files
+         ORDER BY created_at DESC`
+      ),
+    ]);
+
+    const parentMap = new Map(
+      allFolders.map((f) => [String(f.id), f.parent_id ? String(f.parent_id) : null])
+    );
+    const inheritedFolderRole = (fid: string | null): AccessRole | null => {
+      let cur = fid;
+      const seen = new Set<string>();
+      while (cur && !seen.has(cur)) {
+        seen.add(cur);
+        if (myFolderMap.has(cur)) return myFolderMap.get(cur)!;
+        cur = parentMap.get(cur) ?? null;
+      }
+      return null;
+    };
+
+    const folders = allFolders
+      .filter((f) => {
+        const oid = String(f.owner_user_id);
+        return oid === caller.id || caller.role === 'owner' || inheritedFolderRole(String(f.id)) !== null;
+      })
+      .map((f) => {
+        const id = String(f.id);
+        const oid = String(f.owner_user_id);
+        const myAccess: AccessRole =
+          oid === caller.id || caller.role === 'owner'
+            ? 'owner'
+            : inheritedFolderRole(id) || 'viewer';
+        return {
+          id,
+          name: String(f.name),
+          parentId: f.parent_id ? String(f.parent_id) : null,
+          isStarred: Boolean(Number(f.is_starred ?? 0)),
+          ownerUserId: oid,
+          ownerName: userNames.get(oid) || '',
+          myAccess,
+          isSharedWithMe: myAccess !== 'owner',
+          sharedWithCount: folderCollabCounts.get(id) || 0,
+          createdAt: String(f.created_at),
+          updatedAt: String(f.updated_at),
+        };
+      });
+
+    const files = allFiles
+      .filter((f) => {
+        const oid = String(f.owner_user_id);
+        if (oid === caller.id || caller.role === 'owner') return true;
+        if (myFileMap.has(String(f.id))) return true;
+        return inheritedFolderRole(f.folder_id ? String(f.folder_id) : null) !== null;
+      })
+      .map((f) => {
+        const id = String(f.id);
+        const oid = String(f.owner_user_id);
+        const myAccess: AccessRole =
+          oid === caller.id || caller.role === 'owner'
+            ? 'owner'
+            : myFileMap.get(id) || inheritedFolderRole(f.folder_id ? String(f.folder_id) : null) || 'viewer';
+        return mapFileRow(f, {
+          myAccess,
+          ownerName: userNames.get(oid) || '',
+          sharedWithCount: fileCollabCounts.get(id) || 0,
+        });
+      });
+
+    res.json({ folders, files });
   });
 
   app.post('/api/admin/workspace/folders', requireAdmin, async (req, res) => {
@@ -731,26 +1350,55 @@ export function registerWorkspaceSuiteRoutes(
     const id = `wfld_${crypto.randomUUID()}`;
     const now = new Date().toISOString();
     await db.execute(
-      'INSERT INTO workspace_folders (id, owner_user_id, name, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO workspace_folders (id, owner_user_id, name, parent_id, is_starred, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)',
       [id, caller.id, name, parentId, now, now]
     );
-    res.status(201).json({ folder: { id, name, parentId, createdAt: now, updatedAt: now } });
+    res.status(201).json({
+      folder: {
+        id,
+        name,
+        parentId,
+        isStarred: false,
+        ownerUserId: caller.id,
+        ownerName: caller.displayName || caller.email,
+        myAccess: 'owner',
+        isSharedWithMe: false,
+        sharedWithCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
   });
 
   app.patch('/api/admin/workspace/folders/:id', requireAdmin, async (req, res) => {
     const db = await getDb();
     await ensureTables(db);
     const caller = getCaller(req);
-    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
-    const name = typeof body.name === 'string' ? body.name.trim().slice(0, 100) : '';
-    if (!name) {
-      res.status(400).json({ error: 'フォルダ名を入力してください。' });
+    const id = String(req.params.id);
+    const access = await resolveAccess(db, caller, 'folder', id);
+    if (!access.allowed || access.role === 'viewer') {
+      res.status(403).json({ error: 'フォルダを編集する権限がありません。' });
       return;
     }
+    const existing = await db.queryOne<Record<string, unknown>>(
+      'SELECT * FROM workspace_folders WHERE id = ? LIMIT 1',
+      [id]
+    );
+    if (!existing) {
+      res.status(404).json({ error: 'フォルダが見つかりません。' });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const name =
+      typeof body.name === 'string' && body.name.trim()
+        ? body.name.trim().slice(0, 100)
+        : String(existing.name);
+    const isStarred =
+      typeof body.isStarred === 'boolean' ? (body.isStarred ? 1 : 0) : Number(existing.is_starred ?? 0);
     const now = new Date().toISOString();
     await db.execute(
-      'UPDATE workspace_folders SET name = ?, updated_at = ? WHERE id = ? AND owner_user_id = ?',
-      [name, now, String(req.params.id), caller.id]
+      'UPDATE workspace_folders SET name = ?, is_starred = ?, updated_at = ? WHERE id = ?',
+      [name, isStarred, now, id]
     );
     res.json({ ok: true });
   });
@@ -760,19 +1408,18 @@ export function registerWorkspaceSuiteRoutes(
     await ensureTables(db);
     const caller = getCaller(req);
     const folderId = String(req.params.id);
-    // Move contained files and child folders up to root instead of deleting user data unexpectedly
+    const access = await resolveAccess(db, caller, 'folder', folderId);
+    if (!access.allowed || access.role !== 'owner') {
+      res.status(403).json({ error: '削除権限がありません。' });
+      return;
+    }
+    await db.execute('UPDATE workspace_files SET folder_id = NULL WHERE folder_id = ?', [folderId]);
+    await db.execute('UPDATE workspace_folders SET parent_id = NULL WHERE parent_id = ?', [folderId]);
     await db.execute(
-      'UPDATE workspace_files SET folder_id = NULL WHERE folder_id = ? AND owner_user_id = ?',
-      [folderId, caller.id]
+      "DELETE FROM workspace_collaborators WHERE resource_type = 'folder' AND resource_id = ?",
+      [folderId]
     );
-    await db.execute(
-      'UPDATE workspace_folders SET parent_id = NULL WHERE parent_id = ? AND owner_user_id = ?',
-      [folderId, caller.id]
-    );
-    await db.execute(
-      'DELETE FROM workspace_folders WHERE id = ? AND owner_user_id = ?',
-      [folderId, caller.id]
-    );
+    await db.execute('DELETE FROM workspace_folders WHERE id = ?', [folderId]);
     res.json({ ok: true });
   });
 
@@ -804,28 +1451,86 @@ export function registerWorkspaceSuiteRoutes(
     await db.execute(
       `INSERT INTO workspace_files (
         id, owner_user_id, folder_id, filename, content_type, size_bytes, content_base64,
-        share_token, share_enabled, share_password_hash, share_expires_at, download_count,
-        created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, NULL, NULL, 0, ?, ?)`,
+        is_starred, memo, share_token, share_enabled, share_password_hash, share_expires_at,
+        download_count, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, '', NULL, 0, NULL, NULL, 0, ?, ?)`,
       [id, caller.id, folderId, filename, contentType, buf.length, buf.toString('base64'), now, now]
     );
     const created = await db.queryOne<Record<string, unknown>>(
-      `SELECT id, owner_user_id, folder_id, filename, content_type, size_bytes,
+      `SELECT id, owner_user_id, folder_id, filename, content_type, size_bytes, is_starred, memo,
               share_token, share_enabled, share_password_hash, share_expires_at,
               download_count, created_at, updated_at
        FROM workspace_files WHERE id = ?`,
       [id]
     );
-    res.status(201).json({ file: mapFileRow(created!) });
+    res.status(201).json({
+      file: mapFileRow(created!, {
+        myAccess: 'owner',
+        ownerName: caller.displayName || caller.email,
+        sharedWithCount: 0,
+      }),
+    });
+  });
+
+  app.post('/api/admin/workspace/files/bulk', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const action = String(body.action ?? '');
+    const ids = Array.isArray(body.fileIds)
+      ? body.fileIds.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())).slice(0, 200)
+      : [];
+    if (ids.length === 0) {
+      res.status(400).json({ error: '対象ファイルを選択してください。' });
+      return;
+    }
+    const now = new Date().toISOString();
+    for (const id of ids) {
+      const access = await resolveAccess(db, caller, 'file', id);
+      if (!access.allowed) continue;
+      if (action === 'move' && access.role !== 'viewer') {
+        const folderId =
+          body.folderId === null
+            ? null
+            : typeof body.folderId === 'string' && body.folderId.trim()
+              ? body.folderId.trim()
+              : null;
+        await db.execute('UPDATE workspace_files SET folder_id = ?, updated_at = ? WHERE id = ?', [
+          folderId,
+          now,
+          id,
+        ]);
+      } else if (action === 'star' && access.role !== 'viewer') {
+        await db.execute('UPDATE workspace_files SET is_starred = ?, updated_at = ? WHERE id = ?', [
+          body.starred ? 1 : 0,
+          now,
+          id,
+        ]);
+      } else if (action === 'delete' && access.role === 'owner') {
+        await db.execute(
+          "DELETE FROM workspace_collaborators WHERE resource_type = 'file' AND resource_id = ?",
+          [id]
+        );
+        await db.execute('DELETE FROM workspace_files WHERE id = ?', [id]);
+      }
+    }
+    res.json({ ok: true });
   });
 
   app.get('/api/admin/workspace/files/:id/content', requireAdmin, async (req, res) => {
     const db = await getDb();
     await ensureTables(db);
     const caller = getCaller(req);
+    const id = String(req.params.id);
+    const access = await resolveAccess(db, caller, 'file', id);
+    if (!access.allowed) {
+      res.status(404).json({ error: 'ファイルが見つかりません。' });
+      return;
+    }
     const row = await db.queryOne<Record<string, unknown>>(
-      'SELECT filename, content_type, content_base64 FROM workspace_files WHERE id = ? AND owner_user_id = ? LIMIT 1',
-      [String(req.params.id), caller.id]
+      'SELECT filename, content_type, content_base64 FROM workspace_files WHERE id = ? LIMIT 1',
+      [id]
     );
     if (!row) {
       res.status(404).json({ error: 'ファイルが見つかりません。' });
@@ -846,9 +1551,18 @@ export function registerWorkspaceSuiteRoutes(
     await ensureTables(db);
     const caller = getCaller(req);
     const id = String(req.params.id);
+    const access = await resolveAccess(db, caller, 'file', id);
+    if (!access.allowed || !access.role) {
+      res.status(404).json({ error: 'ファイルが見つかりません。' });
+      return;
+    }
+    if (access.role === 'viewer') {
+      res.status(403).json({ error: '閲覧権限のみのため編集できません。' });
+      return;
+    }
     const existing = await db.queryOne<Record<string, unknown>>(
-      'SELECT * FROM workspace_files WHERE id = ? AND owner_user_id = ? LIMIT 1',
-      [id, caller.id]
+      'SELECT * FROM workspace_files WHERE id = ? LIMIT 1',
+      [id]
     );
     if (!existing) {
       res.status(404).json({ error: 'ファイルが見つかりません。' });
@@ -867,53 +1581,74 @@ export function registerWorkspaceSuiteRoutes(
           : existing.folder_id
             ? String(existing.folder_id)
             : null;
+    const isStarred =
+      typeof body.isStarred === 'boolean' ? (body.isStarred ? 1 : 0) : Number(existing.is_starred ?? 0);
+    const memo =
+      typeof body.memo === 'string' ? body.memo.slice(0, 1000) : String(existing.memo ?? '');
     let shareToken = existing.share_token ? String(existing.share_token) : null;
     let shareEnabled = Number(existing.share_enabled);
-    if (typeof body.shareEnabled === 'boolean') {
-      shareEnabled = body.shareEnabled ? 1 : 0;
-      if (body.shareEnabled && !shareToken) shareToken = genShareToken();
-    }
-    if (body.regenerateShareToken === true) shareToken = genShareToken();
     let sharePasswordHash = existing.share_password_hash ? String(existing.share_password_hash) : null;
-    if (body.clearSharePassword === true) {
-      sharePasswordHash = null;
-    } else if (typeof body.sharePassword === 'string' && body.sharePassword.trim()) {
-      sharePasswordHash = hashSharePassword(body.sharePassword.trim().slice(0, 128));
+    let shareExpiresAt = existing.share_expires_at ? String(existing.share_expires_at) : null;
+    if (access.role === 'owner') {
+      if (typeof body.shareEnabled === 'boolean') {
+        shareEnabled = body.shareEnabled ? 1 : 0;
+        if (body.shareEnabled && !shareToken) shareToken = genShareToken();
+      }
+      if (body.regenerateShareToken === true) shareToken = genShareToken();
+      if (body.clearSharePassword === true) {
+        sharePasswordHash = null;
+      } else if (typeof body.sharePassword === 'string' && body.sharePassword.trim()) {
+        sharePasswordHash = hashSharePassword(body.sharePassword.trim().slice(0, 128));
+      }
+      if (body.shareExpiresAt === null || body.shareExpiresAt === '') {
+        shareExpiresAt = null;
+      } else if (typeof body.shareExpiresAt === 'string') {
+        shareExpiresAt = body.shareExpiresAt.slice(0, 40);
+      }
     }
-    const shareExpiresAt =
-      body.shareExpiresAt === null || body.shareExpiresAt === ''
-        ? null
-        : typeof body.shareExpiresAt === 'string'
-          ? body.shareExpiresAt.slice(0, 40)
-          : existing.share_expires_at
-            ? String(existing.share_expires_at)
-            : null;
     const now = new Date().toISOString();
     await db.execute(
       `UPDATE workspace_files
-       SET filename = ?, folder_id = ?, share_token = ?, share_enabled = ?,
+       SET filename = ?, folder_id = ?, is_starred = ?, memo = ?, share_token = ?, share_enabled = ?,
            share_password_hash = ?, share_expires_at = ?, updated_at = ?
-       WHERE id = ? AND owner_user_id = ?`,
-      [filename, folderId, shareToken, shareEnabled, sharePasswordHash, shareExpiresAt, now, id, caller.id]
+       WHERE id = ?`,
+      [filename, folderId, isStarred, memo, shareToken, shareEnabled, sharePasswordHash, shareExpiresAt, now, id]
     );
-    const updated = await db.queryOne<Record<string, unknown>>(
-      `SELECT id, owner_user_id, folder_id, filename, content_type, size_bytes,
-              share_token, share_enabled, share_password_hash, share_expires_at,
-              download_count, created_at, updated_at
-       FROM workspace_files WHERE id = ?`,
-      [id]
-    );
-    res.json({ file: mapFileRow(updated!) });
+    const [updated, userNames, collabCounts] = await Promise.all([
+      db.queryOne<Record<string, unknown>>(
+        `SELECT id, owner_user_id, folder_id, filename, content_type, size_bytes, is_starred, memo,
+                share_token, share_enabled, share_password_hash, share_expires_at,
+                download_count, created_at, updated_at
+         FROM workspace_files WHERE id = ?`,
+        [id]
+      ),
+      loadUserNameMap(db),
+      loadCollabCounts(db, 'file'),
+    ]);
+    res.json({
+      file: mapFileRow(updated!, {
+        myAccess: access.role,
+        ownerName: userNames.get(String(updated!.owner_user_id)) || '',
+        sharedWithCount: collabCounts.get(id) || 0,
+      }),
+    });
   });
 
   app.delete('/api/admin/workspace/files/:id', requireAdmin, async (req, res) => {
     const db = await getDb();
     await ensureTables(db);
     const caller = getCaller(req);
+    const id = String(req.params.id);
+    const access = await resolveAccess(db, caller, 'file', id);
+    if (!access.allowed || access.role !== 'owner') {
+      res.status(403).json({ error: '削除権限がありません。' });
+      return;
+    }
     await db.execute(
-      'DELETE FROM workspace_files WHERE id = ? AND owner_user_id = ?',
-      [String(req.params.id), caller.id]
+      "DELETE FROM workspace_collaborators WHERE resource_type = 'file' AND resource_id = ?",
+      [id]
     );
+    await db.execute('DELETE FROM workspace_files WHERE id = ?', [id]);
     res.json({ ok: true });
   });
 
