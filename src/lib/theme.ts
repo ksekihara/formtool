@@ -556,6 +556,61 @@ export function normalizeLogoUrl(value: unknown): string | null {
     : null;
 }
 
+export const MAX_FAVICON_DATA_URL_LENGTH = 700_000;
+const SAFE_FAVICON_DATA_URL_RE =
+  /^data:(image\/(?:png|jpe?g|webp|gif|x-icon|vnd\.microsoft\.icon));base64,[A-Za-z0-9+/=]+$/i;
+
+export function normalizeFaviconUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > MAX_FAVICON_DATA_URL_LENGTH) return null;
+  return SAFE_FAVICON_DATA_URL_RE.test(trimmed) ? trimmed : null;
+}
+
+export function applyFaviconToDocument(faviconUrl?: string | null) {
+  if (typeof document === 'undefined') return;
+  const head = document.head;
+  if (!head) return;
+  const safe = normalizeFaviconUrl(faviconUrl);
+  let iconLink = head.querySelector('link[rel="icon"]') as HTMLLinkElement | null;
+  let appleLink = head.querySelector(
+    'link[rel="apple-touch-icon"][data-custom-favicon="true"]'
+  ) as HTMLLinkElement | null;
+
+  if (safe) {
+    const match = SAFE_FAVICON_DATA_URL_RE.exec(safe);
+    const mimeType = match ? match[1].toLowerCase() : '';
+    if (!iconLink) {
+      iconLink = document.createElement('link');
+      iconLink.rel = 'icon';
+      head.appendChild(iconLink);
+    }
+    iconLink.setAttribute('data-custom-favicon', 'true');
+    if (mimeType) iconLink.type = mimeType;
+    else iconLink.removeAttribute('type');
+    if (iconLink.getAttribute('href') !== safe) {
+      iconLink.href = safe;
+    }
+
+    if (!appleLink) {
+      appleLink = document.createElement('link');
+      appleLink.rel = 'apple-touch-icon';
+      appleLink.setAttribute('data-custom-favicon', 'true');
+      head.appendChild(appleLink);
+    }
+    if (appleLink.getAttribute('href') !== safe) {
+      appleLink.href = safe;
+    }
+  } else {
+    if (appleLink) appleLink.remove();
+    if (iconLink && iconLink.hasAttribute('data-custom-favicon')) {
+      iconLink.removeAttribute('data-custom-favicon');
+      iconLink.removeAttribute('type');
+      iconLink.href = '/favicon.ico';
+    }
+  }
+}
+
 export function getFontStack(key: GlobalFontKey | null | undefined, fallback: GlobalFontKey): string {
   const resolved = normalizeFontKey(key, fallback);
   return FONT_OPTIONS.find((opt) => opt.key === resolved)?.stack ?? FONT_OPTIONS[0].stack;
@@ -652,6 +707,7 @@ export function applyAppearanceToDocument(
   settings: {
     pageTitle?: string | null;
     themeColor?: string | null;
+    faviconUrl?: string | null;
     fontFamily?: GlobalFontKey | null;
     formFontFamily?: GlobalFontKey | null;
     fontSize?: number | null;
@@ -714,6 +770,10 @@ export function applyAppearanceToDocument(
   if (ogTitle) ogTitle.setAttribute('content', title);
   const ogDesc = document.querySelector('meta[property="og:description"]');
   if (ogDesc) ogDesc.setAttribute('content', title);
+
+  if (settings.faviconUrl !== undefined) {
+    applyFaviconToDocument(settings.faviconUrl);
+  }
 }
 
 export function applyBrandColorToDocument(rawHex?: string | null) {
@@ -752,6 +812,7 @@ export function readCachedAppearance(): AppearanceSettingsView {
     logoUrl: null,
     logoHeight: DEFAULT_LOGO_HEIGHT,
     showLogoOnPublic: true,
+    faviconUrl: null,
     fontFamily: DEFAULT_GLOBAL_FONT,
     formFontFamily: DEFAULT_FORM_FONT,
     fontSize: DEFAULT_FONT_SIZE,
@@ -779,6 +840,7 @@ export function readCachedAppearance(): AppearanceSettingsView {
       logoUrl: normalizeLogoUrl(parsed.logoUrl),
       logoHeight: normalizeLogoHeight(parsed.logoHeight, DEFAULT_LOGO_HEIGHT),
       showLogoOnPublic: parsed.showLogoOnPublic !== false,
+      faviconUrl: normalizeFaviconUrl(parsed.faviconUrl),
       fontFamily: normalizeFontKey(parsed.fontFamily, DEFAULT_GLOBAL_FONT),
       formFontFamily: normalizeFontKey(parsed.formFontFamily, DEFAULT_FORM_FONT),
       fontSize: normalizeFontSize(parsed.fontSize, DEFAULT_FONT_SIZE),

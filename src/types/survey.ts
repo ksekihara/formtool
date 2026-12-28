@@ -716,6 +716,7 @@ export interface AppearanceSettingsView {
   logoUrl?: string | null;
   logoHeight?: number;
   showLogoOnPublic?: boolean;
+  faviconUrl?: string | null;
   fontFamily: GlobalFontKey;
   formFontFamily: GlobalFontKey;
   fontSize?: number;
@@ -730,6 +731,7 @@ export interface AppearanceSettingsUpdatePayload {
   logoUrl?: string | null;
   logoHeight?: number;
   showLogoOnPublic?: boolean;
+  faviconUrl?: string | null;
   fontFamily: GlobalFontKey;
   formFontFamily: GlobalFontKey;
   fontSize?: number;

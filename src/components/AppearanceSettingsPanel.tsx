@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ImagePlus, Search, Trash2, Type, X } from 'lucide-react';
+import { ImagePlus, Globe, Search, Trash2, Type, X } from 'lucide-react';
 import { api } from '../lib/api';
 import {
   applyAppearanceToDocument,
@@ -22,6 +22,7 @@ import {
   MAX_LOGO_HEIGHT,
   MIN_FONT_SIZE,
   MIN_LOGO_HEIGHT,
+  normalizeFaviconUrl,
   normalizeFontKey,
   normalizeFontSize,
   normalizeLogoHeight,
@@ -49,6 +50,8 @@ export function AppearanceSettingsPanel({
   const [logoHeight, setLogoHeight] = useState<number>(DEFAULT_LOGO_HEIGHT);
   const [showLogoOnPublic, setShowLogoOnPublic] = useState<boolean>(true);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const [faviconUrl, setFaviconUrl] = useState<string | null>(null);
+  const faviconInputRef = useRef<HTMLInputElement | null>(null);
   const [themeColor, setThemeColor] = useState(DEFAULT_THEME_COLOR);
   const [hexInput, setHexInput] = useState(DEFAULT_THEME_COLOR);
   const [fontFamily, setFontFamily] = useState<GlobalFontKey>(DEFAULT_GLOBAL_FONT);
@@ -92,6 +95,7 @@ export function AppearanceSettingsPanel({
         setLogoUrl(normalizeLogoUrl(res.settings.logoUrl));
         setLogoHeight(normalizeLogoHeight(res.settings.logoHeight, DEFAULT_LOGO_HEIGHT));
         setShowLogoOnPublic(res.settings.showLogoOnPublic !== false);
+        setFaviconUrl(normalizeFaviconUrl(res.settings.faviconUrl));
         setThemeColor(nextColor);
         setHexInput(nextColor);
         setFontFamily(nextFont);
@@ -191,11 +195,61 @@ export function AppearanceSettingsPanel({
     reader.readAsDataURL(file);
   };
 
+  const handleFaviconFileChange = (file: File | null) => {
+    if (!file) return;
+    setError(null);
+    setNotice(null);
+    const lowerName = (file.name || '').toLowerCase();
+    const isIcoExt = lowerName.endsWith('.ico');
+    const isSvgExt = lowerName.endsWith('.svg') || /^image\/svg/i.test(file.type || '');
+    if (isSvgExt) {
+      setError('サイトアイコンはPNG / JPEG / WebP / GIF / ICO形式のみ設定できます（SVGは非対応）。');
+      if (faviconInputRef.current) faviconInputRef.current.value = '';
+      return;
+    }
+    const okMime =
+      /^image\/(png|jpe?g|webp|gif|x-icon|vnd\.microsoft\.icon)$/i.test(file.type || '') ||
+      (isIcoExt && (!file.type || /^application\/octet-stream$/i.test(file.type)));
+    if (!okMime) {
+      setError('サイトアイコンはPNG / JPEG / WebP / GIF / ICO形式のみ設定できます（SVGは非対応）。');
+      if (faviconInputRef.current) faviconInputRef.current.value = '';
+      return;
+    }
+    if (file.size > 512 * 1024) {
+      setError('サイトアイコンは512KB以下のファイルを選択してください。');
+      if (faviconInputRef.current) faviconInputRef.current.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      let dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (isIcoExt) {
+        dataUrl = dataUrl.replace(
+          /^data:(?:application\/octet-stream|);base64,/i,
+          'data:image/x-icon;base64,'
+        );
+      }
+      const safe = normalizeFaviconUrl(dataUrl);
+      if (!safe) {
+        setError('アイコン画像の読み込みまたは形式検証に失敗しました。');
+      } else {
+        setFaviconUrl(safe);
+      }
+      if (faviconInputRef.current) faviconInputRef.current.value = '';
+    };
+    reader.onerror = () => {
+      setError('アイコン画像の読み込みに失敗しました。');
+      if (faviconInputRef.current) faviconInputRef.current.value = '';
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleResetDefaults = () => {
     setPageTitle(DEFAULT_PAGE_TITLE);
     setFooterText(DEFAULT_FOOTER_TEXT);
     setLogoUrl(null);
     setLogoHeight(DEFAULT_LOGO_HEIGHT);
+    setFaviconUrl(null);
     setThemeColor(DEFAULT_THEME_COLOR);
     setHexInput(DEFAULT_THEME_COLOR);
     setFontFamily(DEFAULT_GLOBAL_FONT);
@@ -242,6 +296,7 @@ export function AppearanceSettingsPanel({
         logoUrl,
         logoHeight,
         showLogoOnPublic,
+        faviconUrl,
         fontFamily,
         formFontFamily,
         fontSize,
@@ -252,6 +307,7 @@ export function AppearanceSettingsPanel({
       setLogoUrl(normalizeLogoUrl(res.settings.logoUrl));
       setLogoHeight(normalizeLogoHeight(res.settings.logoHeight, DEFAULT_LOGO_HEIGHT));
       setShowLogoOnPublic(res.settings.showLogoOnPublic !== false);
+      setFaviconUrl(normalizeFaviconUrl(res.settings.faviconUrl));
       setThemeColor(res.settings.themeColor);
       setHexInput(res.settings.themeColor);
       setFontFamily(normalizeFontKey(res.settings.fontFamily, DEFAULT_GLOBAL_FONT));
@@ -261,7 +317,7 @@ export function AppearanceSettingsPanel({
       applyAppearanceToDocument(res.settings);
       writeCachedAppearance(res.settings);
       onStatusUpdated?.(res.settings);
-      setNotice('外観設定（ロゴ・タイトル・テーマ・フォント・文字サイズ・フッター）を保存し、画面全体に反映しました。');
+      setNotice('外観設定（サイトアイコン・ロゴ・タイトル・テーマ・フォント・文字サイズ・フッター）を保存し、画面全体に反映しました。');
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存に失敗しました。');
     } finally {
@@ -436,6 +492,79 @@ export function AppearanceSettingsPanel({
         )}
         <p className="text-[12px] text-[#666666]">
           PNG / JPEG / WebP / GIF（最大1.4MB）。外部ページへの表示をオフにすると、管理画面のヘッダーのみに表示されます。
+        </p>
+      </div>
+
+      {/* Site Icon / Favicon */}
+      <div className="space-y-2.5 pt-2 border-t border-[#DCE3DF]">
+        <div className="text-[13px] font-bold text-[#222222]">
+          サイトアイコン（ファビコン）
+        </div>
+        <input
+          ref={faviconInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif,image/x-icon,image/vnd.microsoft.icon,.ico"
+          className="hidden"
+          onChange={(e) => handleFaviconFileChange(e.target.files?.[0] ?? null)}
+        />
+        <div className="flex flex-wrap items-center gap-3">
+          {faviconUrl ? (
+            <div className="h-12 w-12 border border-[#C4D0CA] rounded-[3px] bg-white inline-flex items-center justify-center shrink-0 p-1">
+              <img
+                src={faviconUrl}
+                alt="サイトアイコンプレビュー"
+                className="w-8 h-8 object-contain"
+              />
+            </div>
+          ) : (
+            <div className="h-12 w-12 border border-dashed border-[#C4D0CA] rounded-[3px] bg-[#F8FAF9] inline-flex items-center justify-center shrink-0 text-[#888888]">
+              <Globe className="w-5 h-5" />
+            </div>
+          )}
+
+          {/* Compact browser tab mockup */}
+          <div className="h-10 max-w-[260px] px-3 rounded-t-[6px] border border-[#C4D0CA] border-b-0 bg-[#F2F6F4] inline-flex items-center gap-2 min-w-0">
+            {faviconUrl ? (
+              <img
+                src={faviconUrl}
+                alt=""
+                aria-hidden="true"
+                className="w-4 h-4 object-contain shrink-0"
+              />
+            ) : (
+              <Globe aria-hidden="true" className="w-4 h-4 text-[#888888] shrink-0" />
+            )}
+            <span className="text-[12px] font-semibold text-[#222222] truncate">
+              {pageTitle.trim() || DEFAULT_PAGE_TITLE}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => faviconInputRef.current?.click()}
+              className="h-9 px-3 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F2F6F4] text-[12.5px] font-semibold text-[#222222] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ImagePlus className="w-4 h-4" />
+              <span>{faviconUrl ? 'アイコンを変更' : 'アイコン画像を選択'}</span>
+            </button>
+            {faviconUrl && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFaviconUrl(null);
+                  setNotice(null);
+                }}
+                className="h-9 px-3 rounded-[3px] border border-[#E5B8B8] bg-white hover:bg-[#FDF2F2] text-[12.5px] font-semibold text-[#A82020] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>削除</span>
+              </button>
+            )}
+          </div>
+        </div>
+        <p className="text-[12px] text-[#666666]">
+          PNG / JPEG / WebP / GIF / ICO（最大512KB・SVG不可）。正方形の画像（128×128px以上推奨）がブラウザのタブ・ブックマーク・ホーム画面にきれいに表示されます。
         </p>
       </div>
 

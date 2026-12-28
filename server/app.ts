@@ -4448,6 +4448,9 @@ export function createApiApp(): express.Express {
   const MAX_LOGO_HEIGHT = 48;
   const MAX_LOGO_DATA_URL_LENGTH = 2_000_000; // ~1.5MB PNG/JPEG/WebP/GIF
   const SAFE_LOGO_DATA_URL_RE = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+  const MAX_FAVICON_DATA_URL_LENGTH = 700_000; // ~512KB PNG/JPEG/WebP/GIF/ICO
+  const SAFE_FAVICON_DATA_URL_RE =
+    /^data:(image\/(?:png|jpe?g|webp|gif|x-icon|vnd\.microsoft\.icon));base64,([A-Za-z0-9+/=]+)$/i;
   const normalizeLogoHeight = (raw: unknown, fallback = DEFAULT_LOGO_HEIGHT) => {
     const n = Number(raw);
     if (!Number.isFinite(n)) return fallback;
@@ -4459,6 +4462,13 @@ export function createApiApp(): express.Express {
     if (!trimmed) return null;
     if (trimmed.length > MAX_LOGO_DATA_URL_LENGTH) return null;
     return SAFE_LOGO_DATA_URL_RE.test(trimmed) ? trimmed : null;
+  };
+  const isSafeAppearanceFaviconUrl = (raw: unknown): string | null => {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (trimmed.length > MAX_FAVICON_DATA_URL_LENGTH) return null;
+    return SAFE_FAVICON_DATA_URL_RE.test(trimmed) ? trimmed : null;
   };
   const APPEARANCE_HEX_RE = /^#[0-9A-Fa-f]{6}$/;
 
@@ -4476,6 +4486,7 @@ export function createApiApp(): express.Express {
           logoUrl?: unknown;
           logoHeight?: unknown;
           showLogoOnPublic?: unknown;
+          faviconUrl?: unknown;
           fontFamily?: unknown;
           formFontFamily?: unknown;
           fontSize?: unknown;
@@ -4497,6 +4508,7 @@ export function createApiApp(): express.Express {
         const logoUrl = isSafeAppearanceLogoUrl(parsed.logoUrl);
         const logoHeight = normalizeLogoHeight(parsed.logoHeight, DEFAULT_LOGO_HEIGHT);
         const showLogoOnPublic = parsed.showLogoOnPublic !== false;
+        const faviconUrl = isSafeAppearanceFaviconUrl(parsed.faviconUrl);
         const fontFamily =
           typeof parsed.fontFamily === 'string' && VALID_APPEARANCE_FONTS.has(parsed.fontFamily)
             ? parsed.fontFamily
@@ -4524,6 +4536,7 @@ export function createApiApp(): express.Express {
           logoUrl,
           logoHeight,
           showLogoOnPublic,
+          faviconUrl,
           fontFamily,
           formFontFamily,
           fontSize,
@@ -4541,6 +4554,7 @@ export function createApiApp(): express.Express {
       logoUrl: null,
       logoHeight: DEFAULT_LOGO_HEIGHT,
       showLogoOnPublic: true,
+      faviconUrl: null,
       fontFamily: DEFAULT_APPEARANCE_FONT,
       formFontFamily: DEFAULT_APPEARANCE_FORM_FONT,
       fontSize: DEFAULT_APPEARANCE_FONT_SIZE,
@@ -4554,6 +4568,44 @@ export function createApiApp(): express.Express {
     const cfg = await loadAppearanceConfig(db);
     res.json({ settings: cfg });
   });
+
+  const serveAppearanceFavicon = async (req: express.Request, res: express.Response) => {
+    try {
+      const db = await getDb();
+      const cfg = await loadAppearanceConfig(db);
+      if (!cfg.faviconUrl) {
+        res.status(204).end();
+        return;
+      }
+      const match = SAFE_FAVICON_DATA_URL_RE.exec(cfg.faviconUrl);
+      if (!match) {
+        res.status(204).end();
+        return;
+      }
+      const contentType = match[1].toLowerCase();
+      const buffer = Buffer.from(match[2], 'base64');
+      if (!buffer.length) {
+        res.status(204).end();
+        return;
+      }
+      const etag = `"${crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 24)}"`;
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('ETag', etag);
+      if (req.headers['if-none-match'] === etag) {
+        res.status(304).end();
+        return;
+      }
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Length', String(buffer.length));
+      res.end(buffer);
+    } catch {
+      res.status(204).end();
+    }
+  };
+
+  app.get('/api/appearance/favicon', serveAppearanceFavicon);
+  app.get('/favicon.ico', serveAppearanceFavicon);
 
   app.get('/api/admin/appearance', requireAdmin, async (_req, res) => {
     const db = await getDb();
@@ -4588,6 +4640,28 @@ export function createApiApp(): express.Express {
         return;
       }
       logoUrl = checked;
+    }
+    let faviconUrl = existing.faviconUrl;
+    if (body.faviconUrl === null || body.faviconUrl === '') {
+      faviconUrl = null;
+    } else if (body.faviconUrl !== undefined) {
+      if (
+        typeof body.faviconUrl !== 'string' ||
+        body.faviconUrl.trim().length > MAX_FAVICON_DATA_URL_LENGTH
+      ) {
+        res
+          .status(400)
+          .json({ error: 'サイトアイコンは512KB以下のPNG / JPEG / WebP / GIF / ICO形式を指定してください。' });
+        return;
+      }
+      const checkedFavicon = isSafeAppearanceFaviconUrl(body.faviconUrl);
+      if (!checkedFavicon) {
+        res
+          .status(400)
+          .json({ error: 'サイトアイコンはPNG / JPEG / WebP / GIF / ICO形式のみアップロードできます（SVG不可）。' });
+        return;
+      }
+      faviconUrl = checkedFavicon;
     }
     const logoHeight =
       body.logoHeight === undefined
@@ -4651,6 +4725,7 @@ export function createApiApp(): express.Express {
       logoUrl,
       logoHeight,
       showLogoOnPublic,
+      faviconUrl,
       fontFamily: rawFont,
       formFontFamily: rawFormFont,
       fontSize,
