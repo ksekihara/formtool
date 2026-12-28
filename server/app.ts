@@ -4419,6 +4419,23 @@ export function createApiApp(): express.Express {
     if (!Number.isFinite(n)) return fallback;
     return Math.max(MIN_APPEARANCE_FONT_SIZE, Math.min(MAX_APPEARANCE_FONT_SIZE, Math.round(n)));
   };
+  const DEFAULT_LOGO_HEIGHT = 32;
+  const MIN_LOGO_HEIGHT = 20;
+  const MAX_LOGO_HEIGHT = 48;
+  const MAX_LOGO_DATA_URL_LENGTH = 2_000_000; // ~1.5MB PNG/JPEG/WebP/GIF
+  const SAFE_LOGO_DATA_URL_RE = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+  const normalizeLogoHeight = (raw: unknown, fallback = DEFAULT_LOGO_HEIGHT) => {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(MIN_LOGO_HEIGHT, Math.min(MAX_LOGO_HEIGHT, Math.round(n)));
+  };
+  const isSafeAppearanceLogoUrl = (raw: unknown): string | null => {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (trimmed.length > MAX_LOGO_DATA_URL_LENGTH) return null;
+    return SAFE_LOGO_DATA_URL_RE.test(trimmed) ? trimmed : null;
+  };
   const APPEARANCE_HEX_RE = /^#[0-9A-Fa-f]{6}$/;
 
   const loadAppearanceConfig = async (db: Awaited<ReturnType<typeof getDb>>) => {
@@ -4432,6 +4449,8 @@ export function createApiApp(): express.Express {
           pageTitle?: unknown;
           themeColor?: unknown;
           footerText?: unknown;
+          logoUrl?: unknown;
+          logoHeight?: unknown;
           fontFamily?: unknown;
           formFontFamily?: unknown;
           fontSize?: unknown;
@@ -4450,6 +4469,8 @@ export function createApiApp(): express.Express {
           typeof parsed.footerText === 'string'
             ? parsed.footerText.trim().slice(0, 160)
             : DEFAULT_APPEARANCE_FOOTER;
+        const logoUrl = isSafeAppearanceLogoUrl(parsed.logoUrl);
+        const logoHeight = normalizeLogoHeight(parsed.logoHeight, DEFAULT_LOGO_HEIGHT);
         const fontFamily =
           typeof parsed.fontFamily === 'string' && VALID_APPEARANCE_FONTS.has(parsed.fontFamily)
             ? parsed.fontFamily
@@ -4474,6 +4495,8 @@ export function createApiApp(): express.Express {
           pageTitle,
           themeColor,
           footerText,
+          logoUrl,
+          logoHeight,
           fontFamily,
           formFontFamily,
           fontSize,
@@ -4488,6 +4511,8 @@ export function createApiApp(): express.Express {
       pageTitle: DEFAULT_APPEARANCE_TITLE,
       themeColor: DEFAULT_APPEARANCE_COLOR,
       footerText: DEFAULT_APPEARANCE_FOOTER,
+      logoUrl: null,
+      logoHeight: DEFAULT_LOGO_HEIGHT,
       fontFamily: DEFAULT_APPEARANCE_FONT,
       formFontFamily: DEFAULT_APPEARANCE_FORM_FONT,
       fontSize: DEFAULT_APPEARANCE_FONT_SIZE,
@@ -4521,6 +4546,25 @@ export function createApiApp(): express.Express {
         : typeof body.footerText === 'string'
           ? body.footerText.trim()
           : '';
+    let logoUrl = existing.logoUrl;
+    if (body.logoUrl === null || body.logoUrl === '') {
+      logoUrl = null;
+    } else if (body.logoUrl !== undefined) {
+      if (typeof body.logoUrl !== 'string' || body.logoUrl.trim().length > MAX_LOGO_DATA_URL_LENGTH) {
+        res.status(400).json({ error: 'ロゴ画像は1.5MB以下のPNG/JPEG/WebP/GIF形式を指定してください。' });
+        return;
+      }
+      const checked = isSafeAppearanceLogoUrl(body.logoUrl);
+      if (!checked) {
+        res.status(400).json({ error: 'ロゴ画像はPNG / JPEG / WebP / GIF形式のみアップロードできます（SVG不可）。' });
+        return;
+      }
+      logoUrl = checked;
+    }
+    const logoHeight =
+      body.logoHeight === undefined
+        ? existing.logoHeight
+        : normalizeLogoHeight(body.logoHeight, existing.logoHeight);
     const rawFont =
       body.fontFamily === undefined
         ? existing.fontFamily
@@ -4572,6 +4616,8 @@ export function createApiApp(): express.Express {
       pageTitle: rawTitle,
       themeColor: rawColor.toUpperCase(),
       footerText: rawFooter,
+      logoUrl,
+      logoHeight,
       fontFamily: rawFont,
       formFontFamily: rawFormFont,
       fontSize,

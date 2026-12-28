@@ -8,6 +8,9 @@ export const DEFAULT_FORM_FONT: GlobalFontKey = 'biz_udpgothic';
 export const DEFAULT_FONT_SIZE = 100;
 export const MIN_FONT_SIZE = 80;
 export const MAX_FONT_SIZE = 140;
+export const DEFAULT_LOGO_HEIGHT = 32;
+export const MIN_LOGO_HEIGHT = 20;
+export const MAX_LOGO_HEIGHT = 48;
 
 export const APPEARANCE_CACHE_KEY = 'kikuform_appearance_v1';
 const FORM_THEME_CACHE_PREFIX = 'kikuform_form_theme_v1:';
@@ -538,6 +541,21 @@ export function normalizeFontSize(value: unknown, fallback = DEFAULT_FONT_SIZE):
   return Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, rounded));
 }
 
+export function normalizeLogoHeight(value: unknown, fallback = DEFAULT_LOGO_HEIGHT): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(MIN_LOGO_HEIGHT, Math.min(MAX_LOGO_HEIGHT, Math.round(n)));
+}
+
+export function normalizeLogoUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 2_000_000) return null;
+  return /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)
+    ? trimmed
+    : null;
+}
+
 export function getFontStack(key: GlobalFontKey | null | undefined, fallback: GlobalFontKey): string {
   const resolved = normalizeFontKey(key, fallback);
   return FONT_OPTIONS.find((opt) => opt.key === resolved)?.stack ?? FONT_OPTIONS[0].stack;
@@ -731,6 +749,8 @@ export function readCachedAppearance(): AppearanceSettingsView {
     pageTitle: DEFAULT_PAGE_TITLE,
     themeColor: DEFAULT_THEME_COLOR,
     footerText: DEFAULT_FOOTER_TEXT,
+    logoUrl: null,
+    logoHeight: DEFAULT_LOGO_HEIGHT,
     fontFamily: DEFAULT_GLOBAL_FONT,
     formFontFamily: DEFAULT_FORM_FONT,
     fontSize: DEFAULT_FONT_SIZE,
@@ -755,6 +775,8 @@ export function readCachedAppearance(): AppearanceSettingsView {
         typeof parsed.footerText === 'string'
           ? parsed.footerText.trim().slice(0, 160)
           : DEFAULT_FOOTER_TEXT,
+      logoUrl: normalizeLogoUrl(parsed.logoUrl),
+      logoHeight: normalizeLogoHeight(parsed.logoHeight, DEFAULT_LOGO_HEIGHT),
       fontFamily: normalizeFontKey(parsed.fontFamily, DEFAULT_GLOBAL_FONT),
       formFontFamily: normalizeFontKey(parsed.formFontFamily, DEFAULT_FORM_FONT),
       fontSize: normalizeFontSize(parsed.fontSize, DEFAULT_FONT_SIZE),

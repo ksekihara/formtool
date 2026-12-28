@@ -60,7 +60,8 @@ export function PublicSharedViewPage({
         setPayload(res);
         if (res.kind === 'file') {
           const mode = isPreviewableImageOrText(res.file.contentType);
-          if (mode) {
+          const maxInlineBytes = mode === 'text' ? 5 * 1024 * 1024 : 25 * 1024 * 1024;
+          if (mode && (res.file.sizeBytes || 0) <= maxInlineBytes) {
             try {
               const blob = await workspaceApi.fetchSharedFileBlob(shareToken, true, pw);
               if (mode === 'text') {
@@ -114,6 +115,16 @@ export function PublicSharedViewPage({
 
   const handleFileDownload = async () => {
     if (payload?.kind !== 'file') return;
+    if ((payload.file.sizeBytes || 0) >= 30 * 1024 * 1024) {
+      const qs = unlockedPassword ? `?pw=${encodeURIComponent(unlockedPassword)}` : '';
+      const a = document.createElement('a');
+      a.href = `/api/public/shared/${encodeURIComponent(shareToken)}/download${qs}`;
+      a.download = payload.file.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return;
+    }
     setDownloading(true);
     try {
       const blob = await workspaceApi.fetchSharedFileBlob(shareToken, false, unlockedPassword);

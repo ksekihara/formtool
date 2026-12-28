@@ -713,6 +713,8 @@ export interface AppearanceSettingsView {
   pageTitle: string;
   themeColor: string;
   footerText: string;
+  logoUrl?: string | null;
+  logoHeight?: number;
   fontFamily: GlobalFontKey;
   formFontFamily: GlobalFontKey;
   fontSize?: number;
@@ -724,6 +726,8 @@ export interface AppearanceSettingsUpdatePayload {
   pageTitle: string;
   themeColor: string;
   footerText: string;
+  logoUrl?: string | null;
+  logoHeight?: number;
   fontFamily: GlobalFontKey;
   formFontFamily: GlobalFontKey;
   fontSize?: number;

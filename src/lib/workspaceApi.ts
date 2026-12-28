@@ -421,6 +421,192 @@ export const workspaceApi = {
     );
   },
 
+  async uploadLargeFile(
+    token: string | null,
+    file: File,
+    options: {
+      folderId: string | null;
+      contentType?: string;
+      signal?: AbortSignal;
+      onProgress?: (info: {
+        loadedBytes: number;
+        totalBytes: number;
+        percent: number;
+        speedBps: number;
+        chunkIndex: number;
+        totalChunks: number;
+      }) => void;
+    }
+  ): Promise<{ file: WorkspaceFileRecord }> {
+    const contentType =
+      options.contentType ||
+      file.type ||
+      (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream');
+
+    const init = await reqJson<{
+      uploadId: string;
+      chunkSize: number;
+      totalChunks: number;
+      maxBytes: number;
+    }>(
+      '/api/admin/workspace/files/upload/init',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          filename: file.name,
+          contentType,
+          fileSize: file.size,
+          folderId: options.folderId,
+        }),
+        signal: options.signal,
+      },
+      token
+    );
+
+    const { uploadId, chunkSize, totalChunks } = init;
+    const startedAt = performance.now();
+    let uploadedBytes = 0;
+
+    const cancelOnServer = () => {
+      void fetch(`/api/admin/workspace/files/upload/${encodeURIComponent(uploadId)}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      }).catch(() => undefined);
+    };
+
+    const uploadChunkWithProgress = (
+      index: number,
+      blob: Blob,
+      baseLoaded: number
+    ): Promise<void> =>
+      new Promise<void>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open(
+          'PUT',
+          `/api/admin/workspace/files/upload/${encodeURIComponent(uploadId)}/chunk/${index}`
+        );
+        xhr.withCredentials = true;
+        xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+        if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+
+        const onAbort = () => {
+          xhr.abort();
+        };
+        if (options.signal) {
+          if (options.signal.aborted) {
+            reject(new DOMException('アップロードをキャンセルしました。', 'AbortError'));
+            return;
+          }
+          options.signal.addEventListener('abort', onAbort, { once: true });
+        }
+
+        const cleanup = () => {
+          if (options.signal) options.signal.removeEventListener('abort', onAbort);
+        };
+
+        xhr.upload.onprogress = (ev) => {
+          const loaded = baseLoaded + (ev.lengthComputable ? ev.loaded : 0);
+          const elapsedSec = Math.max(0.05, (performance.now() - startedAt) / 1000);
+          const speedBps = loaded / elapsedSec;
+          const percent =
+            file.size > 0 ? Math.min(99, Math.round((loaded / file.size) * 100)) : 100;
+          options.onProgress?.({
+            loadedBytes: Math.min(file.size, loaded),
+            totalBytes: file.size,
+            percent,
+            speedBps,
+            chunkIndex: index + 1,
+            totalChunks,
+          });
+        };
+
+        xhr.onload = () => {
+          cleanup();
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve();
+            return;
+          }
+          let msg = `チャンク送信に失敗しました (HTTP ${xhr.status})`;
+          try {
+            const parsed = JSON.parse(xhr.responseText || '{}') as { error?: string };
+            if (parsed.error) msg = parsed.error;
+          } catch {
+            // keep default msg
+          }
+          reject(new Error(msg));
+        };
+
+        xhr.onerror = () => {
+          cleanup();
+          reject(new Error('通信エラーが発生しました。'));
+        };
+
+        xhr.onabort = () => {
+          cleanup();
+          reject(new DOMException('アップロードをキャンセルしました。', 'AbortError'));
+        };
+
+        xhr.send(blob);
+      });
+
+    try {
+      for (let i = 0; i < totalChunks; i++) {
+        if (options.signal?.aborted) {
+          throw new DOMException('アップロードをキャンセルしました。', 'AbortError');
+        }
+        const start = i * chunkSize;
+        const end = Math.min(file.size, start + chunkSize);
+        const chunkBlob = file.slice(start, end);
+
+        let lastErr: unknown = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            await uploadChunkWithProgress(i, chunkBlob, uploadedBytes);
+            lastErr = null;
+            break;
+          } catch (err) {
+            lastErr = err;
+            if ((err as { name?: string })?.name === 'AbortError') throw err;
+            if (attempt < 2) {
+              await new Promise((r) => window.setTimeout(r, 500 * (attempt + 1)));
+            }
+          }
+        }
+        if (lastErr) throw lastErr;
+
+        uploadedBytes += chunkBlob.size;
+        const elapsedSec = Math.max(0.05, (performance.now() - startedAt) / 1000);
+        options.onProgress?.({
+          loadedBytes: uploadedBytes,
+          totalBytes: file.size,
+          percent: file.size > 0 ? Math.min(99, Math.round((uploadedBytes / file.size) * 100)) : 100,
+          speedBps: uploadedBytes / elapsedSec,
+          chunkIndex: i + 1,
+          totalChunks,
+        });
+      }
+
+      const completed = await reqJson<{ file: WorkspaceFileRecord }>(
+        `/api/admin/workspace/files/upload/${encodeURIComponent(uploadId)}/complete`,
+        { method: 'POST', signal: options.signal },
+        token
+      );
+      options.onProgress?.({
+        loadedBytes: file.size,
+        totalBytes: file.size,
+        percent: 100,
+        speedBps: file.size / Math.max(0.05, (performance.now() - startedAt) / 1000),
+        chunkIndex: totalChunks,
+        totalChunks,
+      });
+      return completed;
+    } catch (err) {
+      cancelOnServer();
+      throw err;
+    }
+  },
+
   copyFile(token: string | null, id: string) {
     return reqJson<{ file: WorkspaceFileRecord }>(
       `/api/admin/workspace/files/${encodeURIComponent(id)}/copy`,
@@ -548,7 +734,9 @@ export function formatYen(amount: number): string {
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, Math.round(bytes || 0))} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes < 1024 * 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  return `${(bytes / (1024 * 1024 * 1024 * 1024)).toFixed(2)} TB`;
 }
 
 export function buildShareUrl(shareToken: string): string {

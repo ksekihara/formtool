@@ -60,7 +60,10 @@ type DriveSection = 'my' | 'shared' | 'starred' | 'links' | 'recent' | 'trash';
 type FileTypeFilter = 'all' | 'image' | 'pdf' | 'doc' | 'sheet' | 'other';
 type SortKey = 'updated' | 'name' | 'size';
 
-const MAX_BYTES = 15 * 1024 * 1024;
+const MAX_BYTES = 10 * 1024 * 1024 * 1024; // 10 GiB
+const MAX_INLINE_IMAGE_BYTES = 25 * 1024 * 1024;
+const MAX_INLINE_TEXT_BYTES = 5 * 1024 * 1024;
+const STREAM_DOWNLOAD_THRESHOLD_BYTES = 30 * 1024 * 1024;
 
 const FOLDER_COLORS = [
   { key: '', label: '標準', hex: '#2E5C4E' },
@@ -109,19 +112,6 @@ function matchesTypeFilter(file: WorkspaceFileRecord, filter: FileTypeFilter): b
   );
 }
 
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === 'string' ? reader.result : '';
-      const comma = result.indexOf(',');
-      resolve(comma >= 0 ? result.slice(comma + 1) : result);
-    };
-    reader.onerror = () => reject(new Error('ファイルの読み込みに失敗しました。'));
-    reader.readAsDataURL(file);
-  });
-}
-
 function formatShortDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
@@ -155,7 +145,16 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
   const setLayoutMode = (val: 'list' | 'grid') => updatePrefs(() => ({ filesLayoutMode: val }));
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
-  const [uploadProgressText, setUploadProgressText] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<{
+    filename: string;
+    index: number;
+    total: number;
+    loadedBytes: number;
+    totalBytes: number;
+    percent: number;
+    speedBps: number;
+  } | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
   const [draggingExternal, setDraggingExternal] = useState(false);
   const [draggingItem, setDraggingItem] = useState<{ kind: 'file' | 'folder'; id: string } | null>(null);
   const [dropFolderId, setDropFolderId] = useState<string | '__root__' | null>(null);
@@ -360,7 +359,10 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
   useEffect(() => {
     if (layoutMode !== 'grid') return;
     const toLoad = visibleFiles.filter(
-      (f) => isImageMime(f.contentType) && !thumbRequestedRef.current.has(f.id)
+      (f) =>
+        isImageMime(f.contentType) &&
+        (f.sizeBytes || 0) <= MAX_INLINE_IMAGE_BYTES &&
+        !thumbRequestedRef.current.has(f.id)
     );
     if (toLoad.length === 0) return;
     for (const f of toLoad.slice(0, 24)) {
@@ -420,36 +422,64 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
+  const handleCancelUpload = () => {
+    uploadAbortRef.current?.abort();
+  };
+
   const handleUploadFiles = async (fileList: FileList | File[]) => {
     const arr = Array.from(fileList);
     if (arr.length === 0) return;
     setErrorMsg(null);
     setUploading(true);
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     try {
       let count = 0;
       for (let i = 0; i < arr.length; i++) {
+        if (controller.signal.aborted) break;
         const file = arr[i];
         if (file.size > MAX_BYTES) {
-          setErrorMsg(`「${file.name}」は15MBを超えているためアップロードできません。`);
+          setErrorMsg(`「${file.name}」は10GBを超えているためアップロードできません。`);
           continue;
         }
-        setUploadProgressText(`アップロード中 (${i + 1}/${arr.length}): ${file.name}`);
-        const base64 = await fileToBase64(file);
-        const res = await workspaceApi.uploadFile(token, {
+        setUploadProgress({
           filename: file.name,
-          contentType: file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream'),
-          contentBase64: base64,
+          index: i + 1,
+          total: arr.length,
+          loadedBytes: 0,
+          totalBytes: file.size,
+          percent: 0,
+          speedBps: 0,
+        });
+        const res = await workspaceApi.uploadLargeFile(token, file, {
           folderId: section === 'my' || currentFolderId ? currentFolderId : null,
+          signal: controller.signal,
+          onProgress: (info) => {
+            setUploadProgress({
+              filename: file.name,
+              index: i + 1,
+              total: arr.length,
+              loadedBytes: info.loadedBytes,
+              totalBytes: info.totalBytes,
+              percent: info.percent,
+              speedBps: info.speedBps,
+            });
+          },
         });
         setFiles((prev) => [res.file, ...prev]);
         count++;
       }
       if (count > 0) flashToast(`${count}件アップロードしました`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'アップロードに失敗しました。');
+      if ((err as { name?: string })?.name === 'AbortError') {
+        flashToast('アップロードをキャンセルしました');
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : 'アップロードに失敗しました。');
+      }
     } finally {
+      uploadAbortRef.current = null;
       setUploading(false);
-      setUploadProgressText(null);
+      setUploadProgress(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       if (folderInputRef.current) folderInputRef.current.value = '';
     }
@@ -701,6 +731,15 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
   };
 
   const handleDownload = async (file: WorkspaceFileRecord) => {
+    if ((file.sizeBytes || 0) >= STREAM_DOWNLOAD_THRESHOLD_BYTES) {
+      const a = document.createElement('a');
+      a.href = `/api/admin/workspace/files/${encodeURIComponent(file.id)}/content`;
+      a.download = file.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return;
+    }
     try {
       const blob = await workspaceApi.fetchFileBlob(token, file.id, false);
       const url = URL.createObjectURL(blob);
@@ -733,7 +772,10 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
       : isTextMime(file.contentType)
       ? 'text'
       : null;
-    if (!mode) {
+    const tooLargeForInline =
+      (mode === 'image' && (file.sizeBytes || 0) > MAX_INLINE_IMAGE_BYTES) ||
+      (mode === 'text' && (file.sizeBytes || 0) > MAX_INLINE_TEXT_BYTES);
+    if (!mode || tooLargeForInline) {
       await handleDownload(file);
       return;
     }
@@ -802,7 +844,7 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
     () => files.reduce((acc, f) => acc + (f.sizeBytes || 0), 0),
     [files]
   );
-  const storagePct = Math.min(100, Math.round((totalUsedBytes / (200 * 1024 * 1024)) * 100));
+  const storagePct = Math.min(100, Math.round((totalUsedBytes / (10 * 1024 * 1024 * 1024)) * 100));
 
   const openContextMenu = (
     e: React.MouseEvent,
@@ -1057,7 +1099,7 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
           />
         </div>
         <div className="text-[11px] text-[#555555] tabular-nums">
-          {formatFileSize(totalUsedBytes)} 使用中
+          {formatFileSize(totalUsedBytes)} 使用中（1ファイル最大10GB）
         </div>
       </div>
     </div>
@@ -1432,9 +1474,33 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
           </div>
         )}
 
-        {uploadProgressText && (
-          <div className="shrink-0 px-4 py-2 border-b border-[var(--brand)] bg-[var(--brand-tint)] text-[12px] font-semibold text-[var(--brand)]">
-            {uploadProgressText}
+        {uploadProgress && (
+          <div className="shrink-0 px-4 py-2.5 border-b border-[var(--brand)] bg-[var(--brand-tint)] space-y-1.5">
+            <div className="flex items-center justify-between gap-3 text-[12px] font-semibold text-[var(--brand)]">
+              <span className="truncate min-w-0">
+                アップロード中 ({uploadProgress.index}/{uploadProgress.total}): {uploadProgress.filename}
+              </span>
+              <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
+                <span>
+                  {formatFileSize(uploadProgress.loadedBytes)} / {formatFileSize(uploadProgress.totalBytes)}
+                  {uploadProgress.speedBps > 0 ? ` · ${formatFileSize(uploadProgress.speedBps)}/秒` : ''}
+                  {` · ${uploadProgress.percent}%`}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCancelUpload}
+                  className="px-2 py-0.5 rounded-[3px] border border-[var(--brand)] bg-white text-[11px] font-bold text-[var(--brand)] hover:bg-[#F2F6F4] cursor-pointer"
+                >
+                  中止
+                </button>
+              </div>
+            </div>
+            <div className="h-1.5 w-full bg-white/80 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[var(--brand)] transition-[width] duration-150"
+                style={{ width: `${Math.max(2, uploadProgress.percent)}%` }}
+              />
+            </div>
           </div>
         )}
 

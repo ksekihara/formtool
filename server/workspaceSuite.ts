@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type express from 'express';
 import type { DbAdapter } from './db.js';
 import type { AuthenticatedAdmin } from './security.js';
@@ -56,7 +58,155 @@ const VALID_TASK_STATUSES = new Set<TaskStatus>(['todo', 'doing', 'done']);
 const VALID_TASK_PRIORITIES = new Set<TaskPriority>(['high', 'medium', 'low']);
 const VALID_INVOICE_TYPES = new Set<InvoiceType>(['invoice', 'receipt']);
 const VALID_INVOICE_STATUSES = new Set<InvoiceStatus>(['draft', 'issued', 'paid', 'cancelled']);
-const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB per file
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB legacy base64 endpoint cap
+const MAX_LARGE_UPLOAD_BYTES = 10 * 1024 * 1024 * 1024; // 10 GiB chunked streaming upload cap
+const LARGE_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024; // 8 MiB per chunk (proxy-safe)
+const STALE_SESSION_MS = 24 * 60 * 60 * 1000; // 24h cleanup window
+
+const UPLOAD_ROOT_DIR = path.resolve(
+  process.env.VERCEL ? '/tmp/kikuform-workspace-uploads' : path.join(process.cwd(), 'data', 'workspace_uploads')
+);
+const UPLOAD_TMP_DIR = path.join(UPLOAD_ROOT_DIR, '.tmp');
+const SAFE_STORAGE_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{4,120}$/;
+
+function ensureUploadDirs(): void {
+  fs.mkdirSync(UPLOAD_ROOT_DIR, { recursive: true });
+  fs.mkdirSync(UPLOAD_TMP_DIR, { recursive: true });
+}
+
+function resolveSafePathInDir(baseDir: string, filename: unknown): string | null {
+  if (typeof filename !== 'string') return null;
+  const trimmed = filename.trim();
+  if (!trimmed || !SAFE_STORAGE_NAME_RE.test(trimmed) || trimmed.includes('..')) {
+    return null;
+  }
+  const resolved = path.resolve(baseDir, trimmed);
+  if (!resolved.startsWith(baseDir + path.sep)) {
+    return null;
+  }
+  return resolved;
+}
+
+function resolveSafeUploadPath(storagePath: unknown): string | null {
+  return resolveSafePathInDir(UPLOAD_ROOT_DIR, storagePath);
+}
+
+function resolveSafeTmpPath(tempFilename: unknown): string | null {
+  return resolveSafePathInDir(UPLOAD_TMP_DIR, tempFilename);
+}
+
+async function safeUnlinkPath(baseDir: string, filename: unknown): Promise<void> {
+  const resolved = resolveSafePathInDir(baseDir, filename);
+  if (!resolved) return;
+  try {
+    await fs.promises.unlink(resolved);
+  } catch {
+    // ignore missing file
+  }
+}
+
+async function safeUnlinkUpload(storagePath: unknown): Promise<void> {
+  await safeUnlinkPath(UPLOAD_ROOT_DIR, storagePath);
+}
+
+async function safeUnlinkTmp(tempFilename: unknown): Promise<void> {
+  await safeUnlinkPath(UPLOAD_TMP_DIR, tempFilename);
+}
+
+function parseByteRange(
+  rangeHeader: string | undefined,
+  totalSize: number
+): { start: number; end: number } | 'unsatisfiable' | null {
+  if (!rangeHeader || totalSize <= 0) return null;
+  const m = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+  if (!m) return null;
+  const [, rawStart, rawEnd] = m;
+  if (!rawStart && !rawEnd) return null;
+  if (!rawStart && rawEnd) {
+    const suffixLen = Number(rawEnd);
+    if (!Number.isInteger(suffixLen) || suffixLen <= 0) return 'unsatisfiable';
+    const start = Math.max(0, totalSize - suffixLen);
+    return { start, end: totalSize - 1 };
+  }
+  const start = Number(rawStart);
+  const end = rawEnd ? Number(rawEnd) : totalSize - 1;
+  if (
+    !Number.isInteger(start) ||
+    !Number.isInteger(end) ||
+    start < 0 ||
+    start >= totalSize ||
+    end < start
+  ) {
+    return 'unsatisfiable';
+  }
+  return { start, end: Math.min(end, totalSize - 1) };
+}
+
+function streamWorkspaceFileResponse(
+  req: express.Request,
+  res: express.Response,
+  row: Record<string, unknown>,
+  wantInline: boolean
+): void {
+  const contentType = String(row.content_type ?? 'application/octet-stream');
+  const filename = String(row.filename ?? 'file');
+  const storagePath = typeof row.storage_path === 'string' && row.storage_path.trim() ? row.storage_path.trim() : null;
+
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Type', wantInline ? contentType : 'application/octet-stream');
+  res.setHeader('Content-Disposition', buildContentDisposition(filename, wantInline));
+
+  if (storagePath) {
+    const resolved = resolveSafeUploadPath(storagePath);
+    if (!resolved || !fs.existsSync(resolved)) {
+      res.status(404).type('text/plain').send('ファイルデータが見つかりません。');
+      return;
+    }
+    const stat = fs.statSync(resolved);
+    const totalSize = stat.size;
+    res.setHeader('Accept-Ranges', 'bytes');
+
+    const range = parseByteRange(req.headers.range, totalSize);
+    if (range === 'unsatisfiable') {
+      res.setHeader('Content-Range', `bytes */${totalSize}`);
+      res.status(416).end();
+      return;
+    }
+    if (range) {
+      const chunkLen = range.end - range.start + 1;
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${totalSize}`);
+      res.setHeader('Content-Length', String(chunkLen));
+      const stream = fs.createReadStream(resolved, { start: range.start, end: range.end });
+      stream.on('error', () => {
+        if (!res.headersSent) res.status(500).end();
+        else res.destroy();
+      });
+      res.on('close', () => stream.destroy());
+      stream.pipe(res);
+      return;
+    }
+
+    res.setHeader('Content-Length', String(totalSize));
+    if (totalSize === 0) {
+      res.status(200).end();
+      return;
+    }
+    const stream = fs.createReadStream(resolved);
+    stream.on('error', () => {
+      if (!res.headersSent) res.status(500).end();
+      else res.destroy();
+    });
+    res.on('close', () => stream.destroy());
+    stream.pipe(res);
+    return;
+  }
+
+  // Legacy base64 fallback for small files uploaded before disk storage
+  const buf = Buffer.from(String(row.content_base64 ?? ''), 'base64');
+  res.setHeader('Content-Length', String(buf.length));
+  res.send(buf);
+}
 
 const INLINE_SAFE_MIME_PREFIXES = [
   'image/png',
@@ -353,6 +503,24 @@ export function registerWorkspaceSuiteRoutes(
       )
     `);
 
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS workspace_upload_sessions (
+        id TEXT PRIMARY KEY,
+        owner_user_id TEXT NOT NULL,
+        folder_id TEXT,
+        filename TEXT NOT NULL,
+        content_type TEXT NOT NULL,
+        total_size_bytes INTEGER NOT NULL DEFAULT 0,
+        chunk_size INTEGER NOT NULL,
+        total_chunks INTEGER NOT NULL DEFAULT 0,
+        uploaded_chunks_json TEXT NOT NULL DEFAULT '[]',
+        temp_filename TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'uploading',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    `);
+
     // Safe forward migrations for existing installations
     await tryAddColumn(db, "ALTER TABLE workspace_invoices ADD COLUMN tax_mode TEXT NOT NULL DEFAULT 'exclusive'");
     await tryAddColumn(db, "ALTER TABLE workspace_invoices ADD COLUMN tax_rounding TEXT NOT NULL DEFAULT 'floor'");
@@ -362,11 +530,13 @@ export function registerWorkspaceSuiteRoutes(
     await tryAddColumn(db, 'ALTER TABLE workspace_files ADD COLUMN is_starred INTEGER NOT NULL DEFAULT 0');
     await tryAddColumn(db, "ALTER TABLE workspace_files ADD COLUMN memo TEXT NOT NULL DEFAULT ''");
     await tryAddColumn(db, 'ALTER TABLE workspace_files ADD COLUMN deleted_at TEXT');
+    await tryAddColumn(db, 'ALTER TABLE workspace_files ADD COLUMN storage_path TEXT');
     await tryAddColumn(db, "ALTER TABLE workspace_pages ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
     await tryAddColumn(db, "ALTER TABLE workspace_pages ADD COLUMN cover_image TEXT NOT NULL DEFAULT ''");
     await tryAddColumn(db, 'ALTER TABLE workspace_pages ADD COLUMN cover_position INTEGER NOT NULL DEFAULT 50');
     await tryAddColumn(db, "ALTER TABLE workspace_pages ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}'");
 
+    ensureUploadDirs();
     ensuredDbs.add(db);
   }
 
@@ -2531,6 +2701,346 @@ export function registerWorkspaceSuiteRoutes(
     res.json({ ok: true });
   });
 
+  // Clean up abandoned chunked upload sessions older than 24h
+  async function cleanupStaleUploadSessions(db: DbAdapter): Promise<void> {
+    try {
+      const cutoff = new Date(Date.now() - STALE_SESSION_MS).toISOString();
+      const stale = await db.queryAll<{ id: string; temp_filename: string }>(
+        "SELECT id, temp_filename FROM workspace_upload_sessions WHERE status = 'uploading' AND updated_at < ?",
+        [cutoff]
+      );
+      for (const s of stale) {
+        await safeUnlinkTmp(s.temp_filename);
+        await db.execute('DELETE FROM workspace_upload_sessions WHERE id = ?', [s.id]);
+      }
+    } catch {
+      // non-fatal cleanup
+    }
+  }
+
+  // ===================== CHUNKED LARGE FILE UPLOAD (UP TO 10GB) =====================
+
+  app.post('/api/admin/workspace/files/upload/init', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    void cleanupStaleUploadSessions(db);
+    const caller = getCaller(req);
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const filename = sanitizeFilename(typeof body.filename === 'string' ? body.filename : 'file');
+    const contentType =
+      typeof body.contentType === 'string' && body.contentType.trim()
+        ? body.contentType.trim().slice(0, 120)
+        : filename.toLowerCase().endsWith('.pdf')
+          ? 'application/pdf'
+          : 'application/octet-stream';
+    const fileSize = Number(body.fileSize);
+    if (!Number.isInteger(fileSize) || fileSize < 0) {
+      res.status(400).json({ error: 'ファイルサイズが不正です。' });
+      return;
+    }
+    if (fileSize > MAX_LARGE_UPLOAD_BYTES) {
+      res.status(413).json({ error: 'ファイルサイズは最大10GBまでアップロードできます。' });
+      return;
+    }
+    const folderId =
+      typeof body.folderId === 'string' && body.folderId.trim() ? body.folderId.trim() : null;
+
+    // Optional free disk space check (Node 18.15+)
+    try {
+      ensureUploadDirs();
+      const statfsFn = (fs.promises as unknown as { statfs?: (p: string) => Promise<{ bavail: number; bsize: number }> }).statfs;
+      if (typeof statfsFn === 'function') {
+        const s = await statfsFn(UPLOAD_ROOT_DIR);
+        const freeBytes = Number(s.bavail) * Number(s.bsize);
+        if (Number.isFinite(freeBytes) && freeBytes > 0 && fileSize > 0 && freeBytes < fileSize + 64 * 1024 * 1024) {
+          res.status(507).json({ error: 'サーバーの空き容量が不足しているためアップロードできません。' });
+          return;
+        }
+      }
+    } catch {
+      // ignore statfs unsupported environments
+    }
+
+    const uploadId = `wup_${crypto.randomUUID()}`;
+    const tempFilename = `${uploadId}.part`;
+    const tempPath = resolveSafeTmpPath(tempFilename);
+    if (!tempPath) {
+      res.status(500).json({ error: 'アップロード領域の確保に失敗しました。' });
+      return;
+    }
+
+    try {
+      ensureUploadDirs();
+      const fh = await fs.promises.open(tempPath, 'w');
+      await fh.close();
+    } catch {
+      res.status(500).json({ error: '一時ファイルの作成に失敗しました。' });
+      return;
+    }
+
+    const chunkSize = LARGE_UPLOAD_CHUNK_BYTES;
+    const totalChunks = fileSize === 0 ? 0 : Math.ceil(fileSize / chunkSize);
+    const now = new Date().toISOString();
+    await db.execute(
+      `INSERT INTO workspace_upload_sessions (
+        id, owner_user_id, folder_id, filename, content_type, total_size_bytes,
+        chunk_size, total_chunks, uploaded_chunks_json, temp_filename, status, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, 'uploading', ?, ?)`,
+      [uploadId, caller.id, folderId, filename, contentType, fileSize, chunkSize, totalChunks, tempFilename, now, now]
+    );
+
+    res.status(201).json({
+      uploadId,
+      chunkSize,
+      totalChunks,
+      maxBytes: MAX_LARGE_UPLOAD_BYTES,
+    });
+  });
+
+  app.put('/api/admin/workspace/files/upload/:uploadId/chunk/:index', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const uploadId = String(req.params.uploadId ?? '').trim();
+    const index = Number(req.params.index);
+    if (!uploadId || !Number.isInteger(index) || index < 0) {
+      res.status(400).json({ error: 'チャンク指定が不正です。' });
+      return;
+    }
+    const session = await db.queryOne<Record<string, unknown>>(
+      'SELECT * FROM workspace_upload_sessions WHERE id = ? LIMIT 1',
+      [uploadId]
+    );
+    if (!session || String(session.status) !== 'uploading') {
+      res.status(404).json({ error: 'アップロードセッションが見つかりません。' });
+      return;
+    }
+    if (String(session.owner_user_id) !== caller.id && caller.role !== 'owner') {
+      res.status(403).json({ error: 'このアップロードを操作する権限がありません。' });
+      return;
+    }
+
+    const totalSize = Number(session.total_size_bytes ?? 0);
+    const chunkSize = Number(session.chunk_size ?? LARGE_UPLOAD_CHUNK_BYTES);
+    const totalChunks = Number(session.total_chunks ?? 0);
+    if (index >= totalChunks) {
+      res.status(400).json({ error: 'チャンク番号が範囲外です。' });
+      return;
+    }
+    const expectedStart = index * chunkSize;
+    const expectedLen = Math.min(chunkSize, totalSize - expectedStart);
+    const tempPath = resolveSafeTmpPath(session.temp_filename);
+    if (!tempPath) {
+      res.status(500).json({ error: '一時ファイルパスが不正です。' });
+      return;
+    }
+
+    let fh: fs.promises.FileHandle | null = null;
+    try {
+      ensureUploadDirs();
+      fh = await fs.promises.open(tempPath, 'r+');
+      let written = 0;
+      let aborted = false;
+
+      await new Promise<void>((resolve, reject) => {
+        const writeAt = async (chunk: Buffer) => {
+          if (written + chunk.length > expectedLen) {
+            aborted = true;
+            reject(Object.assign(new Error('CHUNK_TOO_LARGE'), { statusCode: 413 }));
+            return;
+          }
+          await fh!.write(chunk, 0, chunk.length, expectedStart + written);
+          written += chunk.length;
+        };
+
+        let chain: Promise<void> = Promise.resolve();
+        req.on('data', (raw: Buffer) => {
+          if (aborted) return;
+          const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+          req.pause();
+          chain = chain
+            .then(() => writeAt(buf))
+            .then(() => {
+              if (!aborted) req.resume();
+            })
+            .catch((err) => {
+              aborted = true;
+              reject(err);
+            });
+        });
+        req.on('end', () => {
+          chain.then(() => resolve()).catch((err) => reject(err));
+        });
+        req.on('error', (err) => {
+          aborted = true;
+          reject(err);
+        });
+        req.on('aborted', () => {
+          aborted = true;
+          reject(Object.assign(new Error('CLIENT_ABORTED'), { statusCode: 499 }));
+        });
+      });
+
+      if (written !== expectedLen) {
+        res.status(400).json({ error: '受信したチャンクサイズが一致しません。再度お試しください。' });
+        return;
+      }
+
+      let uploaded: number[] = [];
+      try {
+        const parsed = JSON.parse(String(session.uploaded_chunks_json ?? '[]'));
+        if (Array.isArray(parsed)) {
+          uploaded = parsed.filter((n): n is number => Number.isInteger(n) && n >= 0);
+        }
+      } catch {
+        uploaded = [];
+      }
+      if (!uploaded.includes(index)) {
+        uploaded.push(index);
+        uploaded.sort((a, b) => a - b);
+      }
+      const now = new Date().toISOString();
+      await db.execute(
+        'UPDATE workspace_upload_sessions SET uploaded_chunks_json = ?, updated_at = ? WHERE id = ?',
+        [JSON.stringify(uploaded), now, uploadId]
+      );
+      res.json({ ok: true, index, receivedBytes: written, uploadedCount: uploaded.length, totalChunks });
+    } catch (err) {
+      const code = (err as { statusCode?: number })?.statusCode;
+      if (code === 413) {
+        res.status(413).json({ error: 'チャンクサイズが上限を超えています。' });
+      } else if (code === 499) {
+        if (!res.headersSent) res.status(499).end();
+      } else {
+        if (!res.headersSent) res.status(500).json({ error: 'チャンク書き込みに失敗しました。' });
+      }
+    } finally {
+      if (fh) await fh.close().catch(() => undefined);
+    }
+  });
+
+  app.post('/api/admin/workspace/files/upload/:uploadId/complete', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const uploadId = String(req.params.uploadId ?? '').trim();
+    const session = await db.queryOne<Record<string, unknown>>(
+      'SELECT * FROM workspace_upload_sessions WHERE id = ? LIMIT 1',
+      [uploadId]
+    );
+    if (!session || String(session.status) !== 'uploading') {
+      res.status(404).json({ error: 'アップロードセッションが見つかりません。' });
+      return;
+    }
+    if (String(session.owner_user_id) !== caller.id && caller.role !== 'owner') {
+      res.status(403).json({ error: 'このアップロードを完了する権限がありません。' });
+      return;
+    }
+
+    const totalSize = Number(session.total_size_bytes ?? 0);
+    const totalChunks = Number(session.total_chunks ?? 0);
+    let uploaded: number[] = [];
+    try {
+      const parsed = JSON.parse(String(session.uploaded_chunks_json ?? '[]'));
+      if (Array.isArray(parsed)) {
+        uploaded = parsed.filter((n): n is number => Number.isInteger(n) && n >= 0);
+      }
+    } catch {
+      uploaded = [];
+    }
+    const uploadedSet = new Set(uploaded);
+    if (uploadedSet.size !== totalChunks) {
+      res.status(400).json({ error: 'すべてのチャンクが受信されていません。再度お試しください。' });
+      return;
+    }
+
+    const tempPath = resolveSafeTmpPath(session.temp_filename);
+    if (!tempPath || !fs.existsSync(tempPath)) {
+      res.status(404).json({ error: '一時ファイルが見つかりません。' });
+      return;
+    }
+    const stat = await fs.promises.stat(tempPath);
+    if (stat.size !== totalSize) {
+      res.status(400).json({ error: 'ファイルサイズが一致しません。アップロードをやり直してください。' });
+      return;
+    }
+
+    const id = `wfile_${crypto.randomUUID()}`;
+    const storageFilename = `${id}.bin`;
+    const finalPath = resolveSafeUploadPath(storageFilename);
+    if (!finalPath) {
+      res.status(500).json({ error: '保存パスの生成に失敗しました。' });
+      return;
+    }
+
+    ensureUploadDirs();
+    await fs.promises.rename(tempPath, finalPath);
+
+    const now = new Date().toISOString();
+    try {
+      await db.execute(
+        `INSERT INTO workspace_files (
+          id, owner_user_id, folder_id, filename, content_type, size_bytes, content_base64, storage_path,
+          is_starred, memo, share_token, share_enabled, share_password_hash, share_expires_at,
+          download_count, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, '', ?, 0, '', NULL, 0, NULL, NULL, 0, ?, ?)`,
+        [
+          id,
+          caller.id,
+          session.folder_id ?? null,
+          String(session.filename ?? 'file'),
+          String(session.content_type ?? 'application/octet-stream'),
+          totalSize,
+          storageFilename,
+          now,
+          now,
+        ]
+      );
+      await db.execute('DELETE FROM workspace_upload_sessions WHERE id = ?', [uploadId]);
+    } catch (err) {
+      await safeUnlinkUpload(storageFilename);
+      throw err;
+    }
+
+    const created = await db.queryOne<Record<string, unknown>>(
+      `SELECT id, owner_user_id, folder_id, filename, content_type, size_bytes, is_starred, memo,
+              deleted_at, share_token, share_enabled, share_password_hash, share_expires_at,
+              download_count, created_at, updated_at
+       FROM workspace_files WHERE id = ?`,
+      [id]
+    );
+    res.status(201).json({
+      file: mapFileRow(created!, {
+        myAccess: 'owner',
+        ownerName: caller.displayName || caller.email,
+        sharedWithCount: 0,
+      }),
+    });
+  });
+
+  app.delete('/api/admin/workspace/files/upload/:uploadId', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const uploadId = String(req.params.uploadId ?? '').trim();
+    const session = await db.queryOne<Record<string, unknown>>(
+      'SELECT id, owner_user_id, temp_filename FROM workspace_upload_sessions WHERE id = ? LIMIT 1',
+      [uploadId]
+    );
+    if (!session) {
+      res.json({ ok: true });
+      return;
+    }
+    if (String(session.owner_user_id) !== caller.id && caller.role !== 'owner') {
+      res.status(403).json({ error: 'キャンセル権限がありません。' });
+      return;
+    }
+    await safeUnlinkTmp(session.temp_filename);
+    await db.execute('DELETE FROM workspace_upload_sessions WHERE id = ?', [uploadId]);
+    res.json({ ok: true });
+  });
+
+  // Legacy small base64 upload endpoint (now stores on disk for uniform streaming)
   app.post('/api/admin/workspace/files', requireAdmin, async (req, res) => {
     const db = await getDb();
     await ensureTables(db);
@@ -2549,21 +3059,34 @@ export function registerWorkspaceSuiteRoutes(
     }
     const buf = Buffer.from(cleaned, 'base64');
     if (buf.length > MAX_UPLOAD_BYTES) {
-      res.status(400).json({ error: 'ファイルサイズは15MB以下にしてください。' });
+      res.status(400).json({ error: 'この形式では15MB以下のみ対応しています。大容量アップロードをご利用ください。' });
       return;
     }
     const folderId =
       typeof body.folderId === 'string' && body.folderId.trim() ? body.folderId.trim() : null;
     const id = `wfile_${crypto.randomUUID()}`;
+    const storageFilename = `${id}.bin`;
+    const finalPath = resolveSafeUploadPath(storageFilename);
+    if (!finalPath) {
+      res.status(500).json({ error: '保存パスの生成に失敗しました。' });
+      return;
+    }
+    ensureUploadDirs();
+    await fs.promises.writeFile(finalPath, buf);
     const now = new Date().toISOString();
-    await db.execute(
-      `INSERT INTO workspace_files (
-        id, owner_user_id, folder_id, filename, content_type, size_bytes, content_base64,
-        is_starred, memo, share_token, share_enabled, share_password_hash, share_expires_at,
-        download_count, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, '', NULL, 0, NULL, NULL, 0, ?, ?)`,
-      [id, caller.id, folderId, filename, contentType, buf.length, buf.toString('base64'), now, now]
-    );
+    try {
+      await db.execute(
+        `INSERT INTO workspace_files (
+          id, owner_user_id, folder_id, filename, content_type, size_bytes, content_base64, storage_path,
+          is_starred, memo, share_token, share_enabled, share_password_hash, share_expires_at,
+          download_count, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, '', ?, 0, '', NULL, 0, NULL, NULL, 0, ?, ?)`,
+        [id, caller.id, folderId, filename, contentType, buf.length, storageFilename, now, now]
+      );
+    } catch (err) {
+      await safeUnlinkUpload(storageFilename);
+      throw err;
+    }
     const created = await db.queryOne<Record<string, unknown>>(
       `SELECT id, owner_user_id, folder_id, filename, content_type, size_bytes, is_starred, memo,
               deleted_at, share_token, share_enabled, share_password_hash, share_expires_at,
@@ -2627,11 +3150,16 @@ export function registerWorkspaceSuiteRoutes(
           id,
         ]);
       } else if (action === 'delete' && access.role === 'owner') {
+        const frow = await db.queryOne<{ storage_path: string | null }>(
+          'SELECT storage_path FROM workspace_files WHERE id = ? LIMIT 1',
+          [id]
+        );
         await db.execute(
           "DELETE FROM workspace_collaborators WHERE resource_type = 'file' AND resource_id = ?",
           [id]
         );
         await db.execute('DELETE FROM workspace_files WHERE id = ?', [id]);
+        if (frow?.storage_path) await safeUnlinkUpload(frow.storage_path);
       }
     }
     res.json({ ok: true });
@@ -2643,13 +3171,14 @@ export function registerWorkspaceSuiteRoutes(
     const caller = getCaller(req);
     const whereOwner = caller.role === 'owner' ? '1=1' : 'owner_user_id = ?';
     const params = caller.role === 'owner' ? [] : [caller.id];
-    const trashedFiles = await db.queryAll<{ id: string }>(
-      `SELECT id FROM workspace_files WHERE deleted_at IS NOT NULL AND ${whereOwner}`,
+    const trashedFiles = await db.queryAll<{ id: string; storage_path: string | null }>(
+      `SELECT id, storage_path FROM workspace_files WHERE deleted_at IS NOT NULL AND ${whereOwner}`,
       params
     );
     for (const f of trashedFiles) {
       await db.execute("DELETE FROM workspace_collaborators WHERE resource_type = 'file' AND resource_id = ?", [f.id]);
       await db.execute('DELETE FROM workspace_files WHERE id = ?', [f.id]);
+      if (f.storage_path) await safeUnlinkUpload(f.storage_path);
     }
     const trashedFolders = await db.queryAll<{ id: string }>(
       `SELECT id FROM workspace_folders WHERE deleted_at IS NOT NULL AND ${whereOwner}`,
@@ -2687,26 +3216,49 @@ export function registerWorkspaceSuiteRoutes(
     const copyName =
       dot > 0 ? `${origName.slice(0, dot)}_コピー${origName.slice(dot)}` : `${origName}_コピー`;
     const newId = `wfile_${crypto.randomUUID()}`;
+    const srcStorage =
+      typeof src.storage_path === 'string' && src.storage_path.trim()
+        ? src.storage_path.trim()
+        : null;
+    let newStoragePath: string | null = null;
+    if (srcStorage) {
+      const srcPath = resolveSafeUploadPath(srcStorage);
+      const dstName = `${newId}.bin`;
+      const dstPath = resolveSafeUploadPath(dstName);
+      if (!srcPath || !dstPath || !fs.existsSync(srcPath)) {
+        res.status(404).json({ error: 'コピー元のファイルデータが見つかりません。' });
+        return;
+      }
+      ensureUploadDirs();
+      await fs.promises.copyFile(srcPath, dstPath);
+      newStoragePath = dstName;
+    }
     const now = new Date().toISOString();
-    await db.execute(
-      `INSERT INTO workspace_files (
-        id, owner_user_id, folder_id, filename, content_type, size_bytes, content_base64,
-        is_starred, memo, deleted_at, share_token, share_enabled, share_password_hash, share_expires_at,
-        download_count, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, NULL, 0, NULL, NULL, 0, ?, ?)`,
-      [
-        newId,
-        caller.id,
-        src.folder_id ?? null,
-        sanitizeFilename(copyName),
-        String(src.content_type ?? 'application/octet-stream'),
-        Number(src.size_bytes ?? 0),
-        String(src.content_base64 ?? ''),
-        String(src.memo ?? ''),
-        now,
-        now,
-      ]
-    );
+    try {
+      await db.execute(
+        `INSERT INTO workspace_files (
+          id, owner_user_id, folder_id, filename, content_type, size_bytes, content_base64, storage_path,
+          is_starred, memo, deleted_at, share_token, share_enabled, share_password_hash, share_expires_at,
+          download_count, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, NULL, 0, NULL, NULL, 0, ?, ?)`,
+        [
+          newId,
+          caller.id,
+          src.folder_id ?? null,
+          sanitizeFilename(copyName),
+          String(src.content_type ?? 'application/octet-stream'),
+          Number(src.size_bytes ?? 0),
+          newStoragePath ? '' : String(src.content_base64 ?? ''),
+          newStoragePath,
+          String(src.memo ?? ''),
+          now,
+          now,
+        ]
+      );
+    } catch (err) {
+      if (newStoragePath) await safeUnlinkUpload(newStoragePath);
+      throw err;
+    }
     const created = await db.queryOne<Record<string, unknown>>(
       `SELECT id, owner_user_id, folder_id, filename, content_type, size_bytes, is_starred, memo,
               deleted_at, share_token, share_enabled, share_password_hash, share_expires_at,
@@ -2769,7 +3321,7 @@ export function registerWorkspaceSuiteRoutes(
       return;
     }
     const row = await db.queryOne<Record<string, unknown>>(
-      'SELECT filename, content_type, content_base64 FROM workspace_files WHERE id = ? LIMIT 1',
+      'SELECT filename, content_type, content_base64, storage_path FROM workspace_files WHERE id = ? LIMIT 1',
       [id]
     );
     if (!row) {
@@ -2777,13 +3329,8 @@ export function registerWorkspaceSuiteRoutes(
       return;
     }
     const contentType = String(row.content_type ?? 'application/octet-stream');
-    const filename = String(row.filename ?? 'file');
     const wantInline = req.query.inline === '1' && isSafeInlineMime(contentType);
-    const buf = Buffer.from(String(row.content_base64 ?? ''), 'base64');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Type', wantInline ? contentType : 'application/octet-stream');
-    res.setHeader('Content-Disposition', buildContentDisposition(filename, wantInline));
-    res.send(buf);
+    streamWorkspaceFileResponse(req, res, row, wantInline);
   });
 
   app.patch('/api/admin/workspace/files/:id', requireAdmin, async (req, res) => {
@@ -2890,11 +3437,16 @@ export function registerWorkspaceSuiteRoutes(
         res.status(403).json({ error: '完全削除権限がありません。' });
         return;
       }
+      const frow = await db.queryOne<{ storage_path: string | null }>(
+        'SELECT storage_path FROM workspace_files WHERE id = ? LIMIT 1',
+        [id]
+      );
       await db.execute(
         "DELETE FROM workspace_collaborators WHERE resource_type = 'file' AND resource_id = ?",
         [id]
       );
       await db.execute('DELETE FROM workspace_files WHERE id = ?', [id]);
+      if (frow?.storage_path) await safeUnlinkUpload(frow.storage_path);
     } else {
       const now = new Date().toISOString();
       await db.execute('UPDATE workspace_files SET deleted_at = ?, updated_at = ? WHERE id = ?', [
@@ -3015,7 +3567,7 @@ export function registerWorkspaceSuiteRoutes(
     await ensureTables(db);
     const token = String(req.params.token ?? '').trim();
     const row = await db.queryOne<Record<string, unknown>>(
-      `SELECT id, filename, content_type, content_base64, share_password_hash, share_expires_at
+      `SELECT id, filename, content_type, content_base64, storage_path, share_password_hash, share_expires_at
        FROM workspace_files WHERE share_token = ? AND share_enabled = 1 AND deleted_at IS NULL LIMIT 1`,
       [token]
     );
@@ -3033,18 +3585,15 @@ export function registerWorkspaceSuiteRoutes(
       res.redirect(302, `/shared/${encodeURIComponent(token)}`);
       return;
     }
-    await db.execute(
-      'UPDATE workspace_files SET download_count = download_count + 1 WHERE id = ?',
-      [String(row.id)]
-    );
+    if (!req.headers.range || req.headers.range.startsWith('bytes=0-')) {
+      await db.execute(
+        'UPDATE workspace_files SET download_count = download_count + 1 WHERE id = ?',
+        [String(row.id)]
+      );
+    }
     const contentType = String(row.content_type ?? 'application/octet-stream');
-    const filename = String(row.filename ?? 'document.pdf');
     const inlineOk = isSafeInlineMime(contentType);
-    const buf = Buffer.from(String(row.content_base64 ?? ''), 'base64');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Type', inlineOk ? contentType : 'application/octet-stream');
-    res.setHeader('Content-Disposition', buildContentDisposition(filename, inlineOk));
-    res.send(buf);
+    streamWorkspaceFileResponse(req, res, row, inlineOk);
   });
 
   app.get('/api/public/shared/:token/download', async (req, res) => {
@@ -3052,7 +3601,7 @@ export function registerWorkspaceSuiteRoutes(
     await ensureTables(db);
     const token = String(req.params.token ?? '').trim();
     const row = await db.queryOne<Record<string, unknown>>(
-      `SELECT id, filename, content_type, content_base64, share_password_hash, share_expires_at, download_count
+      `SELECT id, filename, content_type, content_base64, storage_path, share_password_hash, share_expires_at, download_count
        FROM workspace_files WHERE share_token = ? AND share_enabled = 1 AND deleted_at IS NULL LIMIT 1`,
       [token]
     );
@@ -3070,18 +3619,15 @@ export function registerWorkspaceSuiteRoutes(
       res.status(401).json({ error: 'パスワードが正しくありません。' });
       return;
     }
-    await db.execute(
-      'UPDATE workspace_files SET download_count = download_count + 1 WHERE id = ?',
-      [String(row.id)]
-    );
+    if (!req.headers.range || req.headers.range.startsWith('bytes=0-')) {
+      await db.execute(
+        'UPDATE workspace_files SET download_count = download_count + 1 WHERE id = ?',
+        [String(row.id)]
+      );
+    }
     const contentType = String(row.content_type ?? 'application/octet-stream');
-    const filename = String(row.filename ?? 'file');
     const wantInline = req.query.inline === '1' && isSafeInlineMime(contentType);
-    const buf = Buffer.from(String(row.content_base64 ?? ''), 'base64');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Type', wantInline ? contentType : 'application/octet-stream');
-    res.setHeader('Content-Disposition', buildContentDisposition(filename, wantInline));
-    res.send(buf);
+    streamWorkspaceFileResponse(req, res, row, wantInline);
   });
 
   // Resolve Google Maps short links (maps.app.goo.gl / goo.gl/maps) safely server-side

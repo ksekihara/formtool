@@ -33,6 +33,8 @@ import { api } from './lib/api';
 import {
   applyAppearanceToDocument,
   applyBrandColorToDocument,
+  normalizeLogoHeight,
+  normalizeLogoUrl,
   readCachedAppearance,
   readCachedFormThemeColor,
   writeCachedAppearance,
@@ -493,6 +495,8 @@ export default function App() {
 
   const isAdminAuthenticated = Boolean(authStatus?.authenticated);
   const systemTitle = appearance.pageTitle;
+  const headerLogoUrl = normalizeLogoUrl(appearance.logoUrl);
+  const headerLogoHeight = normalizeLogoHeight(appearance.logoHeight);
 
   const triggerRoutePrint = useCallback(() => {
     if (route.view === 'admin_invoices') {
@@ -880,9 +884,17 @@ export default function App() {
                   e.preventDefault();
                   navigate('/admin');
                 }}
-                className="min-w-0 text-[14px] sm:text-[15px] font-bold text-[#1A2B24] hover:text-[var(--brand)] whitespace-nowrap truncate tracking-tight"
+                className="min-w-0 flex items-center gap-2 text-[14px] sm:text-[15px] font-bold text-[#1A2B24] hover:text-[var(--brand)] whitespace-nowrap truncate tracking-tight"
               >
-                {systemTitle}
+                {headerLogoUrl && (
+                  <img
+                    src={headerLogoUrl}
+                    alt={systemTitle}
+                    style={{ height: `${headerLogoHeight}px` }}
+                    className="w-auto max-w-[140px] object-contain shrink-0"
+                  />
+                )}
+                <span className="truncate">{systemTitle}</span>
               </a>
             </div>
 
@@ -1083,7 +1095,15 @@ export default function App() {
           </header>
         ) : !(route.view === 'shared_view' && sharedChrome.hideHeader) ? (
           <header className="sticky top-0 z-40 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 flex items-center no-print">
-            <div className="h-full px-3 sm:px-4 flex items-center min-w-0">
+            <div className="h-full px-3 sm:px-4 flex items-center gap-2.5 min-w-0">
+              {headerLogoUrl && (
+                <img
+                  src={headerLogoUrl}
+                  alt={systemTitle}
+                  style={{ height: `${headerLogoHeight}px` }}
+                  className="w-auto max-w-[180px] object-contain shrink-0"
+                />
+              )}
               <span className="min-w-0 text-[14px] sm:text-[15px] font-bold text-[#1A2B24] whitespace-nowrap truncate tracking-tight">
                 {systemTitle}
               </span>

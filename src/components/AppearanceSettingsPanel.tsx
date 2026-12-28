@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Search, Type, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { ImagePlus, Search, Trash2, Type, X } from 'lucide-react';
 import { api } from '../lib/api';
 import {
   applyAppearanceToDocument,
@@ -8,6 +8,7 @@ import {
   DEFAULT_FOOTER_TEXT,
   DEFAULT_FORM_FONT,
   DEFAULT_GLOBAL_FONT,
+  DEFAULT_LOGO_HEIGHT,
   DEFAULT_PAGE_TITLE,
   DEFAULT_THEME_COLOR,
   ensureFontLoaded,
@@ -18,9 +19,13 @@ import {
   getFontStack,
   isValidHexColor,
   MAX_FONT_SIZE,
+  MAX_LOGO_HEIGHT,
   MIN_FONT_SIZE,
+  MIN_LOGO_HEIGHT,
   normalizeFontKey,
   normalizeFontSize,
+  normalizeLogoHeight,
+  normalizeLogoUrl,
   THEME_COLOR_PRESETS,
   writeCachedAppearance,
   type FontCategoryKey,
@@ -40,6 +45,9 @@ export function AppearanceSettingsPanel({
 }: AppearanceSettingsPanelProps) {
   const [pageTitle, setPageTitle] = useState(DEFAULT_PAGE_TITLE);
   const [footerText, setFooterText] = useState(DEFAULT_FOOTER_TEXT);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [logoHeight, setLogoHeight] = useState<number>(DEFAULT_LOGO_HEIGHT);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
   const [themeColor, setThemeColor] = useState(DEFAULT_THEME_COLOR);
   const [hexInput, setHexInput] = useState(DEFAULT_THEME_COLOR);
   const [fontFamily, setFontFamily] = useState<GlobalFontKey>(DEFAULT_GLOBAL_FONT);
@@ -80,6 +88,8 @@ export function AppearanceSettingsPanel({
         const nextFormFontSize = normalizeFontSize(res.settings.formFontSize, DEFAULT_FONT_SIZE);
         setPageTitle(nextTitle);
         setFooterText(nextFooter);
+        setLogoUrl(normalizeLogoUrl(res.settings.logoUrl));
+        setLogoHeight(normalizeLogoHeight(res.settings.logoHeight, DEFAULT_LOGO_HEIGHT));
         setThemeColor(nextColor);
         setHexInput(nextColor);
         setFontFamily(nextFont);
@@ -146,9 +156,44 @@ export function AppearanceSettingsPanel({
     }
   };
 
+  const handleLogoFileChange = (file: File | null) => {
+    if (!file) return;
+    setError(null);
+    setNotice(null);
+    const okMime = /^image\/(png|jpe?g|webp|gif)$/i.test(file.type || '');
+    if (!okMime) {
+      setError('ロゴ画像はPNG / JPEG / WebP / GIF形式のみ設定できます（SVGは非対応）。');
+      if (logoInputRef.current) logoInputRef.current.value = '';
+      return;
+    }
+    if (file.size > 1_400_000) {
+      setError('ロゴ画像は1.4MB以下のファイルを選択してください。');
+      if (logoInputRef.current) logoInputRef.current.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      const safe = normalizeLogoUrl(dataUrl);
+      if (!safe) {
+        setError('画像の読み込みまたは形式検証に失敗しました。');
+      } else {
+        setLogoUrl(safe);
+      }
+      if (logoInputRef.current) logoInputRef.current.value = '';
+    };
+    reader.onerror = () => {
+      setError('画像の読み込みに失敗しました。');
+      if (logoInputRef.current) logoInputRef.current.value = '';
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleResetDefaults = () => {
     setPageTitle(DEFAULT_PAGE_TITLE);
     setFooterText(DEFAULT_FOOTER_TEXT);
+    setLogoUrl(null);
+    setLogoHeight(DEFAULT_LOGO_HEIGHT);
     setThemeColor(DEFAULT_THEME_COLOR);
     setHexInput(DEFAULT_THEME_COLOR);
     setFontFamily(DEFAULT_GLOBAL_FONT);
@@ -192,6 +237,8 @@ export function AppearanceSettingsPanel({
         pageTitle: trimmedTitle,
         themeColor: candidateHex.toUpperCase(),
         footerText: trimmedFooter,
+        logoUrl,
+        logoHeight,
         fontFamily,
         formFontFamily,
         fontSize,
@@ -199,6 +246,8 @@ export function AppearanceSettingsPanel({
       });
       setPageTitle(res.settings.pageTitle);
       setFooterText(res.settings.footerText);
+      setLogoUrl(normalizeLogoUrl(res.settings.logoUrl));
+      setLogoHeight(normalizeLogoHeight(res.settings.logoHeight, DEFAULT_LOGO_HEIGHT));
       setThemeColor(res.settings.themeColor);
       setHexInput(res.settings.themeColor);
       setFontFamily(normalizeFontKey(res.settings.fontFamily, DEFAULT_GLOBAL_FONT));
@@ -208,7 +257,7 @@ export function AppearanceSettingsPanel({
       applyAppearanceToDocument(res.settings);
       writeCachedAppearance(res.settings);
       onStatusUpdated?.(res.settings);
-      setNotice('外観設定（タイトル・テーマ・フォント・文字サイズ・フッター）を保存し、画面全体に反映しました。');
+      setNotice('外観設定（ロゴ・タイトル・テーマ・フォント・文字サイズ・フッター）を保存し、画面全体に反映しました。');
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存に失敗しました。');
     } finally {
@@ -287,6 +336,87 @@ export function AppearanceSettingsPanel({
         />
         <p className="text-[12px] text-[#666666]">
           管理画面・公開回答フォーム・ブラウザのタブ名に共通で反映されます（最大60文字）。
+        </p>
+      </div>
+
+      {/* Header Logo */}
+      <div className="space-y-2.5 pt-2 border-t border-[#DCE3DF]">
+        <div className="text-[13px] font-bold text-[#222222]">
+          ヘッダーロゴ
+        </div>
+        <input
+          ref={logoInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          className="hidden"
+          onChange={(e) => handleLogoFileChange(e.target.files?.[0] ?? null)}
+        />
+        <div className="flex flex-wrap items-center gap-3">
+          {logoUrl ? (
+            <div className="h-14 px-3 border border-[#C4D0CA] rounded-[3px] bg-white inline-flex items-center justify-center min-w-[80px] max-w-[240px]">
+              <img
+                src={logoUrl}
+                alt="ヘッダーロゴプレビュー"
+                style={{ height: `${logoHeight}px` }}
+                className="w-auto max-w-full object-contain"
+              />
+            </div>
+          ) : (
+            <div className="h-14 px-4 border border-dashed border-[#C4D0CA] rounded-[3px] bg-[#F8FAF9] inline-flex items-center text-[12px] text-[#666666]">
+              ロゴ未設定
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => logoInputRef.current?.click()}
+              className="h-9 px-3 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F2F6F4] text-[12.5px] font-semibold text-[#222222] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ImagePlus className="w-4 h-4" />
+              <span>{logoUrl ? 'ロゴを変更' : 'ロゴ画像を選択'}</span>
+            </button>
+            {logoUrl && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLogoUrl(null);
+                  setNotice(null);
+                }}
+                className="h-9 px-3 rounded-[3px] border border-[#E5B8B8] bg-white hover:bg-[#FDF2F2] text-[12.5px] font-semibold text-[#A82020] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>削除</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {logoUrl && (
+          <div className="max-w-sm space-y-1">
+            <div className="flex items-center justify-between text-[12px]">
+              <label htmlFor="appearance-logo-height" className="font-semibold text-[#222222]">
+                ロゴの高さ
+              </label>
+              <span className="font-bold text-[var(--brand)] tabular-nums">{logoHeight}px</span>
+            </div>
+            <input
+              id="appearance-logo-height"
+              type="range"
+              min={MIN_LOGO_HEIGHT}
+              max={MAX_LOGO_HEIGHT}
+              step={2}
+              value={logoHeight}
+              onChange={(e) => {
+                setLogoHeight(normalizeLogoHeight(e.target.value, DEFAULT_LOGO_HEIGHT));
+                setNotice(null);
+              }}
+              className="w-full accent-[var(--brand)] cursor-pointer"
+            />
+          </div>
+        )}
+        <p className="text-[12px] text-[#666666]">
+          管理画面・公開フォーム・共有ページのヘッダーに表示されます（PNG / JPEG / WebP / GIF、最大1.4MB）。
         </p>
       </div>
 
@@ -607,12 +737,22 @@ export function AppearanceSettingsPanel({
           style={{ fontFamily: previewGlobalFont }}
         >
           <div className="h-11 px-4 border-b border-[#C4D0CA] bg-white flex items-center justify-between gap-3">
-            <span
-              className="font-bold text-[#1A2B24] truncate"
-              style={{ fontSize: `${Math.round(14 * previewGlobalScale)}px` }}
-            >
-              {pageTitle.trim() || DEFAULT_PAGE_TITLE}
-            </span>
+            <div className="min-w-0 flex items-center gap-2">
+              {logoUrl && (
+                <img
+                  src={logoUrl}
+                  alt={pageTitle.trim() || DEFAULT_PAGE_TITLE}
+                  style={{ height: `${Math.min(logoHeight, 34)}px` }}
+                  className="w-auto max-w-[120px] object-contain shrink-0"
+                />
+              )}
+              <span
+                className="font-bold text-[#1A2B24] truncate"
+                style={{ fontSize: `${Math.round(14 * previewGlobalScale)}px` }}
+              >
+                {pageTitle.trim() || DEFAULT_PAGE_TITLE}
+              </span>
+            </div>
             <span
               className="h-8 px-3 rounded-[3px] font-bold text-white inline-flex items-center shrink-0"
               style={{
