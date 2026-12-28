@@ -523,18 +523,18 @@ export function WorkspaceWikiPage({
   const isOwnerActive = Boolean(activeArticle && activeArticle.myAccess === 'owner');
 
   return (
-    <div className="flex-1 flex min-h-0 h-[calc(100dvh-3.5rem)] bg-white overflow-hidden relative">
+    <div className="flex-1 flex min-h-0 h-[calc(100dvh-6rem)] lg:h-[calc(100dvh-5.75rem)] bg-white overflow-hidden relative">
       {/* Mobile Sidebar Backdrop */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 bg-black/35 z-30 lg:hidden no-print"
+          className="fixed inset-0 bg-black/35 z-30 lg:hidden no-print anim-backdrop-enter"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
       {/* Left Wiki Navigation Rail */}
       {sidebarOpen && (
-        <aside className="fixed lg:static inset-y-0 left-0 z-40 w-[260px] shrink-0 bg-[#FBFDFC] border-r border-[#DCE3DF] flex flex-col no-print">
+        <aside className="fixed lg:static inset-y-0 left-0 z-40 w-[260px] shrink-0 bg-[#FBFDFC] border-r border-[#DCE3DF] flex flex-col no-print anim-drawer-enter lg:animate-none">
           <div className="p-3 border-b border-[#E5E9E7] space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[13.5px] font-bold text-[#111111] flex items-center gap-1.5">

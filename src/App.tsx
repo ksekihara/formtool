@@ -572,21 +572,23 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isAdminAuthenticated, triggerRoutePrint]);
 
-  const renderSidebarContent = () => (
+  const renderSidebarContent = (showMobileHeader = false) => (
     <nav aria-label="管理メニュー" className="flex flex-col h-full text-white">
-      <div className="h-8 bg-[var(--brand-dark)] border-b border-[var(--brand-divider)] px-3 flex items-center justify-between text-[11px] text-[var(--brand-subtext)] font-semibold">
-        <span>業務メニュー</span>
-        <button
-          type="button"
-          onClick={() => setSidebarOpen(false)}
-          className="lg:hidden text-white px-1.5 py-0.5 cursor-pointer"
-          aria-label="メニューを閉じる"
-        >
-          ×
-        </button>
-      </div>
+      {showMobileHeader && (
+        <div className="h-11 bg-[var(--brand-dark)] border-b border-[var(--brand-divider)] px-3.5 flex items-center justify-between text-[12px] text-[var(--brand-subtext)] font-semibold shrink-0">
+          <span>業務メニュー</span>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            className="h-9 w-9 inline-flex items-center justify-center rounded-full hover:bg-white/10 text-white cursor-pointer"
+            aria-label="メニューを閉じる"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      )}
 
-      <div className="flex-1 overflow-y-auto divide-y divide-[var(--brand-divider)]">
+      <div className="flex-1 overflow-y-auto touch-scroll-y divide-y divide-[var(--brand-divider)]">
         <button
           type="button"
           onClick={() => navigate('/admin')}
@@ -615,13 +617,18 @@ export default function App() {
             }`}
           >
             <span>アンケート・決済</span>
-            <span className="text-[11px] text-[var(--brand-subtext)]" aria-hidden="true">
-              {formsExpanded ? '▼' : '»'}
+            <span
+              className={`text-[11px] text-[var(--brand-subtext)] transition-transform duration-200 inline-block ${
+                formsExpanded ? 'rotate-90' : ''
+              }`}
+              aria-hidden="true"
+            >
+              »
             </span>
           </button>
 
           {formsExpanded && (
-            <div className="bg-[var(--brand-dark)] divide-y divide-[var(--brand-divider)]">
+            <div className="bg-[var(--brand-dark)] divide-y divide-[var(--brand-divider)] anim-collapse-enter">
               <button
                 type="button"
                 onClick={() => navigate('/admin/forms')}
@@ -801,13 +808,18 @@ export default function App() {
             }`}
           >
             <span>各種設定</span>
-            <span className="text-[11px] text-[var(--brand-subtext)]" aria-hidden="true">
-              {settingsExpanded ? '▼' : '»'}
+            <span
+              className={`text-[11px] text-[var(--brand-subtext)] transition-transform duration-200 inline-block ${
+                settingsExpanded ? 'rotate-90' : ''
+              }`}
+              aria-hidden="true"
+            >
+              »
             </span>
           </button>
 
           {settingsExpanded && (
-            <div className="bg-[var(--brand-dark)] divide-y divide-[var(--brand-divider)]">
+            <div className="bg-[var(--brand-dark)] divide-y divide-[var(--brand-divider)] anim-collapse-enter">
               {SETTINGS_SUB_ITEMS.map((sub) => {
                 const subActive = route.view === 'admin_settings' && route.tab === sub.tab;
                 return (
@@ -889,8 +901,47 @@ export default function App() {
     },
   ];
 
+  const currentRouteLabel = (() => {
+    switch (route.view) {
+      case 'admin_home':
+        return '総合メニュー';
+      case 'admin_list':
+        return 'アンケート・決済一覧';
+      case 'admin_new':
+        return route.formMode === 'payment_only' ? '新規決済ページ作成' : '新規アンケート作成';
+      case 'admin_edit':
+        return 'フォーム・設問編集';
+      case 'admin_results':
+        return '集計・回答管理レポート';
+      case 'admin_verify':
+        return 'PDF・QRコード照合';
+      case 'admin_mail':
+        return 'メール';
+      case 'admin_calendar':
+        return 'カレンダー';
+      case 'admin_tasks':
+        return 'タスク管理';
+      case 'admin_pages':
+        return 'ページ';
+      case 'admin_wiki':
+        return '社内WIKI';
+      case 'admin_hr':
+        return '人事プロフィール';
+      case 'admin_pdfs':
+        return 'PDF共有';
+      case 'admin_invoices':
+        return '請求書・領収書';
+      case 'admin_files':
+        return 'ファイル管理・共有';
+      case 'admin_settings':
+        return '各種設定';
+      default:
+        return '管理ポータル';
+    }
+  })();
+
   return (
-    <MotionConfig reducedMotion="always">
+    <MotionConfig reducedMotion="user">
       <GlobalTopLoadingBar />
       <ContextMenuProvider
         isAdminAuthenticated={isAdminAuthenticated}
@@ -902,29 +953,8 @@ export default function App() {
         <div className={`min-h-dvh flex flex-col text-[#222222] ${route.view === 'public_survey' ? 'font-form ' : ''}${isAdminRoute && isAdminAuthenticated ? 'bg-white' : 'bg-[#F4F6F5]'}`}>
         {isAdminRoute ? (
           <header className="sticky top-0 z-40 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 px-3 sm:px-4 flex items-center justify-between gap-3 no-print">
-            {/* Single unified left brand area (no vertical split or fixed 224px cap) */}
+            {/* Single unified left brand area (spacious without hamburger squeezing title) */}
             <div className="flex-1 min-w-0 flex items-center gap-2 sm:gap-2.5">
-              {isAdminAuthenticated && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setSidebarOpen(true)}
-                    aria-label="メニューを開く"
-                    className="lg:hidden h-10 w-10 sm:h-9 sm:w-9 rounded-full hover:bg-[var(--brand-tint-soft)] text-[#222222] inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                  >
-                    <Menu className="w-5 h-5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={toggleDesktopSidebar}
-                    aria-label={desktopSidebarCollapsed ? '左メニューを表示' : '左メニューを折りたたむ'}
-                    title={desktopSidebarCollapsed ? '左メニューを表示（元の幅に戻す）' : '左メニューを折りたたんで作業領域を広げる'}
-                    className="hidden lg:inline-flex h-9 w-9 rounded-full hover:bg-[var(--brand-tint-soft)] text-[#222222] items-center justify-center shrink-0 cursor-pointer transition-colors"
-                  >
-                    <Menu className="w-5 h-5" />
-                  </button>
-                </>
-              )}
 
               <a
                 href="/admin"
@@ -988,7 +1018,7 @@ export default function App() {
                     </button>
 
                     {accountMenuOpen && (
-                      <div className="absolute right-0 top-full mt-2 w-[328px] max-w-[calc(100vw-1rem)] bg-[#EEF2F0] rounded-[24px] border border-[#D5DED9] shadow-[0_8px_28px_rgba(0,0,0,0.16)] z-50 text-[#1F1F1F] p-4 space-y-3">
+                      <div className="anim-popover-enter absolute right-0 top-full mt-2 w-[328px] max-w-[calc(100vw-1rem)] bg-[#EEF2F0] rounded-[24px] border border-[#D5DED9] shadow-[0_8px_28px_rgba(0,0,0,0.16)] z-50 text-[#1F1F1F] p-4 space-y-3">
                         {/* Top email + close row */}
                         <div className="relative flex items-center justify-center min-h-[28px] px-8">
                           <div className="flex items-center justify-center gap-1 min-w-0">
@@ -1171,43 +1201,45 @@ export default function App() {
           </header>
         ) : null}
 
-        {/* Authenticated Admin Shell: Dynamic Theme Left Sidebar + Process Step Bar + White Workspace */}
-        {isAdminRoute && isAdminAuthenticated ? (
-          <div className="flex-1 flex min-w-0 w-full print-reset-height">
-            {/* Desktop collapsible left sidebar */}
-            {!desktopSidebarCollapsed && (
-              <aside className="hidden lg:block w-[224px] shrink-0 bg-[var(--brand)] border-r border-[var(--brand-dark)] no-print">
-                <div className="sticky top-14 h-[calc(100dvh-3.5rem)]">
-                  {renderSidebarContent()}
-                </div>
-              </aside>
-            )}
-
-            {/* Mobile slide-over drawer */}
-            {sidebarOpen && (
-              <div className="fixed inset-0 z-50 lg:hidden flex no-print">
-                <div
-                  className="fixed inset-0 bg-black/45"
-                  onClick={() => setSidebarOpen(false)}
-                  aria-hidden="true"
-                />
-                <aside className="relative z-10 w-[260px] max-w-[82vw] h-full bg-[var(--brand)] shadow-xl">
-                  {renderSidebarContent()}
-                </aside>
-              </div>
-            )}
-
-            {/* Right Main Column */}
+        {/* Row 2: Dedicated Menu Toggle Bar (Hamburger 3-line icon moved one row down) + Process Step Bar */}
+        {isAdminRoute && isAdminAuthenticated && (
+          <div className="sticky top-14 z-30 h-10 lg:h-9 w-full flex items-stretch border-b border-[#C4D0CA] bg-[#F4F6F5] select-none no-print">
+            {/* Hamburger trigger cell (aligned seamlessly with colored left sidebar on lg+) */}
             <div
-              className={`flex-1 min-w-0 flex flex-col bg-white print-reset-height ${
-                isFullViewportTool
-                  ? 'md:h-[calc(100dvh-3.5rem)] md:overflow-hidden'
-                  : ''
+              className={`shrink-0 flex items-center bg-[var(--brand-dark)] border-r border-[var(--brand-divider)] transition-[width] duration-200 ease-out ${
+                desktopSidebarCollapsed ? 'w-auto' : 'w-auto lg:w-[224px]'
               }`}
             >
-              {/* Slanted Corporate Banking Process Bar (hidden on full-viewport editors to maximize canvas height) */}
-              {!isFullViewportTool && (
-                <div className="hidden md:flex shrink-0 h-8 bg-[#9AA39F] border-b border-[#87918C] overflow-x-auto select-none no-print">
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                aria-label="メニューを開く"
+                className="lg:hidden h-10 w-11 inline-flex items-center justify-center text-white hover:bg-[var(--brand-hover-item)] cursor-pointer"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={toggleDesktopSidebar}
+                aria-label={desktopSidebarCollapsed ? '左メニューを表示' : '左メニューを折りたたむ'}
+                title={desktopSidebarCollapsed ? '左メニューを表示（元の幅に戻す）' : '左メニューを折りたたんで作業領域を広げる'}
+                className={`hidden lg:inline-flex h-9 items-center text-white hover:bg-[var(--brand-hover-item)] cursor-pointer ${
+                  desktopSidebarCollapsed ? 'w-11 justify-center' : 'w-full px-3 gap-2 text-[12px] font-bold'
+                }`}
+              >
+                <Menu className="w-4 h-4 shrink-0" />
+                {!desktopSidebarCollapsed && (
+                  <span className="truncate text-[var(--brand-subtext)] font-semibold">
+                    業務メニュー
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* Right area of Row 2: slanted step bar on non-full-viewport tools, clean section title elsewhere */}
+            {!isFullViewportTool ? (
+              <>
+                <div className="hidden md:flex flex-1 min-w-0 h-full bg-[#9AA39F] overflow-x-auto no-scrollbar">
                   {stepItems.map((step) => (
                     <button
                       key={step.label}
@@ -1223,8 +1255,59 @@ export default function App() {
                     </button>
                   ))}
                 </div>
-              )}
+                <div className="flex md:hidden flex-1 min-w-0 items-center px-3 bg-white">
+                  <span className="text-[13px] font-bold text-[#1A2B24] truncate">
+                    {currentRouteLabel}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="flex-1 min-w-0 flex items-center px-3 sm:px-4 bg-[#F4F6F5]">
+                <span className="text-[12.5px] font-bold text-[#1A2B24] truncate">
+                  {currentRouteLabel}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
 
+        {/* Authenticated Admin Shell: Dynamic Theme Left Sidebar + White Workspace */}
+        {isAdminRoute && isAdminAuthenticated ? (
+          <div className="flex-1 flex min-w-0 w-full print-reset-height">
+            {/* Desktop collapsible left sidebar */}
+            <aside
+              aria-hidden={desktopSidebarCollapsed}
+              className={`hidden lg:block shrink-0 bg-[var(--brand)] border-[var(--brand-dark)] overflow-hidden transition-[width,border-color] duration-200 ease-out no-print ${
+                desktopSidebarCollapsed ? 'w-0 border-r-0 pointer-events-none' : 'w-[224px] border-r'
+              }`}
+            >
+              <div className="sticky top-[5.75rem] h-[calc(100dvh-5.75rem)] w-[224px]">
+                {renderSidebarContent(false)}
+              </div>
+            </aside>
+
+            {/* Mobile / Tablet slide-over drawer */}
+            {sidebarOpen && (
+              <div className="fixed inset-0 z-50 lg:hidden flex no-print">
+                <div
+                  className="fixed inset-0 bg-black/45 anim-backdrop-enter"
+                  onClick={() => setSidebarOpen(false)}
+                  aria-hidden="true"
+                />
+                <aside className="relative z-10 w-[272px] max-w-[82vw] h-full bg-[var(--brand)] shadow-2xl anim-drawer-enter">
+                  {renderSidebarContent(true)}
+                </aside>
+              </div>
+            )}
+
+            {/* Right Main Column */}
+            <div
+              className={`flex-1 min-w-0 flex flex-col bg-white print-reset-height ${
+                isFullViewportTool
+                  ? 'md:h-[calc(100dvh-6rem)] lg:h-[calc(100dvh-5.75rem)] md:overflow-hidden'
+                  : ''
+              }`}
+            >
               <div
                 key={
                   route.view === 'admin_new' ||
@@ -1232,7 +1315,7 @@ export default function App() {
                     ? `admin-editor-new-${newEditorNonce}`
                     : `admin-${route.view}-${'id' in route ? route.id || '' : ''}`
                 }
-                className={`flex-1 min-w-0 w-full overflow-x-clip bg-white print-reset-height ${
+                className={`flex-1 min-w-0 w-full overflow-x-clip bg-white print-reset-height anim-page-enter ${
                   isFullViewportTool
                     ? 'md:min-h-0 md:flex md:flex-col md:overflow-hidden'
                     : ''

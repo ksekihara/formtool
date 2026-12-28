@@ -245,6 +245,183 @@ body::-webkit-scrollbar,
   display: none;
 }
 
+/* Smooth UX Motion System (GPU-composited transform & opacity) */
+@keyframes ux-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ux-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ux-drawer-slide-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes ux-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ux-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ux-collapse-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ux-slide-next {
+  from {
+    opacity: 0.25;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes ux-slide-prev {
+  from {
+    opacity: 0.25;
+    transform: translateX(-28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.anim-page-enter {
+  animation: ux-page-enter 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-backdrop-enter {
+  animation: ux-fade-in 0.18s ease-out both;
+}
+
+.anim-drawer-enter {
+  animation: ux-drawer-slide-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-popover-enter {
+  transform-origin: top right;
+  animation: ux-popover-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-modal-enter {
+  animation: ux-modal-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-collapse-enter {
+  animation: ux-collapse-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-toast-enter {
+  animation: ux-collapse-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-slide-next {
+  animation: ux-slide-next 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-slide-prev {
+  animation: ux-slide-prev 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Tactile feedback for buttons and links across desktop, tablet, and mobile */
+button:not(:disabled),
+a[href],
+[role="button"]:not([aria-disabled="true"]) {
+  touch-action: manipulation;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease,
+    opacity 0.16s ease;
+}
+
+button:not(:disabled):active,
+[role="button"]:not([aria-disabled="true"]):active {
+  transform: scale(0.975);
+}
+
+/* Smooth momentum scrolling and comfortable targets on touch devices (tablets & phones) */
+@media (pointer: coarse) {
+  .touch-scroll-y {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+  }
+
+  .touch-target-comfortable {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .calendar-resize-handle {
+    height: 18px !important;
+  }
+}
+
+/* Honor user OS reduced-motion preference */
+@media (prefers-reduced-motion: reduce) {
+  .anim-page-enter,
+  .anim-backdrop-enter,
+  .anim-drawer-enter,
+  .anim-popover-enter,
+  .anim-modal-enter,
+  .anim-collapse-enter,
+  .anim-toast-enter,
+  .anim-slide-next,
+  .anim-slide-prev {
+    animation: none !important;
+  }
+
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active {
+    transform: none !important;
+  }
+}
+
 /* Dynamic global font-size scaling for Tailwind arbitrary pixel sizes */
 .text-\[10px\] { font-size: calc(10px * var(--app-font-scale, 1)); }
 .text-\[11px\] { font-size: calc(11px * var(--app-font-scale, 1)); }

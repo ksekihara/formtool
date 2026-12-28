@@ -410,7 +410,7 @@ export function AdminPortalHome({
 
         {sections.modules &&
           (viewMode === 'bar' ? (
-            <div className="border border-[#C4D0CA] rounded-[3px] divide-y divide-[#DCE3DF] bg-white overflow-hidden">
+            <div className="border border-[#C4D0CA] rounded-[3px] divide-y divide-[#DCE3DF] bg-white overflow-hidden anim-collapse-enter">
               {menuTiles.map((tile) => {
                 const Icon = tile.icon;
                 return (
@@ -419,10 +419,10 @@ export function AdminPortalHome({
                     type="button"
                     onClick={() => onNavigate(tile.path)}
                     onContextMenu={(e) => handleTileContextMenu(e, tile)}
-                    className="group w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#F7FAF8] transition-colors cursor-pointer"
+                    className="group w-full px-4 py-3.5 sm:py-3 flex items-center justify-between gap-3 text-left hover:bg-[#F7FAF8] cursor-pointer"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-8 h-8 rounded-full bg-[var(--brand-tint)] text-[var(--brand)] flex items-center justify-center shrink-0">
+                      <div className="w-9 h-9 sm:w-8 sm:h-8 rounded-full bg-[var(--brand-tint)] text-[var(--brand)] flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105">
                         <Icon className="w-4 h-4" />
                       </div>
                       <span className="text-[14px] font-bold text-[#111111] truncate">
@@ -435,14 +435,14 @@ export function AdminPortalHome({
                           {tile.stat}
                         </span>
                       )}
-                      <ArrowRight className="w-4 h-4 text-[#9AA6A0] group-hover:text-[var(--brand)] transition-colors" />
+                      <ArrowRight className="w-4 h-4 text-[#9AA6A0] group-hover:text-[var(--brand)] transition-transform duration-150 group-hover:translate-x-0.5" />
                     </div>
                   </button>
                 );
               })}
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3 anim-collapse-enter">
               {menuTiles.map((tile) => {
                 const Icon = tile.icon;
                 return (
@@ -451,13 +451,13 @@ export function AdminPortalHome({
                     type="button"
                     onClick={() => onNavigate(tile.path)}
                     onContextMenu={(e) => handleTileContextMenu(e, tile)}
-                    className="group p-3 sm:p-4 rounded-[3px] border border-[#C4D0CA] hover:border-[var(--brand)] bg-white hover:bg-[#F7FAF8] text-left flex flex-col justify-between gap-2.5 sm:gap-3 cursor-pointer transition-colors"
+                    className="group p-3.5 sm:p-4 rounded-[3px] border border-[#C4D0CA] hover:border-[var(--brand)] bg-white hover:bg-[#F7FAF8] hover:shadow-[0_4px_14px_rgba(0,0,0,0.06)] hover:-translate-y-0.5 text-left flex flex-col justify-between gap-2.5 sm:gap-3 cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[var(--brand-tint)] text-[var(--brand)] flex items-center justify-center shrink-0">
-                        <Icon className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                      <div className="w-9 h-9 rounded-full bg-[var(--brand-tint)] text-[var(--brand)] flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105">
+                        <Icon className="w-[18px] h-[18px]" />
                       </div>
-                      <ArrowRight className="w-4 h-4 text-[#9AA6A0] group-hover:text-[var(--brand)] transition-colors shrink-0" />
+                      <ArrowRight className="w-4 h-4 text-[#9AA6A0] group-hover:text-[var(--brand)] transition-transform duration-150 group-hover:translate-x-0.5 shrink-0" />
                     </div>
                     <div className="flex items-baseline justify-between gap-1.5 sm:gap-2 min-w-0">
                       <span className="text-[13px] sm:text-[14px] font-bold text-[#111111] truncate">

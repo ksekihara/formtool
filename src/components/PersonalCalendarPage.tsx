@@ -490,6 +490,14 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
   const [deleteTarget, setDeleteTarget] = useState<CalendarEventItem | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  // Smooth directional slide animation + touch swipe navigation (tablet & mobile)
+  const [slideState, setSlideState] = useState<{ dir: 'next' | 'prev' | 'fade'; nonce: number }>({
+    dir: 'fade',
+    nonce: 0,
+  });
+  const touchSwipeStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const touchLongPressStartRef = useRef<{ x: number; y: number } | null>(null);
+
   const icsInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadData = useCallback(async () => {
@@ -801,7 +809,8 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
     }
   };
 
-  const handlePrev = () => {
+  const handlePrev = useCallback(() => {
+    setSlideState((prev) => ({ dir: 'prev', nonce: prev.nonce + 1 }));
     setCursorDate((prev) => {
       const next = new Date(prev);
       if (viewMode === 'day') next.setDate(next.getDate() - 1);
@@ -810,9 +819,10 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
       setSelectedYmd(toYmd(next));
       return next;
     });
-  };
+  }, [viewMode]);
 
-  const handleNext = () => {
+  const handleNext = useCallback(() => {
+    setSlideState((prev) => ({ dir: 'next', nonce: prev.nonce + 1 }));
     setCursorDate((prev) => {
       const next = new Date(prev);
       if (viewMode === 'day') next.setDate(next.getDate() + 1);
@@ -821,12 +831,38 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
       setSelectedYmd(toYmd(next));
       return next;
     });
-  };
+  }, [viewMode]);
 
   const handleGoToday = () => {
     const now = new Date();
+    setSlideState((prev) => ({ dir: 'fade', nonce: prev.nonce + 1 }));
     setCursorDate(now);
     setSelectedYmd(toYmd(now));
+  };
+
+  const handleCanvasTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    if (e.touches.length !== 1 || timeDrag || monthRangeDrag || draggingEventId) {
+      touchSwipeStartRef.current = null;
+      return;
+    }
+    const t = e.touches[0];
+    touchSwipeStartRef.current = { x: t.clientX, y: t.clientY, time: Date.now() };
+  };
+
+  const handleCanvasTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
+    const start = touchSwipeStartRef.current;
+    touchSwipeStartRef.current = null;
+    if (!start || viewMode === 'list' || timeDrag || monthRangeDrag || draggingEventId) return;
+    if (e.changedTouches.length !== 1) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    const elapsed = Date.now() - start.time;
+    if (elapsed > 650) return;
+    if (Math.abs(dx) >= 56 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      if (dx < 0) handleNext();
+      else handlePrev();
+    }
   };
 
   // Auto-scroll time grid to ~08:30 when switching into week or day view
@@ -996,6 +1032,19 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
       window.clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
     }
+    touchLongPressStartRef.current = null;
+  };
+
+  const handleTimeColumnPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'touch' || !touchLongPressStartRef.current) {
+      cancelLongPress();
+      return;
+    }
+    const dx = Math.abs(e.clientX - touchLongPressStartRef.current.x);
+    const dy = Math.abs(e.clientY - touchLongPressStartRef.current.y);
+    if (dx > 8 || dy > 8) {
+      cancelLongPress();
+    }
   };
 
   const handleTimeColumnPointerDown = (
@@ -1023,8 +1072,10 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
     } else if (e.pointerType === 'touch') {
       const startY = e.clientY;
       cancelLongPress();
+      touchLongPressStartRef.current = { x: e.clientX, y: e.clientY };
       longPressTimerRef.current = window.setTimeout(() => {
         longPressTimerRef.current = null;
+        touchLongPressStartRef.current = null;
         setTimeDrag({
           kind: 'create',
           ymd,
@@ -1033,7 +1084,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
           startY,
           moved: true,
         });
-      }, 220);
+      }, 260);
     } else {
       e.preventDefault();
       setTimeDrag({
@@ -1309,7 +1360,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
           <button
             type="button"
             onClick={handleGoToday}
-            className="h-9 px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12px] font-bold text-[#222222] cursor-pointer"
+            className="h-10 lg:h-9 px-3 lg:px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[#F5F6F6] text-[12.5px] lg:text-[12px] font-bold text-[#222222] cursor-pointer"
           >
             今日
           </button>
@@ -1318,17 +1369,17 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
               type="button"
               onClick={handlePrev}
               aria-label="前へ"
-              className="h-9 w-8 inline-flex items-center justify-center hover:bg-[#F5F6F6] text-[#222222] cursor-pointer"
+              className="h-10 w-10 lg:h-9 lg:w-8 inline-flex items-center justify-center hover:bg-[#F5F6F6] text-[#222222] cursor-pointer"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-5 h-5 lg:w-4 lg:h-4" />
             </button>
             <button
               type="button"
               onClick={handleNext}
               aria-label="次へ"
-              className="h-9 w-8 border-l border-[#9FB0A8] inline-flex items-center justify-center hover:bg-[#F5F6F6] text-[#222222] cursor-pointer"
+              className="h-10 w-10 lg:h-9 lg:w-8 border-l border-[#9FB0A8] inline-flex items-center justify-center hover:bg-[#F5F6F6] text-[#222222] cursor-pointer"
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-5 h-5 lg:w-4 lg:h-4" />
             </button>
           </div>
           <h1 className="text-[15px] sm:text-[17px] font-bold text-[#222222] pl-1 tabular-nums whitespace-nowrap">
@@ -1385,8 +1436,11 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
               <button
                 key={opt.key}
                 type="button"
-                onClick={() => setViewMode(opt.key)}
-                className={`h-9 px-2.5 text-[12px] font-bold cursor-pointer inline-flex items-center gap-1 ${
+                onClick={() => {
+                  setSlideState((prev) => ({ dir: 'fade', nonce: prev.nonce + 1 }));
+                  setViewMode(opt.key);
+                }}
+                className={`h-10 lg:h-9 px-3.5 lg:px-2.5 text-[12.5px] lg:text-[12px] font-bold cursor-pointer inline-flex items-center gap-1 ${
                   idx > 0 ? 'border-l border-[#9FB0A8]' : ''
                 } ${
                   viewMode === opt.key
@@ -1403,7 +1457,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
           <button
             type="button"
             onClick={() => setMobileFiltersOpen((v) => !v)}
-            className={`lg:hidden h-9 w-9 rounded-[3px] border inline-flex items-center justify-center cursor-pointer ${
+            className={`lg:hidden h-10 w-10 rounded-[3px] border inline-flex items-center justify-center cursor-pointer ${
               mobileFiltersOpen || activeColors.length > 0 || searchQuery
                 ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
                 : 'border-[#9FB0A8] bg-white text-[#222222]'
@@ -1424,11 +1478,11 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
           <button
             type="button"
             onClick={() => icsInputRef.current?.click()}
-            className="hidden sm:inline-flex h-9 w-9 lg:w-auto lg:px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] items-center justify-center gap-1 cursor-pointer"
+            className="hidden sm:inline-flex h-10 w-10 lg:h-9 lg:w-auto lg:px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] items-center justify-center gap-1 cursor-pointer"
             title=".icsファイルを読み込み"
             aria-label=".ics取込"
           >
-            <Upload className="w-3.5 h-3.5 shrink-0" />
+            <Upload className="w-4 h-4 lg:w-3.5 lg:h-3.5 shrink-0" />
             <span className="hidden xl:inline">取込</span>
           </button>
           <button
@@ -1438,31 +1492,31 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                 setError(err instanceof Error ? err.message : '書き出しに失敗しました。');
               });
             }}
-            className="hidden sm:inline-flex h-9 w-9 lg:w-auto lg:px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] items-center justify-center gap-1 cursor-pointer"
+            className="hidden sm:inline-flex h-10 w-10 lg:h-9 lg:w-auto lg:px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] items-center justify-center gap-1 cursor-pointer"
             title=".icsファイルを書き出し"
             aria-label=".ics書出"
           >
-            <Download className="w-3.5 h-3.5 shrink-0" />
+            <Download className="w-4 h-4 lg:w-3.5 lg:h-3.5 shrink-0" />
             <span className="hidden xl:inline">書出</span>
           </button>
 
           <button
             type="button"
             onClick={() => openPrintDialog({ kind: 'calendar' })}
-            className="hidden sm:inline-flex h-9 w-9 lg:w-auto lg:px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] items-center justify-center gap-1 cursor-pointer"
+            className="hidden sm:inline-flex h-10 w-10 lg:h-9 lg:w-auto lg:px-2.5 rounded-[3px] border border-[#9FB0A8] bg-white hover:bg-[var(--brand-tint-soft)] text-[12px] font-bold text-[#222222] items-center justify-center gap-1 cursor-pointer"
             title="カレンダーを印刷"
             aria-label="カレンダーを印刷"
           >
-            <Printer className="w-3.5 h-3.5 shrink-0" />
+            <Printer className="w-4 h-4 lg:w-3.5 lg:h-3.5 shrink-0" />
             <span className="hidden xl:inline">印刷</span>
           </button>
 
           <button
             type="button"
             onClick={() => openNewEventModal(activeMobileDay)}
-            className="hidden sm:inline-flex h-9 px-3 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
+            className="hidden sm:inline-flex h-10 lg:h-9 px-3.5 lg:px-3 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12.5px] lg:text-[12px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
           >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <Plus className="w-4 h-4 lg:w-3.5 lg:h-3.5 shrink-0" />
             <span>予定</span>
           </button>
         </div>
@@ -1470,7 +1524,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
 
       {/* Collapsible Mobile Filter & Quick Add Bar */}
       {mobileFiltersOpen && (
-        <div className="lg:hidden shrink-0 px-3 py-3 border-b border-[#C4D0CA] bg-[#F8FAF9] space-y-3 no-print">
+        <div className="lg:hidden shrink-0 px-3 py-3 border-b border-[#C4D0CA] bg-[#F8FAF9] space-y-3 no-print anim-collapse-enter">
           <form onSubmit={handleQuickAdd} className="flex items-center gap-1.5">
             <input
               type="text"
@@ -1534,14 +1588,14 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
 
       {/* Slim Status Strip */}
       {(error || notice) && (
-        <div className="shrink-0 px-3 sm:px-4 py-1.5 border-b border-[#DCE3DF] bg-[#F8FAF9] space-y-1 no-print">
+        <div className="shrink-0 px-3 sm:px-4 py-1.5 border-b border-[#DCE3DF] bg-[#F8FAF9] space-y-1 no-print anim-toast-enter">
           {error && (
             <div
               role="alert"
               className="px-3 py-1.5 rounded-[3px] border border-[#C83232] bg-white text-[12px] font-bold text-[#B02020] flex items-center justify-between gap-2"
             >
               <span>{error}</span>
-              <button type="button" onClick={() => setError(null)} className="cursor-pointer px-1">
+              <button type="button" onClick={() => setError(null)} className="cursor-pointer px-2 py-1">
                 ×
               </button>
             </div>
@@ -1552,7 +1606,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
               className="px-3 py-1.5 rounded-[3px] border border-[var(--brand)] bg-[var(--brand-tint)] text-[12px] font-bold text-[var(--brand)] flex items-center justify-between gap-2"
             >
               <span>{notice}</span>
-              <button type="button" onClick={() => setNotice(null)} className="cursor-pointer px-1">
+              <button type="button" onClick={() => setNotice(null)} className="cursor-pointer px-2 py-1">
                 ×
               </button>
             </div>
@@ -1646,12 +1700,25 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
           </div>
         </aside>
 
-        {/* Main Calendar Canvas */}
-        <section className="flex-1 min-w-0 lg:min-h-0 flex flex-col lg:overflow-hidden bg-white">
+        {/* Main Calendar Canvas (supports tablet/mobile left-right swipe navigation) */}
+        <section
+          className="flex-1 min-w-0 lg:min-h-0 flex flex-col lg:overflow-hidden bg-white"
+          onTouchStart={handleCanvasTouchStart}
+          onTouchEnd={handleCanvasTouchEnd}
+        >
           {loading ? (
             <TopLoadingTrigger />
           ) : viewMode === 'month' ? (
-            <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
+            <div
+              key={`cal-month-${slideState.nonce}`}
+              className={`flex-1 min-h-0 flex flex-col lg:overflow-hidden ${
+                slideState.dir === 'next'
+                  ? 'anim-slide-next'
+                  : slideState.dir === 'prev'
+                    ? 'anim-slide-prev'
+                    : 'anim-page-enter'
+              }`}
+            >
               {/* Desktop/Tablet: Equal-height 6-row viewport-fit Month Grid with multi-day drag-to-create */}
               <div className="hidden sm:flex flex-1 min-h-0 flex-col overflow-hidden select-none">
                 <div className="shrink-0 grid grid-cols-7 border-b border-[#C4D0CA] bg-[var(--brand-tint-header)]">
@@ -1691,6 +1758,8 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                         key={cell.ymd}
                         data-month-ymd={cell.ymd}
                         onPointerDown={(e) => {
+                          // On touch devices (tablets), allow smooth swipe & scrolling instead of forcing range drag
+                          if (e.pointerType === 'touch') return;
                           if (e.pointerType === 'mouse' && e.button !== 0) return;
                           if (e.target !== e.currentTarget && !(e.target as HTMLElement).hasAttribute('data-month-cell-bg')) {
                             return;
@@ -1701,6 +1770,18 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                             currentYmd: cell.ymd,
                             moved: false,
                           });
+                        }}
+                        onClick={(e) => {
+                          if (monthRangeDrag) return;
+                          if (e.target !== e.currentTarget && !(e.target as HTMLElement).hasAttribute('data-month-cell-bg')) {
+                            return;
+                          }
+                          // Touch tap directly opens new event modal for that date
+                          if (window.matchMedia('(pointer: coarse)').matches) {
+                            setSelectedYmd(cell.ymd);
+                            setCursorDate(cell.date);
+                            openNewEventModal(cell.ymd);
+                          }
                         }}
                         onDragOver={(e) => {
                           e.preventDefault();
@@ -1713,7 +1794,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                           e.preventDefault();
                           void handleDropOnDay(cell.ymd);
                         }}
-                        className={`relative min-h-[82px] lg:min-h-0 p-1 overflow-hidden flex flex-col gap-0.5 cursor-pointer transition-colors border-b border-[#DCE3DF] ${
+                        className={`relative min-h-[96px] lg:min-h-0 p-1.5 lg:p-1 overflow-hidden flex flex-col gap-0.5 cursor-pointer transition-colors border-b border-[#DCE3DF] active:bg-[var(--brand-tint)] ${
                           i % 7 > 0 ? 'border-l border-[#DCE3DF]' : ''
                         } ${
                           inMonthRange
@@ -1728,7 +1809,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                         <div data-month-cell-bg="1" className="shrink-0 flex items-center justify-between">
                           <span
                             data-month-cell-bg="1"
-                            className={`inline-flex items-center justify-center min-w-[20px] h-[20px] px-1 rounded-[3px] text-[11px] font-bold tabular-nums ${
+                            className={`inline-flex items-center justify-center min-w-[24px] h-[24px] lg:min-w-[20px] lg:h-[20px] px-1 rounded-[3px] text-[12px] lg:text-[11px] font-bold tabular-nums ${
                               isToday
                                 ? 'bg-[var(--brand)] text-white'
                                 : dow === 0
@@ -1750,7 +1831,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                             </span>
                           ) : null}
                         </div>
-                        <div data-month-cell-bg="1" className="flex-1 min-h-0 overflow-hidden space-y-0.5">
+                        <div data-month-cell-bg="1" className="flex-1 min-h-0 overflow-hidden space-y-1 lg:space-y-0.5">
                           {dayOccs.slice(0, 3).map((occ) => (
                             <button
                               key={occ.occKey}
@@ -1769,7 +1850,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                                 e.stopPropagation();
                                 openEditEventModal(occ.event);
                               }}
-                              className="w-full text-left px-1 py-0.5 rounded-[2px] text-[10px] leading-tight font-semibold text-white truncate block cursor-pointer hover:brightness-110"
+                              className="w-full text-left px-1.5 lg:px-1 py-1 lg:py-0.5 rounded-[3px] lg:rounded-[2px] text-[11px] lg:text-[10px] leading-tight font-semibold text-white truncate block cursor-pointer hover:brightness-110"
                               style={{ backgroundColor: occ.event.color }}
                               title={`${occ.event.title}${occ.event.repeatRule !== 'none' ? '（繰り返し）' : ''}`}
                             >
@@ -1803,8 +1884,9 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                   })}
                 </div>
                 <div className="shrink-0 px-3 py-1 border-t border-[#DCE3DF] bg-[#F8FAF9] flex items-center justify-between text-[10px] text-[#666666]">
-                  <span>日付をクリックで予定作成 ／ 複数の日付をなぞって連続予定を作成</span>
-                  <span>既存の予定はドラッグして別の日へ移動可能</span>
+                  <span className="lg:hidden">左右スワイプで月切替 ／ 日付タップで予定追加</span>
+                  <span className="hidden lg:inline">日付をクリックで予定作成 ／ 複数の日付をなぞって連続予定を作成</span>
+                  <span className="hidden lg:inline">既存の予定はドラッグして別の日へ移動可能</span>
                 </div>
               </div>
 
@@ -1918,7 +2000,16 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
               </div>
             </div>
           ) : viewMode === 'week' ? (
-            <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
+            <div
+              key={`cal-week-${slideState.nonce}`}
+              className={`flex-1 min-h-0 flex flex-col lg:overflow-hidden ${
+                slideState.dir === 'next'
+                  ? 'anim-slide-next'
+                  : slideState.dir === 'prev'
+                    ? 'anim-slide-prev'
+                    : 'anim-page-enter'
+              }`}
+            >
               {/* Mobile (< sm): 7-day Strip + Day Agenda */}
               <div className="sm:hidden flex flex-col pb-24">
                 <div className="grid grid-cols-7 border-b border-[#C4D0CA] bg-[#F8FAF9]">
@@ -2074,7 +2165,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                   })}
                 </div>
 
-                <div ref={timeGridScrollRef} className="flex-1 min-h-0 overflow-y-auto relative">
+                <div ref={timeGridScrollRef} className="flex-1 min-h-0 overflow-y-auto touch-scroll-y relative">
                   <div
                     ref={weekGridBodyRef}
                     className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] relative"
@@ -2128,8 +2219,10 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                           key={day.ymd}
                           data-day-ymd={day.ymd}
                           onPointerDown={(e) => handleTimeColumnPointerDown(e, day.ymd)}
-                          onPointerMove={cancelLongPress}
+                          onPointerMove={handleTimeColumnPointerMove}
                           onPointerUp={cancelLongPress}
+                          onPointerCancel={cancelLongPress}
+                          style={{ touchAction: timeDrag ? 'none' : 'pan-y' }}
                           className={`relative border-l border-[#DCE3DF] cursor-crosshair ${
                             isToday ? 'bg-[#FAFDFB]' : 'bg-white'
                           }`}
@@ -2227,8 +2320,10 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                                       handleResizePointerDown(e, item.occ, item.startMin, item.endMin)
                                     }
                                     title="下端をドラッグして時間を変更"
-                                    className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize hover:bg-white/25"
-                                  />
+                                    className="calendar-resize-handle absolute inset-x-0 bottom-0 h-2.5 cursor-ns-resize hover:bg-white/25 flex items-end justify-center pb-0.5"
+                                  >
+                                    <span className="w-6 h-[2px] rounded-full bg-white/60 pointer-events-none" />
+                                  </div>
                                 )}
                               </div>
                             );
@@ -2281,13 +2376,23 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                   </div>
                 </div>
                 <div className="shrink-0 px-3 py-1 border-t border-[#DCE3DF] bg-[#F8FAF9] flex items-center justify-between text-[10px] text-[#666666]">
-                  <span>空き時間を上下になぞって予定を作成（30分単位）</span>
-                  <span>予定をドラッグで移動 ／ 下端をドラッグして時間変更</span>
+                  <span className="lg:hidden">左右スワイプで週切替 ／ 空き時間長押しで予定作成</span>
+                  <span className="hidden lg:inline">空き時間を上下になぞって予定を作成（30分単位）</span>
+                  <span className="hidden lg:inline">予定をドラッグで移動 ／ 下端をドラッグして時間変更</span>
                 </div>
               </div>
             </div>
           ) : viewMode === 'day' ? (
-            <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden select-none">
+            <div
+              key={`cal-day-${slideState.nonce}`}
+              className={`flex-1 min-h-0 flex flex-col lg:overflow-hidden select-none ${
+                slideState.dir === 'next'
+                  ? 'anim-slide-next'
+                  : slideState.dir === 'prev'
+                    ? 'anim-slide-prev'
+                    : 'anim-page-enter'
+              }`}
+            >
               <div className="shrink-0 px-3 sm:px-4 py-2 border-b border-[#C4D0CA] bg-[var(--brand-tint-header)] flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <span className="text-[13px] font-bold text-[#222222] tabular-nums">
@@ -2339,7 +2444,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
 
               <div
                 ref={timeGridScrollRef}
-                className="flex-1 min-h-0 overflow-y-auto relative pb-20 lg:pb-0"
+                className="flex-1 min-h-0 overflow-y-auto touch-scroll-y relative pb-20 lg:pb-0"
               >
                 {(() => {
                   const timedOccs = getOccurrencesForDay(cursorYmd).filter(
@@ -2392,8 +2497,10 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                       <div
                         data-day-ymd={cursorYmd}
                         onPointerDown={(e) => handleTimeColumnPointerDown(e, cursorYmd)}
-                        onPointerMove={cancelLongPress}
+                        onPointerMove={handleTimeColumnPointerMove}
                         onPointerUp={cancelLongPress}
+                        onPointerCancel={cancelLongPress}
+                        style={{ touchAction: timeDrag ? 'none' : 'pan-y' }}
                         className={`relative cursor-crosshair ${
                           cursorYmd === todayYmd ? 'bg-[#FAFDFB]' : 'bg-white'
                         }`}
@@ -2492,8 +2599,10 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                                     handleResizePointerDown(e, item.occ, item.startMin, item.endMin)
                                   }
                                   title="下端をドラッグして時間を変更"
-                                  className="absolute inset-x-0 bottom-0 h-2.5 cursor-ns-resize hover:bg-white/25"
-                                />
+                                  className="calendar-resize-handle absolute inset-x-0 bottom-0 h-3 cursor-ns-resize hover:bg-white/25 flex items-end justify-center pb-0.5"
+                                >
+                                  <span className="w-10 h-[2px] rounded-full bg-white/60 pointer-events-none" />
+                                </div>
                               )}
                             </div>
                           );
@@ -2541,15 +2650,18 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
               </div>
               <div className="shrink-0 px-3 py-1 border-t border-[#DCE3DF] bg-[#F8FAF9] text-[10px] text-[#666666] flex items-center justify-between">
                 <span>
-                  <span className="hidden sm:inline">空き時間をなぞって予定作成（30分単位）</span>
-                  <span className="sm:hidden">長押ししてなぞるかタップで予定作成</span>
+                  <span className="hidden lg:inline">空き時間をなぞって予定作成（30分単位）</span>
+                  <span className="lg:hidden">左右スワイプで日切替 ／ 空き時間長押しで予定作成</span>
                 </span>
                 <span className="hidden sm:inline">予定をドラッグで時間移動 ／ 下端で長さ変更</span>
               </div>
             </div>
           ) : (
             /* List / Agenda View */
-            <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-4 pb-24 lg:pb-6">
+            <div
+              key={`cal-list-${slideState.nonce}`}
+              className="flex-1 min-h-0 overflow-y-auto touch-scroll-y p-3 sm:p-4 space-y-4 pb-24 lg:pb-6 anim-page-enter"
+            >
               {listGrouped.length === 0 ? (
                 <div className="py-12 text-center space-y-2 border border-dashed border-[#C4D0CA] rounded-[3px]">
                   <CalendarIcon className="w-7 h-7 mx-auto text-[#8B9793]" />
@@ -2740,14 +2852,14 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
           role="dialog"
           aria-modal="true"
           aria-label={editingId ? '予定の編集' : '予定の作成'}
-          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center sm:p-4"
-          onMouseDown={(e) => {
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center sm:p-4 anim-backdrop-enter"
+          onPointerDown={(e) => {
             if (e.target === e.currentTarget) setModalOpen(false);
           }}
         >
           <form
             onSubmit={handleSaveEvent}
-            className="w-full h-dvh sm:h-auto sm:max-w-lg sm:max-h-[90dvh] bg-white sm:border border-[#9FB0A8] sm:rounded-[3px] flex flex-col overflow-hidden"
+            className="w-full h-dvh sm:h-auto sm:max-w-lg sm:max-h-[90dvh] bg-white sm:border border-[#9FB0A8] sm:rounded-[3px] flex flex-col overflow-hidden anim-modal-enter shadow-2xl"
           >
             <div className="h-12 px-4 border-b border-[#C4D0CA] bg-white flex items-center justify-between gap-2 shrink-0">
               <span className="text-[14px] font-bold text-[#222222]">
@@ -3052,12 +3164,12 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
           role="dialog"
           aria-modal="true"
           aria-label="予定削除の確認"
-          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
-          onMouseDown={(e) => {
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4 anim-backdrop-enter"
+          onPointerDown={(e) => {
             if (e.target === e.currentTarget && !deleting) setDeleteTarget(null);
           }}
         >
-          <div className="w-full max-w-md bg-white border border-[#9FB0A8] rounded-[3px] p-5 space-y-4">
+          <div className="w-full max-w-md bg-white border border-[#9FB0A8] rounded-[3px] p-5 space-y-4 anim-modal-enter shadow-2xl">
             <h3 className="text-[15px] font-bold text-[#222222]">この予定を削除しますか？</h3>
             <p className="text-[13px] text-[#222222] leading-relaxed">
               「{deleteTarget.title}」を削除します。この操作は取り消せません。
