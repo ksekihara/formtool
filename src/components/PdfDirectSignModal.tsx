@@ -748,6 +748,9 @@ export const PdfDirectSignModal: React.FC<PdfDirectSignModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="署名入力"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setSigningTarget(null);
+          }}
         >
           <div className="bg-white rounded-[3px] border border-[#D9DEDC] shadow-[0_8px_24px_rgba(0,0,0,0.12)] w-full max-w-xl max-h-[92dvh] overflow-hidden flex flex-col">
             <div className="px-4 py-2.5 border-b border-[#BCC6C2] bg-[#F3F5F4] flex items-center justify-between gap-2 shrink-0">

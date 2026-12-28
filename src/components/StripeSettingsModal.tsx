@@ -485,6 +485,9 @@ export function StripeSettingsModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="stripe-modal-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="bg-white border border-[#D9DEDC] shadow-[0_8px_24px_rgba(0,0,0,0.12)] rounded-[3px] max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 pb-safe">
         <StripeSettingsPanel

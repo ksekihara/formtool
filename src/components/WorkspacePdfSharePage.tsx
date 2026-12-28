@@ -701,7 +701,12 @@ export function WorkspacePdfSharePage({ token }: WorkspacePdfSharePageProps) {
       </div>
 
       {renameTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setRenameTarget(null);
+          }}
+        >
           <div className="w-full max-w-sm bg-white rounded-[3px] border border-[#9FB0A8] p-4 space-y-3 shadow-xl">
             <h2 className="text-[14px] font-bold text-[#111111]">PDF名を変更</h2>
             <input

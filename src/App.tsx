@@ -460,32 +460,39 @@ export default function App() {
     route.view === 'admin_invoices' ||
     route.view === 'admin_files';
 
-  const refreshAuthStatus = useCallback(
-    (tokenOverride?: string | null) => {
-      const effectiveToken = tokenOverride !== undefined ? tokenOverride : adminToken;
-      return api
-        .getAuthStatus(effectiveToken)
-        .then((status) => {
-          setAuthLoadError(null);
-          if (!status.authenticated && effectiveToken) {
-            writeStoredAdminToken(null);
-            setAdminToken(null);
-          }
-          setAuthStatus(status);
-          return status;
-        })
-        .catch((err) => {
-          setAuthLoadError(
-            err instanceof Error
-              ? err.message
-              : 'データベースまたはサーバーへの接続に失敗しました。'
-          );
-          setAuthStatus({ configured: true, authenticated: false, authMode: 'env' });
-          return null;
-        });
-    },
-    [adminToken]
-  );
+  const adminTokenRef = useRef<string | null>(adminToken);
+  useEffect(() => {
+    adminTokenRef.current = adminToken;
+  }, [adminToken]);
+  const authCheckSeqRef = useRef(0);
+
+  const refreshAuthStatus = useCallback((tokenOverride?: string | null) => {
+    const seq = ++authCheckSeqRef.current;
+    const effectiveToken = tokenOverride !== undefined ? tokenOverride : adminTokenRef.current;
+    return api
+      .getAuthStatus(effectiveToken)
+      .then((status) => {
+        if (seq !== authCheckSeqRef.current) return null;
+        setAuthLoadError(null);
+        if (!status.authenticated && effectiveToken) {
+          adminTokenRef.current = null;
+          writeStoredAdminToken(null);
+          setAdminToken(null);
+        }
+        setAuthStatus(status);
+        return status;
+      })
+      .catch((err) => {
+        if (seq !== authCheckSeqRef.current) return null;
+        setAuthLoadError(
+          err instanceof Error
+            ? err.message
+            : 'データベースまたはサーバーへの接続に失敗しました。'
+        );
+        setAuthStatus({ configured: true, authenticated: false, authMode: 'env' });
+        return null;
+      });
+  }, []);
 
   useEffect(() => {
     if (isAdminRoute) {
@@ -494,16 +501,22 @@ export default function App() {
   }, [isAdminRoute, refreshAuthStatus]);
 
   const handleAuthenticated = (token: string) => {
+    authCheckSeqRef.current += 1;
+    adminTokenRef.current = token;
     writeStoredAdminToken(token);
     setAdminToken(token);
     refreshAuthStatus(token);
   };
 
   const handleLogout = useCallback(() => {
+    authCheckSeqRef.current += 1;
+    adminTokenRef.current = null;
     writeStoredAdminToken(null);
     setAdminToken(null);
     setSidebarOpen(false);
-    setAuthStatus((prev) => (prev ? { ...prev, authenticated: false } : null));
+    setAccountMenuOpen(false);
+    setProfileModalOpen(false);
+    setAuthStatus((prev) => (prev ? { ...prev, authenticated: false } : { configured: true, authenticated: false, authMode: 'env' }));
     void api.logoutAdmin().catch(() => undefined);
   }, []);
 
@@ -873,15 +886,9 @@ export default function App() {
       >
         <div className={`min-h-dvh flex flex-col text-[#222222] ${route.view === 'public_survey' ? 'font-form ' : ''}${isAdminRoute && isAdminAuthenticated ? 'bg-white' : 'bg-[#F4F6F5]'}`}>
         {isAdminRoute ? (
-          <header className="sticky top-0 z-40 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 flex items-center no-print">
-            {/* Left Brand Column aligned with Sidebar */}
-            <div
-              className={`h-full px-3 sm:px-4 flex items-center gap-2 min-w-0 transition-[width] duration-150 ${
-                isAdminAuthenticated && !desktopSidebarCollapsed
-                  ? 'lg:w-[224px] lg:shrink-0 lg:border-r lg:border-[#DCE3DF]'
-                  : 'lg:w-auto lg:shrink-0 lg:border-r lg:border-[#DCE3DF]'
-              }`}
-            >
+          <header className="sticky top-0 z-40 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 px-3 sm:px-4 flex items-center justify-between gap-3 no-print">
+            {/* Single unified left brand area (no vertical split or fixed 224px cap) */}
+            <div className="flex-1 min-w-0 flex items-center gap-2 sm:gap-2.5">
               {isAdminAuthenticated && (
                 <>
                   <button
@@ -910,41 +917,39 @@ export default function App() {
                   e.preventDefault();
                   navigate('/admin');
                 }}
-                className="min-w-0 flex items-center gap-2 text-[14px] sm:text-[15px] font-bold text-[#1A2B24] hover:text-[var(--brand)] whitespace-nowrap truncate tracking-tight"
+                className="min-w-0 flex items-center gap-2.5 text-[14px] sm:text-[15.5px] font-bold text-[#1A2B24] hover:text-[var(--brand)] whitespace-nowrap tracking-tight"
               >
                 {headerLogoUrl && (
                   <img
                     src={headerLogoUrl}
                     alt={systemTitle}
                     style={{ height: `${headerLogoHeight}px` }}
-                    className="w-auto max-w-[140px] object-contain shrink-0"
+                    className="w-auto max-w-[180px] object-contain shrink-0"
                   />
                 )}
                 <span className="truncate">{systemTitle}</span>
               </a>
             </div>
 
-            {/* Center Operator Info & Right Utility Area */}
-            <div className="flex-1 min-w-0 h-full px-3 sm:px-5 flex items-center justify-between gap-3">
-              <div className="hidden sm:flex flex-col justify-center leading-tight min-w-0">
-                {isAdminAuthenticated ? (
-                  <>
-                    <span className="text-[11px] font-semibold text-[var(--brand)] truncate">
-                      管理ポータル
-                    </span>
-                    <span className="text-[13px] font-bold text-[#222222] truncate">
-                      {authStatus?.displayName || authStatus?.userEmail} 様
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-[12px] font-medium text-[#222222] truncate">
-                    管理者ログイン
+            {/* Right Operator Info & Account Avatar */}
+            <div className="shrink-0 flex items-center gap-3">
+              {isAdminAuthenticated ? (
+                <div className="hidden md:flex flex-col items-end justify-center leading-tight max-w-[220px]">
+                  <span className="text-[11px] font-semibold text-[var(--brand)] truncate">
+                    管理ポータル
                   </span>
-                )}
-              </div>
+                  <span className="text-[13px] font-bold text-[#222222] truncate">
+                    {authStatus?.displayName || authStatus?.userEmail} 様
+                  </span>
+                </div>
+              ) : (
+                <span className="hidden sm:inline text-[12px] font-medium text-[#222222] whitespace-nowrap">
+                  管理者ログイン
+                </span>
+              )}
 
               {isAdminAuthenticated && (
-                <div className="ml-auto flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-2 shrink-0">
                   {/* Google-style Circular Account Avatar Trigger & Popover */}
                   <div ref={accountMenuRef} className="relative flex items-center shrink-0">
                     <button

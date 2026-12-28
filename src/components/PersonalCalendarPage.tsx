@@ -2741,6 +2741,9 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
           aria-modal="true"
           aria-label={editingId ? '予定の編集' : '予定の作成'}
           className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center sm:p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setModalOpen(false);
+          }}
         >
           <form
             onSubmit={handleSaveEvent}
@@ -3050,6 +3053,9 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
           aria-modal="true"
           aria-label="予定削除の確認"
           className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !deleting) setDeleteTarget(null);
+          }}
         >
           <div className="w-full max-w-md bg-white border border-[#9FB0A8] rounded-[3px] p-5 space-y-4">
             <h3 className="text-[15px] font-bold text-[#222222]">この予定を削除しますか？</h3>

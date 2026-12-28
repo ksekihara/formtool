@@ -857,6 +857,9 @@ export function AppearanceSettingsPanel({
           aria-modal="true"
           aria-label="フォント一覧から選択"
           className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center sm:p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPickerTarget(null);
+          }}
         >
           <div className="w-full h-dvh sm:h-auto sm:max-w-4xl sm:max-h-[88dvh] bg-white sm:border border-[#9FB0A8] sm:rounded-[3px] flex flex-col overflow-hidden">
             <div className="shrink-0 h-12 px-4 border-b border-[#C4D0CA] flex items-center justify-between gap-2 bg-white">

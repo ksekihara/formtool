@@ -60,6 +60,7 @@ export function buildClearAdminSessionCookieHeader(req: express.Request): string
     'Path=/',
     'HttpOnly',
     'Max-Age=0',
+    'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
     'SameSite=Lax',
   ];
   if (isHttpsRequest(req)) {

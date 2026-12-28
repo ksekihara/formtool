@@ -921,6 +921,9 @@ export function AdminDashboardPage({
           role="dialog"
           aria-modal="true"
           aria-labelledby="permalink-modal-title"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !savingSlug) setEditingSlugSurvey(null);
+          }}
         >
           <div className="bg-white rounded-[3px] border border-[#9FB0A8] shadow-[0_8px_24px_rgba(0,0,0,0.16)] max-w-md w-full overflow-hidden">
             <div className="px-5 py-3 bg-[var(--brand)] text-white">
@@ -992,6 +995,9 @@ export function AdminDashboardPage({
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-modal-title"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !deleting) setConfirmDelete(null);
+          }}
         >
           <div className="bg-white rounded-[3px] border border-[#9FB0A8] shadow-[0_8px_24px_rgba(0,0,0,0.16)] max-w-md w-full overflow-hidden">
             <div className="px-5 py-3 bg-[#C83232] text-white">

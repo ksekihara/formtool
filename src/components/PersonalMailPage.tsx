@@ -4110,7 +4110,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
           <section
             className={
               readingFullscreen && selectedMessage
-                ? 'fixed inset-0 z-50 flex flex-col bg-white overflow-hidden print-reset-height'
+                ? 'flex-1 min-w-0 md:min-h-0 flex flex-col bg-white md:overflow-hidden print-reset-height'
                 : `flex-1 min-w-0 md:min-h-0 flex flex-col bg-white md:overflow-hidden print-reset-height ${
                     layoutPrefs.layoutMode === 'list'
                       ? selectedMessage
@@ -5079,6 +5079,9 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
           aria-modal="true"
           aria-label="メール作成"
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center sm:p-3"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !sending) setComposeOpen(false);
+          }}
         >
           <form
             onSubmit={handleSendMail}
@@ -5448,6 +5451,9 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
           aria-modal="true"
           aria-label="連絡先帳"
           className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center sm:p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setContactsOpen(false);
+          }}
         >
           <div className="w-full h-dvh sm:h-auto sm:max-w-xl sm:max-h-[88dvh] bg-white sm:border border-[#9FB0A8] sm:rounded-[3px] flex flex-col overflow-hidden">
             <div className="h-12 px-4 border-b border-[#C4D0CA] flex items-center justify-between shrink-0">
@@ -5557,6 +5563,9 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
           aria-modal="true"
           aria-label="定型文管理"
           className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center sm:p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setTemplatesOpen(false);
+          }}
         >
           <div className="w-full h-dvh sm:h-auto sm:max-w-xl sm:max-h-[88dvh] bg-white sm:border border-[#9FB0A8] sm:rounded-[3px] flex flex-col overflow-hidden">
             <div className="h-12 px-4 border-b border-[#C4D0CA] flex items-center justify-between shrink-0">
@@ -5648,6 +5657,9 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
           aria-modal="true"
           aria-label="メール完全削除の確認"
           className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !deleting) setDeleteTarget(null);
+          }}
         >
           <div className="w-full max-w-md bg-white border border-[#9FB0A8] rounded-[3px] p-5 space-y-4">
             <h3 className="text-[15px] font-bold text-[#222222]">メールを完全に削除しますか？</h3>

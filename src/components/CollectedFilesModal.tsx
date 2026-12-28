@@ -463,6 +463,9 @@ export function CollectedFilesModal({
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="confirm-file-delete-title"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !deleting) setConfirmDelete(null);
+            }}
           >
             <div className="bg-white border border-[#D9DEDC] shadow-[0_8px_24px_rgba(0,0,0,0.12)] rounded-[3px] max-w-md w-full overflow-hidden">
               <div className="px-4 py-2.5 bg-[#F3F5F4] border-b border-[#BCC6C2]">

@@ -2543,7 +2543,12 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
 
       {/* Move Modal */}
       {moveTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setMoveTarget(null);
+          }}
+        >
           <div className="w-full max-w-sm bg-white rounded-[3px] border border-[#9FB0A8] shadow-2xl overflow-hidden">
             <div className="px-4 py-3 border-b border-[#DCE3DF] bg-[#F4F8F6] flex items-center justify-between">
               <h2 className="text-[14px] font-bold">移動先を選択</h2>
@@ -2606,7 +2611,12 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
 
       {/* Rename Modal */}
       {renameTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setRenameTarget(null);
+          }}
+        >
           <div className="w-full max-w-sm bg-white rounded-[3px] border border-[#9FB0A8] p-4 space-y-3 shadow-xl">
             <h2 className="text-[14px] font-bold text-[#111111]">名称変更</h2>
             <input
@@ -2641,7 +2651,12 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
 
       {/* Image / Text Preview Modal */}
       {previewFile && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPreviewFile(null);
+          }}
+        >
           <div className="w-full max-w-5xl max-h-[92dvh] bg-white rounded-[3px] border border-[#9FB0A8] flex flex-col overflow-hidden shadow-2xl">
             <div className="px-3 sm:px-4 py-2.5 border-b border-[#DCE3DF] flex items-center justify-between gap-2 bg-[#F4F8F6]">
               <span className="text-[13.5px] font-bold text-[#111111] truncate">

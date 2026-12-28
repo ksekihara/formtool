@@ -577,6 +577,9 @@ export function UserManagementModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="user-mgmt-modal-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="bg-white border border-[#D9DEDC] shadow-[0_8px_24px_rgba(0,0,0,0.12)] rounded-[3px] max-w-3xl w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-6 pb-safe">
         <UserManagementPanel

@@ -300,6 +300,9 @@ export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="account-profile-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="bg-white w-full max-w-md max-h-[92dvh] rounded-[3px] border border-[#D9DEDC] shadow-[0_8px_24px_rgba(0,0,0,0.12)] overflow-hidden flex flex-col">
         <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-[#BCC6C2] bg-[#F3F5F4] shrink-0">

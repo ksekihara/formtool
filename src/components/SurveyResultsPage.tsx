@@ -2030,6 +2030,9 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="delete-response-modal-title"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !deletingResponses) setDeleteResponseTarget(null);
+            }}
           >
             <motion.div
               initial={{ opacity: 0 }}
@@ -2089,6 +2092,9 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="delete-survey-file-modal-title"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !deletingFile) setDeleteFileTarget(null);
+            }}
           >
             <motion.div
               initial={{ opacity: 0 }}
@@ -2145,6 +2151,9 @@ export function SurveyResultsPage({ token, surveyId, onNavigate }: SurveyResults
             role="dialog"
             aria-modal="true"
             aria-labelledby="send-receipt-modal-title"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setSendReceiptTarget(null);
+            }}
           >
             <motion.div
               initial={{ opacity: 0 }}

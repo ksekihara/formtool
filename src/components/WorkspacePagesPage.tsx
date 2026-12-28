@@ -3611,6 +3611,9 @@ export function WorkspacePagesPage({
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 no-print"
           role="dialog"
           aria-modal="true"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPendingNavAction(null);
+          }}
         >
           <div className="w-full max-w-sm bg-white rounded-[3px] border border-[#9FB0A8] p-5 space-y-4 shadow-xl">
             <h2 className="text-[14.5px] font-bold text-[#111111]">未保存の変更があります</h2>
