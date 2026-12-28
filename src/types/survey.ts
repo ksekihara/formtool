@@ -560,6 +560,7 @@ export interface CloudflareSettingsView {
   hasTurnstileSecretKey: boolean;
   turnstileSecretUnreadable?: boolean;
   turnstileEnvConfigured?: boolean;
+  turnstileKeySourceMismatch?: boolean;
   tunnelEnabled: boolean;
   tunnelPublicUrl: string;
   tunnelName: string;
@@ -577,6 +578,14 @@ export interface CloudflareSettingsUpdatePayload {
   tunnelPublicUrl: string;
   tunnelName: string;
   localPort: number;
+}
+
+export interface TurnstileKeyTestResult {
+  ok: boolean;
+  message: string;
+  errorCodes?: string[];
+  siteKeyFormatOk?: boolean;
+  secretKeySource?: 'saved' | 'input' | 'env' | 'none';
 }
 
 export type StripeMode = 'test' | 'live';

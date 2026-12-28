@@ -1153,15 +1153,102 @@ async function loadWorkerCloudflareConfig(db: D1Database): Promise<WorkerStoredC
   }
 }
 
+function normalizeWorkerTurnstileKey(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  let trimmed = sanitizeHeaderLine(raw).trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  return trimmed.slice(0, 200);
+}
+
+function describeWorkerTurnstileError(errorCodes?: string[]): {
+  message: string;
+  status: 400 | 502;
+} {
+  const codes = Array.isArray(errorCodes) ? errorCodes : [];
+  if (codes.includes('missing-input-response')) {
+    return { status: 400, message: 'Cloudflare Turnstile の認証を完了してから送信してください。' };
+  }
+  if (codes.includes('timeout-or-duplicate')) {
+    return {
+      status: 400,
+      message: 'セキュリティ認証の有効期限が切れたか、既に使用されています。もう一度認証してから送信してください。',
+    };
+  }
+  if (codes.includes('invalid-input-secret') || codes.includes('missing-input-secret')) {
+    return {
+      status: 400,
+      message: 'セキュリティ認証の設定（Secret Key）に誤りがあります。管理者にお問い合わせください。',
+    };
+  }
+  if (codes.includes('invalid-input-response')) {
+    return {
+      status: 400,
+      message: 'セキュリティ認証トークンが無効です。もう一度認証をやり直してください。',
+    };
+  }
+  if (codes.includes('bad-request')) {
+    return {
+      status: 400,
+      message: 'セキュリティ認証のリクエストが不正でした。ページを再読み込みして再度お試しください。',
+    };
+  }
+  if (
+    codes.includes('timeout-error') ||
+    codes.includes('network-error') ||
+    codes.includes('internal-error') ||
+    codes.some((c) => c.startsWith('http-'))
+  ) {
+    return {
+      status: 502,
+      message: 'Cloudflare 認証サーバーとの通信に失敗しました。しばらく待ってから再度お試しください。',
+    };
+  }
+  return {
+    status: 400,
+    message: 'Cloudflare Turnstile の認証に失敗しました。もう一度認証してから送信してください。',
+  };
+}
+
 async function resolveWorkerEffectiveTurnstileKeys(
   env: Env,
   cfg: WorkerStoredCloudflareConfig
 ) {
-  const envSite = env.TURNSTILE_SITE_KEY?.trim() || '';
-  const envSecret = env.TURNSTILE_SECRET_KEY?.trim() || '';
+  const envSite = normalizeWorkerTurnstileKey(env.TURNSTILE_SITE_KEY);
+  const envSecret = normalizeWorkerTurnstileKey(env.TURNSTILE_SECRET_KEY);
+  const savedSite = normalizeWorkerTurnstileKey(cfg.turnstileSiteKey);
   const dec = await decryptWebSecretResult(env, cfg.turnstileSecretKeyEnc);
-  const siteKey = cfg.turnstileSiteKey || envSite;
-  const secretKey = dec.ok && dec.value ? dec.value : envSecret;
+  const savedSecret = dec.ok ? normalizeWorkerTurnstileKey(dec.value) : '';
+  const hasUnreadableSavedSecret = Boolean(cfg.turnstileSecretKeyEnc && !dec.ok);
+
+  let siteKey = '';
+  let siteKeySource: 'saved' | 'env' | 'none' = 'none';
+  if (savedSite) {
+    siteKey = savedSite;
+    siteKeySource = 'saved';
+  } else if (envSite) {
+    siteKey = envSite;
+    siteKeySource = 'env';
+  }
+
+  let secretKey = '';
+  let secretKeySource: 'saved' | 'env' | 'none' = 'none';
+  if (savedSecret) {
+    secretKey = savedSecret;
+    secretKeySource = 'saved';
+  } else if (!hasUnreadableSavedSecret && envSecret) {
+    secretKey = envSecret;
+    secretKeySource = 'env';
+  }
+
+  const keySourceMismatch =
+    (siteKeySource === 'saved' && secretKeySource === 'env') ||
+    (siteKeySource === 'env' && secretKeySource === 'saved');
+
   const envConfigured = Boolean(envSite && envSecret);
   const enabled = cfg.turnstileEnabled || (!cfg.updatedAt && envConfigured);
   return {
@@ -1169,7 +1256,10 @@ async function resolveWorkerEffectiveTurnstileKeys(
     siteKey,
     secretKey,
     envConfigured,
-    secretUnreadable: Boolean(cfg.turnstileSecretKeyEnc && !dec.ok && !envSecret),
+    secretUnreadable: hasUnreadableSavedSecret,
+    keySourceMismatch,
+    siteKeySource,
+    secretKeySource,
   };
 }
 
@@ -1208,6 +1298,7 @@ async function toWorkerCloudflareSettingsView(
     hasTurnstileSecretKey: Boolean(cfg.turnstileSecretKeyEnc || env.TURNSTILE_SECRET_KEY?.trim()),
     turnstileSecretUnreadable: eff.secretUnreadable,
     turnstileEnvConfigured: eff.envConfigured,
+    turnstileKeySourceMismatch: eff.keySourceMismatch,
     tunnelEnabled: cfg.tunnelEnabled || (!cfg.updatedAt && Boolean(envTunnel)),
     tunnelPublicUrl: cfg.tunnelPublicUrl || envTunnel,
     tunnelName: cfg.tunnelName || 'kikuform-tunnel',
@@ -1415,20 +1506,50 @@ async function verifyWorkerTurnstileToken(
   secretKey: string,
   token: string,
   remoteIp?: string | null
-): Promise<boolean> {
-  if (!token || token.length > 4096) return false;
+): Promise<{ success: boolean; errorCodes?: string[] }> {
+  const cleanSecret = normalizeWorkerTurnstileKey(secretKey);
+  const cleanToken = typeof token === 'string' ? token.trim() : '';
+  if (!cleanSecret) return { success: false, errorCodes: ['missing-input-secret'] };
+  if (!cleanToken || cleanToken.length > 4096) {
+    return { success: false, errorCodes: ['missing-input-response'] };
+  }
   const params = new URLSearchParams();
-  params.set('secret', secretKey);
-  params.set('response', token);
-  if (remoteIp) params.set('remoteip', remoteIp);
-  const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: params.toString(),
-  });
-  if (!res.ok) return false;
-  const data = (await res.json()) as { success?: boolean };
-  return Boolean(data?.success);
+  params.set('secret', cleanSecret);
+  params.set('response', cleanToken);
+  if (remoteIp && remoteIp.trim()) params.set('remoteip', remoteIp.trim());
+
+  let res: Response;
+  try {
+    res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: params.toString(),
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch (err) {
+    const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+    return { success: false, errorCodes: [isTimeout ? 'timeout-error' : 'network-error'] };
+  }
+  let data: { success?: boolean; 'error-codes'?: string[] } | null = null;
+  try {
+    data = (await res.json()) as { success?: boolean; 'error-codes'?: string[] };
+  } catch {
+    data = null;
+  }
+  const codes = Array.isArray(data?.['error-codes']) ? data['error-codes'] : [];
+  if (!res.ok) {
+    return {
+      success: false,
+      errorCodes: codes.length > 0 ? codes : [`http-${res.status}`],
+    };
+  }
+  if (!data) {
+    return { success: false, errorCodes: ['internal-error'] };
+  }
+  return {
+    success: Boolean(data.success),
+    errorCodes: codes.length > 0 ? codes : undefined,
+  };
 }
 
 async function verifyWorkerStripeSignature(
@@ -2241,9 +2362,11 @@ export default {
         if (tsRequired) {
           const tsToken = typeof body.turnstileToken === 'string' ? body.turnstileToken.trim() : '';
           const remoteIp = request.headers.get('CF-Connecting-IP');
-          const ok = await verifyWorkerTurnstileToken(tsEff.secretKey, tsToken, remoteIp);
-          if (!ok) {
-            return json({ error: 'Cloudflare Turnstile の認証を完了してから送信してください。' }, 400);
+          const verified = await verifyWorkerTurnstileToken(tsEff.secretKey, tsToken, remoteIp);
+          if (!verified.success) {
+            const errorCodes = verified.errorCodes ?? [];
+            const mappedErr = describeWorkerTurnstileError(errorCodes);
+            return json({ error: mappedErr.message, turnstileErrorCodes: errorCodes }, mappedErr.status);
           }
         }
 
@@ -3188,10 +3311,7 @@ export default {
           if (!body) return json({ error: 'JSONボディが不正です。' }, 400);
           const existing = await loadWorkerCloudflareConfig(env.DB);
           const turnstileEnabled = Boolean(body.turnstileEnabled);
-          const turnstileSiteKey =
-            typeof body.turnstileSiteKey === 'string'
-              ? sanitizeHeaderLine(body.turnstileSiteKey).slice(0, 120)
-              : '';
+          const turnstileSiteKey = normalizeWorkerTurnstileKey(body.turnstileSiteKey).slice(0, 120);
           const tunnelEnabled = Boolean(body.tunnelEnabled);
           const rawTunnelUrl =
             typeof body.tunnelPublicUrl === 'string' ? body.tunnelPublicUrl.trim() : '';
@@ -3203,10 +3323,11 @@ export default {
             Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535 ? portNum : 3000;
 
           let nextSecretEnc = existing.turnstileSecretKeyEnc;
+          const rawInputSecret = normalizeWorkerTurnstileKey(body.turnstileSecretKey);
           if (body.clearTurnstileSecretKey === true) {
             nextSecretEnc = null;
-          } else if (typeof body.turnstileSecretKey === 'string' && body.turnstileSecretKey.trim()) {
-            nextSecretEnc = await encryptWebSecretAesGcm(env, body.turnstileSecretKey.trim());
+          } else if (rawInputSecret) {
+            nextSecretEnc = await encryptWebSecretAesGcm(env, rawInputSecret);
           }
 
           let tunnelPublicUrl = '';
@@ -3221,11 +3342,16 @@ export default {
             return json({ error: 'Cloudflare Tunnel を有効にする場合は公開ドメイン URL を入力してください。' }, 400);
           }
           if (turnstileEnabled) {
-            const effSite = turnstileSiteKey || env.TURNSTILE_SITE_KEY?.trim() || '';
+            const effSite = turnstileSiteKey || normalizeWorkerTurnstileKey(env.TURNSTILE_SITE_KEY);
             const dec = await decryptWebSecretResult(env, nextSecretEnc);
-            const hasSecret = Boolean((dec.ok && dec.value) || env.TURNSTILE_SECRET_KEY?.trim());
+            const savedSecret = dec.ok ? normalizeWorkerTurnstileKey(dec.value) : '';
+            const hasUnreadableSavedSecret = Boolean(nextSecretEnc && !dec.ok);
+            const hasSecret = Boolean(savedSecret || (!hasUnreadableSavedSecret && normalizeWorkerTurnstileKey(env.TURNSTILE_SECRET_KEY)));
             if (!effSite || !hasSecret) {
               return json({ error: 'Turnstile を有効にする場合は Site Key と Secret Key を両方設定してください。' }, 400);
+            }
+            if (turnstileSiteKey && !savedSecret && hasUnreadableSavedSecret) {
+              return json({ error: '保存済み Secret Key を復号できません。Secret Key を再入力してください。' }, 400);
             }
           }
 
@@ -3247,6 +3373,56 @@ export default {
             .bind('cloudflare_config', JSON.stringify(nextCfg), now)
             .run();
           return json({ settings: await toWorkerCloudflareSettingsView(env, nextCfg) });
+        }
+
+        if (pathname === '/api/admin/cloudflare/test-turnstile' && request.method === 'POST') {
+          const body = (await parseJsonBody(request)) ?? {};
+          const cfg = await loadWorkerCloudflareConfig(env.DB);
+          const eff = await resolveWorkerEffectiveTurnstileKeys(env, cfg);
+          const inputSite = normalizeWorkerTurnstileKey(body.turnstileSiteKey);
+          const inputSecret = normalizeWorkerTurnstileKey(body.turnstileSecretKey);
+          const siteKeyToCheck = inputSite || eff.siteKey;
+          const secretKeyToCheck = inputSecret || eff.secretKey;
+          const secretKeySource: 'saved' | 'input' | 'env' | 'none' = inputSecret
+            ? 'input'
+            : eff.secretKeySource;
+          const siteKeyFormatOk = Boolean(siteKeyToCheck && /^[0-9]x[A-Za-z0-9_-]{12,}$/.test(siteKeyToCheck));
+          if (!secretKeyToCheck) {
+            return json({
+              ok: false,
+              message: 'Secret Key が設定されていません。',
+              errorCodes: ['missing-input-secret'],
+              siteKeyFormatOk,
+              secretKeySource,
+            });
+          }
+          const verify = await verifyWorkerTurnstileToken(secretKeyToCheck, 'dummy-connectivity-probe', null);
+          const codes = verify.errorCodes ?? [];
+          if (codes.includes('invalid-input-secret') || codes.includes('missing-input-secret')) {
+            return json({
+              ok: false,
+              message: 'Secret Key が無効です。Cloudflare ダッシュボードの値を再確認してください（Site Key と入れ違えていないかもご確認ください）。',
+              errorCodes: codes,
+              siteKeyFormatOk,
+              secretKeySource,
+            });
+          }
+          if (verify.success || codes.includes('invalid-input-response')) {
+            return json({
+              ok: true,
+              message: 'Cloudflare との疎通および Secret Key の有効性を確認しました。',
+              errorCodes: codes,
+              siteKeyFormatOk,
+              secretKeySource,
+            });
+          }
+          return json({
+            ok: false,
+            message: `確認時に想定外の応答が返されました（${codes.join(', ') || 'unknown'}）。`,
+            errorCodes: codes,
+            siteKeyFormatOk,
+            secretKeySource,
+          });
         }
 
         if (pathname === '/api/admin/stripe' && request.method === 'GET') {

@@ -89,10 +89,13 @@ import {
 } from './db.js';
 import {
   createStripePaymentIntent,
+  describeTurnstileVerifyError,
   generateReceiptNumber,
   loadCloudflareConfig,
   loadStripeConfig,
   mapPaymentRow,
+  normalizeTurnstileKey,
+  probeTurnstileSecretKey,
   resolveEffectiveStripeKeys,
   resolveEffectiveTunnelOrigin,
   resolveEffectiveTurnstileKeys,
@@ -3162,11 +3165,16 @@ export function createApiApp(): express.Express {
     if (tsRequired) {
       const tsToken =
         typeof req.body?.turnstileToken === 'string' ? req.body.turnstileToken.trim() : '';
-      const remoteIp = req.header('cf-connecting-ip') || req.ip || null;
+      // Only forward Cloudflare's authoritative client IP header; non-Cloudflare proxy req.ip can cause false siteverify mismatches.
+      const remoteIp = req.header('cf-connecting-ip') || null;
       const verified = await verifyTurnstileToken(tsEff.secretKey, tsToken, remoteIp);
       if (!verified.success) {
-        res.status(400).json({
-          error: 'Cloudflare Turnstile の認証を完了してから送信してください。',
+        const errorCodes = verified.errorCodes ?? [];
+        console.warn('[turnstile] verification failed', { slug, errorCodes });
+        const mappedErr = describeTurnstileVerifyError(errorCodes);
+        res.status(mappedErr.status).json({
+          error: mappedErr.message,
+          turnstileErrorCodes: errorCodes,
         });
         return;
       }
@@ -4339,6 +4347,31 @@ export function createApiApp(): express.Express {
       ['cloudflare_config', JSON.stringify(check.config), now]
     );
     res.json({ settings: toCloudflareSettingsView(sessionSecret, check.config) });
+  });
+
+  app.post('/api/admin/cloudflare/test-turnstile', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    const sessionSecret = await resolveSessionSecret(db);
+    const cfg = await loadCloudflareConfig(db);
+    const eff = resolveEffectiveTurnstileKeys(sessionSecret, cfg);
+    const body =
+      req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const inputSite = normalizeTurnstileKey(body.turnstileSiteKey);
+    const inputSecret = normalizeTurnstileKey(body.turnstileSecretKey);
+    const siteKeyToCheck = inputSite || eff.siteKey;
+    const secretKeyToCheck = inputSecret || eff.secretKey;
+    const secretKeySource: 'saved' | 'input' | 'env' | 'none' = inputSecret
+      ? 'input'
+      : eff.secretKeySource;
+    const siteKeyFormatOk = Boolean(siteKeyToCheck && /^[0-9]x[A-Za-z0-9_-]{12,}$/.test(siteKeyToCheck));
+    const probe = await probeTurnstileSecretKey(secretKeyToCheck);
+    res.json({
+      ok: probe.ok,
+      message: probe.message,
+      errorCodes: probe.errorCodes,
+      siteKeyFormatOk,
+      secretKeySource,
+    });
   });
 
   // Admin Stripe & Receipt Issuer / Electronic Seal configuration routes

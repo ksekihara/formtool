@@ -56,15 +56,44 @@ declare global {
         options: {
           sitekey: string;
           theme?: 'light' | 'dark' | 'auto';
+          language?: string;
+          size?: 'normal' | 'compact' | 'flexible';
+          retry?: 'auto' | 'never';
+          'retry-interval'?: number;
           callback?: (token: string) => void;
           'expired-callback'?: () => void;
-          'error-callback'?: () => void;
+          'timeout-callback'?: () => void;
+          'unsupported-callback'?: () => void;
+          'error-callback'?: (errorCode?: string | number) => boolean | void;
         }
       ) => string;
       reset: (widgetId?: string) => void;
       remove: (widgetId?: string) => void;
     };
   }
+}
+
+function formatTurnstileClientError(errorCode?: string | number): string {
+  const code = errorCode !== undefined && errorCode !== null ? String(errorCode).trim() : '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  if (code === '110200') {
+    return `このドメイン（${host || '現在のURL'}）は Turnstile の許可リストに登録されていません。Cloudflare ダッシュボードで許可ドメインを追加してください（エラー: 110200）。`;
+  }
+  if (code === '110100' || code === '110110' || code === '400020' || code === '400070') {
+    return `Turnstile のサイトキー（Site Key）が無効です。管理画面の設定をご確認ください（エラー: ${code}）。`;
+  }
+  if (code === '200100') {
+    return '端末の日時がずれているためセキュリティ検証に失敗しました。日時を自動設定にしてから再試行してください（エラー: 200100）。';
+  }
+  if (code === '200500') {
+    return 'セキュリティ検証フレームを読み込めませんでした。広告ブロッカー等を一時的に無効にして再試行してください（エラー: 200500）。';
+  }
+  if (code.startsWith('300') || code.startsWith('600')) {
+    return `セキュリティ検証に失敗しました。ネットワーク環境や拡張機能をご確認のうえ再試行してください（エラー: ${code}）。`;
+  }
+  return code
+    ? `セキュリティ検証を読み込めませんでした（エラー: ${code}）。再試行してください。`
+    : 'セキュリティ検証を読み込めませんでした。広告ブロッカーやネットワークをご確認のうえ再試行してください。';
 }
 
 interface RespondentSurveyPageProps {
@@ -128,6 +157,8 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
   const turnstileWidgetIdRef = useRef<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileError, setTurnstileError] = useState<string | null>(null);
+  const [turnstileLoading, setTurnstileLoading] = useState(false);
+  const [turnstileReloadKey, setTurnstileReloadKey] = useState(0);
 
   // Payer info for payment_only or paid forms without explicit email/name questions
   const [payerName, setPayerName] = useState('');
@@ -712,6 +743,7 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
 
   useEffect(() => {
     if (
+      loading ||
       !turnstileSiteKey ||
       !isLastStep ||
       submittedInfo ||
@@ -719,16 +751,31 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
       paidCompletion ||
       verifyingPayment
     ) {
+      setTurnstileLoading(false);
       return;
     }
 
     let cancelled = false;
-    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let loadTimeoutId: ReturnType<typeof setTimeout> | null = null;
+    let readinessPollId: ReturnType<typeof setInterval> | null = null;
+    let activeScriptEl: HTMLScriptElement | null = null;
+
+    const clearTimers = () => {
+      if (loadTimeoutId) {
+        clearTimeout(loadTimeoutId);
+        loadTimeoutId = null;
+      }
+      if (readinessPollId) {
+        clearInterval(readinessPollId);
+        readinessPollId = null;
+      }
+    };
 
     const mountWidget = () => {
       if (cancelled) return;
       const container = turnstileContainerRef.current;
-      if (!container || !window.turnstile) return;
+      if (!container || typeof window.turnstile?.render !== 'function') return;
+      clearTimers();
       if (turnstileWidgetIdRef.current) {
         try {
           window.turnstile.remove(turnstileWidgetIdRef.current);
@@ -737,60 +784,138 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
         }
         turnstileWidgetIdRef.current = null;
       }
+      // Clear any stale iframe/nodes before rendering a fresh Turnstile widget.
+      container.replaceChildren();
       setTurnstileToken(null);
       setTurnstileError(null);
+      setTurnstileLoading(false);
+
+      const width = container.clientWidth;
+      const widgetSize: 'compact' | 'flexible' = width > 0 && width < 320 ? 'compact' : 'flexible';
+
       try {
         turnstileWidgetIdRef.current = window.turnstile.render(container, {
           sitekey: turnstileSiteKey,
           theme: 'light',
+          language: 'ja',
+          size: widgetSize,
+          retry: 'auto',
+          'retry-interval': 4000,
           callback: (tok: string) => {
             if (!cancelled) {
               setTurnstileToken(tok);
               setTurnstileError(null);
+              setTurnstileLoading(false);
             }
           },
           'expired-callback': () => {
             if (!cancelled) {
               setTurnstileToken(null);
+              setTurnstileError('セキュリティ認証の有効期限が切れました。もう一度認証してください。');
             }
           },
-          'error-callback': () => {
+          'timeout-callback': () => {
             if (!cancelled) {
               setTurnstileToken(null);
-              setTurnstileError('セキュリティ検証を読み込めませんでした。ページを再読み込みしてください。');
+              setTurnstileError('セキュリティ認証がタイムアウトしました。もう一度お試しください。');
             }
+          },
+          'unsupported-callback': () => {
+            if (!cancelled) {
+              setTurnstileToken(null);
+              setTurnstileError('お使いのブラウザではセキュリティ認証がサポートされていません。別のブラウザをお試しください。');
+            }
+          },
+          'error-callback': (errorCode?: string | number) => {
+            if (!cancelled) {
+              setTurnstileToken(null);
+              setTurnstileLoading(false);
+              setTurnstileError(formatTurnstileClientError(errorCode));
+            }
+            return true;
           },
         });
       } catch {
-        setTurnstileError('Turnstile の初期化に失敗しました。');
+        setTurnstileLoading(false);
+        setTurnstileError('Turnstile の初期化に失敗しました。再試行してください。');
       }
     };
 
-    if (window.turnstile) {
+    const handleScriptError = () => {
+      if (cancelled) return;
+      clearTimers();
+      if (activeScriptEl) {
+        activeScriptEl.dataset.cfTurnstileState = 'error';
+      }
+      setTurnstileLoading(false);
+      setTurnstileError('Cloudflare Turnstile スクリプトを読み込めませんでした。広告ブロッカーやネットワーク設定をご確認のうえ再試行してください。');
+    };
+
+    const handleScriptLoad = () => {
+      if (cancelled) return;
+      if (activeScriptEl) {
+        activeScriptEl.dataset.cfTurnstileState = 'loaded';
+      }
+      if (typeof window.turnstile?.render === 'function') {
+        mountWidget();
+        return;
+      }
+      // API object may attach slightly after the load event in some browsers.
+      readinessPollId = setInterval(() => {
+        if (typeof window.turnstile?.render === 'function') {
+          mountWidget();
+        }
+      }, 100);
+    };
+
+    if (typeof window.turnstile?.render === 'function') {
       mountWidget();
     } else {
+      setTurnstileLoading(true);
+      setTurnstileError(null);
       const scriptSelector = 'script[data-cf-turnstile="true"]';
       let scriptEl = document.querySelector<HTMLScriptElement>(scriptSelector);
+      if (scriptEl && (scriptEl.dataset.cfTurnstileState === 'error' || turnstileReloadKey > 0)) {
+        scriptEl.remove();
+        scriptEl = null;
+      }
       if (!scriptEl) {
         scriptEl = document.createElement('script');
         scriptEl.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
         scriptEl.async = true;
         scriptEl.defer = true;
         scriptEl.dataset.cfTurnstile = 'true';
+        scriptEl.dataset.cfTurnstileState = 'loading';
+        activeScriptEl = scriptEl;
+        scriptEl.addEventListener('load', handleScriptLoad, { once: true });
+        scriptEl.addEventListener('error', handleScriptError, { once: true });
         document.head.appendChild(scriptEl);
-      }
-      pollTimer = setInterval(() => {
-        if (window.turnstile) {
-          if (pollTimer) clearInterval(pollTimer);
-          pollTimer = null;
-          mountWidget();
+      } else {
+        activeScriptEl = scriptEl;
+        scriptEl.addEventListener('load', handleScriptLoad, { once: true });
+        scriptEl.addEventListener('error', handleScriptError, { once: true });
+        if (scriptEl.dataset.cfTurnstileState === 'loaded') {
+          handleScriptLoad();
         }
-      }, 150);
+      }
+
+      loadTimeoutId = setTimeout(() => {
+        if (cancelled) return;
+        if (typeof window.turnstile?.render === 'function') {
+          mountWidget();
+        } else {
+          handleScriptError();
+        }
+      }, 15000);
     }
 
     return () => {
       cancelled = true;
-      if (pollTimer) clearInterval(pollTimer);
+      clearTimers();
+      if (activeScriptEl) {
+        activeScriptEl.removeEventListener('load', handleScriptLoad);
+        activeScriptEl.removeEventListener('error', handleScriptError);
+      }
       if (turnstileWidgetIdRef.current && window.turnstile) {
         try {
           window.turnstile.remove(turnstileWidgetIdRef.current);
@@ -800,7 +925,16 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
         turnstileWidgetIdRef.current = null;
       }
     };
-  }, [turnstileSiteKey, isLastStep, submittedInfo, paymentSession, paidCompletion, verifyingPayment]);
+  }, [
+    loading,
+    turnstileSiteKey,
+    turnstileReloadKey,
+    isLastStep,
+    submittedInfo,
+    paymentSession,
+    paidCompletion,
+    verifyingPayment,
+  ]);
 
   const emailQuestions = useMemo(() => {
     const qs = data?.available ? data.survey.questions : [];
@@ -1188,17 +1322,22 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
       });
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      if (turnstileWidgetIdRef.current && window.turnstile) {
-        try {
-          window.turnstile.reset(turnstileWidgetIdRef.current);
-        } catch {
-          // ignore
-        }
+      if (turnstileSiteKey) {
         setTurnstileToken(null);
+        if (turnstileWidgetIdRef.current && window.turnstile) {
+          try {
+            window.turnstile.reset(turnstileWidgetIdRef.current);
+          } catch {
+            setTurnstileReloadKey((k) => k + 1);
+          }
+        }
       }
       if (err instanceof ApiError) {
         if (err.fieldErrors) setFieldErrors(err.fieldErrors);
         setSubmitError(err.message);
+        if (err.message.includes('Turnstile') || err.message.includes('セキュリティ認証')) {
+          setTurnstileError(err.message);
+        }
       } else {
         setSubmitError('送信中にエラーが発生しました。ネットワークをご確認のうえ再度お試しください。');
       }
@@ -3201,16 +3340,37 @@ export function RespondentSurveyPage({ slug, previewData }: RespondentSurveyPage
           {showTurnstileSection && (
             <div
               id="turnstile-widget-box"
-              className={`${hasVisibleQuestions || showPayerInfoInputs || showCopySection || showPaymentNotice ? 'border-t border-[#C5CECA] ' : ''}py-5 space-y-2.5 overflow-hidden bg-white`}
+              className={`${hasVisibleQuestions || showPayerInfoInputs || showCopySection || showPaymentNotice ? 'border-t border-[#C5CECA] ' : ''}py-5 space-y-2.5 bg-white`}
             >
-              <div className="text-[14px] font-bold text-[#222222]">
-                セキュリティ認証（Cloudflare Turnstile）
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[14px] font-bold text-[#222222]">
+                  セキュリティ認証（Cloudflare Turnstile）
+                </div>
+                {turnstileLoading && (
+                  <span className="text-[12px] text-[#5F6B66]">読み込み中...</span>
+                )}
               </div>
-              <div ref={turnstileContainerRef} className="min-h-[65px] flex items-center overflow-x-auto max-w-full" />
+              <div
+                ref={turnstileContainerRef}
+                className="w-full min-w-0 min-h-[65px] flex items-center"
+              />
               {turnstileError && (
-                <p className="text-[13px] font-medium text-[#C83232]">
-                  {turnstileError}
-                </p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-[3px] border border-[#E6B8B8] bg-[#FDF2F2]">
+                  <p className="text-[13px] font-medium text-[#B42323] break-words [overflow-wrap:anywhere]">
+                    {turnstileError}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTurnstileError(null);
+                      setTurnstileToken(null);
+                      setTurnstileReloadKey((k) => k + 1);
+                    }}
+                    className="h-8 px-3 rounded-[3px] border border-[#8B9793] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#ECEFEE] cursor-pointer shrink-0 self-start sm:self-center"
+                  >
+                    再試行
+                  </button>
+                </div>
               )}
             </div>
           )}

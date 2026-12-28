@@ -6,6 +6,7 @@ import type {
   AuthStatus,
   CloudflareSettingsUpdatePayload,
   CloudflareSettingsView,
+  TurnstileKeyTestResult,
   CollaboratorPresence,
   CollectedFileRecord,
   DocumentSealSettingsView,
@@ -797,6 +798,17 @@ export const api = {
     return requestJson<{ settings: CloudflareSettingsView }>(
       '/api/admin/cloudflare',
       { method: 'PUT', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  testTurnstileSecretKey(
+    token: string | null,
+    payload: { turnstileSiteKey?: string; turnstileSecretKey?: string }
+  ) {
+    return requestJson<TurnstileKeyTestResult>(
+      '/api/admin/cloudflare/test-turnstile',
+      { method: 'POST', body: JSON.stringify(payload) },
       token
     );
   },

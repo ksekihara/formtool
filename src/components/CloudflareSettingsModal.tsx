@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../lib/api';
-import type { CloudflareSettingsView } from '../types/survey';
+import type { CloudflareSettingsView, TurnstileKeyTestResult } from '../types/survey';
 
 export interface CloudflareSettingsPanelProps {
   active?: boolean;
@@ -25,7 +25,10 @@ export function CloudflareSettingsPanel({
   const [hasTurnstileSecretKey, setHasTurnstileSecretKey] = useState(false);
   const [turnstileSecretUnreadable, setTurnstileSecretUnreadable] = useState(false);
   const [turnstileEnvConfigured, setTurnstileEnvConfigured] = useState(false);
+  const [turnstileKeySourceMismatch, setTurnstileKeySourceMismatch] = useState(false);
   const [clearTurnstileSecretKey, setClearTurnstileSecretKey] = useState(false);
+  const [testingTurnstile, setTestingTurnstile] = useState(false);
+  const [turnstileTestResult, setTurnstileTestResult] = useState<TurnstileKeyTestResult | null>(null);
 
   const [tunnelEnabled, setTunnelEnabled] = useState(false);
   const [tunnelPublicUrl, setTunnelPublicUrl] = useState('');
@@ -57,6 +60,8 @@ export function CloudflareSettingsPanel({
         setHasTurnstileSecretKey(s.hasTurnstileSecretKey);
         setTurnstileSecretUnreadable(Boolean(s.turnstileSecretUnreadable));
         setTurnstileEnvConfigured(Boolean(s.turnstileEnvConfigured));
+        setTurnstileKeySourceMismatch(Boolean(s.turnstileKeySourceMismatch));
+        setTurnstileTestResult(null);
         setTunnelEnabled(s.tunnelEnabled);
         setTunnelPublicUrl(s.tunnelPublicUrl);
         setTunnelName(s.tunnelName || 'kikuform-tunnel');
@@ -97,6 +102,7 @@ export function CloudflareSettingsPanel({
       const s = res.settings;
       setHasTurnstileSecretKey(s.hasTurnstileSecretKey);
       setTurnstileSecretUnreadable(Boolean(s.turnstileSecretUnreadable));
+      setTurnstileKeySourceMismatch(Boolean(s.turnstileKeySourceMismatch));
       setTurnstileSecretKey('');
       setShowSecretKey(false);
       setClearTurnstileSecretKey(false);
@@ -106,6 +112,26 @@ export function CloudflareSettingsPanel({
       setError(err instanceof Error ? err.message : 'Cloudflare 設定の保存に失敗しました。');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleTestTurnstile = async () => {
+    setTestingTurnstile(true);
+    setTurnstileTestResult(null);
+    setError(null);
+    try {
+      const res = await api.testTurnstileSecretKey(token, {
+        turnstileSiteKey: turnstileSiteKey.trim() || undefined,
+        turnstileSecretKey: turnstileSecretKey.trim() || undefined,
+      });
+      setTurnstileTestResult(res);
+    } catch (err) {
+      setTurnstileTestResult({
+        ok: false,
+        message: err instanceof Error ? err.message : 'Turnstile 疎通テストに失敗しました。',
+      });
+    } finally {
+      setTestingTurnstile(false);
     }
   };
 
@@ -191,6 +217,36 @@ export function CloudflareSettingsPanel({
               </div>
             )}
 
+            {turnstileKeySourceMismatch && (
+              <div
+                role="alert"
+                className="px-3 py-2 rounded-[3px] border border-[#E5C98B] bg-[#FFF9EE] text-[12px] font-bold text-[#8A5A00]"
+              >
+                Site Key と Secret Key の取得元（管理画面保存値／環境変数）が混在しています。同じペアのキーを両方に設定して保存してください。
+              </div>
+            )}
+
+            <div className="px-3 py-2 rounded-[3px] bg-[#F9FAFA] border border-[#D9DEDC] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[12px]">
+              <div className="min-w-0">
+                <span className="font-bold text-[#222222]">許可ドメイン確認用（現在のホスト名）: </span>
+                <span className="text-[#333333] break-all">
+                  {typeof window !== 'undefined' ? window.location.hostname : ''}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  handleCopyText(
+                    'host',
+                    typeof window !== 'undefined' ? window.location.hostname : ''
+                  )
+                }
+                className="h-7 px-2.5 text-[11px] font-bold text-[#222222] bg-white border border-[#8B9793] rounded-[3px] hover:bg-[#ECEFEE] cursor-pointer shrink-0 self-start sm:self-center"
+              >
+                {copiedSnippet === 'host' ? 'コピー済み' : 'コピー'}
+              </button>
+            </div>
+
             <div className="space-y-3">
               <div>
                 <label htmlFor="cf-ts-site" className="block text-[12px] font-bold text-[#222222] mb-1">
@@ -250,6 +306,27 @@ export function CloudflareSettingsPanel({
                     {showSecretKey ? '隠す' : '表示'}
                   </button>
                 </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={handleTestTurnstile}
+                  disabled={testingTurnstile}
+                  className="h-8 px-3 rounded-[3px] border border-[#8B9793] bg-white text-[12px] font-bold text-[#222222] hover:bg-[#ECEFEE] disabled:opacity-60 cursor-pointer"
+                >
+                  {testingTurnstile ? '確認中...' : 'Secret Key 疎通テスト'}
+                </button>
+                {turnstileTestResult && (
+                  <span
+                    className={`text-[12px] font-bold ${
+                      turnstileTestResult.ok ? 'text-[#16835B]' : 'text-[#B42323]'
+                    }`}
+                  >
+                    {turnstileTestResult.message}
+                    {turnstileTestResult.siteKeyFormatOk === false && '（Site Key の形式もご確認ください）'}
+                  </span>
+                )}
               </div>
             </div>
           </section>
