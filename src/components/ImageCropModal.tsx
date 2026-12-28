@@ -11,23 +11,30 @@ interface ImageCropModalProps {
   imageSrc: string;
   title?: string;
   outputSize?: number;
+  aspectRatio?: number; // width / height, e.g. 0.75 for 3:4 vertical portrait
   shape?: 'square' | 'circle';
   onCancel: () => void;
   onApply: (croppedDataUrl: string) => void;
 }
 
-const VIEWPORT_SIZE = 320;
+const MAX_VIEWPORT_DIM = 340;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
 
 export function ImageCropModal({
   imageSrc,
   title = '画像のトリミング',
-  outputSize = 640,
+  outputSize = 720,
+  aspectRatio = 1,
   shape = 'square',
   onCancel,
   onApply,
 }: ImageCropModalProps) {
+  const safeAspect = Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 1;
+  const viewportW = safeAspect >= 1 ? MAX_VIEWPORT_DIM : Math.round(MAX_VIEWPORT_DIM * safeAspect);
+  const viewportH = safeAspect >= 1 ? Math.round(MAX_VIEWPORT_DIM / safeAspect) : MAX_VIEWPORT_DIM;
+  const outputW = safeAspect >= 1 ? outputSize : Math.round(outputSize * safeAspect);
+  const outputH = safeAspect >= 1 ? Math.round(outputSize / safeAspect) : outputSize;
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -66,8 +73,8 @@ export function ImageCropModal({
   const effectiveW = naturalSize ? (isRotatedOdd ? naturalSize.h : naturalSize.w) : 1;
   const effectiveH = naturalSize ? (isRotatedOdd ? naturalSize.w : naturalSize.h) : 1;
 
-  // Base scale so the rotated image fully covers VIEWPORT_SIZE x VIEWPORT_SIZE
-  const baseScale = Math.max(VIEWPORT_SIZE / effectiveW, VIEWPORT_SIZE / effectiveH);
+  // Base scale so the rotated image fully covers viewportW x viewportH
+  const baseScale = Math.max(viewportW / effectiveW, viewportH / effectiveH);
   const displayScale = baseScale * zoom;
 
   const clampOffset = useCallback(
@@ -76,15 +83,15 @@ export function ImageCropModal({
       const odd = Math.abs(rot / 90) % 2 === 1;
       const ew = odd ? naturalSize.h : naturalSize.w;
       const eh = odd ? naturalSize.w : naturalSize.h;
-      const scale = Math.max(VIEWPORT_SIZE / ew, VIEWPORT_SIZE / eh) * z;
-      const maxX = Math.max(0, (ew * scale - VIEWPORT_SIZE) / 2);
-      const maxY = Math.max(0, (eh * scale - VIEWPORT_SIZE) / 2);
+      const scale = Math.max(viewportW / ew, viewportH / eh) * z;
+      const maxX = Math.max(0, (ew * scale - viewportW) / 2);
+      const maxY = Math.max(0, (eh * scale - viewportH) / 2);
       return {
         x: Math.max(-maxX, Math.min(maxX, rawX)),
         y: Math.max(-maxY, Math.min(maxY, rawY)),
       };
     },
-    [naturalSize]
+    [naturalSize, viewportW, viewportH]
   );
 
   const handleZoomChange = (nextZoom: number) => {
@@ -140,18 +147,18 @@ export function ImageCropModal({
     if (!img || !naturalSize) return;
 
     const canvas = document.createElement('canvas');
-    canvas.width = outputSize;
-    canvas.height = outputSize;
+    canvas.width = outputW;
+    canvas.height = outputH;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, outputSize, outputSize);
+    ctx.fillRect(0, 0, outputW, outputH);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
 
-    const ratio = outputSize / VIEWPORT_SIZE;
-    ctx.translate(outputSize / 2 + offset.x * ratio, outputSize / 2 + offset.y * ratio);
+    const ratio = outputW / viewportW;
+    ctx.translate(outputW / 2 + offset.x * ratio, outputH / 2 + offset.y * ratio);
     ctx.rotate((rotation * Math.PI) / 180);
     const drawScale = displayScale * ratio;
     ctx.drawImage(
@@ -199,7 +206,10 @@ export function ImageCropModal({
 
         <div className="p-5 flex flex-col items-center gap-4 bg-[#F4F6F5]">
           {loadError ? (
-            <div className="w-[320px] h-[320px] bg-white border border-[#E5B8B8] rounded-[4px] flex items-center justify-center p-6 text-center text-[13px] text-[#A82020]">
+            <div
+              className="bg-white border border-[#E5B8B8] rounded-[4px] flex items-center justify-center p-6 text-center text-[13px] text-[#A82020]"
+              style={{ width: `${viewportW}px`, height: `${viewportH}px` }}
+            >
               {loadError}
             </div>
           ) : (
@@ -212,7 +222,7 @@ export function ImageCropModal({
               className={`relative select-none touch-none overflow-hidden bg-[#1A1A1A] border border-[#9FB0A8] ${
                 shape === 'circle' ? 'rounded-full' : 'rounded-[4px]'
               } ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
-              style={{ width: `${VIEWPORT_SIZE}px`, height: `${VIEWPORT_SIZE}px` }}
+              style={{ width: `${viewportW}px`, height: `${viewportH}px` }}
             >
               {naturalSize && (
                 <img

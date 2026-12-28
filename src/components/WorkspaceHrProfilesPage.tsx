@@ -816,10 +816,10 @@ export function WorkspaceHrProfilesPage({
                   <img
                     src={draft.avatarUrl}
                     alt={draft.fullName || 'プロフィール画像'}
-                    className="w-32 h-32 object-cover object-top block"
+                    className="w-36 h-48 object-cover object-top block"
                   />
                 ) : (
-                  <div className="w-32 h-32 flex items-center justify-center bg-[var(--brand-tint)] text-[var(--brand)] text-[40px] font-bold">
+                  <div className="w-36 h-48 flex items-center justify-center bg-[var(--brand-tint)] text-[var(--brand)] text-[44px] font-bold">
                     {(draft.fullName || '新').slice(0, 1)}
                   </div>
                 )}
@@ -1394,20 +1394,24 @@ export function WorkspaceHrProfilesPage({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 sm:p-8">
-          <article className={`${isFullscreen ? 'max-w-5xl' : 'max-w-3xl'} mx-auto space-y-6`}>
-            {/* Hero Header with Large Face Portrait */}
-            <header className="flex flex-col sm:flex-row sm:items-center gap-6 sm:gap-8 pb-6 border-b border-[#C4D0CA]">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-8 lg:p-10">
+          <article
+            className={`${
+              isFullscreen ? 'max-w-7xl' : 'max-w-5xl'
+            } mx-auto flex flex-col md:flex-row items-start gap-7 lg:gap-10`}
+          >
+            {/* Left Column: Large Vertical Portrait */}
+            <aside
+              className={`w-full max-w-[340px] mx-auto md:mx-0 shrink-0 md:sticky md:top-0 ${
+                isFullscreen ? 'md:w-[340px] lg:w-[400px]' : 'md:w-[270px] lg:w-[320px]'
+              }`}
+            >
               {p.avatarUrl ? (
                 <button
                   type="button"
                   onClick={() => setLightboxProfile(p)}
                   title="クリックして顔写真を拡大表示"
-                  className={`group relative rounded-[6px] overflow-hidden border border-[#C4D0CA] bg-[#F2F6F4] shrink-0 cursor-zoom-in ${
-                    isFullscreen
-                      ? 'w-56 h-56 sm:w-72 sm:h-72'
-                      : 'w-44 h-44 sm:w-56 sm:h-56'
-                  }`}
+                  className="group block w-full aspect-[3/4] rounded-[6px] overflow-hidden border border-[#C4D0CA] bg-[#F2F6F4] cursor-zoom-in shadow-sm"
                 >
                   <img
                     src={p.avatarUrl}
@@ -1416,17 +1420,16 @@ export function WorkspaceHrProfilesPage({
                   />
                 </button>
               ) : (
-                <div
-                  className={`rounded-[6px] border border-[#C4D0CA] bg-[var(--brand-tint)] text-[var(--brand)] font-bold flex items-center justify-center shrink-0 select-none ${
-                    isFullscreen
-                      ? 'w-56 h-56 sm:w-72 sm:h-72 text-[72px]'
-                      : 'w-44 h-44 sm:w-56 sm:h-56 text-[56px]'
-                  }`}
-                >
+                <div className="w-full aspect-[3/4] rounded-[6px] border border-[#C4D0CA] bg-[var(--brand-tint)] text-[var(--brand)] font-bold text-[88px] flex items-center justify-center select-none">
                   {(p.fullName || '?').slice(0, 1)}
                 </div>
               )}
-              <div className="min-w-0 flex-1 space-y-2">
+            </aside>
+
+            {/* Right Column: Profile Details */}
+            <div className="flex-1 min-w-0 w-full space-y-6">
+              {/* Name & Role Header */}
+              <header className="space-y-2 pb-5 border-b border-[#C4D0CA]">
                 <div className="flex flex-wrap items-center gap-2">
                   <span
                     className={`px-2 py-0.5 text-[11px] font-bold border rounded-[3px] ${STATUS_STYLES[p.status]}`}
@@ -1442,13 +1445,13 @@ export function WorkspaceHrProfilesPage({
                     </span>
                   )}
                 </div>
-                <div className="space-y-0.5">
+                <div className="space-y-0.5 pt-1">
                   {p.fullNameKana && (
-                    <div className="text-[12px] text-[#666666]">{p.fullNameKana}</div>
+                    <div className="text-[12.5px] text-[#666666]">{p.fullNameKana}</div>
                   )}
                   <h1
                     className={`font-bold text-[#111111] tracking-tight ${
-                      isFullscreen ? 'text-[30px] sm:text-[36px]' : 'text-[26px] sm:text-[30px]'
+                      isFullscreen ? 'text-[32px] sm:text-[40px]' : 'text-[28px] sm:text-[32px]'
                     }`}
                   >
                     {p.fullName}
@@ -1456,14 +1459,14 @@ export function WorkspaceHrProfilesPage({
                   {p.fullNameEn && (
                     <div
                       className={`font-medium text-[#4B5852] tracking-wide ${
-                        isFullscreen ? 'text-[16px] sm:text-[18px]' : 'text-[14px] sm:text-[15.5px]'
+                        isFullscreen ? 'text-[17px] sm:text-[20px]' : 'text-[15px] sm:text-[16.5px]'
                       }`}
                     >
                       {p.fullNameEn}
                     </div>
                   )}
                 </div>
-                <div className="text-[14px] font-semibold text-[#333333] flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
+                <div className="text-[14.5px] font-semibold text-[#333333] flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
                   {p.department && <span>{p.department}</span>}
                   {p.department && p.jobTitle && (
                     <span className="text-[#B8C4BE]" aria-hidden="true">
@@ -1472,209 +1475,209 @@ export function WorkspaceHrProfilesPage({
                   )}
                   {p.jobTitle && <span>{p.jobTitle}</span>}
                 </div>
-              </div>
-            </header>
+              </header>
 
-            {/* Info Grid */}
-            <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="space-y-2.5">
-                <h2 className="text-[12.5px] font-bold text-[#444444] pb-1.5 border-b border-[#E7ECE9]">
-                  所属・基本情報
-                </h2>
-                <dl className="space-y-2 text-[13px]">
-                  {p.hireDate && (
-                    <div className="flex items-start gap-2.5">
-                      <Calendar className="w-4 h-4 text-[#666666] mt-0.5 shrink-0" />
-                      <div>
-                        <dt className="text-[11px] text-[#666666]">入社日</dt>
-                        <dd className="font-medium text-[#111111] tabular-nums">
-                          {p.hireDate}
-                          {tenure ? `（勤続 ${tenure}）` : ''}
-                        </dd>
-                      </div>
-                    </div>
-                  )}
-                  {p.workLocation && (
-                    <div className="flex items-start gap-2.5">
-                      <MapPin className="w-4 h-4 text-[#666666] mt-0.5 shrink-0" />
-                      <div>
-                        <dt className="text-[11px] text-[#666666]">勤務地・拠点</dt>
-                        <dd className="font-medium text-[#111111]">{p.workLocation}</dd>
-                      </div>
-                    </div>
-                  )}
-                  {p.managerName && (
-                    <div className="flex items-start gap-2.5">
-                      <Briefcase className="w-4 h-4 text-[#666666] mt-0.5 shrink-0" />
-                      <div>
-                        <dt className="text-[11px] text-[#666666]">上長・報告先</dt>
-                        <dd className="font-medium text-[#111111]">{p.managerName}</dd>
-                      </div>
-                    </div>
-                  )}
-                  {p.canViewPrivate && p.birthDate && (
-                    <div className="flex items-start gap-2.5">
-                      <Lock className="w-4 h-4 text-[#8C5B00] mt-0.5 shrink-0" />
-                      <div>
-                        <dt className="text-[11px] text-[#8C5B00]">生年月日（非公開）</dt>
-                        <dd className="font-medium text-[#111111] tabular-nums">{p.birthDate}</dd>
-                      </div>
-                    </div>
-                  )}
-                </dl>
-              </div>
-
-              <div className="space-y-2.5">
-                <h2 className="text-[12.5px] font-bold text-[#444444] pb-1.5 border-b border-[#E7ECE9]">
-                  連絡先
-                </h2>
-                <dl className="space-y-2 text-[13px]">
-                  {p.email && (
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <Mail className="w-4 h-4 text-[#666666] mt-0.5 shrink-0" />
-                        <div className="min-w-0">
-                          <dt className="text-[11px] text-[#666666]">メール</dt>
-                          <dd className="font-medium text-[#111111] break-all">{p.email}</dd>
+              {/* Info Grid */}
+              <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="space-y-2.5">
+                  <h2 className="text-[12.5px] font-bold text-[#444444] pb-1.5 border-b border-[#E7ECE9]">
+                    所属・基本情報
+                  </h2>
+                  <dl className="space-y-2 text-[13px]">
+                    {p.hireDate && (
+                      <div className="flex items-start gap-2.5">
+                        <Calendar className="w-4 h-4 text-[#666666] mt-0.5 shrink-0" />
+                        <div>
+                          <dt className="text-[11px] text-[#666666]">入社日</dt>
+                          <dd className="font-medium text-[#111111] tabular-nums">
+                            {p.hireDate}
+                            {tenure ? `（勤続 ${tenure}）` : ''}
+                          </dd>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyText(p.email, `mail-${p.id}`, 'メールアドレス')}
-                        className="p-1 rounded-[3px] hover:bg-[#EFF4F1] text-[#666666] cursor-pointer shrink-0 no-print"
-                        title="コピー"
-                      >
-                        {copiedKey === `mail-${p.id}` ? (
-                          <Check className="w-3.5 h-3.5 text-[#0F6B3E]" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    </div>
-                  )}
-                  {p.phone && (
-                    <div className="flex items-start gap-2.5">
-                      <Phone className="w-4 h-4 text-[#666666] mt-0.5 shrink-0" />
-                      <div>
-                        <dt className="text-[11px] text-[#666666]">電話・内線</dt>
-                        <dd className="font-medium text-[#111111] tabular-nums">{p.phone}</dd>
+                    )}
+                    {p.workLocation && (
+                      <div className="flex items-start gap-2.5">
+                        <MapPin className="w-4 h-4 text-[#666666] mt-0.5 shrink-0" />
+                        <div>
+                          <dt className="text-[11px] text-[#666666]">勤務地・拠点</dt>
+                          <dd className="font-medium text-[#111111]">{p.workLocation}</dd>
+                        </div>
                       </div>
-                    </div>
-                  )}
-                  {p.chatHandle && (
-                    <div className="flex items-start gap-2.5">
-                      <MessageSquare className="w-4 h-4 text-[#666666] mt-0.5 shrink-0" />
-                      <div>
-                        <dt className="text-[11px] text-[#666666]">チャットID</dt>
-                        <dd className="font-medium text-[#111111]">{p.chatHandle}</dd>
+                    )}
+                    {p.managerName && (
+                      <div className="flex items-start gap-2.5">
+                        <Briefcase className="w-4 h-4 text-[#666666] mt-0.5 shrink-0" />
+                        <div>
+                          <dt className="text-[11px] text-[#666666]">上長・報告先</dt>
+                          <dd className="font-medium text-[#111111]">{p.managerName}</dd>
+                        </div>
                       </div>
-                    </div>
-                  )}
-                  {p.canViewPrivate && p.emergencyContact && (
-                    <div className="flex items-start gap-2.5">
-                      <Lock className="w-4 h-4 text-[#8C5B00] mt-0.5 shrink-0" />
-                      <div>
-                        <dt className="text-[11px] text-[#8C5B00]">緊急連絡先（非公開）</dt>
-                        <dd className="font-medium text-[#111111]">{p.emergencyContact}</dd>
+                    )}
+                    {p.canViewPrivate && p.birthDate && (
+                      <div className="flex items-start gap-2.5">
+                        <Lock className="w-4 h-4 text-[#8C5B00] mt-0.5 shrink-0" />
+                        <div>
+                          <dt className="text-[11px] text-[#8C5B00]">生年月日（非公開）</dt>
+                          <dd className="font-medium text-[#111111] tabular-nums">{p.birthDate}</dd>
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </dl>
-              </div>
-            </section>
+                    )}
+                  </dl>
+                </div>
 
-            {/* Bio */}
-            {p.bio && (
-              <section className="space-y-2">
-                <h2 className="text-[12.5px] font-bold text-[#444444] pb-1.5 border-b border-[#E7ECE9]">
-                  自己紹介・担当業務
-                </h2>
-                <p className="text-[13.5px] text-[#222222] leading-relaxed whitespace-pre-wrap">
-                  {p.bio}
-                </p>
-              </section>
-            )}
-
-            {/* Skills & Certifications */}
-            {(p.skills.length > 0 || p.certifications.length > 0) && (
-              <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {p.skills.length > 0 && (
-                  <div className="space-y-2">
-                    <h2 className="text-[12.5px] font-bold text-[#444444] pb-1.5 border-b border-[#E7ECE9]">
-                      スキル・専門分野
-                    </h2>
-                    <div className="flex flex-wrap gap-1.5">
-                      {p.skills.map((s) => (
-                        <span
-                          key={s}
-                          className="px-2.5 py-0.5 rounded-[3px] bg-[var(--brand-tint)] border border-[var(--brand-border-soft)] text-[12px] text-[var(--brand)] font-medium"
+                <div className="space-y-2.5">
+                  <h2 className="text-[12.5px] font-bold text-[#444444] pb-1.5 border-b border-[#E7ECE9]">
+                    連絡先
+                  </h2>
+                  <dl className="space-y-2 text-[13px]">
+                    {p.email && (
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <Mail className="w-4 h-4 text-[#666666] mt-0.5 shrink-0" />
+                          <div className="min-w-0">
+                            <dt className="text-[11px] text-[#666666]">メール</dt>
+                            <dd className="font-medium text-[#111111] break-all">{p.email}</dd>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyText(p.email, `mail-${p.id}`, 'メールアドレス')}
+                          className="p-1 rounded-[3px] hover:bg-[#EFF4F1] text-[#666666] cursor-pointer shrink-0 no-print"
+                          title="コピー"
                         >
-                          {s}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {p.certifications.length > 0 && (
-                  <div className="space-y-2">
-                    <h2 className="text-[12.5px] font-bold text-[#444444] pb-1.5 border-b border-[#E7ECE9] flex items-center gap-1.5">
-                      <Award className="w-3.5 h-3.5" />
-                      <span>保有資格</span>
-                    </h2>
-                    <ul className="space-y-1 text-[13px] text-[#222222]">
-                      {p.certifications.map((c) => (
-                        <li key={c} className="flex items-center gap-2">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[var(--brand)] shrink-0" />
-                          <span>{c}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </section>
-            )}
-
-            {/* Career Timeline */}
-            {p.careerHistory.length > 0 && (
-              <section className="space-y-2.5">
-                <h2 className="text-[12.5px] font-bold text-[#444444] pb-1.5 border-b border-[#E7ECE9]">
-                  経歴・異動履歴
-                </h2>
-                <div className="divide-y divide-[#E7ECE9]">
-                  {[...p.careerHistory]
-                    .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
-                    .map((entry) => (
-                      <div
-                        key={entry.id}
-                        className="py-2.5 flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-4 text-[13px]"
-                      >
-                        <span className="text-[12px] text-[#666666] tabular-nums w-24 shrink-0">
-                          {entry.date || '—'}
-                        </span>
-                        {entry.category && (
-                          <span className="px-1.5 py-0.5 text-[11px] font-semibold bg-[#F4F6F5] border border-[#DCE3DF] rounded-[3px] text-[#333333] w-fit shrink-0">
-                            {entry.category}
-                          </span>
-                        )}
-                        <span className="text-[#111111] flex-1">{entry.description}</span>
+                          {copiedKey === `mail-${p.id}` ? (
+                            <Check className="w-3.5 h-3.5 text-[#0F6B3E]" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                        </button>
                       </div>
-                    ))}
+                    )}
+                    {p.phone && (
+                      <div className="flex items-start gap-2.5">
+                        <Phone className="w-4 h-4 text-[#666666] mt-0.5 shrink-0" />
+                        <div>
+                          <dt className="text-[11px] text-[#666666]">電話・内線</dt>
+                          <dd className="font-medium text-[#111111] tabular-nums">{p.phone}</dd>
+                        </div>
+                      </div>
+                    )}
+                    {p.chatHandle && (
+                      <div className="flex items-start gap-2.5">
+                        <MessageSquare className="w-4 h-4 text-[#666666] mt-0.5 shrink-0" />
+                        <div>
+                          <dt className="text-[11px] text-[#666666]">チャットID</dt>
+                          <dd className="font-medium text-[#111111]">{p.chatHandle}</dd>
+                        </div>
+                      </div>
+                    )}
+                    {p.canViewPrivate && p.emergencyContact && (
+                      <div className="flex items-start gap-2.5">
+                        <Lock className="w-4 h-4 text-[#8C5B00] mt-0.5 shrink-0" />
+                        <div>
+                          <dt className="text-[11px] text-[#8C5B00]">緊急連絡先（非公開）</dt>
+                          <dd className="font-medium text-[#111111]">{p.emergencyContact}</dd>
+                        </div>
+                      </div>
+                    )}
+                  </dl>
                 </div>
               </section>
-            )}
 
-            {/* Owner-only private HR note */}
-            {p.canEditHrNote && p.privateHrNote && (
-              <section className="space-y-2 p-4 rounded-[3px] border border-[#E5D3B3] bg-[#FFFBF2] no-print">
-                <div className="flex items-center gap-1.5 text-[12px] font-bold text-[#7A5200]">
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>人事管理メモ（オーナー専用）</span>
-                </div>
-                <p className="text-[13px] text-[#333333] leading-relaxed whitespace-pre-wrap">
-                  {p.privateHrNote}
-                </p>
-              </section>
-            )}
+              {/* Bio */}
+              {p.bio && (
+                <section className="space-y-2">
+                  <h2 className="text-[12.5px] font-bold text-[#444444] pb-1.5 border-b border-[#E7ECE9]">
+                    自己紹介・担当業務
+                  </h2>
+                  <p className="text-[13.5px] text-[#222222] leading-relaxed whitespace-pre-wrap">
+                    {p.bio}
+                  </p>
+                </section>
+              )}
+
+              {/* Skills & Certifications */}
+              {(p.skills.length > 0 || p.certifications.length > 0) && (
+                <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {p.skills.length > 0 && (
+                    <div className="space-y-2">
+                      <h2 className="text-[12.5px] font-bold text-[#444444] pb-1.5 border-b border-[#E7ECE9]">
+                        スキル・専門分野
+                      </h2>
+                      <div className="flex flex-wrap gap-1.5">
+                        {p.skills.map((s) => (
+                          <span
+                            key={s}
+                            className="px-2.5 py-0.5 rounded-[3px] bg-[var(--brand-tint)] border border-[var(--brand-border-soft)] text-[12px] text-[var(--brand)] font-medium"
+                          >
+                            {s}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {p.certifications.length > 0 && (
+                    <div className="space-y-2">
+                      <h2 className="text-[12.5px] font-bold text-[#444444] pb-1.5 border-b border-[#E7ECE9] flex items-center gap-1.5">
+                        <Award className="w-3.5 h-3.5" />
+                        <span>保有資格</span>
+                      </h2>
+                      <ul className="space-y-1 text-[13px] text-[#222222]">
+                        {p.certifications.map((c) => (
+                          <li key={c} className="flex items-center gap-2">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--brand)] shrink-0" />
+                            <span>{c}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Career Timeline */}
+              {p.careerHistory.length > 0 && (
+                <section className="space-y-2.5">
+                  <h2 className="text-[12.5px] font-bold text-[#444444] pb-1.5 border-b border-[#E7ECE9]">
+                    経歴・異動履歴
+                  </h2>
+                  <div className="divide-y divide-[#E7ECE9]">
+                    {[...p.careerHistory]
+                      .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+                      .map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="py-2.5 flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-4 text-[13px]"
+                        >
+                          <span className="text-[12px] text-[#666666] tabular-nums w-24 shrink-0">
+                            {entry.date || '—'}
+                          </span>
+                          {entry.category && (
+                            <span className="px-1.5 py-0.5 text-[11px] font-semibold bg-[#F4F6F5] border border-[#DCE3DF] rounded-[3px] text-[#333333] w-fit shrink-0">
+                              {entry.category}
+                            </span>
+                          )}
+                          <span className="text-[#111111] flex-1">{entry.description}</span>
+                        </div>
+                      ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Owner-only private HR note */}
+              {p.canEditHrNote && p.privateHrNote && (
+                <section className="space-y-2 p-4 rounded-[3px] border border-[#E5D3B3] bg-[#FFFBF2] no-print">
+                  <div className="flex items-center gap-1.5 text-[12px] font-bold text-[#7A5200]">
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>人事管理メモ（オーナー専用）</span>
+                  </div>
+                  <p className="text-[13px] text-[#333333] leading-relaxed whitespace-pre-wrap">
+                    {p.privateHrNote}
+                  </p>
+                </section>
+              )}
+            </div>
           </article>
         </div>
       </div>
@@ -1892,8 +1895,8 @@ export function WorkspaceHrProfilesPage({
                       onContextMenu={(e) => handleCardContextMenu(e, p)}
                       className="group rounded-[3px] border border-[#C4D0CA] hover:border-[var(--brand)] bg-white hover:bg-[#F8FBF9] text-left flex flex-col overflow-hidden cursor-pointer transition-colors"
                     >
-                      {/* Large Face Portrait Header */}
-                      <div className="relative w-full aspect-square bg-[#EEF3F0] border-b border-[#E7ECE9] overflow-hidden">
+                      {/* Large Vertical Face Portrait Header */}
+                      <div className="relative w-full aspect-[3/4] bg-[#EEF3F0] border-b border-[#E7ECE9] overflow-hidden">
                         {p.avatarUrl ? (
                           <img
                             src={p.avatarUrl}
@@ -2087,12 +2090,13 @@ export function WorkspaceHrProfilesPage({
         </div>
       )}
 
-      {/* Image Crop Modal */}
+      {/* Image Crop Modal (3:4 Vertical Portrait) */}
       {cropSrc && (
         <ImageCropModal
           imageSrc={cropSrc}
-          title="プロフィール画像のトリミング"
-          outputSize={640}
+          title="プロフィール画像のトリミング（縦長）"
+          outputSize={800}
+          aspectRatio={3 / 4}
           shape="square"
           onCancel={() => setCropSrc(null)}
           onApply={(cropped) => {
