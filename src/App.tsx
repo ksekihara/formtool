@@ -1203,10 +1203,10 @@ export default function App() {
 
         {/* Row 2: Dedicated Menu Toggle Bar (Hamburger 3-line icon moved one row down) + Process Step Bar */}
         {isAdminRoute && isAdminAuthenticated && (
-          <div className="sticky top-14 z-30 h-10 lg:h-9 w-full flex items-stretch border-b border-[#C4D0CA] bg-[#F4F6F5] select-none no-print">
+          <div className="sticky top-14 z-30 h-10 lg:h-9 w-full flex items-stretch select-none no-print">
             {/* Hamburger trigger cell (aligned seamlessly with colored left sidebar on lg+) */}
             <div
-              className={`shrink-0 flex items-center bg-[var(--brand-dark)] border-r border-[var(--brand-divider)] transition-[width] duration-200 ease-out ${
+              className={`shrink-0 flex items-stretch bg-[var(--brand-dark)] border-r border-[var(--brand-divider)] border-b border-b-[var(--brand-divider)] transition-[width] duration-200 ease-out ${
                 desktopSidebarCollapsed ? 'w-auto' : 'w-auto lg:w-[224px]'
               }`}
             >
@@ -1214,7 +1214,7 @@ export default function App() {
                 type="button"
                 onClick={() => setSidebarOpen(true)}
                 aria-label="メニューを開く"
-                className="lg:hidden h-10 w-11 inline-flex items-center justify-center text-white hover:bg-[var(--brand-hover-item)] cursor-pointer"
+                className="lg:hidden h-full w-11 inline-flex items-center justify-center text-white hover:bg-[var(--brand-hover-item)] cursor-pointer"
               >
                 <Menu className="w-5 h-5" />
               </button>
@@ -1223,7 +1223,7 @@ export default function App() {
                 onClick={toggleDesktopSidebar}
                 aria-label={desktopSidebarCollapsed ? '左メニューを表示' : '左メニューを折りたたむ'}
                 title={desktopSidebarCollapsed ? '左メニューを表示（元の幅に戻す）' : '左メニューを折りたたんで作業領域を広げる'}
-                className={`hidden lg:inline-flex h-9 items-center text-white hover:bg-[var(--brand-hover-item)] cursor-pointer ${
+                className={`hidden lg:inline-flex h-full items-center text-white hover:bg-[var(--brand-hover-item)] cursor-pointer ${
                   desktopSidebarCollapsed ? 'w-11 justify-center' : 'w-full px-3 gap-2 text-[12px] font-bold'
                 }`}
               >
@@ -1239,7 +1239,7 @@ export default function App() {
             {/* Right area of Row 2: slanted step bar on non-full-viewport tools, clean section title elsewhere */}
             {!isFullViewportTool ? (
               <>
-                <div className="hidden md:flex flex-1 min-w-0 h-full bg-[#9AA39F] overflow-x-auto no-scrollbar">
+                <div className="hidden md:flex flex-1 min-w-0 h-full bg-[#9AA39F] border-b border-[#C4D0CA] overflow-x-auto no-scrollbar">
                   {stepItems.map((step) => (
                     <button
                       key={step.label}
@@ -1255,14 +1255,14 @@ export default function App() {
                     </button>
                   ))}
                 </div>
-                <div className="flex md:hidden flex-1 min-w-0 items-center px-3 bg-white">
+                <div className="flex md:hidden flex-1 min-w-0 items-center px-3 bg-white border-b border-[#C4D0CA]">
                   <span className="text-[13px] font-bold text-[#1A2B24] truncate">
                     {currentRouteLabel}
                   </span>
                 </div>
               </>
             ) : (
-              <div className="flex-1 min-w-0 flex items-center px-3 sm:px-4 bg-[#F4F6F5]">
+              <div className="flex-1 min-w-0 flex items-center px-3 sm:px-4 bg-[#F4F6F5] border-b border-[#C4D0CA]">
                 <span className="text-[12.5px] font-bold text-[#1A2B24] truncate">
                   {currentRouteLabel}
                 </span>
@@ -1277,8 +1277,10 @@ export default function App() {
             {/* Desktop collapsible left sidebar */}
             <aside
               aria-hidden={desktopSidebarCollapsed}
-              className={`hidden lg:block shrink-0 bg-[var(--brand)] border-[var(--brand-dark)] overflow-hidden transition-[width,border-color] duration-200 ease-out no-print ${
-                desktopSidebarCollapsed ? 'w-0 border-r-0 pointer-events-none' : 'w-[224px] border-r'
+              className={`hidden lg:block shrink-0 bg-[var(--brand)] border-[var(--brand-dark)] transition-[width,border-color] duration-200 ease-out no-print ${
+                desktopSidebarCollapsed
+                  ? 'w-0 border-r-0 overflow-hidden pointer-events-none'
+                  : 'w-[224px] border-r overflow-x-clip'
               }`}
             >
               <div className="sticky top-[5.75rem] h-[calc(100dvh-5.75rem)] w-[224px]">
