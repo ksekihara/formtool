@@ -218,10 +218,10 @@ export const api = {
     );
   },
 
-  getPasskeyRegisterOptions(token: string | null) {
+  getPasskeyRegisterOptions(token: string | null, mode: 'platform' | 'any' = 'any') {
     return requestJson<{ challengeId: string; options: Record<string, unknown> }>(
       '/api/auth/passkeys/register/options',
-      { method: 'POST', body: JSON.stringify({}) },
+      { method: 'POST', body: JSON.stringify({ mode }) },
       token
     );
   },
@@ -245,12 +245,15 @@ export const api = {
     );
   },
 
-  getPasskeyLoginOptions(email?: string) {
+  getPasskeyLoginOptions(email?: string, mode: 'biometric' | 'any' = 'any') {
     return requestJson<{ challengeId: string; options: Record<string, unknown> }>(
       '/api/auth/passkeys/login/options',
       {
         method: 'POST',
-        body: JSON.stringify(email && email.trim() ? { email: email.trim() } : {}),
+        body: JSON.stringify({
+          ...(email && email.trim() ? { email: email.trim() } : {}),
+          mode,
+        }),
       }
     );
   },

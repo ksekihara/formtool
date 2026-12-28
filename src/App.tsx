@@ -5,6 +5,7 @@ import {
   Camera,
   Check,
   Copy,
+  Fingerprint,
   Home,
   LogOut,
   Mail,
@@ -253,6 +254,7 @@ export default function App() {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [accountIdCopied, setAccountIdCopied] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profileModalSection, setProfileModalSection] = useState<'profile' | 'biometric'>('profile');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sharedChrome, setSharedChrome] = useState<{ hideHeader: boolean; hideFooter: boolean }>({
     hideHeader: false,
@@ -1005,6 +1007,7 @@ export default function App() {
                             type="button"
                             onClick={() => {
                               setAccountMenuOpen(false);
+                              setProfileModalSection('profile');
                               setProfileModalOpen(true);
                             }}
                             title="プロフィール画像・表示名を変更"
@@ -1031,6 +1034,7 @@ export default function App() {
                             type="button"
                             onClick={() => {
                               setAccountMenuOpen(false);
+                              setProfileModalSection('profile');
                               setProfileModalOpen(true);
                             }}
                             className="mt-3 h-9 px-5 rounded-full border border-[#747775]/45 bg-transparent hover:bg-white text-[13px] font-medium text-[var(--brand)] inline-flex items-center justify-center cursor-pointer transition-colors"
@@ -1084,6 +1088,18 @@ export default function App() {
                           >
                             <Printer className="w-4 h-4 text-[#444746] shrink-0" />
                             <span>印刷メニュー（Ctrl+P）</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAccountMenuOpen(false);
+                              setProfileModalSection('biometric');
+                              setProfileModalOpen(true);
+                            }}
+                            className="w-full px-4 py-2.5 text-left text-[13px] font-medium text-[#1F1F1F] hover:bg-[#F5F8F6] inline-flex items-center gap-3 cursor-pointer transition-colors"
+                          >
+                            <Fingerprint className="w-4 h-4 text-[#444746] shrink-0" />
+                            <span>生体認証・パスキー設定</span>
                           </button>
                           <button
                             type="button"
@@ -1417,6 +1433,7 @@ export default function App() {
             initialDisplayName={authStatus.displayName || authStatus.userEmail}
             userEmail={authStatus.userEmail}
             initialAvatarUrl={authStatus.avatarUrl ?? null}
+            initialSection={profileModalSection}
             onClose={() => setProfileModalOpen(false)}
             onSaved={(updated) => {
               setAuthStatus((prev) =>

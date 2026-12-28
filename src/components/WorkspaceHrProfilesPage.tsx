@@ -1403,7 +1403,7 @@ export function WorkspaceHrProfilesPage({
             {/* Left Column: Large Vertical Portrait */}
             <aside
               className={`w-full max-w-[340px] mx-auto md:mx-0 shrink-0 md:sticky md:top-0 ${
-                isFullscreen ? 'md:w-[340px] lg:w-[400px]' : 'md:w-[270px] lg:w-[320px]'
+                isFullscreen ? 'md:w-[300px] lg:w-[360px]' : 'md:w-[270px] lg:w-[320px]'
               }`}
             >
               {p.avatarUrl ? (
@@ -1685,15 +1685,9 @@ export function WorkspaceHrProfilesPage({
   };
 
   return (
-    <div
-      className={
-        isFullscreen
-          ? 'fixed inset-0 z-50 flex min-h-0 bg-white overflow-hidden'
-          : 'flex-1 flex min-h-0 bg-white overflow-hidden relative'
-      }
-    >
+    <div className="flex-1 flex min-h-0 bg-white overflow-hidden relative">
       {/* Desktop Sidebar */}
-      {sidebarOpen && (
+      {sidebarOpen && !isFullscreen && (
         <aside className="hidden md:flex w-[240px] shrink-0 flex-col border-r border-[#DCE3DF]">
           {renderSidebar()}
         </aside>

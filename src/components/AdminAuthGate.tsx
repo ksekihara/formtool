@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   browserSupportsWebAuthn,
   startAuthentication,
   type PublicKeyCredentialRequestOptionsJSON,
 } from '@simplewebauthn/browser';
+import { ExternalLink, Fingerprint, KeyRound } from 'lucide-react';
 import { api } from '../lib/api';
 import type { AuthStatus } from '../types/survey';
 
@@ -40,14 +41,36 @@ export function AdminAuthGate({
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
+  const [platformBioAvailable, setPlatformBioAvailable] = useState(false);
+  const [passkeyIframeBlocked, setPasskeyIframeBlocked] = useState(false);
 
   const webAuthnSupported = typeof window !== 'undefined' && browserSupportsWebAuthn();
+  const isInIframe = (() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.self !== window.top;
+    } catch {
+      return true;
+    }
+  })();
 
-  const handlePasskeyLogin = async () => {
+  useEffect(() => {
+    if (!webAuthnSupported) return;
+    const pkc = window.PublicKeyCredential;
+    if (pkc && typeof pkc.isUserVerifyingPlatformAuthenticatorAvailable === 'function') {
+      pkc
+        .isUserVerifyingPlatformAuthenticatorAvailable()
+        .then((ok) => setPlatformBioAvailable(Boolean(ok)))
+        .catch(() => setPlatformBioAvailable(false));
+    }
+  }, [webAuthnSupported]);
+
+  const handlePasskeyLogin = async (mode: 'biometric' | 'any' = 'any') => {
     setError(null);
     setNotice(null);
+    setPasskeyIframeBlocked(false);
     if (!webAuthnSupported) {
-      setError('お使いのブラウザはパスキー（WebAuthn）に対応していません。');
+      setError('お使いのブラウザは生体認証・パスキー（WebAuthn）に対応していません。');
       return;
     }
 
@@ -55,7 +78,8 @@ export function AdminAuthGate({
     try {
       const normalizedEmail = email.trim().toLowerCase();
       const { challengeId, options } = await api.getPasskeyLoginOptions(
-        normalizedEmail && STRICT_EMAIL_RE.test(normalizedEmail) ? normalizedEmail : undefined
+        normalizedEmail && STRICT_EMAIL_RE.test(normalizedEmail) ? normalizedEmail : undefined,
+        mode
       );
       const assertion = await startAuthentication({
         optionsJSON: options as unknown as PublicKeyCredentialRequestOptionsJSON,
@@ -67,9 +91,22 @@ export function AdminAuthGate({
       onAuthenticated(res.token);
     } catch (err) {
       if (err instanceof Error && err.name === 'NotAllowedError') {
-        setError('パスキー認証がキャンセルされたか、この画面では許可されていません。');
+        if (isInIframe) {
+          setPasskeyIframeBlocked(true);
+          setError(
+            'この埋め込み表示ではブラウザの制限により生体認証を起動できませんでした。新しいタブで開いてお試しください。'
+          );
+        } else {
+          setError(
+            '生体認証がキャンセルされたか、この端末に登録済みの生体認証が見つかりません。'
+          );
+        }
+      } else if (err instanceof Error && (err.name === 'SecurityError' || err.name === 'NotSupportedError')) {
+        setError(
+          'お使いのブラウザまたは接続環境では生体認証を利用できません（HTTPS接続・対応ブラウザが必要です）。'
+        );
       } else {
-        setError(err instanceof Error ? err.message : 'パスキー認証に失敗しました。');
+        setError(err instanceof Error ? err.message : '生体認証ログインに失敗しました。');
       }
     } finally {
       setPasskeyLoading(false);
@@ -548,15 +585,55 @@ export function AdminAuthGate({
                   <button
                     type="button"
                     disabled={passkeyLoading || submitting || !webAuthnSupported}
-                    onClick={() => void handlePasskeyLogin()}
-                    className="w-full h-10 rounded-[3px] text-[13px] font-bold text-[var(--brand)] bg-white border border-[var(--brand)] hover:bg-[var(--brand-tint)] disabled:opacity-50 cursor-pointer transition-colors"
+                    onClick={() =>
+                      void handlePasskeyLogin(platformBioAvailable ? 'biometric' : 'any')
+                    }
+                    className="w-full h-11 rounded-[3px] text-[13px] font-bold text-[var(--brand)] bg-white border border-[var(--brand)] hover:bg-[var(--brand-tint)] disabled:opacity-50 cursor-pointer transition-colors inline-flex items-center justify-center gap-2"
                   >
-                    {passkeyLoading ? 'パスキーを確認中...' : 'パスキーでログイン'}
+                    <Fingerprint className="w-4 h-4 shrink-0" />
+                    <span>
+                      {passkeyLoading
+                        ? '生体認証を確認中...'
+                        : platformBioAvailable
+                          ? '生体認証（指紋・顔認証）でログイン'
+                          : '生体認証・パスキーでログイン'}
+                    </span>
                   </button>
+
+                  {webAuthnSupported && platformBioAvailable && (
+                    <div className="flex flex-col items-center gap-1.5">
+                      <p className="text-[11px] text-[#666666] text-center">
+                        Touch ID / Face ID / Windows Hello 等でパスワードなしログイン
+                      </p>
+                      <button
+                        type="button"
+                        disabled={passkeyLoading || submitting}
+                        onClick={() => void handlePasskeyLogin('any')}
+                        className="text-[11.5px] font-semibold text-[#555555] hover:text-[var(--brand)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <KeyRound className="w-3 h-3" />
+                        <span>セキュリティキー・他のパスキーを使う</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {passkeyIframeBlocked && typeof window !== 'undefined' && (
+                    <div className="text-center">
+                      <a
+                        href={window.location.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[12px] font-bold text-[var(--brand-link)] underline"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>新しいタブで開いて生体認証を使う</span>
+                      </a>
+                    </div>
+                  )}
 
                   {!webAuthnSupported && (
                     <p className="text-[11px] text-[#666666] text-center">
-                      お使いのブラウザはパスキーに対応していません。
+                      お使いのブラウザは生体認証・パスキーに対応していません。
                     </p>
                   )}
 

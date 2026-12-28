@@ -4,6 +4,7 @@ import {
   startRegistration,
   type PublicKeyCredentialCreationOptionsJSON,
 } from '@simplewebauthn/browser';
+import { ExternalLink, Fingerprint, KeyRound } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import type { AdminPasskeyView } from '../types/survey';
 
@@ -44,8 +45,29 @@ export function PasskeyManagerPanel({ token }: PasskeyManagerPanelProps) {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [platformAvailable, setPlatformAvailable] = useState(false);
+  const [iframeBlocked, setIframeBlocked] = useState(false);
 
   const supported = typeof window !== 'undefined' && browserSupportsWebAuthn();
+  const isInIframe = (() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.self !== window.top;
+    } catch {
+      return true;
+    }
+  })();
+
+  useEffect(() => {
+    if (!supported) return;
+    const pkc = window.PublicKeyCredential;
+    if (pkc && typeof pkc.isUserVerifyingPlatformAuthenticatorAvailable === 'function') {
+      pkc
+        .isUserVerifyingPlatformAuthenticatorAvailable()
+        .then((ok) => setPlatformAvailable(Boolean(ok)))
+        .catch(() => setPlatformAvailable(false));
+    }
+  }, [supported]);
 
   const loadPasskeys = useCallback(async () => {
     setLoading(true);
@@ -63,17 +85,18 @@ export function PasskeyManagerPanel({ token }: PasskeyManagerPanelProps) {
     void loadPasskeys();
   }, [loadPasskeys]);
 
-  const handleRegister = async () => {
+  const handleRegister = async (mode: 'platform' | 'any' = 'platform') => {
     setError(null);
     setNotice(null);
+    setIframeBlocked(false);
     if (!supported) {
-      setError('お使いのブラウザはパスキー（WebAuthn）に対応していません。');
+      setError('お使いのブラウザは生体認証・パスキー（WebAuthn）に対応していません。');
       return;
     }
 
     setRegistering(true);
     try {
-      const { challengeId, options } = await api.getPasskeyRegisterOptions(token);
+      const { challengeId, options } = await api.getPasskeyRegisterOptions(token, mode);
       const attResp = await startRegistration({
         optionsJSON: options as unknown as PublicKeyCredentialCreationOptionsJSON,
       });
@@ -83,16 +106,29 @@ export function PasskeyManagerPanel({ token }: PasskeyManagerPanelProps) {
         deviceName: deviceName.trim() || getDefaultDeviceName(),
       });
       setPasskeys((prev) => [verified.passkey, ...prev]);
-      setNotice('パスキーを登録しました。次回からログイン画面で「パスキーでログイン」を利用できます。');
+      setNotice(
+        mode === 'platform'
+          ? 'この端末の生体認証を登録しました。次回からログイン画面で「生体認証（指紋・顔認証）でログイン」を利用できます。'
+          : 'パスキーを登録しました。次回からログイン画面で利用できます。'
+      );
     } catch (err) {
       if (err instanceof Error && err.name === 'NotAllowedError') {
-        setError('パスキー登録がキャンセルされたか、この画面では許可されていません。');
+        if (isInIframe) {
+          setIframeBlocked(true);
+          setError(
+            'この埋め込み表示ではブラウザの制限により生体認証の登録が許可されていません。新しいタブで開いてお試しください。'
+          );
+        } else {
+          setError('生体認証の登録がキャンセルされたか、この画面では許可されていません。');
+        }
+      } else if (err instanceof Error && err.name === 'InvalidStateError') {
+        setError('この端末の生体認証・パスキーはすでに登録されています。');
       } else if (err instanceof ApiError) {
         setError(err.message);
       } else if (err instanceof Error) {
-        setError(`パスキー登録に失敗しました: ${err.message}`);
+        setError(`登録に失敗しました: ${err.message}`);
       } else {
-        setError('パスキー登録に失敗しました。');
+        setError('登録に失敗しました。');
       }
     } finally {
       setRegistering(false);
@@ -118,11 +154,12 @@ export function PasskeyManagerPanel({ token }: PasskeyManagerPanelProps) {
   return (
     <div className="pt-5 border-t border-[#D9DEDC] space-y-4">
       <div>
-        <h3 className="text-[14px] font-bold text-[#222222]">
-          <span>パスキー設定（生体認証・セキュリティキー）</span>
+        <h3 className="text-[14px] font-bold text-[#222222] inline-flex items-center gap-1.5">
+          <Fingerprint className="w-4 h-4 text-[var(--brand)]" />
+          <span>端末の生体認証・パスキー設定</span>
         </h3>
         <p className="mt-1 text-[12px] text-[#222222] leading-relaxed">
-          Touch ID、Face ID、Windows Hello、またはセキュリティキーを登録すると、パスワードなしで安全にログインできます。
+          Touch ID、Face ID、Windows Hello、Androidの指紋・顔認証、またはセキュリティキーを登録すると、次回からパスワードなしで安全にログインできます。
         </p>
       </div>
 
@@ -138,14 +175,25 @@ export function PasskeyManagerPanel({ token }: PasskeyManagerPanelProps) {
       {error && (
         <div
           role="alert"
-          className="px-3.5 py-2.5 rounded-[3px] border border-[#C83232] bg-[#FDF2F2] text-[12px] font-bold text-[#B02020]"
+          className="px-3.5 py-2.5 rounded-[3px] border border-[#C83232] bg-[#FDF2F2] text-[12px] font-bold text-[#B02020] space-y-1.5"
         >
-          {error}
+          <div>{error}</div>
+          {iframeBlocked && typeof window !== 'undefined' && (
+            <a
+              href={window.location.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[12px] underline text-[var(--brand-link)]"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>新しいタブで開く</span>
+            </a>
+          )}
         </div>
       )}
 
-      <div className="flex flex-col sm:flex-row sm:items-end gap-2">
-        <div className="flex-1 min-w-0">
+      <div className="space-y-2.5">
+        <div>
           <label
             htmlFor="passkey-device-name"
             className="block text-[12px] font-bold text-[#222222] mb-1"
@@ -162,19 +210,39 @@ export function PasskeyManagerPanel({ token }: PasskeyManagerPanelProps) {
             className="glass-input w-full h-9 px-3 text-[13px] text-[#222222] placeholder:text-[#99A5A0]"
           />
         </div>
-        <button
-          type="button"
-          disabled={registering || !supported}
-          onClick={() => void handleRegister()}
-          className="h-9 px-4 rounded-[3px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
-        >
-          {registering ? '登録中...' : 'パスキーを追加'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={registering || !supported}
+            onClick={() => void handleRegister(platformAvailable ? 'platform' : 'any')}
+            className="h-9 px-4 rounded-[3px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:opacity-50 cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
+          >
+            <Fingerprint className="w-4 h-4 shrink-0" />
+            <span>
+              {registering
+                ? '登録中...'
+                : platformAvailable
+                  ? 'この端末の生体認証を登録'
+                  : '生体認証・パスキーを登録'}
+            </span>
+          </button>
+          {platformAvailable && (
+            <button
+              type="button"
+              disabled={registering || !supported}
+              onClick={() => void handleRegister('any')}
+              className="h-9 px-3 rounded-[3px] text-[12px] font-semibold text-[#222222] bg-white border border-[#C4D0CA] hover:bg-[#F2F6F4] disabled:opacity-50 cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
+            >
+              <KeyRound className="w-3.5 h-3.5 shrink-0" />
+              <span>セキュリティキー等を追加</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {!supported && (
         <p className="text-[12px] text-[#8A5A00]">
-          ※ お使いのブラウザまたは接続環境はパスキー（WebAuthn）に対応していません。
+          ※ お使いのブラウザまたは接続環境は生体認証・パスキー（WebAuthn）に対応していません。
         </p>
       )}
 

@@ -2434,6 +2434,7 @@ export function createApiApp(): express.Express {
       return;
     }
 
+    const mode = req.body?.mode === 'platform' ? 'platform' : 'any';
     const { rpID, expectedOrigin } = resolveWebAuthnRpInfo(req);
     const appearance = await loadAppearanceConfig(db);
     const existingRows = await db.queryAll<PasskeyRow>(
@@ -2452,14 +2453,21 @@ export function createApiApp(): express.Express {
         id: p.credential_id,
         transports: parsePasskeyTransports(p.transports_json),
       })),
-      authenticatorSelection: {
-        residentKey: 'preferred',
-        userVerification: 'preferred',
-      },
+      authenticatorSelection:
+        mode === 'platform'
+          ? {
+              authenticatorAttachment: 'platform',
+              residentKey: 'required',
+              userVerification: 'required',
+            }
+          : {
+              residentKey: 'preferred',
+              userVerification: 'preferred',
+            },
     });
 
     const nowMs = Date.now();
-    const challengeId = crypto.randomUUID();
+    const challengeId = mode === 'platform' ? `uv_${crypto.randomUUID()}` : crypto.randomUUID();
     await db.execute('DELETE FROM webauthn_challenges WHERE expires_at < ?', [
       new Date(nowMs).toISOString(),
     ]);
@@ -2510,6 +2518,7 @@ export function createApiApp(): express.Express {
       return;
     }
 
+    const requireUv = challengeRow.id.startsWith('uv_');
     let verification;
     try {
       verification = await verifyRegistrationResponse({
@@ -2517,7 +2526,7 @@ export function createApiApp(): express.Express {
         expectedChallenge: challengeRow.challenge,
         expectedOrigin: challengeRow.origin,
         expectedRPID: challengeRow.rp_id,
-        requireUserVerification: false,
+        requireUserVerification: requireUv,
       });
     } catch (err) {
       res.status(400).json({
@@ -2535,26 +2544,40 @@ export function createApiApp(): express.Express {
     }
 
     const { credential } = verification.registrationInfo;
+    const existingCred = await db.queryOne<{ id: string }>(
+      'SELECT id FROM admin_passkeys WHERE credential_id = ?',
+      [credential.id]
+    );
+    if (existingCred) {
+      res.status(409).json({ error: 'この端末の生体認証・パスキーはすでに登録されています。' });
+      return;
+    }
+
     const passkeyId = crypto.randomUUID();
     const nowIso = new Date().toISOString();
     const publicKeyB64 = Buffer.from(credential.publicKey).toString('base64url');
     const transportsJson = JSON.stringify(credential.transports ?? []);
-    const finalDeviceName = deviceNameRaw || '登録済みパスキー';
+    const finalDeviceName = deviceNameRaw || (requireUv ? 'この端末の生体認証' : '登録済みパスキー');
 
-    await db.execute(
-      `INSERT INTO admin_passkeys (id, user_id, credential_id, public_key, counter, transports_json, device_name, created_at, last_used_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
-      [
-        passkeyId,
-        caller.id,
-        credential.id,
-        publicKeyB64,
-        credential.counter,
-        transportsJson,
-        finalDeviceName,
-        nowIso,
-      ]
-    );
+    try {
+      await db.execute(
+        `INSERT INTO admin_passkeys (id, user_id, credential_id, public_key, counter, transports_json, device_name, created_at, last_used_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+        [
+          passkeyId,
+          caller.id,
+          credential.id,
+          publicKeyB64,
+          credential.counter,
+          transportsJson,
+          finalDeviceName,
+          nowIso,
+        ]
+      );
+    } catch {
+      res.status(409).json({ error: 'この端末の生体認証・パスキーはすでに登録されています。' });
+      return;
+    }
 
     res.status(201).json({
       passkey: {
@@ -2610,14 +2633,15 @@ export function createApiApp(): express.Express {
       }
     }
 
+    const mode = req.body?.mode === 'biometric' ? 'biometric' : 'any';
     const options = await generateAuthenticationOptions({
       rpID,
-      userVerification: 'preferred',
+      userVerification: mode === 'biometric' ? 'required' : 'preferred',
       allowCredentials: allowCredentials.length > 0 ? allowCredentials : undefined,
     });
 
     const nowMs = Date.now();
-    const challengeId = crypto.randomUUID();
+    const challengeId = mode === 'biometric' ? `uv_${crypto.randomUUID()}` : crypto.randomUUID();
     await db.execute('DELETE FROM webauthn_challenges WHERE expires_at < ?', [
       new Date(nowMs).toISOString(),
     ]);
@@ -2694,7 +2718,7 @@ export function createApiApp(): express.Express {
           counter: Number(passkeyRow.counter ?? 0),
           transports: parsePasskeyTransports(passkeyRow.transports_json),
         },
-        requireUserVerification: false,
+        requireUserVerification: challengeRow.id.startsWith('uv_'),
       });
     } catch (err) {
       res.status(401).json({

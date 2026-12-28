@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/api';
 import { PasskeyManagerPanel } from './PasskeyManagerPanel';
 import { AVATAR_PRESET_COLORS, UserAvatar } from './UserAvatar';
@@ -269,6 +269,7 @@ interface AccountProfileModalProps {
   initialDisplayName: string;
   userEmail: string;
   initialAvatarUrl: string | null;
+  initialSection?: 'profile' | 'biometric';
   onClose: () => void;
   onSaved: (updated: { displayName: string; avatarUrl: string | null }) => void;
 }
@@ -278,9 +279,21 @@ export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
   initialDisplayName,
   userEmail,
   initialAvatarUrl,
+  initialSection = 'profile',
   onClose,
   onSaved,
 }) => {
+  const biometricSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (initialSection === 'biometric') {
+      const id = window.setTimeout(() => {
+        biometricSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+      return () => window.clearTimeout(id);
+    }
+  }, [initialSection]);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-4"
@@ -317,7 +330,9 @@ export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
             onClose={onClose}
             onSaved={onSaved}
           />
-          <PasskeyManagerPanel token={token} />
+          <div ref={biometricSectionRef}>
+            <PasskeyManagerPanel token={token} />
+          </div>
         </div>
       </div>
     </div>
