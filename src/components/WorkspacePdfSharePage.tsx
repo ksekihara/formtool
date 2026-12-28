@@ -8,6 +8,8 @@ import {
   FileText,
   Link2,
   Lock,
+  Pause,
+  Play,
   Search,
   Share2,
   Trash2,
@@ -20,9 +22,11 @@ import { openPrintDialog } from './PrintDialog';
 import { WorkspaceShareModal } from './WorkspaceShareModal';
 import {
   buildNativePdfShareUrl,
+  formatEta,
   formatFileSize,
   workspaceApi,
 } from '../lib/workspaceApi';
+import type { ResumableUploadProgress } from '../lib/workspaceApi';
 import type { WorkspaceFileRecord } from '../types/workspace';
 
 interface WorkspacePdfSharePageProps {
@@ -58,8 +62,20 @@ export function WorkspacePdfSharePage({ token }: WorkspacePdfSharePageProps) {
     totalBytes: number;
     percent: number;
     speedBps: number;
+    etaSec: number | null;
+    status: ResumableUploadProgress['status'];
+    attempt: number;
+    resumedFromBytes: number;
+  } | null>(null);
+  const [pausedUpload, setPausedUpload] = useState<{
+    files: File[];
+    startIndex: number;
+    loadedBytes: number;
+    totalBytes: number;
+    percent: number;
   } | null>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
+  const uploadPausedFlagRef = useRef(false);
   const [dragging, setDragging] = useState(false);
   const [search, setSearch] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -101,8 +117,114 @@ export function WorkspacePdfSharePage({ token }: WorkspacePdfSharePageProps) {
       .sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
   }, [files, search]);
 
-  const handleCancelUpload = () => {
+  const handlePauseUpload = () => {
+    uploadPausedFlagRef.current = true;
     uploadAbortRef.current?.abort();
+  };
+
+  const handleCancelUpload = () => {
+    uploadPausedFlagRef.current = false;
+    setPausedUpload(null);
+    uploadAbortRef.current?.abort();
+  };
+
+  const runUploadQueue = async (arr: File[], startIndex = 0) => {
+    if (arr.length === 0) return;
+    setErrorMsg(null);
+    setPausedUpload(null);
+    setUploading(true);
+    uploadPausedFlagRef.current = false;
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+    let activeIndex = startIndex;
+    let lastLoaded = 0;
+    let lastPercent = 0;
+    try {
+      let count = 0;
+      for (let i = startIndex; i < arr.length; i++) {
+        activeIndex = i;
+        if (controller.signal.aborted) break;
+        const file = arr[i];
+        if (file.size > MAX_BYTES) {
+          setErrorMsg(`「${file.name}」は10GBを超えているためアップロードできません。`);
+          continue;
+        }
+        lastLoaded = 0;
+        lastPercent = 0;
+        setUploadProgress({
+          filename: file.name,
+          index: i + 1,
+          total: arr.length,
+          loadedBytes: 0,
+          totalBytes: file.size,
+          percent: 0,
+          speedBps: 0,
+          etaSec: null,
+          status: 'uploading',
+          attempt: 0,
+          resumedFromBytes: 0,
+        });
+        const res = await workspaceApi.uploadLargeFile(token, file, {
+          contentType: 'application/pdf',
+          folderId: null,
+          signal: controller.signal,
+          isPauseSignal: () => uploadPausedFlagRef.current,
+          onProgress: (info) => {
+            lastLoaded = info.loadedBytes;
+            lastPercent = info.percent;
+            setUploadProgress({
+              filename: file.name,
+              index: i + 1,
+              total: arr.length,
+              loadedBytes: info.loadedBytes,
+              totalBytes: info.totalBytes,
+              percent: info.percent,
+              speedBps: info.speedBps,
+              etaSec: info.etaSec,
+              status: info.status,
+              attempt: info.attempt,
+              resumedFromBytes: info.resumedFromBytes,
+            });
+          },
+        });
+        setFiles((prev) => [res.file, ...prev]);
+        count++;
+      }
+      if (count > 0) flashToast('PDFをアップロードしました');
+    } catch (err) {
+      const currentFile = arr[activeIndex];
+      if ((err as { name?: string })?.name === 'AbortError') {
+        if (uploadPausedFlagRef.current && currentFile) {
+          setPausedUpload({
+            files: arr,
+            startIndex: activeIndex,
+            loadedBytes: lastLoaded,
+            totalBytes: currentFile.size,
+            percent: lastPercent,
+          });
+          flashToast('アップロードを一時停止しました');
+        } else {
+          flashToast('アップロードをキャンセルしました');
+        }
+      } else {
+        if (currentFile) {
+          setPausedUpload({
+            files: arr,
+            startIndex: activeIndex,
+            loadedBytes: lastLoaded,
+            totalBytes: currentFile.size,
+            percent: lastPercent,
+          });
+        }
+        setErrorMsg(err instanceof Error ? err.message : 'アップロードに失敗しました。');
+      }
+    } finally {
+      uploadAbortRef.current = null;
+      uploadPausedFlagRef.current = false;
+      setUploading(false);
+      setUploadProgress(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
   };
 
   const handleUpload = async (fileList: FileList | File[]) => {
@@ -113,60 +235,27 @@ export function WorkspacePdfSharePage({ token }: WorkspacePdfSharePageProps) {
       setErrorMsg('PDFファイル（.pdf）を選択してください。');
       return;
     }
-    setErrorMsg(null);
-    setUploading(true);
-    const controller = new AbortController();
-    uploadAbortRef.current = controller;
-    try {
-      let count = 0;
-      for (let i = 0; i < arr.length; i++) {
-        if (controller.signal.aborted) break;
-        const file = arr[i];
-        if (file.size > MAX_BYTES) {
-          setErrorMsg(`「${file.name}」は10GBを超えているためアップロードできません。`);
-          continue;
-        }
-        setUploadProgress({
-          filename: file.name,
-          index: i + 1,
-          total: arr.length,
-          loadedBytes: 0,
-          totalBytes: file.size,
-          percent: 0,
-          speedBps: 0,
-        });
-        const res = await workspaceApi.uploadLargeFile(token, file, {
-          contentType: 'application/pdf',
-          folderId: null,
-          signal: controller.signal,
-          onProgress: (info) => {
-            setUploadProgress({
-              filename: file.name,
-              index: i + 1,
-              total: arr.length,
-              loadedBytes: info.loadedBytes,
-              totalBytes: info.totalBytes,
-              percent: info.percent,
-              speedBps: info.speedBps,
-            });
-          },
-        });
-        setFiles((prev) => [res.file, ...prev]);
-        count++;
-      }
-      if (count > 0) flashToast('PDFをアップロードしました');
-    } catch (err) {
-      if ((err as { name?: string })?.name === 'AbortError') {
-        flashToast('アップロードをキャンセルしました');
-      } else {
-        setErrorMsg(err instanceof Error ? err.message : 'アップロードに失敗しました。');
-      }
-    } finally {
-      uploadAbortRef.current = null;
-      setUploading(false);
-      setUploadProgress(null);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+    await runUploadQueue(arr, 0);
+  };
+
+  const handleResumePausedUpload = async () => {
+    if (!pausedUpload) return;
+    await runUploadQueue(pausedUpload.files, pausedUpload.startIndex);
+  };
+
+  const handleDiscardPausedUpload = async () => {
+    const target = pausedUpload;
+    setPausedUpload(null);
+    if (target) {
+      const res = await workspaceApi.listResumableUploads(token).catch(() => ({ sessions: [] }));
+      const matching = (res.sessions || []).filter((s) =>
+        target.files.some((f) => f.name === s.filename && f.size === s.totalBytes)
+      );
+      await Promise.all(
+        matching.map((s) => workspaceApi.cancelResumableUpload(token, s.uploadId, s.clientFingerprint))
+      );
     }
+    flashToast('アップロードを中止しました');
   };
 
   const handleCopyNativePdfLink = async (file: WorkspaceFileRecord) => {
@@ -352,20 +441,38 @@ export function WorkspacePdfSharePage({ token }: WorkspacePdfSharePageProps) {
 
       {uploadProgress && (
         <div className="shrink-0 px-4 py-2.5 border-b border-[var(--brand)] bg-[var(--brand-tint)] space-y-1.5">
-          <div className="flex items-center justify-between gap-3 text-[12px] font-semibold text-[var(--brand)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-semibold text-[var(--brand)]">
             <span className="truncate min-w-0">
-              アップロード中 ({uploadProgress.index}/{uploadProgress.total}): {uploadProgress.filename}
+              {uploadProgress.status === 'waiting_online'
+                ? '接続復旧待ち'
+                : uploadProgress.status === 'retrying'
+                  ? `自動再試行中（${uploadProgress.attempt}回目）`
+                  : uploadProgress.status === 'finalizing'
+                    ? '保存処理中'
+                    : uploadProgress.resumedFromBytes > 0
+                      ? '続きから再開中'
+                      : 'アップロード中'}{' '}
+              ({uploadProgress.index}/{uploadProgress.total}): {uploadProgress.filename}
             </span>
-            <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
+            <div className="flex flex-wrap items-center gap-2 shrink-0 tabular-nums">
               <span>
                 {formatFileSize(uploadProgress.loadedBytes)} / {formatFileSize(uploadProgress.totalBytes)}
                 {uploadProgress.speedBps > 0 ? ` · ${formatFileSize(uploadProgress.speedBps)}/秒` : ''}
+                {uploadProgress.etaSec ? ` · ${formatEta(uploadProgress.etaSec)}` : ''}
                 {` · ${uploadProgress.percent}%`}
               </span>
               <button
                 type="button"
+                onClick={handlePauseUpload}
+                className="px-2 py-0.5 rounded-[3px] border border-[var(--brand)] bg-white text-[11px] font-bold text-[var(--brand)] hover:bg-[#F2F6F4] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Pause className="w-3 h-3" />
+                一時停止
+              </button>
+              <button
+                type="button"
                 onClick={handleCancelUpload}
-                className="px-2 py-0.5 rounded-[3px] border border-[var(--brand)] bg-white text-[11px] font-bold text-[var(--brand)] hover:bg-[#F2F6F4] cursor-pointer"
+                className="px-2 py-0.5 rounded-[3px] border border-[#C4D0CA] bg-white text-[11px] font-semibold text-[#444444] hover:bg-[#F2F6F4] cursor-pointer"
               >
                 中止
               </button>
@@ -375,6 +482,42 @@ export function WorkspacePdfSharePage({ token }: WorkspacePdfSharePageProps) {
             <div
               className="h-full bg-[var(--brand)] transition-[width] duration-150"
               style={{ width: `${Math.max(2, uploadProgress.percent)}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {!uploadProgress && pausedUpload && (
+        <div className="shrink-0 px-4 py-2.5 border-b border-[#C4D0CA] bg-[#F6F8F7] space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#222222]">
+            <span className="font-semibold truncate min-w-0">
+              一時停止中: {pausedUpload.files[pausedUpload.startIndex]?.name}
+              <span className="ml-2 font-normal text-[#555555] tabular-nums">
+                ({formatFileSize(pausedUpload.loadedBytes)} / {formatFileSize(pausedUpload.totalBytes)} · {pausedUpload.percent}%)
+              </span>
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleResumePausedUpload()}
+                className="px-2.5 py-0.5 rounded-[3px] bg-[var(--brand)] text-white text-[11px] font-bold hover:opacity-90 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Play className="w-3 h-3" />
+                続きから再開
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDiscardPausedUpload()}
+                className="px-2 py-0.5 rounded-[3px] border border-[#C4D0CA] bg-white text-[11px] font-semibold text-[#444444] hover:bg-[#F2F6F4] cursor-pointer"
+              >
+                破棄
+              </button>
+            </div>
+          </div>
+          <div className="h-1.5 w-full bg-[#DCE3DF] rounded-full overflow-hidden">
+            <div
+              className="h-full bg-[var(--brand)]/60"
+              style={{ width: `${Math.max(2, pausedUpload.percent)}%` }}
             />
           </div>
         </div>

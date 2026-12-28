@@ -7,6 +7,7 @@ import {
   Camera,
   Check,
   Copy,
+  Crop,
   Download,
   Edit3,
   LayoutGrid,
@@ -14,8 +15,10 @@ import {
   Lock,
   Mail,
   MapPin,
+  Maximize2,
   Menu,
   MessageSquare,
+  Minimize2,
   Phone,
   Plus,
   Printer,
@@ -26,6 +29,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { ImageCropModal } from './ImageCropModal';
 import { TopLoadingTrigger } from './TopLoadingBar';
 import { UserAvatar } from './UserAvatar';
 import { useContextMenu } from './AppContextMenu';
@@ -71,6 +75,7 @@ const EMPTY_DRAFT = {
   employeeCode: '',
   fullName: '',
   fullNameKana: '',
+  fullNameEn: '',
   avatarUrl: null as string | null,
   department: '',
   jobTitle: '',
@@ -101,6 +106,7 @@ function profileToDraft(p: HrProfileRecord): ProfileDraft {
     employeeCode: p.employeeCode || '',
     fullName: p.fullName || '',
     fullNameKana: p.fullNameKana || '',
+    fullNameEn: p.fullNameEn || '',
     avatarUrl: p.avatarUrl ?? null,
     department: p.department || '',
     jobTitle: p.jobTitle || '',
@@ -173,6 +179,9 @@ export function WorkspaceHrProfilesPage({
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<HrProfileRecord | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [cropSrc, setCropSrc] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [lightboxProfile, setLightboxProfile] = useState<HrProfileRecord | null>(null);
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const sidebarOpen = prefs.hrSidebarOpen;
@@ -206,13 +215,20 @@ export function WorkspaceHrProfilesPage({
   }, [loadAll]);
 
   useEffect(() => {
-    if (!deleteTarget) return;
+    if (!deleteTarget && !lightboxProfile && !isFullscreen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDeleteTarget(null);
+      if (e.key !== 'Escape') return;
+      if (lightboxProfile) {
+        setLightboxProfile(null);
+      } else if (deleteTarget) {
+        setDeleteTarget(null);
+      } else if (isFullscreen && !cropSrc) {
+        setIsFullscreen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [deleteTarget]);
+  }, [deleteTarget, lightboxProfile, isFullscreen, cropSrc]);
 
   const myProfile = useMemo(
     () =>
@@ -270,6 +286,7 @@ export function WorkspaceHrProfilesPage({
         const hay = [
           p.fullName,
           p.fullNameKana,
+          p.fullNameEn,
           p.employeeCode,
           p.department,
           p.jobTitle,
@@ -351,15 +368,15 @@ export function WorkspaceHrProfilesPage({
       setErrorMsg('画像はPNG / JPEG / WebP / GIF形式を選択してください。');
       return;
     }
-    if (file.size > 1_400_000) {
-      setErrorMsg('画像は1.4MB以下のファイルを選択してください。');
+    if (file.size > 20 * 1024 * 1024) {
+      setErrorMsg('画像は20MB以下のファイルを選択してください。');
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
       const url = typeof reader.result === 'string' ? reader.result : '';
       if (/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(url)) {
-        setDraft((prev) => ({ ...prev, avatarUrl: url }));
+        setCropSrc(url);
         setErrorMsg(null);
       }
       if (avatarInputRef.current) avatarInputRef.current.value = '';
@@ -380,6 +397,7 @@ export function WorkspaceHrProfilesPage({
         employeeCode: draft.employeeCode.trim(),
         fullName: draft.fullName.trim(),
         fullNameKana: draft.fullNameKana.trim(),
+        fullNameEn: draft.fullNameEn.trim(),
         avatarUrl: draft.avatarUrl,
         department: draft.department.trim(),
         jobTitle: draft.jobTitle.trim(),
@@ -455,6 +473,7 @@ export function WorkspaceHrProfilesPage({
       '社員番号',
       '氏名',
       'ふりがな',
+      'アルファベット表記',
       '部署',
       '役職',
       '雇用形態',
@@ -472,6 +491,7 @@ export function WorkspaceHrProfilesPage({
         p.employeeCode,
         p.fullName,
         p.fullNameKana,
+        p.fullNameEn,
         p.department,
         p.jobTitle,
         EMPLOYMENT_TYPE_LABELS[p.employmentType],
@@ -789,29 +809,45 @@ export function WorkspaceHrProfilesPage({
               <button
                 type="button"
                 onClick={() => avatarInputRef.current?.click()}
-                className="relative group rounded-full cursor-pointer"
-                title="プロフィール画像を変更"
+                className="relative group rounded-[6px] cursor-pointer overflow-hidden border border-[#C4D0CA] bg-[#F2F6F4]"
+                title="プロフィール画像を変更・トリミング"
               >
-                <UserAvatar
-                  displayName={draft.fullName || '新'}
-                  email={draft.email}
-                  avatarUrl={draft.avatarUrl}
-                  size="xl"
-                  className="!w-20 !h-20 !text-[24px]"
-                />
-                <span className="absolute -bottom-0.5 -right-0.5 w-7 h-7 rounded-full bg-white border border-[#C4D0CA] shadow-sm inline-flex items-center justify-center text-[#333333] group-hover:text-[var(--brand)]">
-                  <Camera className="w-3.5 h-3.5" />
+                {draft.avatarUrl ? (
+                  <img
+                    src={draft.avatarUrl}
+                    alt={draft.fullName || 'プロフィール画像'}
+                    className="w-32 h-32 object-cover object-top block"
+                  />
+                ) : (
+                  <div className="w-32 h-32 flex items-center justify-center bg-[var(--brand-tint)] text-[var(--brand)] text-[40px] font-bold">
+                    {(draft.fullName || '新').slice(0, 1)}
+                  </div>
+                )}
+                <span className="absolute bottom-1.5 right-1.5 w-8 h-8 rounded-full bg-white/95 border border-[#C4D0CA] shadow-sm inline-flex items-center justify-center text-[#222222] group-hover:text-[var(--brand)]">
+                  <Camera className="w-4 h-4" />
                 </span>
               </button>
-              {draft.avatarUrl && (
-                <button
-                  type="button"
-                  onClick={() => setDraft((prev) => ({ ...prev, avatarUrl: null }))}
-                  className="text-[11px] text-[#A82020] hover:underline cursor-pointer"
-                >
-                  画像を削除
-                </button>
-              )}
+              <div className="flex items-center gap-2.5 text-[11px]">
+                {draft.avatarUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setCropSrc(draft.avatarUrl)}
+                    className="text-[var(--brand)] font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Crop className="w-3 h-3" />
+                    トリミング
+                  </button>
+                )}
+                {draft.avatarUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setDraft((prev) => ({ ...prev, avatarUrl: null }))}
+                    className="text-[#A82020] hover:underline cursor-pointer"
+                  >
+                    削除
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -834,6 +870,18 @@ export function WorkspaceHrProfilesPage({
                   value={draft.fullNameKana}
                   onChange={(e) => setDraft((prev) => ({ ...prev, fullNameKana: e.target.value }))}
                   placeholder="例：やまだ たろう"
+                  className="glass-input w-full h-9 px-2.5 text-[13px]"
+                />
+              </div>
+              <div className="space-y-1 sm:col-span-2">
+                <label className="block text-[11.5px] font-bold text-[#333333]">
+                  アルファベット表記
+                </label>
+                <input
+                  type="text"
+                  value={draft.fullNameEn}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, fullNameEn: e.target.value }))}
+                  placeholder="例：Taro Yamada"
                   className="glass-input w-full h-9 px-2.5 text-[13px]"
                 />
               </div>
@@ -1304,6 +1352,19 @@ export function WorkspaceHrProfilesPage({
             )}
             <button
               type="button"
+              onClick={() => setIsFullscreen((prev) => !prev)}
+              title={isFullscreen ? '全画面表示を終了（Esc）' : '全画面表示'}
+              className="h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[12px] font-semibold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-3.5 h-3.5" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">{isFullscreen ? '元に戻す' : '全画面'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => openPrintDialog({ kind: 'generic' })}
               className="h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[12px] font-semibold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
             >
@@ -1334,17 +1395,38 @@ export function WorkspaceHrProfilesPage({
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-8">
-          <article className="max-w-3xl mx-auto space-y-6">
-            {/* Hero Header */}
-            <header className="flex flex-col sm:flex-row sm:items-center gap-5 pb-6 border-b border-[#C4D0CA]">
-              <UserAvatar
-                displayName={p.fullName}
-                email={p.email}
-                avatarUrl={p.avatarUrl}
-                size="xl"
-                className="!w-24 !h-24 !text-[28px] shrink-0"
-              />
-              <div className="min-w-0 flex-1 space-y-1.5">
+          <article className={`${isFullscreen ? 'max-w-5xl' : 'max-w-3xl'} mx-auto space-y-6`}>
+            {/* Hero Header with Large Face Portrait */}
+            <header className="flex flex-col sm:flex-row sm:items-center gap-6 sm:gap-8 pb-6 border-b border-[#C4D0CA]">
+              {p.avatarUrl ? (
+                <button
+                  type="button"
+                  onClick={() => setLightboxProfile(p)}
+                  title="クリックして顔写真を拡大表示"
+                  className={`group relative rounded-[6px] overflow-hidden border border-[#C4D0CA] bg-[#F2F6F4] shrink-0 cursor-zoom-in ${
+                    isFullscreen
+                      ? 'w-56 h-56 sm:w-72 sm:h-72'
+                      : 'w-44 h-44 sm:w-56 sm:h-56'
+                  }`}
+                >
+                  <img
+                    src={p.avatarUrl}
+                    alt={p.fullName}
+                    className="w-full h-full object-cover object-top block transition-transform duration-200 group-hover:scale-[1.03]"
+                  />
+                </button>
+              ) : (
+                <div
+                  className={`rounded-[6px] border border-[#C4D0CA] bg-[var(--brand-tint)] text-[var(--brand)] font-bold flex items-center justify-center shrink-0 select-none ${
+                    isFullscreen
+                      ? 'w-56 h-56 sm:w-72 sm:h-72 text-[72px]'
+                      : 'w-44 h-44 sm:w-56 sm:h-56 text-[56px]'
+                  }`}
+                >
+                  {(p.fullName || '?').slice(0, 1)}
+                </div>
+              )}
+              <div className="min-w-0 flex-1 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span
                     className={`px-2 py-0.5 text-[11px] font-bold border rounded-[3px] ${STATUS_STYLES[p.status]}`}
@@ -1360,13 +1442,28 @@ export function WorkspaceHrProfilesPage({
                     </span>
                   )}
                 </div>
-                <h1 className="text-[24px] font-bold text-[#111111] tracking-tight">
-                  {p.fullName}
-                </h1>
-                {p.fullNameKana && (
-                  <div className="text-[12px] text-[#666666]">{p.fullNameKana}</div>
-                )}
-                <div className="text-[13.5px] font-semibold text-[#333333] flex flex-wrap items-center gap-x-3 gap-y-1">
+                <div className="space-y-0.5">
+                  {p.fullNameKana && (
+                    <div className="text-[12px] text-[#666666]">{p.fullNameKana}</div>
+                  )}
+                  <h1
+                    className={`font-bold text-[#111111] tracking-tight ${
+                      isFullscreen ? 'text-[30px] sm:text-[36px]' : 'text-[26px] sm:text-[30px]'
+                    }`}
+                  >
+                    {p.fullName}
+                  </h1>
+                  {p.fullNameEn && (
+                    <div
+                      className={`font-medium text-[#4B5852] tracking-wide ${
+                        isFullscreen ? 'text-[16px] sm:text-[18px]' : 'text-[14px] sm:text-[15.5px]'
+                      }`}
+                    >
+                      {p.fullNameEn}
+                    </div>
+                  )}
+                </div>
+                <div className="text-[14px] font-semibold text-[#333333] flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
                   {p.department && <span>{p.department}</span>}
                   {p.department && p.jobTitle && (
                     <span className="text-[#B8C4BE]" aria-hidden="true">
@@ -1585,7 +1682,13 @@ export function WorkspaceHrProfilesPage({
   };
 
   return (
-    <div className="flex-1 flex min-h-0 bg-white overflow-hidden relative">
+    <div
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-50 flex min-h-0 bg-white overflow-hidden'
+          : 'flex-1 flex min-h-0 bg-white overflow-hidden relative'
+      }
+    >
       {/* Desktop Sidebar */}
       {sidebarOpen && (
         <aside className="hidden md:flex w-[240px] shrink-0 flex-col border-r border-[#DCE3DF]">
@@ -1714,6 +1817,21 @@ export function WorkspaceHrProfilesPage({
 
                 <button
                   type="button"
+                  onClick={() => setIsFullscreen((prev) => !prev)}
+                  title={isFullscreen ? '全画面表示を終了（Esc）' : '全画面表示'}
+                  aria-label={isFullscreen ? '全画面表示を終了' : '全画面表示'}
+                  className="h-9 px-3 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[12px] font-semibold text-[#222222] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {isFullscreen ? (
+                    <Minimize2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  )}
+                  <span className="hidden sm:inline">{isFullscreen ? '元に戻す' : '全画面'}</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleExportCsv}
                   disabled={filteredProfiles.length === 0}
                   className="h-9 px-3 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[12px] font-semibold text-[#222222] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -1755,7 +1873,13 @@ export function WorkspaceHrProfilesPage({
                   )}
                 </div>
               ) : viewMode === 'grid' ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                <div
+                  className={`grid gap-4 ${
+                    isFullscreen
+                      ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
+                      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+                  }`}
+                >
                   {filteredProfiles.map((p) => (
                     <button
                       key={p.id}
@@ -1766,57 +1890,73 @@ export function WorkspaceHrProfilesPage({
                         setCreating(false);
                       }}
                       onContextMenu={(e) => handleCardContextMenu(e, p)}
-                      className="group p-4 rounded-[3px] border border-[#C4D0CA] hover:border-[var(--brand)] bg-white hover:bg-[#F8FBF9] text-left flex flex-col gap-3 cursor-pointer transition-colors"
+                      className="group rounded-[3px] border border-[#C4D0CA] hover:border-[var(--brand)] bg-white hover:bg-[#F8FBF9] text-left flex flex-col overflow-hidden cursor-pointer transition-colors"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <UserAvatar
-                          displayName={p.fullName}
-                          email={p.email}
-                          avatarUrl={p.avatarUrl}
-                          size="lg"
-                        />
-                        <div className="flex items-center gap-1.5 shrink-0">
+                      {/* Large Face Portrait Header */}
+                      <div className="relative w-full aspect-square bg-[#EEF3F0] border-b border-[#E7ECE9] overflow-hidden">
+                        {p.avatarUrl ? (
+                          <img
+                            src={p.avatarUrl}
+                            alt={p.fullName}
+                            className="w-full h-full object-cover object-top block transition-transform duration-200 group-hover:scale-[1.03]"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center bg-[var(--brand-tint)] text-[var(--brand)] text-[56px] font-bold select-none">
+                            {(p.fullName || '?').slice(0, 1)}
+                          </div>
+                        )}
+                        <div className="absolute top-2 right-2 flex items-center gap-1">
                           {p.isStarred && (
-                            <Star className="w-3.5 h-3.5 fill-[#D99B00] text-[#D99B00]" />
+                            <span className="w-6 h-6 rounded-[3px] bg-white/95 border border-[#DCE3DF] inline-flex items-center justify-center shadow-sm">
+                              <Star className="w-3.5 h-3.5 fill-[#D99B00] text-[#D99B00]" />
+                            </span>
                           )}
                           <span
-                            className={`px-1.5 py-0.5 text-[10.5px] font-bold border rounded-[3px] ${STATUS_STYLES[p.status]}`}
+                            className={`px-1.5 py-0.5 text-[10.5px] font-bold border rounded-[3px] shadow-sm ${STATUS_STYLES[p.status]}`}
                           >
                             {STATUS_LABELS[p.status]}
                           </span>
                         </div>
                       </div>
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="text-[14.5px] font-bold text-[#111111] truncate group-hover:text-[var(--brand)]">
-                          {p.fullName}
-                        </div>
-                        <div className="text-[12px] text-[#555555] truncate">
-                          {[p.department, p.jobTitle].filter(Boolean).join(' · ') || '所属未設定'}
-                        </div>
-                      </div>
-                      {(p.email || p.workLocation) && (
-                        <div className="space-y-0.5 text-[11.5px] text-[#666666] border-t border-[#E7ECE9] pt-2">
-                          {p.email && <div className="truncate">{p.email}</div>}
-                          {p.workLocation && <div className="truncate">{p.workLocation}</div>}
-                        </div>
-                      )}
-                      {p.skills.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {p.skills.slice(0, 3).map((s) => (
-                            <span
-                              key={s}
-                              className="px-1.5 py-0.5 rounded-[3px] bg-[#F2F6F4] text-[10.5px] text-[#333333]"
-                            >
-                              {s}
-                            </span>
-                          ))}
-                          {p.skills.length > 3 && (
-                            <span className="text-[10.5px] text-[#777777] self-center">
-                              +{p.skills.length - 3}
-                            </span>
+
+                      <div className="p-3.5 flex flex-col gap-2">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="text-[15.5px] font-bold text-[#111111] truncate group-hover:text-[var(--brand)]">
+                            {p.fullName}
+                          </div>
+                          {p.fullNameEn && (
+                            <div className="text-[11.5px] font-medium text-[#5A6761] truncate">
+                              {p.fullNameEn}
+                            </div>
                           )}
+                          <div className="text-[12px] text-[#444444] truncate pt-0.5">
+                            {[p.department, p.jobTitle].filter(Boolean).join(' · ') || '所属未設定'}
+                          </div>
                         </div>
-                      )}
+                        {(p.email || p.workLocation) && (
+                          <div className="space-y-0.5 text-[11.5px] text-[#666666] border-t border-[#E7ECE9] pt-2">
+                            {p.email && <div className="truncate">{p.email}</div>}
+                            {p.workLocation && <div className="truncate">{p.workLocation}</div>}
+                          </div>
+                        )}
+                        {p.skills.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {p.skills.slice(0, 3).map((s) => (
+                              <span
+                                key={s}
+                                className="px-1.5 py-0.5 rounded-[3px] bg-[#F2F6F4] text-[10.5px] text-[#333333]"
+                              >
+                                {s}
+                              </span>
+                            ))}
+                            {p.skills.length > 3 && (
+                              <span className="text-[10.5px] text-[#777777] self-center">
+                                +{p.skills.length - 3}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </button>
                   ))}
                 </div>
@@ -1846,20 +1986,30 @@ export function WorkspaceHrProfilesPage({
                           className="hover:bg-[#F7FAF8] cursor-pointer"
                         >
                           <td className="py-2.5 px-3">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <UserAvatar
-                                displayName={p.fullName}
-                                email={p.email}
-                                avatarUrl={p.avatarUrl}
-                                size="sm"
-                              />
+                            <div className="flex items-center gap-3 min-w-0">
+                              {p.avatarUrl ? (
+                                <img
+                                  src={p.avatarUrl}
+                                  alt={p.fullName}
+                                  className="w-12 h-12 rounded-[4px] object-cover object-top border border-[#DCE3DF] shrink-0 block"
+                                />
+                              ) : (
+                                <div className="w-12 h-12 rounded-[4px] bg-[var(--brand-tint)] text-[var(--brand)] border border-[#DCE3DF] font-bold text-[18px] flex items-center justify-center shrink-0">
+                                  {(p.fullName || '?').slice(0, 1)}
+                                </div>
+                              )}
                               <div className="min-w-0">
-                                <div className="font-bold text-[#111111] truncate flex items-center gap-1">
+                                <div className="font-bold text-[13.5px] text-[#111111] truncate flex items-center gap-1">
                                   <span>{p.fullName}</span>
                                   {p.isStarred && (
                                     <Star className="w-3 h-3 fill-[#D99B00] text-[#D99B00]" />
                                   )}
                                 </div>
+                                {p.fullNameEn && (
+                                  <div className="text-[11px] text-[#5A6761] truncate">
+                                    {p.fullNameEn}
+                                  </div>
+                                )}
                                 {p.employeeCode && (
                                   <div className="text-[10.5px] font-mono text-[#666666]">
                                     #{p.employeeCode}
@@ -1933,6 +2083,54 @@ export function WorkspaceHrProfilesPage({
                 削除する
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Image Crop Modal */}
+      {cropSrc && (
+        <ImageCropModal
+          imageSrc={cropSrc}
+          title="プロフィール画像のトリミング"
+          outputSize={640}
+          shape="square"
+          onCancel={() => setCropSrc(null)}
+          onApply={(cropped) => {
+            setDraft((prev) => ({ ...prev, avatarUrl: cropped }));
+            setCropSrc(null);
+            setErrorMsg(null);
+          }}
+        />
+      )}
+
+      {/* Portrait Lightbox Modal */}
+      {lightboxProfile && lightboxProfile.avatarUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${lightboxProfile.fullName}の顔写真`}
+          className="fixed inset-0 z-[70] bg-black/80 flex flex-col items-center justify-center p-4 gap-3"
+          onClick={() => setLightboxProfile(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxProfile(null)}
+            aria-label="閉じる"
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={lightboxProfile.avatarUrl}
+            alt={lightboxProfile.fullName}
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-[90vw] max-h-[80vh] object-contain rounded-[6px] shadow-2xl bg-white"
+          />
+          <div className="text-center text-white">
+            <div className="text-[16px] font-bold">{lightboxProfile.fullName}</div>
+            {lightboxProfile.fullNameEn && (
+              <div className="text-[13px] text-white/80">{lightboxProfile.fullNameEn}</div>
+            )}
           </div>
         </div>
       )}

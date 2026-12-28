@@ -27,7 +27,9 @@ import {
   Menu,
   MoreVertical,
   PanelRightClose,
+  Pause,
   Pencil,
+  Play,
   Plus,
   RotateCcw,
   Search,
@@ -46,8 +48,13 @@ import { useUiPreferences } from '../lib/uiPreferences';
 import {
   buildNativePdfShareUrl,
   buildShareUrl,
+  formatEta,
   formatFileSize,
   workspaceApi,
+} from '../lib/workspaceApi';
+import type {
+  ResumableUploadProgress,
+  ResumableUploadSessionInfo,
 } from '../lib/workspaceApi';
 import type { WorkspaceFileRecord, WorkspaceFolderRecord } from '../types/workspace';
 
@@ -153,8 +160,23 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
     totalBytes: number;
     percent: number;
     speedBps: number;
+    etaSec: number | null;
+    chunkBytes: number;
+    status: ResumableUploadProgress['status'];
+    attempt: number;
+    resumedFromBytes: number;
   } | null>(null);
+  const [pausedUpload, setPausedUpload] = useState<{
+    files: File[];
+    startIndex: number;
+    folderId: string | null;
+    loadedBytes: number;
+    totalBytes: number;
+    percent: number;
+  } | null>(null);
+  const [pendingSessions, setPendingSessions] = useState<ResumableUploadSessionInfo[]>([]);
   const uploadAbortRef = useRef<AbortController | null>(null);
+  const uploadPausedFlagRef = useRef(false);
   const [draggingExternal, setDraggingExternal] = useState(false);
   const [draggingItem, setDraggingItem] = useState<{ kind: 'file' | 'folder'; id: string } | null>(null);
   const [dropFolderId, setDropFolderId] = useState<string | '__root__' | null>(null);
@@ -231,9 +253,13 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await workspaceApi.listFiles(token);
+      const [res, resumableRes] = await Promise.all([
+        workspaceApi.listFiles(token),
+        workspaceApi.listResumableUploads(token).catch(() => ({ sessions: [] })),
+      ]);
       setFolders(res.folders || []);
       setFiles(res.files || []);
+      setPendingSessions(resumableRes.sessions || []);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'ファイル一覧の取得に失敗しました。');
     } finally {
@@ -422,26 +448,62 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  const handleCancelUpload = () => {
+  const handlePauseUpload = () => {
+    uploadPausedFlagRef.current = true;
     uploadAbortRef.current?.abort();
   };
 
-  const handleUploadFiles = async (fileList: FileList | File[]) => {
-    const arr = Array.from(fileList);
+  const handleCancelUpload = () => {
+    uploadPausedFlagRef.current = false;
+    setPausedUpload(null);
+    uploadAbortRef.current?.abort();
+  };
+
+  const handleCancelPausedUpload = async () => {
+    const target = pausedUpload;
+    setPausedUpload(null);
+    if (target) {
+      const res = await workspaceApi.listResumableUploads(token).catch(() => ({ sessions: [] }));
+      const matching = (res.sessions || []).filter((s) =>
+        target.files.some((f) => f.name === s.filename && f.size === s.totalBytes)
+      );
+      await Promise.all(
+        matching.map((s) => workspaceApi.cancelResumableUpload(token, s.uploadId, s.clientFingerprint))
+      );
+      setPendingSessions((res.sessions || []).filter((s) => !matching.some((m) => m.uploadId === s.uploadId)));
+    }
+    flashToast('アップロードを中止しました');
+  };
+
+  const handleDiscardPendingSession = async (session: ResumableUploadSessionInfo) => {
+    await workspaceApi.cancelResumableUpload(token, session.uploadId, session.clientFingerprint);
+    setPendingSessions((prev) => prev.filter((s) => s.uploadId !== session.uploadId));
+    flashToast('未完了セッションを破棄しました');
+  };
+
+  const runUploadQueue = async (arr: File[], targetFolderId: string | null, startIndex = 0) => {
     if (arr.length === 0) return;
     setErrorMsg(null);
+    setPausedUpload(null);
     setUploading(true);
+    uploadPausedFlagRef.current = false;
     const controller = new AbortController();
     uploadAbortRef.current = controller;
+    let activeIndex = startIndex;
+    let lastLoaded = 0;
+    let lastPercent = 0;
     try {
       let count = 0;
-      for (let i = 0; i < arr.length; i++) {
+      for (let i = startIndex; i < arr.length; i++) {
+        activeIndex = i;
         if (controller.signal.aborted) break;
         const file = arr[i];
         if (file.size > MAX_BYTES) {
           setErrorMsg(`「${file.name}」は10GBを超えているためアップロードできません。`);
           continue;
         }
+        lastLoaded = 0;
+        lastPercent = 0;
         setUploadProgress({
           filename: file.name,
           index: i + 1,
@@ -450,11 +512,19 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
           totalBytes: file.size,
           percent: 0,
           speedBps: 0,
+          etaSec: null,
+          chunkBytes: 512 * 1024,
+          status: 'uploading',
+          attempt: 0,
+          resumedFromBytes: 0,
         });
         const res = await workspaceApi.uploadLargeFile(token, file, {
-          folderId: section === 'my' || currentFolderId ? currentFolderId : null,
+          folderId: targetFolderId,
           signal: controller.signal,
+          isPauseSignal: () => uploadPausedFlagRef.current,
           onProgress: (info) => {
+            lastLoaded = info.loadedBytes;
+            lastPercent = info.percent;
             setUploadProgress({
               filename: file.name,
               index: i + 1,
@@ -463,26 +533,69 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
               totalBytes: info.totalBytes,
               percent: info.percent,
               speedBps: info.speedBps,
+              etaSec: info.etaSec,
+              chunkBytes: info.chunkBytes,
+              status: info.status,
+              attempt: info.attempt,
+              resumedFromBytes: info.resumedFromBytes,
             });
           },
         });
         setFiles((prev) => [res.file, ...prev]);
+        setPendingSessions((prev) =>
+          prev.filter((s) => !(s.filename === file.name && s.totalBytes === file.size))
+        );
         count++;
       }
       if (count > 0) flashToast(`${count}件アップロードしました`);
     } catch (err) {
+      const currentFile = arr[activeIndex];
       if ((err as { name?: string })?.name === 'AbortError') {
-        flashToast('アップロードをキャンセルしました');
+        if (uploadPausedFlagRef.current && currentFile) {
+          setPausedUpload({
+            files: arr,
+            startIndex: activeIndex,
+            folderId: targetFolderId,
+            loadedBytes: lastLoaded,
+            totalBytes: currentFile.size,
+            percent: lastPercent,
+          });
+          flashToast('アップロードを一時停止しました');
+        } else {
+          flashToast('アップロードをキャンセルしました');
+        }
       } else {
+        if (currentFile) {
+          setPausedUpload({
+            files: arr,
+            startIndex: activeIndex,
+            folderId: targetFolderId,
+            loadedBytes: lastLoaded,
+            totalBytes: currentFile.size,
+            percent: lastPercent,
+          });
+        }
         setErrorMsg(err instanceof Error ? err.message : 'アップロードに失敗しました。');
       }
     } finally {
       uploadAbortRef.current = null;
+      uploadPausedFlagRef.current = false;
       setUploading(false);
       setUploadProgress(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       if (folderInputRef.current) folderInputRef.current.value = '';
     }
+  };
+
+  const handleUploadFiles = async (fileList: FileList | File[]) => {
+    const arr = Array.from(fileList);
+    const targetFolderId = section === 'my' || currentFolderId ? currentFolderId : null;
+    await runUploadQueue(arr, targetFolderId, 0);
+  };
+
+  const handleResumePausedUpload = async () => {
+    if (!pausedUpload) return;
+    await runUploadQueue(pausedUpload.files, pausedUpload.folderId, pausedUpload.startIndex);
   };
 
   const handleCreateFolder = async () => {
@@ -1476,20 +1589,38 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
 
         {uploadProgress && (
           <div className="shrink-0 px-4 py-2.5 border-b border-[var(--brand)] bg-[var(--brand-tint)] space-y-1.5">
-            <div className="flex items-center justify-between gap-3 text-[12px] font-semibold text-[var(--brand)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-semibold text-[var(--brand)]">
               <span className="truncate min-w-0">
-                アップロード中 ({uploadProgress.index}/{uploadProgress.total}): {uploadProgress.filename}
+                {uploadProgress.status === 'waiting_online'
+                  ? '接続復旧待ち'
+                  : uploadProgress.status === 'retrying'
+                    ? `自動再試行中（${uploadProgress.attempt}回目）`
+                    : uploadProgress.status === 'finalizing'
+                      ? '保存処理中'
+                      : uploadProgress.resumedFromBytes > 0
+                        ? '続きから再開中'
+                        : 'アップロード中'}{' '}
+                ({uploadProgress.index}/{uploadProgress.total}): {uploadProgress.filename}
               </span>
-              <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
+              <div className="flex flex-wrap items-center gap-2 shrink-0 tabular-nums">
                 <span>
                   {formatFileSize(uploadProgress.loadedBytes)} / {formatFileSize(uploadProgress.totalBytes)}
                   {uploadProgress.speedBps > 0 ? ` · ${formatFileSize(uploadProgress.speedBps)}/秒` : ''}
+                  {uploadProgress.etaSec ? ` · ${formatEta(uploadProgress.etaSec)}` : ''}
                   {` · ${uploadProgress.percent}%`}
                 </span>
                 <button
                   type="button"
+                  onClick={handlePauseUpload}
+                  className="px-2 py-0.5 rounded-[3px] border border-[var(--brand)] bg-white text-[11px] font-bold text-[var(--brand)] hover:bg-[#F2F6F4] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Pause className="w-3 h-3" />
+                  一時停止
+                </button>
+                <button
+                  type="button"
                   onClick={handleCancelUpload}
-                  className="px-2 py-0.5 rounded-[3px] border border-[var(--brand)] bg-white text-[11px] font-bold text-[var(--brand)] hover:bg-[#F2F6F4] cursor-pointer"
+                  className="px-2 py-0.5 rounded-[3px] border border-[#C4D0CA] bg-white text-[11px] font-semibold text-[#444444] hover:bg-[#F2F6F4] cursor-pointer"
                 >
                   中止
                 </button>
@@ -1500,6 +1631,72 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
                 className="h-full bg-[var(--brand)] transition-[width] duration-150"
                 style={{ width: `${Math.max(2, uploadProgress.percent)}%` }}
               />
+            </div>
+          </div>
+        )}
+
+        {!uploadProgress && pausedUpload && (
+          <div className="shrink-0 px-4 py-2.5 border-b border-[#C4D0CA] bg-[#F6F8F7] space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#222222]">
+              <span className="font-semibold truncate min-w-0">
+                一時停止中: {pausedUpload.files[pausedUpload.startIndex]?.name}
+                <span className="ml-2 font-normal text-[#555555] tabular-nums">
+                  ({formatFileSize(pausedUpload.loadedBytes)} / {formatFileSize(pausedUpload.totalBytes)} · {pausedUpload.percent}%)
+                </span>
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleResumePausedUpload()}
+                  className="px-2.5 py-0.5 rounded-[3px] bg-[var(--brand)] text-white text-[11px] font-bold hover:opacity-90 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Play className="w-3 h-3" />
+                  続きから再開
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCancelPausedUpload()}
+                  className="px-2 py-0.5 rounded-[3px] border border-[#C4D0CA] bg-white text-[11px] font-semibold text-[#444444] hover:bg-[#F2F6F4] cursor-pointer"
+                >
+                  破棄
+                </button>
+              </div>
+            </div>
+            <div className="h-1.5 w-full bg-[#DCE3DF] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[var(--brand)]/60"
+                style={{ width: `${Math.max(2, pausedUpload.percent)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {!uploadProgress && !pausedUpload && pendingSessions.length > 0 && (
+          <div className="shrink-0 px-4 py-2 border-b border-[#DCE3DF] bg-[#F8FAF9] text-[12px] text-[#333333] flex flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0">
+              未完了のアップロードが{pendingSessions.length}件あります（同じファイルを選択すると続きから再開します）:
+              <span className="ml-1.5 font-semibold text-[#111111]">
+                {pendingSessions[0].filename}
+              </span>
+              <span className="ml-1.5 text-[#555555] tabular-nums">
+                ({formatFileSize(pendingSessions[0].receivedBytes)} / {formatFileSize(pendingSessions[0].totalBytes)})
+              </span>
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="px-2 py-0.5 rounded-[3px] border border-[var(--brand)] bg-white text-[11px] font-bold text-[var(--brand)] hover:bg-[var(--brand-tint)] cursor-pointer"
+              >
+                ファイルを選択して再開
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDiscardPendingSession(pendingSessions[0])}
+                className="px-2 py-0.5 rounded-[3px] border border-[#C4D0CA] bg-white text-[11px] text-[#555555] hover:bg-[#F2F6F4] cursor-pointer"
+              >
+                破棄
+              </button>
             </div>
           </div>
         )}

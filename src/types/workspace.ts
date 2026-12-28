@@ -263,6 +263,7 @@ export interface HrProfileRecord {
   employeeCode: string;
   fullName: string;
   fullNameKana: string;
+  fullNameEn: string;
   avatarUrl: string | null;
   department: string;
   jobTitle: string;

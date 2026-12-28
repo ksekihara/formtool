@@ -56,6 +56,122 @@ async function reqJson<T>(url: string, init: RequestInit, token: string | null):
   return data as T;
 }
 
+export interface ResumableUploadProgress {
+  loadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  speedBps: number;
+  etaSec: number | null;
+  chunkBytes: number;
+  status:
+    | 'uploading'
+    | 'retrying'
+    | 'waiting_online'
+    | 'paused'
+    | 'finalizing'
+    | 'complete';
+  attempt: number;
+  resumedFromBytes: number;
+  uploadId: string;
+}
+
+export interface ResumableUploadSessionInfo {
+  uploadId: string;
+  folderId: string | null;
+  filename: string;
+  contentType: string;
+  totalBytes: number;
+  receivedBytes: number;
+  clientFingerprint: string;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface CachedResumableSession {
+  uploadId: string;
+  sessionUri: string;
+  filename: string;
+  fileSize: number;
+  folderId: string | null;
+  receivedBytes: number;
+  expiresAt: string | null;
+  updatedAt: string;
+}
+
+const RESUMABLE_CACHE_KEY = 'kikuform_resumable_uploads_v1';
+
+function readAllCachedResumableSessions(): Record<string, CachedResumableSession> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(RESUMABLE_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, CachedResumableSession>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeAllCachedResumableSessions(map: Record<string, CachedResumableSession>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(RESUMABLE_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function readCachedResumableSession(fingerprint: string): CachedResumableSession | null {
+  const all = readAllCachedResumableSessions();
+  const item = all[fingerprint];
+  if (!item || !item.uploadId || !item.sessionUri) return null;
+  if (item.expiresAt && new Date(item.expiresAt).getTime() < Date.now()) {
+    delete all[fingerprint];
+    writeAllCachedResumableSessions(all);
+    return null;
+  }
+  return item;
+}
+
+function saveCachedResumableSession(fingerprint: string, session: CachedResumableSession): void {
+  const all = readAllCachedResumableSessions();
+  all[fingerprint] = session;
+  writeAllCachedResumableSessions(all);
+}
+
+function removeCachedResumableSession(fingerprint: string): void {
+  const all = readAllCachedResumableSessions();
+  if (fingerprint in all) {
+    delete all[fingerprint];
+    writeAllCachedResumableSessions(all);
+  }
+}
+
+/** Deterministic instant fingerprint (never reads 10GB file bytes into memory) */
+export function computeFileFingerprint(file: File, folderId: string | null): string {
+  const raw = `${file.name}|${file.size}|${file.lastModified}|${file.type || ''}|${folderId || 'root'}`;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b1;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `fp_${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}_${file.size}`;
+}
+
+export function formatEta(etaSec: number | null): string {
+  if (etaSec === null || !Number.isFinite(etaSec) || etaSec <= 0) return '';
+  if (etaSec < 60) return `残り 約${etaSec}秒`;
+  if (etaSec < 3600) return `残り 約${Math.ceil(etaSec / 60)}分`;
+  const h = Math.floor(etaSec / 3600);
+  const m = Math.ceil((etaSec % 3600) / 60);
+  return `残り 約${h}時間${m > 0 ? `${m}分` : ''}`;
+}
+
 export const workspaceApi = {
   // Portal collaborators (internal sharing, same pattern as Forms/Surveys)
   listPortalUsers(token: string | null) {
@@ -425,6 +541,32 @@ export const workspaceApi = {
     );
   },
 
+  async listResumableUploads(token: string | null): Promise<{
+    sessions: ResumableUploadSessionInfo[];
+  }> {
+    return reqJson<{ sessions: ResumableUploadSessionInfo[] }>(
+      '/api/admin/workspace/files/upload/resumable',
+      { method: 'GET' },
+      token
+    );
+  },
+
+  async cancelResumableUpload(
+    token: string | null,
+    uploadId: string,
+    fingerprint?: string
+  ): Promise<void> {
+    if (fingerprint) removeCachedResumableSession(fingerprint);
+    await fetch(
+      `/api/admin/workspace/files/upload/resumable/${encodeURIComponent(uploadId)}`,
+      {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      }
+    ).catch(() => undefined);
+  },
+
   async uploadLargeFile(
     token: string | null,
     file: File,
@@ -432,181 +574,623 @@ export const workspaceApi = {
       folderId: string | null;
       contentType?: string;
       signal?: AbortSignal;
-      onProgress?: (info: {
-        loadedBytes: number;
-        totalBytes: number;
-        percent: number;
-        speedBps: number;
-        chunkIndex: number;
-        totalChunks: number;
-      }) => void;
+      isPauseSignal?: () => boolean;
+      forceNew?: boolean;
+      onProgress?: (info: ResumableUploadProgress) => void;
     }
   ): Promise<{ file: WorkspaceFileRecord }> {
+    const GRANULARITY = 256 * 1024; // 256 KiB (Google Drive spec)
+    const MIN_CHUNK = 256 * 1024; // 256 KiB
+    const INITIAL_CHUNK = 512 * 1024; // 512 KiB (safe under strict reverse proxies)
+    const MAX_CHUNK = 4 * 1024 * 1024; // 4 MiB (safe under 4.5-5MB proxy caps)
+    const CHUNK_TIMEOUT_MS = 60_000;
+    const MAX_CONSECUTIVE_FAILURES = 8;
+
     const contentType =
       options.contentType ||
       file.type ||
       (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream');
 
-    const init = await reqJson<{
-      uploadId: string;
-      chunkSize: number;
-      totalChunks: number;
-      maxBytes: number;
-    }>(
-      '/api/admin/workspace/files/upload/init',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          filename: file.name,
-          contentType,
-          fileSize: file.size,
-          folderId: options.folderId,
-        }),
-        signal: options.signal,
-      },
-      token
-    );
+    const fingerprint = computeFileFingerprint(file, options.folderId);
+    const isPausedAbort = () => Boolean(options.isPauseSignal?.());
 
-    const { uploadId, chunkSize, totalChunks } = init;
-    const startedAt = performance.now();
-    let uploadedBytes = 0;
-
-    const cancelOnServer = () => {
-      void fetch(`/api/admin/workspace/files/upload/${encodeURIComponent(uploadId)}`, {
-        method: 'DELETE',
-        credentials: 'include',
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      }).catch(() => undefined);
+    const throwIfAborted = () => {
+      if (options.signal?.aborted) {
+        const err = new DOMException(
+          isPausedAbort() ? 'アップロードを一時停止しました。' : 'アップロードをキャンセルしました。',
+          'AbortError'
+        );
+        throw err;
+      }
     };
 
-    const uploadChunkWithProgress = (
-      index: number,
+    const parseRangeEnd = (rangeHeader: string | null): number | null => {
+      if (!rangeHeader) return null;
+      const m = /bytes\s*=\s*0-(\d+)/i.exec(rangeHeader);
+      if (!m) return null;
+      const end = Number(m[1]);
+      return Number.isInteger(end) && end >= 0 ? end + 1 : null;
+    };
+
+    const probeServerOffset = async (
+      sessionUri: string
+    ): Promise<{
+      kind: 'incomplete' | 'complete' | 'missing';
+      receivedBytes: number;
+      expiresAt?: string | null;
+      file?: WorkspaceFileRecord;
+    }> => {
+      // Proxy-safe GET status check first (never triggers empty-PUT or 308 proxy quirks)
+      const getRes = await fetch(sessionUri, {
+        method: 'GET',
+        credentials: 'include',
+        signal: options.signal,
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
+      if (getRes.status === 404 || getRes.status === 410) {
+        return { kind: 'missing', receivedBytes: 0 };
+      }
+      if (!getRes.ok) {
+        throw new Error(`アップロード状況の確認に失敗しました（HTTP ${getRes.status}）。`);
+      }
+      const data = (await getRes.json()) as {
+        receivedBytes?: number;
+        expiresAt?: string | null;
+        file?: WorkspaceFileRecord;
+      };
+      if (data.file) {
+        return {
+          kind: 'complete',
+          receivedBytes: file.size,
+          file: data.file,
+        };
+      }
+      const fromHeader = parseRangeEnd(getRes.headers.get('Range'));
+      const fromJson =
+        typeof data.receivedBytes === 'number' && Number.isFinite(data.receivedBytes)
+          ? data.receivedBytes
+          : null;
+      const fromCustom = getRes.headers.get('X-Upload-Received-Bytes');
+      const fromCustomNum = fromCustom !== null ? Number(fromCustom) : NaN;
+      const receivedBytes =
+        fromHeader !== null
+          ? fromHeader
+          : fromJson !== null
+            ? fromJson
+            : Number.isFinite(fromCustomNum) && fromCustomNum >= 0
+              ? fromCustomNum
+              : 0;
+      return {
+        kind: 'incomplete',
+        receivedBytes: Math.max(0, Math.min(file.size, receivedBytes)),
+        expiresAt: data.expiresAt ?? null,
+      };
+    };
+
+    const waitForRetryOrOnline = async (delayMs: number) => {
+      throwIfAborted();
+      await new Promise<void>((resolve, reject) => {
+        let timer: number | null = null;
+        const cleanup = () => {
+          if (timer !== null) window.clearTimeout(timer);
+          window.removeEventListener('online', onOnline);
+          options.signal?.removeEventListener('abort', onAbort);
+        };
+        const onOnline = () => {
+          cleanup();
+          resolve();
+        };
+        const onAbort = () => {
+          cleanup();
+          reject(
+            new DOMException(
+              isPausedAbort() ? 'アップロードを一時停止しました。' : 'アップロードをキャンセルしました。',
+              'AbortError'
+            )
+          );
+        };
+        options.signal?.addEventListener('abort', onAbort, { once: true });
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          window.addEventListener('online', onOnline, { once: true });
+        } else {
+          window.addEventListener('online', onOnline, { once: true });
+          timer = window.setTimeout(() => {
+            cleanup();
+            resolve();
+          }, delayMs);
+        }
+      });
+    };
+
+    const sendResumableRange = (
+      sessionUri: string,
       blob: Blob,
-      baseLoaded: number
-    ): Promise<void> =>
-      new Promise<void>((resolve, reject) => {
+      start: number,
+      endInclusive: number,
+      httpMethod: 'PUT' | 'POST',
+      onChunkBytes: (sentInChunk: number) => void
+    ): Promise<
+      | { kind: 'incomplete'; receivedBytes: number; expiresAt?: string | null }
+      | { kind: 'complete'; file: WorkspaceFileRecord }
+      | { kind: 'fatal'; status: number; message: string }
+      | { kind: 'retryable'; status: number; message: string; receivedBytes?: number }
+    > =>
+      new Promise((resolve, reject) => {
+        const rangeQuery = `start=${start}&end=${endInclusive}&total=${file.size}`;
+        const url = `${sessionUri}${sessionUri.includes('?') ? '&' : '?'}${rangeQuery}`;
+        const rangeValue = `bytes ${start}-${endInclusive}/${file.size}`;
+
         const xhr = new XMLHttpRequest();
-        xhr.open(
-          'PUT',
-          `/api/admin/workspace/files/upload/${encodeURIComponent(uploadId)}/chunk/${index}`
-        );
+        xhr.open(httpMethod, url);
         xhr.withCredentials = true;
+        xhr.timeout = CHUNK_TIMEOUT_MS;
         xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+        xhr.setRequestHeader('Content-Range', rangeValue);
+        xhr.setRequestHeader('X-Upload-Content-Range', rangeValue);
         if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
 
-        const onAbort = () => {
-          xhr.abort();
-        };
+        const onAbort = () => xhr.abort();
         if (options.signal) {
           if (options.signal.aborted) {
-            reject(new DOMException('アップロードをキャンセルしました。', 'AbortError'));
+            reject(
+              new DOMException(
+                isPausedAbort()
+                  ? 'アップロードを一時停止しました。'
+                  : 'アップロードをキャンセルしました。',
+                'AbortError'
+              )
+            );
             return;
           }
           options.signal.addEventListener('abort', onAbort, { once: true });
         }
 
         const cleanup = () => {
-          if (options.signal) options.signal.removeEventListener('abort', onAbort);
+          options.signal?.removeEventListener('abort', onAbort);
         };
 
         xhr.upload.onprogress = (ev) => {
-          const loaded = baseLoaded + (ev.lengthComputable ? ev.loaded : 0);
-          const elapsedSec = Math.max(0.05, (performance.now() - startedAt) / 1000);
-          const speedBps = loaded / elapsedSec;
-          const percent =
-            file.size > 0 ? Math.min(99, Math.round((loaded / file.size) * 100)) : 100;
-          options.onProgress?.({
-            loadedBytes: Math.min(file.size, loaded),
-            totalBytes: file.size,
-            percent,
-            speedBps,
-            chunkIndex: index + 1,
-            totalChunks,
-          });
+          if (ev.lengthComputable) onChunkBytes(ev.loaded);
         };
 
         xhr.onload = () => {
           cleanup();
-          if (xhr.status >= 200 && xhr.status < 300) {
-            resolve();
+          let data: Record<string, unknown> | null = null;
+          try {
+            data = xhr.responseText ? (JSON.parse(xhr.responseText) as Record<string, unknown>) : null;
+          } catch {
+            data = null;
+          }
+
+          if ((xhr.status === 200 || xhr.status === 201) && data?.file) {
+            resolve({ kind: 'complete', file: data.file as WorkspaceFileRecord });
             return;
           }
-          let msg = `チャンク送信に失敗しました (HTTP ${xhr.status})`;
-          try {
-            const parsed = JSON.parse(xhr.responseText || '{}') as { error?: string };
-            if (parsed.error) msg = parsed.error;
-          } catch {
-            // keep default msg
+
+          const headerOffset = parseRangeEnd(xhr.getResponseHeader('Range'));
+          const customHeaderOffset = xhr.getResponseHeader('X-Upload-Received-Bytes');
+          const customNum = customHeaderOffset !== null ? Number(customHeaderOffset) : NaN;
+          const jsonOffset =
+            data && typeof data.receivedBytes === 'number' && Number.isFinite(data.receivedBytes)
+              ? data.receivedBytes
+              : null;
+          const parsedOffset =
+            headerOffset !== null
+              ? headerOffset
+              : jsonOffset !== null
+                ? jsonOffset
+                : Number.isFinite(customNum) && customNum >= 0
+                  ? customNum
+                  : null;
+
+          // Proxy-safe HTTP 200 (without file), 202, and Google Drive 308 all mean incomplete
+          if (
+            xhr.status === 200 ||
+            xhr.status === 202 ||
+            xhr.status === 308
+          ) {
+            if (xhr.status === 200 && data && data.status !== 'incomplete' && parsedOffset === null) {
+              // Unexpected 200 HTML/non-JSON response from a proxy or auth redirect
+              resolve({
+                kind: 'retryable',
+                status: 502,
+                message: '中継サーバーから予期しない応答が返されました。',
+              });
+              return;
+            }
+            resolve({
+              kind: 'incomplete',
+              receivedBytes:
+                parsedOffset !== null
+                  ? Math.max(0, Math.min(file.size, parsedOffset))
+                  : endInclusive + 1,
+              expiresAt: typeof data?.expiresAt === 'string' ? data.expiresAt : undefined,
+            });
+            return;
           }
-          reject(new Error(msg));
+
+          const errMsg =
+            data && typeof data.error === 'string'
+              ? data.error
+              : `送信エラーが発生しました（HTTP ${xhr.status}）。`;
+
+          // Retryable HTTP statuses (including proxy method blocks, size limits, drops & backpressure)
+          if (
+            xhr.status === 0 ||
+            xhr.status === 405 ||
+            xhr.status === 408 ||
+            xhr.status === 413 ||
+            xhr.status === 429 ||
+            xhr.status === 500 ||
+            xhr.status === 501 ||
+            xhr.status === 502 ||
+            xhr.status === 503 ||
+            xhr.status === 504
+          ) {
+            resolve({
+              kind: 'retryable',
+              status: xhr.status,
+              message: errMsg,
+              receivedBytes: parsedOffset !== null ? parsedOffset : undefined,
+            });
+            return;
+          }
+
+          resolve({ kind: 'fatal', status: xhr.status, message: errMsg });
         };
 
         xhr.onerror = () => {
           cleanup();
-          reject(new Error('通信エラーが発生しました。'));
+          resolve({ kind: 'retryable', status: 0, message: '通信が切断されました。' });
+        };
+
+        xhr.ontimeout = () => {
+          cleanup();
+          resolve({ kind: 'retryable', status: 408, message: '通信がタイムアウトしました。' });
         };
 
         xhr.onabort = () => {
           cleanup();
-          reject(new DOMException('アップロードをキャンセルしました。', 'AbortError'));
+          reject(
+            new DOMException(
+              isPausedAbort()
+                ? 'アップロードを一時停止しました。'
+                : 'アップロードをキャンセルしました。',
+              'AbortError'
+            )
+          );
         };
 
         xhr.send(blob);
       });
 
-    try {
-      for (let i = 0; i < totalChunks; i++) {
-        if (options.signal?.aborted) {
-          throw new DOMException('アップロードをキャンセルしました。', 'AbortError');
-        }
-        const start = i * chunkSize;
-        const end = Math.min(file.size, start + chunkSize);
-        const chunkBlob = file.slice(start, end);
+    // 1. Initialize or resume Google Drive-style resumable session
+    let uploadId = '';
+    let sessionUri = '';
+    let sessionExpiresAt: string | null = null;
+    let offset = 0;
+    let chunkSize = INITIAL_CHUNK;
+    let resumedFromBytes = 0;
+    let preferredMethod: 'PUT' | 'POST' = 'PUT';
 
-        let lastErr: unknown = null;
-        for (let attempt = 0; attempt < 3; attempt++) {
-          try {
-            await uploadChunkWithProgress(i, chunkBlob, uploadedBytes);
-            lastErr = null;
-            break;
-          } catch (err) {
-            lastErr = err;
-            if ((err as { name?: string })?.name === 'AbortError') throw err;
-            if (attempt < 2) {
-              await new Promise((r) => window.setTimeout(r, 500 * (attempt + 1)));
-            }
+    if (!options.forceNew && file.size > 0) {
+      const cached = readCachedResumableSession(fingerprint);
+      if (cached) {
+        try {
+          const probe = await probeServerOffset(cached.sessionUri);
+          if (probe.kind === 'complete' && probe.file) {
+            removeCachedResumableSession(fingerprint);
+            options.onProgress?.({
+              loadedBytes: file.size,
+              totalBytes: file.size,
+              percent: 100,
+              speedBps: 0,
+              etaSec: 0,
+              chunkBytes: chunkSize,
+              status: 'complete',
+              attempt: 0,
+              resumedFromBytes: file.size,
+              uploadId: cached.uploadId,
+            });
+            return { file: probe.file };
           }
+          if (probe.kind === 'incomplete') {
+            uploadId = cached.uploadId;
+            sessionUri = cached.sessionUri;
+            sessionExpiresAt = probe.expiresAt ?? cached.expiresAt ?? null;
+            offset = probe.receivedBytes;
+            resumedFromBytes = offset;
+          } else {
+            removeCachedResumableSession(fingerprint);
+          }
+        } catch (err) {
+          if ((err as { name?: string })?.name === 'AbortError') throw err;
+          removeCachedResumableSession(fingerprint);
         }
-        if (lastErr) throw lastErr;
-
-        uploadedBytes += chunkBlob.size;
-        const elapsedSec = Math.max(0.05, (performance.now() - startedAt) / 1000);
-        options.onProgress?.({
-          loadedBytes: uploadedBytes,
-          totalBytes: file.size,
-          percent: file.size > 0 ? Math.min(99, Math.round((uploadedBytes / file.size) * 100)) : 100,
-          speedBps: uploadedBytes / elapsedSec,
-          chunkIndex: i + 1,
-          totalChunks,
-        });
       }
+    }
 
-      const completed = await reqJson<{ file: WorkspaceFileRecord }>(
-        `/api/admin/workspace/files/upload/${encodeURIComponent(uploadId)}/complete`,
-        { method: 'POST', signal: options.signal },
+    const initNewSession = async (forceNewFlag: boolean): Promise<{ file: WorkspaceFileRecord } | null> => {
+      const init = await reqJson<{
+        uploadId: string;
+        sessionUri: string;
+        receivedBytes: number;
+        totalBytes: number;
+        chunkSize: number;
+        status?: 'complete' | 'incomplete';
+        resumed?: boolean;
+        expiresAt?: string;
+        file?: WorkspaceFileRecord;
+      }>(
+        '/api/admin/workspace/files/upload/resumable',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            filename: file.name,
+            contentType,
+            fileSize: file.size,
+            folderId: options.folderId,
+            clientFingerprint: fingerprint,
+            forceNew: forceNewFlag,
+          }),
+          signal: options.signal,
+        },
         token
       );
+      if (init.status === 'complete' && init.file) {
+        removeCachedResumableSession(fingerprint);
+        options.onProgress?.({
+          loadedBytes: file.size,
+          totalBytes: file.size,
+          percent: 100,
+          speedBps: 0,
+          etaSec: 0,
+          chunkBytes: chunkSize,
+          status: 'complete',
+          attempt: 0,
+          resumedFromBytes: init.resumed ? file.size : 0,
+          uploadId: init.uploadId,
+        });
+        return { file: init.file };
+      }
+      uploadId = init.uploadId;
+      sessionUri =
+        init.sessionUri || `/api/admin/workspace/files/upload/resumable/${encodeURIComponent(uploadId)}`;
+      sessionExpiresAt = init.expiresAt || null;
+      offset = Math.max(0, Math.min(file.size, Number(init.receivedBytes || 0)));
+      resumedFromBytes = init.resumed ? offset : 0;
+      if (Number.isInteger(init.chunkSize) && init.chunkSize >= MIN_CHUNK) {
+        chunkSize = Math.min(MAX_CHUNK, Math.floor(init.chunkSize / GRANULARITY) * GRANULARITY);
+      }
+      if (file.size > 0) {
+        saveCachedResumableSession(fingerprint, {
+          uploadId,
+          sessionUri,
+          filename: file.name,
+          fileSize: file.size,
+          folderId: options.folderId,
+          receivedBytes: offset,
+          expiresAt: sessionExpiresAt,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      return null;
+    };
+
+    if (!sessionUri) {
+      const done = await initNewSession(Boolean(options.forceNew));
+      if (done) return done;
+    }
+
+    const sessionStartMs = performance.now();
+    const sessionStartOffset = offset;
+    const emitProgress = (
+      loaded: number,
+      status: ResumableUploadProgress['status'],
+      attempt = 0
+    ) => {
+      const clamped = Math.max(0, Math.min(file.size, loaded));
+      const elapsedSec = Math.max(0.05, (performance.now() - sessionStartMs) / 1000);
+      const bytesThisRun = Math.max(0, clamped - sessionStartOffset);
+      const speedBps = bytesThisRun / elapsedSec;
+      const remaining = Math.max(0, file.size - clamped);
+      const etaSec = speedBps > 0 ? Math.ceil(remaining / speedBps) : null;
+      const percent =
+        file.size > 0
+          ? status === 'complete'
+            ? 100
+            : Math.min(99, Math.round((clamped / file.size) * 100))
+          : 100;
       options.onProgress?.({
-        loadedBytes: file.size,
+        loadedBytes: clamped,
         totalBytes: file.size,
-        percent: 100,
-        speedBps: file.size / Math.max(0.05, (performance.now() - startedAt) / 1000),
-        chunkIndex: totalChunks,
-        totalChunks,
+        percent,
+        speedBps,
+        etaSec,
+        chunkBytes: chunkSize,
+        status,
+        attempt,
+        resumedFromBytes,
+        uploadId,
       });
-      return completed;
+    };
+
+    try {
+      // Zero-byte file completion
+      if (file.size === 0) {
+        const probe = await probeServerOffset(sessionUri);
+        if (probe.kind === 'complete' && probe.file) {
+          removeCachedResumableSession(fingerprint);
+          emitProgress(0, 'complete', 0);
+          return { file: probe.file };
+        }
+        throw new Error('空ファイルのアップロードに失敗しました。');
+      }
+
+      emitProgress(offset, 'uploading', 0);
+      let consecutiveFailures = 0;
+      let reinitializedOnce = false;
+
+      // 2. Sequential resumable transfer loop (adaptive 256 KiB multiples, auto-retry + PUT->POST fallback + offset resync)
+      while (offset < file.size) {
+        throwIfAborted();
+
+        const currentChunkLen = Math.min(chunkSize, file.size - offset);
+        const endInclusive = offset + currentChunkLen - 1;
+        const blob = file.slice(offset, endInclusive + 1);
+        const chunkStartedAt = performance.now();
+
+        const result = await sendResumableRange(
+          sessionUri,
+          blob,
+          offset,
+          endInclusive,
+          preferredMethod,
+          (sentInChunk) => {
+            emitProgress(
+              offset + sentInChunk,
+              offset + sentInChunk >= file.size ? 'finalizing' : 'uploading',
+              consecutiveFailures
+            );
+          }
+        );
+
+        if (result.kind === 'complete') {
+          removeCachedResumableSession(fingerprint);
+          emitProgress(file.size, 'complete', 0);
+          return { file: result.file };
+        }
+
+        if (result.kind === 'incomplete') {
+          const chunkDurationMs = Math.max(1, performance.now() - chunkStartedAt);
+          const advanced = result.receivedBytes > offset;
+          offset = result.receivedBytes;
+          if (result.expiresAt) sessionExpiresAt = result.expiresAt;
+          saveCachedResumableSession(fingerprint, {
+            uploadId,
+            sessionUri,
+            filename: file.name,
+            fileSize: file.size,
+            folderId: options.folderId,
+            receivedBytes: offset,
+            expiresAt: sessionExpiresAt,
+            updatedAt: new Date().toISOString(),
+          });
+
+          if (advanced) {
+            consecutiveFailures = 0;
+            // Adaptive chunk scaling (256 KiB multiples)
+            if (chunkDurationMs < 1500 && chunkSize < MAX_CHUNK) {
+              chunkSize = Math.min(MAX_CHUNK, chunkSize * 2);
+            } else if (chunkDurationMs > 12_000 && chunkSize > MIN_CHUNK) {
+              chunkSize = Math.max(MIN_CHUNK, Math.floor(chunkSize / 2 / GRANULARITY) * GRANULARITY);
+            }
+          } else {
+            consecutiveFailures += 1;
+            if (consecutiveFailures > MAX_CONSECUTIVE_FAILURES) {
+              throw new Error('サーバーと同期できませんでした。しばらくしてから再開してください。');
+            }
+          }
+
+          emitProgress(offset, offset >= file.size ? 'finalizing' : 'uploading', consecutiveFailures);
+          continue;
+        }
+
+        if (result.kind === 'fatal') {
+          // If session vanished before any bytes committed, recover automatically once
+          if ((result.status === 404 || result.status === 410) && offset === 0 && !reinitializedOnce) {
+            reinitializedOnce = true;
+            removeCachedResumableSession(fingerprint);
+            const done = await initNewSession(true);
+            if (done) return done;
+            continue;
+          }
+          throw new Error(result.message);
+        }
+
+        // Retryable error: fall back PUT -> POST automatically if a proxy rejects PUT or drops it
+        if (
+          preferredMethod === 'PUT' &&
+          (result.status === 405 || result.status === 501 || (result.status === 0 && consecutiveFailures >= 1))
+        ) {
+          preferredMethod = 'POST';
+        }
+
+        consecutiveFailures += 1;
+        if (result.status === 413 && chunkSize === MIN_CHUNK) {
+          throw new Error('サーバーの送信サイズ上限を超えました。');
+        }
+        if (chunkSize > MIN_CHUNK) {
+          chunkSize = Math.max(MIN_CHUNK, Math.floor(chunkSize / 2 / GRANULARITY) * GRANULARITY);
+        }
+        if (consecutiveFailures > MAX_CONSECUTIVE_FAILURES) {
+          throw new Error(
+            `${result.message} 送信済みデータ（${formatFileSize(offset)}）は保持されているため、同じファイルを選択すると続きから再開できます。`
+          );
+        }
+
+        const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        emitProgress(offset, isOffline ? 'waiting_online' : 'retrying', consecutiveFailures);
+
+        const baseDelay = Math.min(16_000, 600 * Math.pow(2, consecutiveFailures - 1));
+        const jitter = Math.floor(Math.random() * 400);
+        await waitForRetryOrOnline(baseDelay + jitter);
+
+        // Re-sync exact committed offset from server via GET before resending
+        try {
+          const probe = await probeServerOffset(sessionUri);
+          if (probe.kind === 'complete' && probe.file) {
+            removeCachedResumableSession(fingerprint);
+            emitProgress(file.size, 'complete', 0);
+            return { file: probe.file };
+          }
+          if (probe.kind === 'missing') {
+            removeCachedResumableSession(fingerprint);
+            if (offset === 0 && !reinitializedOnce) {
+              reinitializedOnce = true;
+              const done = await initNewSession(true);
+              if (done) return done;
+              continue;
+            }
+            throw new Error('アップロードセッションの有効期限が切れました。再度アップロードしてください。');
+          }
+          offset = probe.receivedBytes;
+          if (probe.expiresAt) sessionExpiresAt = probe.expiresAt;
+          saveCachedResumableSession(fingerprint, {
+            uploadId,
+            sessionUri,
+            filename: file.name,
+            fileSize: file.size,
+            folderId: options.folderId,
+            receivedBytes: offset,
+            expiresAt: sessionExpiresAt,
+            updatedAt: new Date().toISOString(),
+          });
+        } catch (probeErr) {
+          if ((probeErr as { name?: string })?.name === 'AbortError') throw probeErr;
+          if (probeErr instanceof Error && probeErr.message.includes('有効期限')) throw probeErr;
+          // Keep current offset and continue backoff loop
+        }
+      }
+
+      // Final safety check if loop exited at offset === file.size without 201
+      const finalProbe = await probeServerOffset(sessionUri);
+      if (finalProbe.kind === 'complete' && finalProbe.file) {
+        removeCachedResumableSession(fingerprint);
+        emitProgress(file.size, 'complete', 0);
+        return { file: finalProbe.file };
+      }
+      throw new Error('アップロードの完了確認に失敗しました。同じファイルを選択すると続きから再開できます。');
     } catch (err) {
-      cancelOnServer();
+      // Only delete server session when user explicitly cancels (NOT on pause or transient errors!)
+      if ((err as { name?: string })?.name === 'AbortError' && !isPausedAbort() && uploadId) {
+        removeCachedResumableSession(fingerprint);
+        void fetch(`/api/admin/workspace/files/upload/resumable/${encodeURIComponent(uploadId)}`, {
+          method: 'DELETE',
+          credentials: 'include',
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        }).catch(() => undefined);
+      }
       throw err;
     }
   },
@@ -746,6 +1330,7 @@ export const workspaceApi = {
       employeeCode: string;
       fullName: string;
       fullNameKana: string;
+      fullNameEn: string;
       avatarUrl: string | null;
       department: string;
       jobTitle: string;
@@ -782,6 +1367,7 @@ export const workspaceApi = {
       employeeCode: string;
       fullName: string;
       fullNameKana: string;
+      fullNameEn: string;
       avatarUrl: string | null;
       department: string;
       jobTitle: string;
