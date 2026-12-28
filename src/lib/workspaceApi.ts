@@ -1,4 +1,8 @@
 import type {
+  HrCareerEntry,
+  HrEmploymentStatus,
+  HrEmploymentType,
+  HrProfileRecord,
   PageBlock,
   PageSettings,
   PublicSharedPayload,
@@ -722,6 +726,94 @@ export const workspaceApi = {
     return reqJson<{ resolvedUrl: string }>(
       '/api/admin/workspace/pages/resolve-map',
       { method: 'POST', body: JSON.stringify({ url }) },
+      token
+    );
+  },
+
+  // HR Profiles
+  listHrProfiles(token: string | null) {
+    return reqJson<{
+      profiles: HrProfileRecord[];
+      portalUsers: WorkspaceCollaboratorUser[];
+      isOwner: boolean;
+    }>('/api/admin/workspace/hr-profiles', { method: 'GET' }, token);
+  },
+
+  createHrProfile(
+    token: string | null,
+    payload: Partial<{
+      linkedUserId: string | null;
+      employeeCode: string;
+      fullName: string;
+      fullNameKana: string;
+      avatarUrl: string | null;
+      department: string;
+      jobTitle: string;
+      employmentType: HrEmploymentType;
+      status: HrEmploymentStatus;
+      hireDate: string;
+      birthDate: string;
+      workLocation: string;
+      managerName: string;
+      email: string;
+      phone: string;
+      chatHandle: string;
+      emergencyContact: string;
+      bio: string;
+      skills: string[];
+      certifications: string[];
+      careerHistory: HrCareerEntry[];
+      privateHrNote: string;
+      isStarred: boolean;
+    }>
+  ) {
+    return reqJson<{ profile: HrProfileRecord }>(
+      '/api/admin/workspace/hr-profiles',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  updateHrProfile(
+    token: string | null,
+    id: string,
+    payload: Partial<{
+      linkedUserId: string | null;
+      employeeCode: string;
+      fullName: string;
+      fullNameKana: string;
+      avatarUrl: string | null;
+      department: string;
+      jobTitle: string;
+      employmentType: HrEmploymentType;
+      status: HrEmploymentStatus;
+      hireDate: string;
+      birthDate: string;
+      workLocation: string;
+      managerName: string;
+      email: string;
+      phone: string;
+      chatHandle: string;
+      emergencyContact: string;
+      bio: string;
+      skills: string[];
+      certifications: string[];
+      careerHistory: HrCareerEntry[];
+      privateHrNote: string;
+      isStarred: boolean;
+    }>
+  ) {
+    return reqJson<{ profile: HrProfileRecord }>(
+      `/api/admin/workspace/hr-profiles/${encodeURIComponent(id)}`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  deleteHrProfile(token: string | null, id: string) {
+    return reqJson<{ ok: boolean }>(
+      `/api/admin/workspace/hr-profiles/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
       token
     );
   },

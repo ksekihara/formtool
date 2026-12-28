@@ -20,6 +20,7 @@ import {
   ReceiptText,
   Settings,
   UserCog,
+  Users,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useUiPreferences } from '../lib/uiPreferences';
@@ -188,6 +189,11 @@ export function AdminPortalHome({
       title: '社内WIKI',
       path: '/admin/wiki',
       icon: BookOpen,
+    },
+    {
+      title: '人事プロフィール',
+      path: '/admin/hr',
+      icon: Users,
     },
     {
       title: '請求書・領収書',

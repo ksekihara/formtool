@@ -245,3 +245,48 @@ export type PublicSharedPayload =
         createdAt: string;
       };
     };
+
+export type HrEmploymentType = 'full_time' | 'contract' | 'part_time' | 'contractor' | 'executive';
+export type HrEmploymentStatus = 'active' | 'leave' | 'retired';
+
+export interface HrCareerEntry {
+  id: string;
+  date: string;
+  category: string;
+  description: string;
+}
+
+export interface HrProfileRecord {
+  id: string;
+  ownerUserId: string;
+  linkedUserId: string | null;
+  employeeCode: string;
+  fullName: string;
+  fullNameKana: string;
+  avatarUrl: string | null;
+  department: string;
+  jobTitle: string;
+  employmentType: HrEmploymentType;
+  status: HrEmploymentStatus;
+  hireDate: string;
+  birthDate: string;
+  workLocation: string;
+  managerName: string;
+  email: string;
+  phone: string;
+  chatHandle: string;
+  emergencyContact: string;
+  bio: string;
+  skills: string[];
+  certifications: string[];
+  careerHistory: HrCareerEntry[];
+  privateHrNote: string;
+  isStarred: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+  canViewPrivate: boolean;
+  canEditHrNote: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+

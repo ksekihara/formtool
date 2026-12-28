@@ -521,6 +521,38 @@ export function registerWorkspaceSuiteRoutes(
       )
     `);
 
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS workspace_hr_profiles (
+        id TEXT PRIMARY KEY,
+        owner_user_id TEXT NOT NULL,
+        linked_user_id TEXT,
+        employee_code TEXT NOT NULL DEFAULT '',
+        full_name TEXT NOT NULL DEFAULT '',
+        full_name_kana TEXT NOT NULL DEFAULT '',
+        avatar_url TEXT,
+        department TEXT NOT NULL DEFAULT '',
+        job_title TEXT NOT NULL DEFAULT '',
+        employment_type TEXT NOT NULL DEFAULT 'full_time',
+        status TEXT NOT NULL DEFAULT 'active',
+        hire_date TEXT NOT NULL DEFAULT '',
+        birth_date TEXT NOT NULL DEFAULT '',
+        work_location TEXT NOT NULL DEFAULT '',
+        manager_name TEXT NOT NULL DEFAULT '',
+        email TEXT NOT NULL DEFAULT '',
+        phone TEXT NOT NULL DEFAULT '',
+        chat_handle TEXT NOT NULL DEFAULT '',
+        emergency_contact TEXT NOT NULL DEFAULT '',
+        bio TEXT NOT NULL DEFAULT '',
+        skills_json TEXT NOT NULL DEFAULT '[]',
+        certifications_json TEXT NOT NULL DEFAULT '[]',
+        career_history_json TEXT NOT NULL DEFAULT '[]',
+        private_hr_note TEXT NOT NULL DEFAULT '',
+        is_starred INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    `);
+
     // Safe forward migrations for existing installations
     await tryAddColumn(db, "ALTER TABLE workspace_invoices ADD COLUMN tax_mode TEXT NOT NULL DEFAULT 'exclusive'");
     await tryAddColumn(db, "ALTER TABLE workspace_invoices ADD COLUMN tax_rounding TEXT NOT NULL DEFAULT 'floor'");
@@ -3698,5 +3730,425 @@ export function registerWorkspaceSuiteRoutes(
     } catch {
       res.status(422).json({ error: '地図URLを展開できませんでした。' });
     }
+  });
+
+  // ===================== HR PROFILES (人事プロフィール) =====================
+
+  const VALID_HR_EMPLOYMENT_TYPES = new Set([
+    'full_time',
+    'contract',
+    'part_time',
+    'contractor',
+    'executive',
+  ]);
+  const VALID_HR_STATUSES = new Set(['active', 'leave', 'retired']);
+
+  const sanitizeStringList = (raw: unknown, maxItems = 40, maxLen = 60): string[] => {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of raw) {
+      if (typeof item !== 'string') continue;
+      const trimmed = item.trim().slice(0, maxLen);
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      out.push(trimmed);
+      if (out.length >= maxItems) break;
+    }
+    return out;
+  };
+
+  const sanitizeCareerHistory = (raw: unknown) => {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .slice(0, 80)
+      .map((item, idx) => {
+        const obj = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
+        return {
+          id:
+            typeof obj.id === 'string' && obj.id.trim()
+              ? obj.id.trim().slice(0, 64)
+              : `ch_${idx + 1}`,
+          date: typeof obj.date === 'string' ? obj.date.trim().slice(0, 20) : '',
+          category: typeof obj.category === 'string' ? obj.category.trim().slice(0, 40) : '',
+          description: typeof obj.description === 'string' ? obj.description.trim().slice(0, 400) : '',
+        };
+      })
+      .filter((entry) => entry.date || entry.category || entry.description);
+  };
+
+  const sanitizeHrAvatarUrl = (raw: unknown): string | null => {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length > 2_000_000) return null;
+    return isSafeSealDataUrl(trimmed);
+  };
+
+  const parseJsonArraySafe = <T,>(raw: unknown, fallback: T[]): T[] => {
+    try {
+      const parsed = JSON.parse(String(raw ?? '[]'));
+      return Array.isArray(parsed) ? (parsed as T[]) : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+
+  const mapHrProfileRow = (
+    row: Record<string, unknown>,
+    caller: AuthenticatedAdmin
+  ) => {
+    const isOwner = caller.role === 'owner';
+    const isSelf =
+      (row.linked_user_id && String(row.linked_user_id) === caller.id) ||
+      String(row.owner_user_id) === caller.id;
+    const canViewPrivate = isOwner || Boolean(isSelf);
+    const canEdit = isOwner || Boolean(isSelf);
+    const canDelete = isOwner || (!row.linked_user_id && String(row.owner_user_id) === caller.id);
+    const empType = String(row.employment_type ?? 'full_time');
+    const st = String(row.status ?? 'active');
+    return {
+      id: String(row.id),
+      ownerUserId: String(row.owner_user_id ?? ''),
+      linkedUserId: row.linked_user_id ? String(row.linked_user_id) : null,
+      employeeCode: String(row.employee_code ?? ''),
+      fullName: String(row.full_name ?? ''),
+      fullNameKana: String(row.full_name_kana ?? ''),
+      avatarUrl: sanitizeHrAvatarUrl(row.avatar_url),
+      department: String(row.department ?? ''),
+      jobTitle: String(row.job_title ?? ''),
+      employmentType: VALID_HR_EMPLOYMENT_TYPES.has(empType) ? empType : 'full_time',
+      status: VALID_HR_STATUSES.has(st) ? st : 'active',
+      hireDate: String(row.hire_date ?? ''),
+      birthDate: canViewPrivate ? String(row.birth_date ?? '') : '',
+      workLocation: String(row.work_location ?? ''),
+      managerName: String(row.manager_name ?? ''),
+      email: String(row.email ?? ''),
+      phone: String(row.phone ?? ''),
+      chatHandle: String(row.chat_handle ?? ''),
+      emergencyContact: canViewPrivate ? String(row.emergency_contact ?? '') : '',
+      bio: String(row.bio ?? ''),
+      skills: sanitizeStringList(parseJsonArraySafe<string>(row.skills_json, [])),
+      certifications: sanitizeStringList(parseJsonArraySafe<string>(row.certifications_json, [])),
+      careerHistory: sanitizeCareerHistory(parseJsonArraySafe<unknown>(row.career_history_json, [])),
+      privateHrNote: isOwner ? String(row.private_hr_note ?? '') : '',
+      isStarred: Boolean(Number(row.is_starred ?? 0)),
+      canEdit,
+      canDelete,
+      canViewPrivate,
+      canEditHrNote: isOwner,
+      createdAt: String(row.created_at ?? ''),
+      updatedAt: String(row.updated_at ?? ''),
+    };
+  };
+
+  app.get('/api/admin/workspace/hr-profiles', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const [rows, portalUsers] = await Promise.all([
+      db.queryAll<Record<string, unknown>>(
+        `SELECT * FROM workspace_hr_profiles ORDER BY is_starred DESC, employee_code ASC, full_name_kana ASC, full_name ASC`
+      ),
+      db
+        .queryAll<{
+          id: string;
+          email: string;
+          display_name: string;
+          avatar_url: string | null;
+          role: string;
+        }>(
+          'SELECT id, email, display_name, avatar_url, role FROM admin_users WHERE is_active = 1 ORDER BY email ASC'
+        )
+        .catch(() => []),
+    ]);
+
+    res.json({
+      profiles: rows.map((r) => mapHrProfileRow(r, caller)),
+      portalUsers: portalUsers.map((u) => ({
+        id: String(u.id),
+        email: String(u.email),
+        displayName: String(u.display_name || u.email),
+        avatarUrl: sanitizeHrAvatarUrl(u.avatar_url),
+        role: u.role === 'owner' ? 'owner' : 'admin',
+      })),
+      isOwner: caller.role === 'owner',
+    });
+  });
+
+  app.post('/api/admin/workspace/hr-profiles', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const isOwner = caller.role === 'owner';
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+
+    const fullName = typeof body.fullName === 'string' ? body.fullName.trim().slice(0, 80) : '';
+    if (!fullName) {
+      res.status(400).json({ error: '氏名を入力してください。' });
+      return;
+    }
+
+    const linkedUserId = isOwner
+      ? typeof body.linkedUserId === 'string' && body.linkedUserId.trim()
+        ? body.linkedUserId.trim().slice(0, 80)
+        : null
+      : caller.id;
+
+    if (!isOwner) {
+      const existingSelf = await db.queryOne<{ id: string }>(
+        'SELECT id FROM workspace_hr_profiles WHERE linked_user_id = ? LIMIT 1',
+        [caller.id]
+      );
+      if (existingSelf) {
+        res.status(409).json({ error: 'ご自身のプロフィールは既に登録されています。編集画面から更新してください。' });
+        return;
+      }
+    }
+
+    const employmentType =
+      typeof body.employmentType === 'string' && VALID_HR_EMPLOYMENT_TYPES.has(body.employmentType)
+        ? body.employmentType
+        : 'full_time';
+    const status =
+      isOwner && typeof body.status === 'string' && VALID_HR_STATUSES.has(body.status)
+        ? body.status
+        : 'active';
+
+    let avatarUrl: string | null = null;
+    if (typeof body.avatarUrl === 'string' && body.avatarUrl.trim()) {
+      avatarUrl = sanitizeHrAvatarUrl(body.avatarUrl);
+      if (!avatarUrl) {
+        res.status(400).json({ error: 'プロフィール画像は1.5MB以下のPNG/JPEG/WebP/GIF形式のみ指定できます。' });
+        return;
+      }
+    }
+
+    const id = `whr_${crypto.randomUUID()}`;
+    const now = new Date().toISOString();
+    await db.execute(
+      `INSERT INTO workspace_hr_profiles (
+        id, owner_user_id, linked_user_id, employee_code, full_name, full_name_kana, avatar_url,
+        department, job_title, employment_type, status, hire_date, birth_date, work_location,
+        manager_name, email, phone, chat_handle, emergency_contact, bio, skills_json,
+        certifications_json, career_history_json, private_hr_note, is_starred, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        caller.id,
+        linkedUserId,
+        typeof body.employeeCode === 'string' ? body.employeeCode.trim().slice(0, 40) : '',
+        fullName,
+        typeof body.fullNameKana === 'string' ? body.fullNameKana.trim().slice(0, 80) : '',
+        avatarUrl,
+        typeof body.department === 'string' ? body.department.trim().slice(0, 80) : '',
+        typeof body.jobTitle === 'string' ? body.jobTitle.trim().slice(0, 80) : '',
+        employmentType,
+        status,
+        typeof body.hireDate === 'string' ? body.hireDate.trim().slice(0, 20) : '',
+        typeof body.birthDate === 'string' ? body.birthDate.trim().slice(0, 20) : '',
+        typeof body.workLocation === 'string' ? body.workLocation.trim().slice(0, 80) : '',
+        typeof body.managerName === 'string' ? body.managerName.trim().slice(0, 80) : '',
+        typeof body.email === 'string' ? body.email.trim().slice(0, 120) : '',
+        typeof body.phone === 'string' ? body.phone.trim().slice(0, 60) : '',
+        typeof body.chatHandle === 'string' ? body.chatHandle.trim().slice(0, 80) : '',
+        typeof body.emergencyContact === 'string' ? body.emergencyContact.trim().slice(0, 200) : '',
+        typeof body.bio === 'string' ? body.bio.trim().slice(0, 2000) : '',
+        JSON.stringify(sanitizeStringList(body.skills)),
+        JSON.stringify(sanitizeStringList(body.certifications)),
+        JSON.stringify(sanitizeCareerHistory(body.careerHistory)),
+        isOwner && typeof body.privateHrNote === 'string' ? body.privateHrNote.slice(0, 4000) : '',
+        body.isStarred ? 1 : 0,
+        now,
+        now,
+      ]
+    );
+    const created = await db.queryOne<Record<string, unknown>>(
+      'SELECT * FROM workspace_hr_profiles WHERE id = ? LIMIT 1',
+      [id]
+    );
+    res.status(201).json({ profile: mapHrProfileRow(created!, caller) });
+  });
+
+  app.put('/api/admin/workspace/hr-profiles/:id', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const isOwner = caller.role === 'owner';
+    const id = String(req.params.id ?? '').trim();
+    const existing = await db.queryOne<Record<string, unknown>>(
+      'SELECT * FROM workspace_hr_profiles WHERE id = ? LIMIT 1',
+      [id]
+    );
+    if (!existing) {
+      res.status(404).json({ error: 'プロフィールが見つかりません。' });
+      return;
+    }
+    const isSelf =
+      (existing.linked_user_id && String(existing.linked_user_id) === caller.id) ||
+      String(existing.owner_user_id) === caller.id;
+    if (!isOwner && !isSelf) {
+      res.status(403).json({ error: 'このプロフィールを編集する権限がありません。' });
+      return;
+    }
+
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const fullName =
+      body.fullName !== undefined
+        ? typeof body.fullName === 'string'
+          ? body.fullName.trim().slice(0, 80)
+          : ''
+        : String(existing.full_name ?? '');
+    if (!fullName) {
+      res.status(400).json({ error: '氏名を入力してください。' });
+      return;
+    }
+
+    let avatarUrl = sanitizeHrAvatarUrl(existing.avatar_url);
+    if (body.avatarUrl === null || body.avatarUrl === '') {
+      avatarUrl = null;
+    } else if (body.avatarUrl !== undefined) {
+      const checked = sanitizeHrAvatarUrl(body.avatarUrl);
+      if (!checked) {
+        res.status(400).json({ error: 'プロフィール画像は1.5MB以下のPNG/JPEG/WebP/GIF形式のみ指定できます。' });
+        return;
+      }
+      avatarUrl = checked;
+    }
+
+    const linkedUserId = isOwner
+      ? body.linkedUserId === null || body.linkedUserId === ''
+        ? null
+        : typeof body.linkedUserId === 'string'
+          ? body.linkedUserId.trim().slice(0, 80)
+          : existing.linked_user_id
+            ? String(existing.linked_user_id)
+            : null
+      : existing.linked_user_id
+        ? String(existing.linked_user_id)
+        : null;
+
+    const employeeCode =
+      isOwner && typeof body.employeeCode === 'string'
+        ? body.employeeCode.trim().slice(0, 40)
+        : String(existing.employee_code ?? '');
+    const employmentType =
+      isOwner &&
+      typeof body.employmentType === 'string' &&
+      VALID_HR_EMPLOYMENT_TYPES.has(body.employmentType)
+        ? body.employmentType
+        : String(existing.employment_type ?? 'full_time');
+    const status =
+      isOwner && typeof body.status === 'string' && VALID_HR_STATUSES.has(body.status)
+        ? body.status
+        : String(existing.status ?? 'active');
+    const hireDate =
+      isOwner && typeof body.hireDate === 'string'
+        ? body.hireDate.trim().slice(0, 20)
+        : String(existing.hire_date ?? '');
+    const privateHrNote =
+      isOwner && typeof body.privateHrNote === 'string'
+        ? body.privateHrNote.slice(0, 4000)
+        : String(existing.private_hr_note ?? '');
+
+    const now = new Date().toISOString();
+    await db.execute(
+      `UPDATE workspace_hr_profiles
+       SET linked_user_id = ?, employee_code = ?, full_name = ?, full_name_kana = ?, avatar_url = ?,
+           department = ?, job_title = ?, employment_type = ?, status = ?, hire_date = ?,
+           birth_date = ?, work_location = ?, manager_name = ?, email = ?, phone = ?,
+           chat_handle = ?, emergency_contact = ?, bio = ?, skills_json = ?,
+           certifications_json = ?, career_history_json = ?, private_hr_note = ?,
+           is_starred = ?, updated_at = ?
+       WHERE id = ?`,
+      [
+        linkedUserId,
+        employeeCode,
+        fullName,
+        body.fullNameKana !== undefined && typeof body.fullNameKana === 'string'
+          ? body.fullNameKana.trim().slice(0, 80)
+          : String(existing.full_name_kana ?? ''),
+        avatarUrl,
+        body.department !== undefined && typeof body.department === 'string'
+          ? body.department.trim().slice(0, 80)
+          : String(existing.department ?? ''),
+        body.jobTitle !== undefined && typeof body.jobTitle === 'string'
+          ? body.jobTitle.trim().slice(0, 80)
+          : String(existing.job_title ?? ''),
+        employmentType,
+        status,
+        hireDate,
+        body.birthDate !== undefined && typeof body.birthDate === 'string'
+          ? body.birthDate.trim().slice(0, 20)
+          : String(existing.birth_date ?? ''),
+        body.workLocation !== undefined && typeof body.workLocation === 'string'
+          ? body.workLocation.trim().slice(0, 80)
+          : String(existing.work_location ?? ''),
+        body.managerName !== undefined && typeof body.managerName === 'string'
+          ? body.managerName.trim().slice(0, 80)
+          : String(existing.manager_name ?? ''),
+        body.email !== undefined && typeof body.email === 'string'
+          ? body.email.trim().slice(0, 120)
+          : String(existing.email ?? ''),
+        body.phone !== undefined && typeof body.phone === 'string'
+          ? body.phone.trim().slice(0, 60)
+          : String(existing.phone ?? ''),
+        body.chatHandle !== undefined && typeof body.chatHandle === 'string'
+          ? body.chatHandle.trim().slice(0, 80)
+          : String(existing.chat_handle ?? ''),
+        body.emergencyContact !== undefined && typeof body.emergencyContact === 'string'
+          ? body.emergencyContact.trim().slice(0, 200)
+          : String(existing.emergency_contact ?? ''),
+        body.bio !== undefined && typeof body.bio === 'string'
+          ? body.bio.trim().slice(0, 2000)
+          : String(existing.bio ?? ''),
+        body.skills !== undefined
+          ? JSON.stringify(sanitizeStringList(body.skills))
+          : String(existing.skills_json ?? '[]'),
+        body.certifications !== undefined
+          ? JSON.stringify(sanitizeStringList(body.certifications))
+          : String(existing.certifications_json ?? '[]'),
+        body.careerHistory !== undefined
+          ? JSON.stringify(sanitizeCareerHistory(body.careerHistory))
+          : String(existing.career_history_json ?? '[]'),
+        privateHrNote,
+        typeof body.isStarred === 'boolean'
+          ? body.isStarred
+            ? 1
+            : 0
+          : Number(existing.is_starred ?? 0),
+        now,
+        id,
+      ]
+    );
+
+    const updated = await db.queryOne<Record<string, unknown>>(
+      'SELECT * FROM workspace_hr_profiles WHERE id = ? LIMIT 1',
+      [id]
+    );
+    res.json({ profile: mapHrProfileRow(updated!, caller) });
+  });
+
+  app.delete('/api/admin/workspace/hr-profiles/:id', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const id = String(req.params.id ?? '').trim();
+    const existing = await db.queryOne<Record<string, unknown>>(
+      'SELECT id, owner_user_id, linked_user_id FROM workspace_hr_profiles WHERE id = ? LIMIT 1',
+      [id]
+    );
+    if (!existing) {
+      res.status(404).json({ error: 'プロフィールが見つかりません。' });
+      return;
+    }
+    const canDelete =
+      caller.role === 'owner' ||
+      (!existing.linked_user_id && String(existing.owner_user_id) === caller.id);
+    if (!canDelete) {
+      res.status(403).json({ error: '削除権限がありません。' });
+      return;
+    }
+    await db.execute('DELETE FROM workspace_hr_profiles WHERE id = ?', [id]);
+    res.json({ ok: true });
   });
 }

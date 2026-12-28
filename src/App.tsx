@@ -77,6 +77,11 @@ const WorkspacePagesPage = lazy(() =>
 const WorkspaceWikiPage = lazy(() =>
   import('./components/WorkspaceWikiPage').then((m) => ({ default: m.WorkspaceWikiPage }))
 );
+const WorkspaceHrProfilesPage = lazy(() =>
+  import('./components/WorkspaceHrProfilesPage').then((m) => ({
+    default: m.WorkspaceHrProfilesPage,
+  }))
+);
 const WorkspacePdfSharePage = lazy(() =>
   import('./components/WorkspacePdfSharePage').then((m) => ({ default: m.WorkspacePdfSharePage }))
 );
@@ -123,6 +128,7 @@ type RouteMatch =
   | { view: 'admin_tasks' }
   | { view: 'admin_pages'; id?: string; fromWiki?: boolean }
   | { view: 'admin_wiki'; id?: string }
+  | { view: 'admin_hr'; id?: string }
   | { view: 'admin_pdfs' }
   | { view: 'admin_invoices' }
   | { view: 'admin_files' }
@@ -173,6 +179,10 @@ function matchRoute(locationPath: string): RouteMatch {
   if (clean === '/admin/wiki') {
     const id = new URLSearchParams(rawQuery).get('id')?.trim() || undefined;
     return { view: 'admin_wiki', id };
+  }
+  if (clean === '/admin/hr') {
+    const id = new URLSearchParams(rawQuery).get('id')?.trim() || undefined;
+    return { view: 'admin_hr', id };
   }
   if (clean === '/admin/pdfs') return { view: 'admin_pdfs' };
   if (clean === '/admin/invoices') return { view: 'admin_invoices' };
@@ -430,6 +440,7 @@ export default function App() {
     route.view === 'admin_tasks' ||
     route.view === 'admin_pages' ||
     route.view === 'admin_wiki' ||
+    route.view === 'admin_hr' ||
     route.view === 'admin_pdfs' ||
     route.view === 'admin_invoices' ||
     route.view === 'admin_files' ||
@@ -442,6 +453,7 @@ export default function App() {
     route.view === 'admin_tasks' ||
     route.view === 'admin_pages' ||
     route.view === 'admin_wiki' ||
+    route.view === 'admin_hr' ||
     route.view === 'admin_pdfs' ||
     route.view === 'admin_invoices' ||
     route.view === 'admin_files';
@@ -698,6 +710,18 @@ export default function App() {
           }`}
         >
           <span>社内WIKI</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/admin/hr')}
+          className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
+            route.view === 'admin_hr'
+              ? 'bg-[var(--brand-active)] font-bold text-white'
+              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
+          }`}
+        >
+          <span>人事プロフィール</span>
         </button>
 
         <button
@@ -1285,6 +1309,15 @@ export default function App() {
                       onEditInPages={(pageId) =>
                         navigate(`/admin/pages?id=${encodeURIComponent(pageId)}&from=wiki`)
                       }
+                    />
+                  </Suspense>
+                )}
+                {route.view === 'admin_hr' && (
+                  <Suspense fallback={<AdminDashboardSkeleton />}>
+                    <WorkspaceHrProfilesPage
+                      token={adminToken}
+                      currentUserId={authStatus?.userId}
+                      initialProfileId={route.id ?? null}
                     />
                   </Suspense>
                 )}
