@@ -1338,7 +1338,7 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
             aria-label="種別フィルタ"
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value as FileTypeFilter)}
-            className="h-9 px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px] font-semibold cursor-pointer"
+            className="h-9 min-w-[96px] flex-1 sm:flex-none px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px] font-semibold cursor-pointer"
           >
             <option value="all">すべて</option>
             <option value="image">画像</option>
@@ -1352,7 +1352,7 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
             aria-label="並び替え"
             value={sortKey}
             onChange={(e) => setSortKey(e.target.value as SortKey)}
-            className="h-9 px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px] font-semibold cursor-pointer"
+            className="h-9 min-w-[98px] flex-1 sm:flex-none px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px] font-semibold cursor-pointer"
           >
             <option value="updated">更新日順</option>
             <option value="name">名前順</option>
@@ -1441,14 +1441,14 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
                   <button
                     type="button"
                     onClick={() => void handleEmptyTrash()}
-                    className="h-7 px-2.5 rounded-[3px] bg-[#C83232] text-white text-[11.5px] font-bold cursor-pointer"
+                    className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-[3px] bg-[#C83232] text-white text-[11.5px] font-bold cursor-pointer whitespace-nowrap"
                   >
                     完全に空にする
                   </button>
                   <button
                     type="button"
                     onClick={() => setEmptyTrashConfirm(false)}
-                    className="h-7 px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[11.5px] cursor-pointer"
+                    className="h-9 sm:h-7 px-3 sm:px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[11.5px] cursor-pointer whitespace-nowrap"
                   >
                     キャンセル
                   </button>
@@ -1457,7 +1457,7 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
                 <button
                   type="button"
                   onClick={() => setEmptyTrashConfirm(true)}
-                  className="h-7 px-2.5 rounded-[3px] border border-[#E5B8B8] bg-[#FDF2F2] text-[#A82020] text-[11.5px] font-bold cursor-pointer"
+                  className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-[3px] border border-[#E5B8B8] bg-[#FDF2F2] text-[#A82020] text-[11.5px] font-bold cursor-pointer whitespace-nowrap"
                 >
                   ゴミ箱を空にする
                 </button>
@@ -1467,7 +1467,7 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
                 <button
                   type="button"
                   onClick={() => setNewFolderOpen((v) => !v)}
-                  className="h-7 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[11.5px] font-bold text-[#333333] inline-flex items-center gap-1 cursor-pointer"
+                  className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[11.5px] font-bold text-[#333333] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                 >
                   <FolderPlus className="w-3.5 h-3.5 text-[var(--brand)]" />
                   <span className="hidden sm:inline">フォルダ</span>
@@ -1476,7 +1476,7 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
                   type="button"
                   disabled={uploading}
                   onClick={() => fileInputRef.current?.click()}
-                  className="h-7 px-2.5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                  className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">アップロード</span>
@@ -1505,7 +1505,7 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
                   <button
                     type="button"
                     onClick={() => void handleBulkAction('restore')}
-                    className="h-7 px-2.5 rounded-[3px] border border-[var(--brand)] bg-white text-[var(--brand)] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-[3px] border border-[var(--brand)] bg-white text-[var(--brand)] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     復元
@@ -1513,7 +1513,7 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
                   <button
                     type="button"
                     onClick={() => void handleBulkAction('delete')}
-                    className="h-7 px-2.5 rounded-[3px] bg-[#C83232] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                    className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-[3px] bg-[#C83232] text-white font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     完全削除
@@ -1526,7 +1526,7 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
                     onClick={() =>
                       setMoveTarget({ kind: 'bulk', fileIds: Array.from(selectedFileIds) })
                     }
-                    className="h-7 px-2.5 rounded-[3px] border border-[var(--brand)] bg-white text-[var(--brand)] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-[3px] border border-[var(--brand)] bg-white text-[var(--brand)] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                   >
                     <FolderInput className="w-3.5 h-3.5" />
                     移動
@@ -1534,7 +1534,7 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
                   <button
                     type="button"
                     onClick={() => void handleBulkAction('star', { starred: true })}
-                    className="h-7 px-2.5 rounded-[3px] border border-[var(--brand)] bg-white text-[var(--brand)] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-[3px] border border-[var(--brand)] bg-white text-[var(--brand)] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                   >
                     <Star className="w-3.5 h-3.5" />
                     スター
@@ -1542,7 +1542,7 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
                   <button
                     type="button"
                     onClick={() => void handleBulkAction('trash')}
-                    className="h-7 px-2.5 rounded-[3px] bg-[#C83232] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                    className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-[3px] bg-[#C83232] text-white font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     ゴミ箱へ

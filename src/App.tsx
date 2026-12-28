@@ -494,13 +494,20 @@ export default function App() {
       });
   }, []);
 
+  const skipNextAdminAuthRef = useRef(false);
+
   useEffect(() => {
     if (isAdminRoute) {
+      if (skipNextAdminAuthRef.current) {
+        skipNextAdminAuthRef.current = false;
+        return;
+      }
       refreshAuthStatus();
     } else if (route.view === 'permalink_required') {
       void refreshAuthStatus().then((status) => {
         const currentClean = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
         if (status?.authenticated && currentClean === '/') {
+          skipNextAdminAuthRef.current = true;
           window.history.replaceState({}, '', '/admin');
           setPathname('/admin');
         }
@@ -903,7 +910,7 @@ export default function App() {
                     type="button"
                     onClick={() => setSidebarOpen(true)}
                     aria-label="メニューを開く"
-                    className="lg:hidden h-9 w-9 rounded-full hover:bg-[var(--brand-tint-soft)] text-[#222222] inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    className="lg:hidden h-10 w-10 sm:h-9 sm:w-9 rounded-full hover:bg-[var(--brand-tint-soft)] text-[#222222] inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                   >
                     <Menu className="w-5 h-5" />
                   </button>
@@ -925,14 +932,14 @@ export default function App() {
                   e.preventDefault();
                   navigate('/admin');
                 }}
-                className="min-w-0 flex items-center gap-2.5 text-[14px] sm:text-[15.5px] font-bold text-[#1A2B24] hover:text-[var(--brand)] whitespace-nowrap tracking-tight"
+                className="min-w-0 h-14 inline-flex items-center gap-2.5 text-[14px] sm:text-[15.5px] font-bold text-[#1A2B24] hover:text-[var(--brand)] whitespace-nowrap tracking-tight"
               >
                 {headerLogoUrl && (
                   <img
                     src={headerLogoUrl}
                     alt={systemTitle}
                     style={{ height: `${headerLogoHeight}px` }}
-                    className="w-auto max-w-[180px] object-contain shrink-0"
+                    className="w-auto max-w-[140px] sm:max-w-[180px] object-contain shrink-0"
                   />
                 )}
                 <span className="truncate">{systemTitle}</span>

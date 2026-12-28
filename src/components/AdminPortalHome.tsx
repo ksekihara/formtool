@@ -300,7 +300,7 @@ export function AdminPortalHome({
             type="button"
             onClick={() => updatePrefs(() => ({ portalViewMode: 'tile' }))}
             aria-pressed={viewMode === 'tile'}
-            className={`h-8 px-3 text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+            className={`h-9 sm:h-8 px-3 text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
               viewMode === 'tile'
                 ? 'bg-[var(--brand)] text-white'
                 : 'bg-white text-[#333333] hover:bg-[#F2F6F4]'
@@ -313,7 +313,7 @@ export function AdminPortalHome({
             type="button"
             onClick={() => updatePrefs(() => ({ portalViewMode: 'bar' }))}
             aria-pressed={viewMode === 'bar'}
-            className={`h-8 px-3 text-[12px] font-bold inline-flex items-center gap-1.5 border-l border-[#C4D0CA] cursor-pointer transition-colors ${
+            className={`h-9 sm:h-8 px-3 text-[12px] font-bold inline-flex items-center gap-1.5 border-l border-[#C4D0CA] cursor-pointer transition-colors whitespace-nowrap ${
               viewMode === 'bar'
                 ? 'bg-[var(--brand)] text-white'
                 : 'bg-white text-[#333333] hover:bg-[#F2F6F4]'
@@ -442,7 +442,7 @@ export function AdminPortalHome({
               })}
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3">
               {menuTiles.map((tile) => {
                 const Icon = tile.icon;
                 return (
@@ -451,20 +451,20 @@ export function AdminPortalHome({
                     type="button"
                     onClick={() => onNavigate(tile.path)}
                     onContextMenu={(e) => handleTileContextMenu(e, tile)}
-                    className="group p-4 rounded-[3px] border border-[#C4D0CA] hover:border-[var(--brand)] bg-white hover:bg-[#F7FAF8] text-left flex flex-col justify-between gap-3 cursor-pointer transition-colors"
+                    className="group p-3 sm:p-4 rounded-[3px] border border-[#C4D0CA] hover:border-[var(--brand)] bg-white hover:bg-[#F7FAF8] text-left flex flex-col justify-between gap-2.5 sm:gap-3 cursor-pointer transition-colors"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="w-9 h-9 rounded-full bg-[var(--brand-tint)] text-[var(--brand)] flex items-center justify-center shrink-0">
-                        <Icon className="w-[18px] h-[18px]" />
+                      <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[var(--brand-tint)] text-[var(--brand)] flex items-center justify-center shrink-0">
+                        <Icon className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                       </div>
                       <ArrowRight className="w-4 h-4 text-[#9AA6A0] group-hover:text-[var(--brand)] transition-colors shrink-0" />
                     </div>
-                    <div className="flex items-baseline justify-between gap-2 min-w-0">
-                      <span className="text-[14px] font-bold text-[#111111] truncate">
+                    <div className="flex items-baseline justify-between gap-1.5 sm:gap-2 min-w-0">
+                      <span className="text-[13px] sm:text-[14px] font-bold text-[#111111] truncate">
                         {tile.title}
                       </span>
                       {tile.stat && (
-                        <span className="text-[11px] font-semibold text-[var(--brand)] tabular-nums shrink-0">
+                        <span className="text-[10.5px] sm:text-[11px] font-semibold text-[var(--brand)] tabular-nums shrink-0">
                           {tile.stat}
                         </span>
                       )}

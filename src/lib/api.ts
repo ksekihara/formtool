@@ -104,12 +104,28 @@ async function requestJson<T>(
       headers.set('Authorization', `Bearer ${token}`);
     }
 
-    const res = await fetch(url, {
-      cache: 'no-store',
-      credentials: 'same-origin',
-      ...options,
-      headers,
-    });
+    const useTimeout = !options.signal;
+    const controller = useTimeout ? new AbortController() : null;
+    const timeoutId = controller
+      ? window.setTimeout(() => controller.abort(), 20000)
+      : null;
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        ...options,
+        signal: options.signal ?? controller?.signal,
+        headers,
+      });
+    } catch (err) {
+      if (useTimeout && err instanceof DOMException && err.name === 'AbortError') {
+        throw new ApiError('サーバーの応答がタイムアウトしました。再度お試しください。', 504);
+      }
+      throw err;
+    } finally {
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+    }
     const text = await res.text();
     let data: Record<string, unknown> = {};
     if (text) {

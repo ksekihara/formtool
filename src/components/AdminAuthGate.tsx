@@ -239,12 +239,12 @@ export function AdminAuthGate({
       : '管理画面ログイン';
 
   return (
-    <main className="max-w-md mx-auto px-4 sm:px-6 py-10 sm:py-16">
+    <main className="max-w-md mx-auto px-3 sm:px-6 py-6 sm:py-16">
       <div className="bg-white rounded-[3px] border border-[#9FB0A8] overflow-hidden">
-        <div className="px-6 py-3.5 bg-[var(--brand)] text-white">
-          <h1 className="text-[18px] font-bold">{headingTitle}</h1>
+        <div className="px-4 sm:px-6 py-3 sm:py-3.5 bg-[var(--brand)] text-white">
+          <h1 className="text-[17px] sm:text-[18px] font-bold">{headingTitle}</h1>
         </div>
-        <div className="p-6">
+        <div className="p-4 sm:p-6">
           {initError && (
             <div
               role="alert"

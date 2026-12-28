@@ -1889,7 +1889,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                     <button
                       type="button"
                       onClick={() => openNewEventModal(activeMobileDay)}
-                      className="h-8 px-2.5 rounded-[3px] border border-[var(--brand)] text-[var(--brand)] text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      className="h-9 sm:h-8 px-3 sm:px-2.5 rounded-[3px] border border-[var(--brand)] text-[var(--brand)] text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       追加
@@ -1978,7 +1978,7 @@ export function PersonalCalendarPage({ token, onNavigate }: PersonalCalendarPage
                     <button
                       type="button"
                       onClick={() => openNewEventModal(activeMobileDay)}
-                      className="h-8 px-2.5 rounded-[3px] border border-[var(--brand)] text-[var(--brand)] text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      className="h-9 sm:h-8 px-3 sm:px-2.5 rounded-[3px] border border-[var(--brand)] text-[var(--brand)] text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       追加

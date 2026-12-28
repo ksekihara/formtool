@@ -2201,13 +2201,13 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
   return (
     <main className="w-full flex flex-col bg-white md:h-full md:min-h-0 md:overflow-hidden print-reset-height">
       {/* Sleek Single-Row Minimal Icon Toolbar (44px) */}
-      <div className="shrink-0 h-11 px-2 sm:px-3 border-b border-[#DCE3DF] bg-[#FAFBFB] flex items-center gap-1.5 sm:gap-2 no-print">
+      <div className="shrink-0 min-h-12 sm:h-11 px-2 sm:px-3 py-1 sm:py-0 border-b border-[#DCE3DF] bg-[#FAFBFB] flex items-center gap-1.5 sm:gap-2 no-print">
         <button
           type="button"
           onClick={openComposeNew}
           title="新規メール作成（c）"
           aria-label="新規メール作成"
-          className="h-8 px-2.5 sm:px-3 rounded-full bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-colors"
+          className="h-9 sm:h-8 px-3 rounded-full bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-colors"
         >
           <PenSquare className="w-3.5 h-3.5 shrink-0" />
           <span className="hidden sm:inline">作成</span>
@@ -2230,7 +2230,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="メールを検索（/）"
-                className="w-full h-8 pl-8 pr-7 rounded-full border border-[#D4DDD8] bg-white focus:border-[var(--brand)] focus:outline-none text-[12px] text-[#222222] transition-colors"
+                className="w-full h-9 sm:h-8 pl-8 pr-7 rounded-full border border-[#D4DDD8] bg-white focus:border-[var(--brand)] focus:outline-none text-[12px] text-[#222222] transition-colors"
               />
               {(searchInput || searchQuery) && (
                 <button
@@ -2240,7 +2240,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     setSearchInput('');
                     setSearchQuery('');
                   }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full hover:bg-[#EEF2F0] text-[#666666] hover:text-[#111111] inline-flex items-center justify-center cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 sm:w-4 sm:h-4 rounded-full hover:bg-[#EEF2F0] text-[#666666] hover:text-[#111111] inline-flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -2265,7 +2265,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                   ? `受信同期（最終: ${formatMailDateTime(account.lastSyncedAt)}）`
                   : '受信同期'
             }
-            className="h-8 w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111] inline-flex items-center justify-center cursor-pointer disabled:opacity-50 transition-colors"
+            className="h-9 w-9 sm:h-8 sm:w-8 rounded-full hover:bg-[#E9EFEA] text-[#333333] hover:text-[#111111] inline-flex items-center justify-center cursor-pointer disabled:opacity-50 transition-colors"
           >
             <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin text-[var(--brand)]' : ''}`} />
           </button>
@@ -3295,7 +3295,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
               }`}
             >
               <div
-                className={`flex gap-1 p-2 overflow-x-auto md:overflow-visible ${
+                className={`flex gap-1 p-2 overflow-x-auto snap-x no-scrollbar md:overflow-visible ${
                   layoutPrefs.layoutMode === 'stacked' ? 'md:flex-row md:items-center' : 'md:flex-col'
                 }`}
               >
@@ -3613,13 +3613,13 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                   />
                   <span className="tabular-nums text-[#666666]">{messages.length}件</span>
                 </label>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5 sm:gap-1">
                   {folder === 'inbox' && !activeLabel && (
                     <button
                       type="button"
                       disabled={reclassifying}
                       onClick={() => void handleReclassifyInbox()}
-                      className="h-6 px-2 rounded-full border border-[#DCE3DF] bg-white hover:bg-[#E9EFEA] text-[11px] font-semibold text-[#333333] cursor-pointer disabled:opacity-60 transition-colors"
+                      className="h-8 sm:h-6 px-2.5 sm:px-2 rounded-full border border-[#DCE3DF] bg-white hover:bg-[#E9EFEA] text-[11px] font-semibold text-[#333333] cursor-pointer disabled:opacity-60 transition-colors whitespace-nowrap"
                       title="人が送ったメールだけ「メイン」、自動送信・通知は「新着・通知」へ再分類します"
                     >
                       {reclassifying ? '振分中...' : '自動振分'}
@@ -3628,7 +3628,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                   <button
                     type="button"
                     onClick={() => setFilterUnread((v) => !v)}
-                    className={`h-6 px-2 rounded-full border text-[11px] font-semibold cursor-pointer transition-colors ${
+                    className={`h-8 sm:h-6 px-2.5 sm:px-2 rounded-full border text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                       filterUnread
                         ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
                         : 'border-[#DCE3DF] bg-white hover:bg-[#E9EFEA] text-[#333333]'
@@ -3641,7 +3641,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
                     onClick={() => setFilterAttachment((v) => !v)}
                     title="添付ファイルありのみ表示"
                     aria-label="添付ファイルありのみ表示"
-                    className={`h-6 px-2 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                    className={`h-8 sm:h-6 px-2.5 sm:px-2 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
                       filterAttachment
                         ? 'border-[var(--brand)] bg-[var(--brand-tint)] text-[var(--brand)]'
                         : 'border-[#DCE3DF] bg-white hover:bg-[#E9EFEA] text-[#333333]'

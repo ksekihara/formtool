@@ -325,32 +325,32 @@ export function AdminDashboardPage({
       )}
 
       {/* 4-column Solid Deep-Green Corporate Action Buttons Row (SMBC Web21 style) */}
-      <section aria-label="主要操作" className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+      <section aria-label="主要操作" className="grid grid-cols-1 min-[340px]:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3.5">
         <button
           type="button"
           onClick={() => onNavigate('/admin/new')}
-          className="h-11 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap"
+          className="h-11 px-2.5 sm:px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] sm:text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap"
         >
           新規アンケート作成
         </button>
         <button
           type="button"
           onClick={() => onNavigate('/admin/new?mode=payment')}
-          className="h-11 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap"
+          className="h-11 px-2.5 sm:px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] sm:text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap"
         >
           新規決済ページ作成
         </button>
         <button
           type="button"
           onClick={() => setFilesOpen(true)}
-          className="h-11 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap"
+          className="h-11 px-2.5 sm:px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] sm:text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap"
         >
           収集ファイル一覧
         </button>
         <button
           type="button"
           onClick={() => onNavigate('/admin/verify')}
-          className="h-11 px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap"
+          className="h-11 px-2.5 sm:px-4 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] sm:text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap"
         >
           PDF・QRコード照合
         </button>
@@ -372,49 +372,84 @@ export function AdminDashboardPage({
         </button>
 
         {showSummary && (
-        <div className="max-w-3xl border border-[#B8C6BF] rounded-[3px] overflow-x-auto bg-white">
-          <table className="w-full border-collapse text-[13px] min-w-[420px]">
-            <thead>
-              <tr className="bg-[var(--brand-tint)] border-b border-[#B8C6BF] text-[#222222] font-bold">
-                <th className="py-2 px-3 border-r border-[#C9D3CE] text-center w-[20%]">すべて</th>
-                <th className="py-2 px-3 border-r border-[#C9D3CE] text-center w-[20%]">公開中</th>
-                <th className="py-2 px-3 border-r border-[#C9D3CE] text-center w-[20%]">下書き</th>
-                <th className="py-2 px-3 border-r border-[#C9D3CE] text-center w-[20%]">受付終了</th>
-                <th className="py-2 px-3 text-center w-[20%]">累計受付件数</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr className="bg-white">
-                {(
-                  [
-                    ['all', surveys.length, 'text-[var(--brand)]'],
-                    ['published', publishedCount, 'text-[#16835B]'],
-                    ['draft', draftCount, unpublishedChangesCount > 0 ? 'text-[#8A5A00]' : 'text-[#222222]'],
-                    ['closed', closedCount, 'text-[#222222]'],
-                  ] as const
-                ).map(([val, count, colorCls]) => (
-                  <td
-                    key={val}
-                    className={`py-2.5 px-3 border-r border-[#D6DFDB] text-right tabular-nums ${
-                      statusFilter === val ? 'bg-[var(--brand-tint-soft)]' : ''
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setStatusFilter(val)}
-                      className={`font-bold text-[14px] hover:underline cursor-pointer ${colorCls}`}
-                    >
-                      {count}件
-                    </button>
-                  </td>
-                ))}
-                <td className="py-2.5 px-3 text-right tabular-nums font-bold text-[14px] text-[var(--brand)] bg-[var(--brand-tint-soft)]">
+          <>
+            {/* Mobile zero-scroll summary grid */}
+            <div className="sm:hidden grid grid-cols-2 border border-[#B8C6BF] rounded-[3px] overflow-hidden bg-white">
+              {(
+                [
+                  ['all', 'すべて', surveys.length, 'text-[var(--brand)]'],
+                  ['published', '公開中', publishedCount, 'text-[#16835B]'],
+                  ['draft', '下書き', draftCount, unpublishedChangesCount > 0 ? 'text-[#8A5A00]' : 'text-[#222222]'],
+                  ['closed', '受付終了', closedCount, 'text-[#222222]'],
+                ] as const
+              ).map(([val, label, count, colorCls], idx) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setStatusFilter(val)}
+                  className={`px-3 py-2.5 flex items-center justify-between gap-2 text-left border-b border-[#D6DFDB] cursor-pointer ${
+                    idx % 2 === 0 ? 'border-r' : ''
+                  } ${statusFilter === val ? 'bg-[var(--brand-tint-soft)]' : 'bg-white'}`}
+                >
+                  <span className="text-[12px] font-bold text-[#333333] whitespace-nowrap">{label}</span>
+                  <span className={`text-[14px] font-bold tabular-nums whitespace-nowrap ${colorCls}`}>
+                    {count}件
+                  </span>
+                </button>
+              ))}
+              <div className="col-span-2 px-3 py-2.5 flex items-center justify-between bg-[var(--brand-tint-soft)]">
+                <span className="text-[12px] font-bold text-[#222222] whitespace-nowrap">累計受付件数</span>
+                <span className="text-[15px] font-bold text-[var(--brand)] tabular-nums whitespace-nowrap">
                   {totalResponsesAll}件
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+                </span>
+              </div>
+            </div>
+
+            {/* Tablet/Desktop corporate bordered summary table */}
+            <div className="hidden sm:block max-w-3xl border border-[#B8C6BF] rounded-[3px] overflow-x-auto bg-white">
+              <table className="w-full border-collapse text-[13px]">
+                <thead>
+                  <tr className="bg-[var(--brand-tint)] border-b border-[#B8C6BF] text-[#222222] font-bold">
+                    <th className="py-2 px-3 border-r border-[#C9D3CE] text-center whitespace-nowrap w-[20%]">すべて</th>
+                    <th className="py-2 px-3 border-r border-[#C9D3CE] text-center whitespace-nowrap w-[20%]">公開中</th>
+                    <th className="py-2 px-3 border-r border-[#C9D3CE] text-center whitespace-nowrap w-[20%]">下書き</th>
+                    <th className="py-2 px-3 border-r border-[#C9D3CE] text-center whitespace-nowrap w-[20%]">受付終了</th>
+                    <th className="py-2 px-3 text-center whitespace-nowrap w-[20%]">累計受付件数</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="bg-white">
+                    {(
+                      [
+                        ['all', surveys.length, 'text-[var(--brand)]'],
+                        ['published', publishedCount, 'text-[#16835B]'],
+                        ['draft', draftCount, unpublishedChangesCount > 0 ? 'text-[#8A5A00]' : 'text-[#222222]'],
+                        ['closed', closedCount, 'text-[#222222]'],
+                      ] as const
+                    ).map(([val, count, colorCls]) => (
+                      <td
+                        key={val}
+                        className={`py-2.5 px-3 border-r border-[#D6DFDB] text-right tabular-nums ${
+                          statusFilter === val ? 'bg-[var(--brand-tint-soft)]' : ''
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setStatusFilter(val)}
+                          className={`font-bold text-[14px] hover:underline cursor-pointer ${colorCls}`}
+                        >
+                          {count}件
+                        </button>
+                      </td>
+                    ))}
+                    <td className="py-2.5 px-3 text-right tabular-nums font-bold text-[14px] text-[var(--brand)] bg-[var(--brand-tint-soft)]">
+                      {totalResponsesAll}件
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
         {showSummary && unpublishedChangesCount > 0 && (
           <p className="text-[12px] font-semibold text-[#8A5A00]">
@@ -429,7 +464,7 @@ export function AdminDashboardPage({
           <h2 className="text-[15px] font-bold text-[#222222]">
             <span>一覧</span>
           </h2>
-          <div className="inline-flex border border-[#C4D0CA] rounded-[3px] overflow-hidden bg-white">
+          <div className="w-full sm:w-auto inline-flex border border-[#C4D0CA] rounded-[3px] overflow-hidden bg-white">
             {(
               [
                 ['all', `すべて (${surveys.length})`],
@@ -441,7 +476,7 @@ export function AdminDashboardPage({
                 key={val}
                 type="button"
                 onClick={() => setModeFilter(val)}
-                className={`h-8 px-3 text-[12px] font-bold cursor-pointer transition-colors ${
+                className={`flex-1 sm:flex-none h-9 sm:h-8 px-2.5 sm:px-3 text-[12px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
                   modeFilter === val
                     ? 'bg-[var(--brand)] text-white'
                     : 'bg-white text-[#333333] hover:bg-[#F2F6F4]'
@@ -472,7 +507,7 @@ export function AdminDashboardPage({
               aria-label="ステータスで絞り込み"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'all' | SurveyStatus)}
-              className="glass-input h-9 px-2.5 text-[13px] font-semibold text-[#222222] cursor-pointer"
+              className="glass-input flex-1 min-w-[120px] sm:flex-none h-9 px-2.5 text-[13px] font-semibold text-[#222222] cursor-pointer"
             >
               <option value="all">すべて</option>
               <option value="published">公開中</option>
@@ -487,7 +522,7 @@ export function AdminDashboardPage({
                 setStatusFilter('all');
               }}
               disabled={!hasAnyFilter}
-              className="h-9 px-3 rounded-[3px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:opacity-45 cursor-pointer whitespace-nowrap"
+              className="h-9 min-w-[72px] px-3 rounded-[3px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] disabled:opacity-45 cursor-pointer whitespace-nowrap"
             >
               解除
             </button>
@@ -651,14 +686,14 @@ export function AdminDashboardPage({
                           aria-label={`${s.title} のステータスを変更`}
                           value={s.publishedStatus ?? s.status}
                           onChange={(e) => handleStatusChange(s, e.target.value as SurveyStatus)}
-                          className="glass-input h-8 px-2 text-[12px] font-semibold text-[#222222] cursor-pointer"
+                          className="glass-input h-9 px-2 text-[12px] font-semibold text-[#222222] cursor-pointer"
                         >
                           <option value="draft">下書き</option>
                           <option value="published">公開中</option>
                           <option value="closed">受付終了</option>
                         </select>
                       ) : (
-                        <span className="h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-[#F4F6F5] inline-flex items-center text-[12px] text-[#666666]">
+                        <span className="h-9 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-[#F4F6F5] inline-flex items-center text-[12px] text-[#666666]">
                           閲覧のみ
                         </span>
                       )}
@@ -666,7 +701,7 @@ export function AdminDashboardPage({
                         <button
                           type="button"
                           onClick={() => onNavigate(`/admin/surveys/${s.id}/results`)}
-                          className="h-8 px-3 rounded-[3px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] cursor-pointer"
+                          className="h-9 px-3.5 rounded-[3px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] cursor-pointer whitespace-nowrap"
                         >
                           集計
                         </button>
@@ -675,7 +710,7 @@ export function AdminDashboardPage({
                         <button
                           type="button"
                           onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
-                          className="h-8 px-3 rounded-[3px] text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[var(--brand-tint-soft)] cursor-pointer"
+                          className="h-9 px-3.5 rounded-[3px] text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[var(--brand-tint-soft)] cursor-pointer whitespace-nowrap"
                         >
                           編集
                         </button>
@@ -684,7 +719,7 @@ export function AdminDashboardPage({
                         <button
                           type="button"
                           onClick={() => setConfirmDelete(s)}
-                          className="h-8 px-3 rounded-[3px] text-[12px] font-semibold text-[#C83232] bg-white border border-[#D8A3A3] hover:bg-[#FDF2F2] cursor-pointer"
+                          className="h-9 px-3.5 rounded-[3px] text-[12px] font-semibold text-[#C83232] bg-white border border-[#D8A3A3] hover:bg-[#FDF2F2] cursor-pointer whitespace-nowrap"
                         >
                           削除
                         </button>
@@ -700,25 +735,25 @@ export function AdminDashboardPage({
               <table className="w-full border-collapse text-left text-[13px]">
                 <thead>
                   <tr className="bg-[var(--brand-tint-header)] border-b border-[#B8C6BF] font-bold text-[#222222]">
-                    <th className="py-2.5 px-3 border-r border-[#C9D3CE] whitespace-nowrap w-[88px]">
+                    <th className="py-2.5 px-2.5 xl:px-3 border-r border-[#C9D3CE] whitespace-nowrap w-[80px] xl:w-[88px]">
                       種別
                     </th>
-                    <th className="py-2.5 px-3 border-r border-[#C9D3CE] min-w-[260px]">
+                    <th className="py-2.5 px-2.5 xl:px-3 border-r border-[#C9D3CE] min-w-[180px]">
                       フォーム名・公開URL
                     </th>
-                    <th className="py-2.5 px-3 border-r border-[#C9D3CE] whitespace-nowrap w-[116px]">
+                    <th className="py-2.5 px-2.5 xl:px-3 border-r border-[#C9D3CE] whitespace-nowrap w-[104px] xl:w-[116px]">
                       状態
                     </th>
-                    <th className="py-2.5 px-3 border-r border-[#C9D3CE] whitespace-nowrap text-right w-[104px]">
+                    <th className="py-2.5 px-2.5 xl:px-3 border-r border-[#C9D3CE] whitespace-nowrap text-right w-[78px] xl:w-[104px]">
                       内容
                     </th>
-                    <th className="py-2.5 px-3 border-r border-[#C9D3CE] whitespace-nowrap text-right w-[84px]">
+                    <th className="py-2.5 px-2.5 xl:px-3 border-r border-[#C9D3CE] whitespace-nowrap text-right w-[76px] xl:w-[84px]">
                       受付件数
                     </th>
-                    <th className="py-2.5 px-3 border-r border-[#C9D3CE] whitespace-nowrap w-[136px]">
+                    <th className="hidden xl:table-cell py-2.5 px-3 border-r border-[#C9D3CE] whitespace-nowrap w-[136px]">
                       最終更新日時
                     </th>
-                    <th className="py-2.5 px-3 whitespace-nowrap text-center w-[176px]">
+                    <th className="py-2.5 px-2.5 xl:px-3 whitespace-nowrap text-center w-[156px] xl:w-[176px]">
                       操作
                     </th>
                   </tr>
@@ -800,17 +835,20 @@ export function AdminDashboardPage({
                               >
                                 表示
                               </a>
+                              <span className="xl:hidden text-[#666666] tabular-nums">
+                                更新 {formatJaDateTime(s.updatedAt)}
+                              </span>
                             </div>
                           </div>
                         </td>
 
-                        <td className="py-2.5 px-3 border-r border-[#DCE3DF] whitespace-nowrap">
+                        <td className="py-2.5 px-2 xl:px-3 border-r border-[#DCE3DF] whitespace-nowrap">
                           {canEdit ? (
                             <select
                               aria-label={`${s.title} のステータスを変更`}
                               value={s.publishedStatus ?? s.status}
                               onChange={(e) => handleStatusChange(s, e.target.value as SurveyStatus)}
-                              className="glass-input w-full h-8 px-2 text-xs font-semibold text-[#222222] cursor-pointer"
+                              className="glass-input w-full min-w-[82px] h-8 px-1.5 xl:px-2 text-xs font-semibold text-[#222222] cursor-pointer"
                             >
                               <option value="draft">下書き</option>
                               <option value="published">公開中</option>
@@ -821,7 +859,7 @@ export function AdminDashboardPage({
                           )}
                         </td>
 
-                        <td className="py-2.5 px-3 border-r border-[#DCE3DF] whitespace-nowrap text-right text-[#333333] tabular-nums">
+                        <td className="py-2.5 px-2 xl:px-3 border-r border-[#DCE3DF] whitespace-nowrap text-right text-[#333333] tabular-nums">
                           {isPaymentOnly ? (
                             <span className="font-bold text-[#C83232]">
                               {(s.payment?.amount ?? 0).toLocaleString()} {(s.payment?.currency || 'jpy').toUpperCase()}
@@ -831,11 +869,11 @@ export function AdminDashboardPage({
                           )}
                         </td>
 
-                        <td className="py-2.5 px-3 border-r border-[#DCE3DF] whitespace-nowrap text-right font-bold text-[var(--brand)] tabular-nums">
+                        <td className="py-2.5 px-2 xl:px-3 border-r border-[#DCE3DF] whitespace-nowrap text-right font-bold text-[var(--brand)] tabular-nums">
                           {s.responseCount ?? 0}件
                         </td>
 
-                        <td className="py-2.5 px-3 border-r border-[#DCE3DF] whitespace-nowrap text-[#222222] tabular-nums">
+                        <td className="hidden xl:table-cell py-2.5 px-3 border-r border-[#DCE3DF] whitespace-nowrap text-[#222222] tabular-nums">
                           <div>{formatJaDateTime(s.updatedAt)}</div>
                           {(s.collaboratorCount ?? 0) > 1 && (
                             <div className="text-[11px] text-[var(--brand-link)] font-semibold">
@@ -844,13 +882,13 @@ export function AdminDashboardPage({
                           )}
                         </td>
 
-                        <td className="py-2.5 px-3 whitespace-nowrap text-center">
-                          <div className="inline-flex items-center gap-1.5">
+                        <td className="py-2.5 px-2 xl:px-3 whitespace-nowrap text-center">
+                          <div className="inline-flex items-center gap-1 xl:gap-1.5">
                             {canViewResults && (
                               <button
                                 type="button"
                                 onClick={() => onNavigate(`/admin/surveys/${s.id}/results`)}
-                                className="h-8 px-2.5 rounded-[3px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] cursor-pointer"
+                                className="h-8 px-2 xl:px-2.5 rounded-[3px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] cursor-pointer"
                               >
                                 集計
                               </button>
@@ -859,7 +897,7 @@ export function AdminDashboardPage({
                               <button
                                 type="button"
                                 onClick={() => onNavigate(`/admin/surveys/${s.id}/edit`)}
-                                className="h-8 px-2.5 rounded-[3px] text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[var(--brand-tint-soft)] cursor-pointer"
+                                className="h-8 px-2 xl:px-2.5 rounded-[3px] text-[12px] font-semibold text-[#222222] bg-white border border-[#9FB0A8] hover:bg-[var(--brand-tint-soft)] cursor-pointer"
                               >
                                 編集
                               </button>
@@ -868,7 +906,7 @@ export function AdminDashboardPage({
                               <button
                                 type="button"
                                 onClick={() => setConfirmDelete(s)}
-                                className="h-8 px-2.5 rounded-[3px] text-[12px] font-semibold text-[#C83232] bg-white border border-[#D8A3A3] hover:bg-[#FDF2F2] cursor-pointer"
+                                className="h-8 px-2 xl:px-2.5 rounded-[3px] text-[12px] font-semibold text-[#C83232] bg-white border border-[#D8A3A3] hover:bg-[#FDF2F2] cursor-pointer"
                               >
                                 削除
                               </button>

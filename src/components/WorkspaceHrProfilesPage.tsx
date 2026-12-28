@@ -1354,7 +1354,7 @@ export function WorkspaceHrProfilesPage({
               type="button"
               onClick={() => setIsFullscreen((prev) => !prev)}
               title={isFullscreen ? '全画面表示を終了（Esc）' : '全画面表示'}
-              className="h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[12px] font-semibold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
+              className="h-9 sm:h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[12px] font-semibold text-[#222222] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
             >
               {isFullscreen ? (
                 <Minimize2 className="w-3.5 h-3.5" />
@@ -1366,7 +1366,7 @@ export function WorkspaceHrProfilesPage({
             <button
               type="button"
               onClick={() => openPrintDialog({ kind: 'generic' })}
-              className="h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[12px] font-semibold text-[#222222] inline-flex items-center gap-1 cursor-pointer"
+              className="h-9 sm:h-8 px-2.5 rounded-[3px] border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] text-[12px] font-semibold text-[#222222] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">印刷</span>
@@ -1375,7 +1375,7 @@ export function WorkspaceHrProfilesPage({
               <button
                 type="button"
                 onClick={() => startEdit(p)}
-                className="h-8 px-3 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                className="h-9 sm:h-8 px-3 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 <span>編集</span>
@@ -1386,7 +1386,7 @@ export function WorkspaceHrProfilesPage({
                 type="button"
                 onClick={() => setDeleteTarget(p)}
                 aria-label="削除"
-                className="h-8 w-8 rounded-[3px] border border-[#E5B8B8] bg-white hover:bg-[#FDF2F2] text-[#A82020] inline-flex items-center justify-center cursor-pointer"
+                className="h-9 w-9 sm:h-8 sm:w-8 rounded-[3px] border border-[#E5B8B8] bg-white hover:bg-[#FDF2F2] text-[#A82020] inline-flex items-center justify-center cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>

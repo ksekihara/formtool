@@ -1414,7 +1414,7 @@ export function WorkspacePagesPage({
               <button
                 type="button"
                 onClick={onBackToWiki}
-                className="h-7 px-2 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[11.5px] font-bold text-[var(--brand)] inline-flex items-center gap-1 shrink-0 cursor-pointer mr-1"
+                className="h-9 sm:h-7 px-2.5 sm:px-2 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[11.5px] font-bold text-[var(--brand)] inline-flex items-center gap-1 shrink-0 cursor-pointer mr-1 whitespace-nowrap"
               >
                 ← 社内WIKI
               </button>
@@ -1525,7 +1525,7 @@ export function WorkspacePagesPage({
                 <button
                   type="button"
                   onClick={() => setViewMode((m) => (m === 'edit' ? 'preview' : 'edit'))}
-                  className="h-7 px-2 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[11.5px] font-semibold text-[#333333] cursor-pointer"
+                  className="h-9 sm:h-7 px-2.5 sm:px-2 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[11.5px] font-semibold text-[#333333] cursor-pointer whitespace-nowrap"
                 >
                   {viewMode === 'edit' ? 'プレビュー' : '編集'}
                 </button>
@@ -1538,7 +1538,7 @@ export function WorkspacePagesPage({
                     void handleShareUpdate({ shareEnabled: !activePage.shareEnabled }).catch(() => undefined);
                   }}
                   title={activePage.shareEnabled ? 'クリックして非公開にする' : 'クリックして外部公開する'}
-                  className={`h-7 px-2.5 rounded-full text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 ${
+                  className={`h-9 sm:h-7 px-2.5 rounded-full text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap ${
                     activePage.shareEnabled
                       ? 'bg-[#E6F4EC] text-[#0B6B3A] border border-[#9FD1B5] hover:bg-[#D4ECDF]'
                       : 'bg-[#F4F6F5] text-[#555555] border border-[#C4D0CA] hover:bg-[#E9ECEB]'
@@ -1564,7 +1564,7 @@ export function WorkspacePagesPage({
                   rel="noopener noreferrer"
                   title="公開ページを開く"
                   aria-label="公開ページを開く"
-                  className="h-7 w-7 rounded-[3px] hover:bg-[#F2F5F3] text-[var(--brand)] inline-flex items-center justify-center"
+                  className="h-9 w-9 sm:h-7 sm:w-7 rounded-[3px] hover:bg-[#F2F5F3] text-[var(--brand)] inline-flex items-center justify-center"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
@@ -1572,7 +1572,7 @@ export function WorkspacePagesPage({
               <button
                 type="button"
                 onClick={() => setShareOpen(true)}
-                className="h-7 px-2.5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">共有</span>
@@ -1888,7 +1888,7 @@ export function WorkspacePagesPage({
 
         {/* Rich Inline Formatting Sub-bar (when editing) */}
         {activePage && viewMode === 'edit' && !isReadOnly && (
-          <div className="shrink-0 h-9 px-3 border-b border-[#ECEFED] bg-[#FBFDFC] flex items-center gap-1 overflow-x-auto no-print">
+          <div className="shrink-0 min-h-10 sm:h-9 px-3 border-b border-[#ECEFED] bg-[#FBFDFC] flex items-center gap-1 overflow-x-auto no-scrollbar no-print">
             <button
               type="button"
               title="太字 (**text**)"
@@ -1896,7 +1896,7 @@ export function WorkspacePagesPage({
                 e.preventDefault();
                 handleWrapSelection('**');
               }}
-              className="h-6 px-1.5 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center justify-center text-[#333333] cursor-pointer shrink-0"
+              className="h-8 min-w-[32px] sm:h-6 sm:min-w-0 px-1.5 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center justify-center text-[#333333] cursor-pointer shrink-0"
             >
               <Bold className="w-3.5 h-3.5" />
             </button>
@@ -1907,7 +1907,7 @@ export function WorkspacePagesPage({
                 e.preventDefault();
                 handleWrapSelection('*');
               }}
-              className="h-6 px-1.5 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center justify-center text-[#333333] cursor-pointer shrink-0"
+              className="h-8 min-w-[32px] sm:h-6 sm:min-w-0 px-1.5 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center justify-center text-[#333333] cursor-pointer shrink-0"
             >
               <Italic className="w-3.5 h-3.5" />
             </button>
@@ -1918,7 +1918,7 @@ export function WorkspacePagesPage({
                 e.preventDefault();
                 handleWrapSelection('~~');
               }}
-              className="h-6 px-1.5 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center justify-center text-[#333333] cursor-pointer shrink-0"
+              className="h-8 min-w-[32px] sm:h-6 sm:min-w-0 px-1.5 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center justify-center text-[#333333] cursor-pointer shrink-0"
             >
               <Strikethrough className="w-3.5 h-3.5" />
             </button>
@@ -1929,7 +1929,7 @@ export function WorkspacePagesPage({
                 e.preventDefault();
                 handleWrapSelection('`');
               }}
-              className="h-6 px-1.5 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center justify-center text-[#333333] cursor-pointer shrink-0"
+              className="h-8 min-w-[32px] sm:h-6 sm:min-w-0 px-1.5 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center justify-center text-[#333333] cursor-pointer shrink-0"
             >
               <Code className="w-3.5 h-3.5" />
             </button>
@@ -1940,7 +1940,7 @@ export function WorkspacePagesPage({
                 e.preventDefault();
                 openLinkModal();
               }}
-              className="h-6 px-2 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#333333] cursor-pointer shrink-0"
+              className="h-8 sm:h-6 px-2.5 sm:px-2 rounded-[2px] hover:bg-[#E7ECE9] inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#333333] cursor-pointer shrink-0 whitespace-nowrap"
             >
               <Link2 className="w-3.5 h-3.5" />
               <span>リンク</span>

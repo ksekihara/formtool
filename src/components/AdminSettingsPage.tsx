@@ -227,7 +227,7 @@ export function AdminSettingsPage({
         <button
           type="button"
           onClick={() => onNavigate('/admin')}
-          className="text-[12px] font-bold text-[var(--brand-link)] hover:underline cursor-pointer"
+          className="min-h-[36px] sm:min-h-0 inline-flex items-center text-[12px] font-bold text-[var(--brand-link)] hover:underline cursor-pointer"
         >
           ← フォーム一覧に戻る
         </button>
@@ -240,7 +240,7 @@ export function AdminSettingsPage({
       {/* Mobile horizontal tab bar */}
       <nav
         aria-label="設定メニュー"
-        className="lg:hidden flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-[#DCE3DF]"
+        className="lg:hidden flex items-center gap-1.5 overflow-x-auto snap-x pb-2 border-b border-[#DCE3DF] -mx-1 px-1"
       >
         {navItems.map((item) => {
           const isSelected = activeTab === item.id;
@@ -249,7 +249,7 @@ export function AdminSettingsPage({
               key={item.id}
               type="button"
               onClick={() => handleSelectTab(item.id)}
-              className={`h-8 px-3 rounded-[3px] text-[12px] font-bold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+              className={`h-10 sm:h-9 px-3.5 rounded-[3px] text-[12px] font-bold whitespace-nowrap shrink-0 snap-start cursor-pointer border transition-colors ${
                 isSelected
                   ? 'bg-[var(--brand)] text-white border-[var(--brand)]'
                   : 'bg-[var(--brand-tint)] text-[#222222] border-[#C4D0CA] hover:bg-[var(--brand-tint-hover)]'
@@ -471,7 +471,7 @@ export function AdminSettingsPage({
                         <button
                           type="button"
                           onClick={() => handleCopy(ep.id, ep.url)}
-                          className="h-8 px-3 rounded-[3px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] cursor-pointer"
+                          className="h-9 sm:h-8 px-3.5 sm:px-3 rounded-[3px] text-[12px] font-bold text-white bg-[var(--brand)] hover:bg-[var(--brand-dark)] cursor-pointer whitespace-nowrap"
                         >
                           {copiedId === ep.id ? 'コピー済' : 'コピー'}
                         </button>
@@ -480,7 +480,7 @@ export function AdminSettingsPage({
                             href="/api/health"
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="h-8 px-3 rounded-[3px] text-[12px] font-bold text-[var(--brand)] bg-white border border-[var(--brand)] hover:bg-[var(--brand-tint)] inline-flex items-center"
+                            className="h-9 sm:h-8 px-3.5 sm:px-3 rounded-[3px] text-[12px] font-bold text-[var(--brand)] bg-white border border-[var(--brand)] hover:bg-[var(--brand-tint)] inline-flex items-center whitespace-nowrap"
                           >
                             開く
                           </a>

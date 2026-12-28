@@ -803,7 +803,7 @@ export function WorkspaceTasksPage({ token, currentUserId }: WorkspaceTasksPageP
             aria-label="優先度フィルタ"
             value={prioFilter}
             onChange={(e) => setPrioFilter(e.target.value as 'all' | TaskPriority)}
-            className="h-9 px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px] font-semibold cursor-pointer"
+            className="h-9 min-w-[108px] flex-1 sm:flex-none px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px] font-semibold cursor-pointer"
           >
             <option value="all">優先度: すべて</option>
             <option value="high">高</option>
@@ -815,7 +815,7 @@ export function WorkspaceTasksPage({ token, currentUserId }: WorkspaceTasksPageP
             aria-label="並び替え"
             value={sortKey}
             onChange={(e) => setSortKey(e.target.value as SortKey)}
-            className="h-9 px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px] font-semibold cursor-pointer"
+            className="h-9 min-w-[104px] flex-1 sm:flex-none px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px] font-semibold cursor-pointer"
           >
             <option value="due">期限日順</option>
             <option value="priority">優先度順</option>
@@ -869,7 +869,7 @@ export function WorkspaceTasksPage({ token, currentUserId }: WorkspaceTasksPageP
             {quickTitle.trim() && (
               <button
                 type="submit"
-                className="h-7 px-3 rounded-[3px] bg-[var(--brand)] text-white text-[11.5px] font-bold cursor-pointer shrink-0"
+                className="h-9 sm:h-7 px-3.5 sm:px-3 rounded-[3px] bg-[var(--brand)] text-white text-[12px] sm:text-[11.5px] font-bold cursor-pointer shrink-0 whitespace-nowrap"
               >
                 追加
               </button>

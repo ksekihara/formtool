@@ -665,20 +665,20 @@ export function WorkspaceWikiPage({
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-white">
         {/* Top Toolbar */}
-        <div className="shrink-0 h-11 px-2.5 sm:px-4 border-b border-[#E5E9E7] flex items-center justify-between gap-2 bg-white no-print">
+        <div className="shrink-0 min-h-12 sm:h-11 px-2.5 sm:px-4 py-1 sm:py-0 border-b border-[#E5E9E7] flex items-center justify-between gap-2 bg-white no-print">
           <div className="flex items-center gap-1.5 min-w-0">
             <button
               type="button"
               onClick={() => setSidebarOpen((v) => !v)}
               aria-label="サイドバーを切替"
-              className="w-8 h-8 rounded-[3px] hover:bg-[#F2F5F3] inline-flex items-center justify-center text-[#333333] shrink-0 cursor-pointer"
+              className="w-9 h-9 sm:w-8 sm:h-8 rounded-[3px] hover:bg-[#F2F5F3] inline-flex items-center justify-center text-[#333333] shrink-0 cursor-pointer"
             >
               <Menu className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={() => goHome({ section: 'all' })}
-              className="text-[12.5px] font-bold text-[#444444] hover:text-[var(--brand)] cursor-pointer shrink-0"
+              className="min-h-[36px] sm:min-h-0 inline-flex items-center text-[12.5px] font-bold text-[#444444] hover:text-[var(--brand)] cursor-pointer shrink-0 whitespace-nowrap"
             >
               社内WIKI
             </button>
@@ -699,7 +699,7 @@ export function WorkspaceWikiPage({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 overflow-x-auto no-scrollbar max-w-[65vw] sm:max-w-none">
             {activeArticle ? (
               <>
                 <button
@@ -708,7 +708,7 @@ export function WorkspaceWikiPage({
                     setActiveId(null);
                     setActiveArticle(null);
                   }}
-                  className="h-7 px-2.5 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[11.5px] font-semibold text-[#333333] cursor-pointer"
+                  className="h-9 sm:h-7 px-2.5 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[11.5px] font-semibold text-[#333333] cursor-pointer whitespace-nowrap shrink-0"
                 >
                   一覧へ
                 </button>
@@ -724,7 +724,7 @@ export function WorkspaceWikiPage({
                         )
                       }
                       title={activeArticle.settings.wikiPinned ? 'ピン留め解除' : 'ピン留め'}
-                      className={`h-7 w-7 rounded-[3px] border inline-flex items-center justify-center cursor-pointer ${
+                      className={`h-9 w-9 sm:h-7 sm:w-7 rounded-[3px] border inline-flex items-center justify-center cursor-pointer shrink-0 ${
                         activeArticle.settings.wikiPinned
                           ? 'bg-[#FEF3C7] border-[#FCD34D] text-[#B45309]'
                           : 'border-[#DCE3DF] hover:bg-[#F2F5F3] text-[#555555]'
@@ -748,7 +748,7 @@ export function WorkspaceWikiPage({
                         )
                       }
                       title={activeArticle.settings.wikiVerifiedAt ? '確認済み解除' : '確認済みにする'}
-                      className={`h-7 px-2 rounded-[3px] border text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                      className={`h-9 sm:h-7 px-2.5 sm:px-2 rounded-[3px] border text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
                         activeArticle.settings.wikiVerifiedAt
                           ? 'bg-[#E6F4EC] border-[#9FD1B5] text-[#0B6B3A]'
                           : 'border-[#DCE3DF] hover:bg-[#F2F5F3] text-[#444444]'
@@ -768,7 +768,7 @@ export function WorkspaceWikiPage({
                         () => undefined
                       )
                     }
-                    className={`h-7 px-2.5 rounded-full text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer border ${
+                    className={`h-9 sm:h-7 px-2.5 rounded-full text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer border whitespace-nowrap shrink-0 ${
                       activeArticle.shareEnabled
                         ? 'bg-[#E6F4EC] text-[#0B6B3A] border-[#9FD1B5]'
                         : 'bg-[#F4F6F5] text-[#555555] border-[#C4D0CA]'
@@ -790,7 +790,7 @@ export function WorkspaceWikiPage({
                 <button
                   type="button"
                   onClick={() => setShareOpen(true)}
-                  className="h-7 px-2 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[11.5px] font-semibold text-[#333333] inline-flex items-center gap-1 cursor-pointer"
+                  className="h-9 sm:h-7 px-2.5 sm:px-2 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[11.5px] font-semibold text-[#333333] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Share2 className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">共有</span>
@@ -799,7 +799,7 @@ export function WorkspaceWikiPage({
                   type="button"
                   onClick={() => openPrintDialog({ kind: 'page' })}
                   title="印刷 / PDF保存"
-                  className="h-7 w-7 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[#444444] inline-flex items-center justify-center cursor-pointer"
+                  className="h-9 w-9 sm:h-7 sm:w-7 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[#444444] inline-flex items-center justify-center cursor-pointer shrink-0"
                 >
                   <Printer className="w-3.5 h-3.5" />
                 </button>
@@ -807,7 +807,7 @@ export function WorkspaceWikiPage({
                   <button
                     type="button"
                     onClick={() => onEditInPages(activeArticle.id)}
-                    className="h-7 px-2.5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                     <span>編集</span>
@@ -816,13 +816,13 @@ export function WorkspaceWikiPage({
               </>
             ) : (
               <>
-                <div className="inline-flex rounded-[3px] border border-[#DCE3DF] overflow-hidden">
+                <div className="inline-flex rounded-[3px] border border-[#DCE3DF] overflow-hidden shrink-0">
                   <button
                     type="button"
                     onClick={() => updatePrefs(() => ({ wikiViewMode: 'grid' }))}
                     title="カード表示"
                     aria-label="カード表示"
-                    className={`h-7 w-7 inline-flex items-center justify-center cursor-pointer ${
+                    className={`h-9 w-9 sm:h-7 sm:w-7 inline-flex items-center justify-center cursor-pointer ${
                       viewMode === 'grid'
                         ? 'bg-[var(--brand-tint)] text-[var(--brand)]'
                         : 'bg-white text-[#555555] hover:bg-[#F2F5F3]'
@@ -835,7 +835,7 @@ export function WorkspaceWikiPage({
                     onClick={() => updatePrefs(() => ({ wikiViewMode: 'list' }))}
                     title="リスト表示"
                     aria-label="リスト表示"
-                    className={`h-7 w-7 inline-flex items-center justify-center cursor-pointer border-l border-[#DCE3DF] ${
+                    className={`h-9 w-9 sm:h-7 sm:w-7 inline-flex items-center justify-center cursor-pointer border-l border-[#DCE3DF] ${
                       viewMode === 'list'
                         ? 'bg-[var(--brand-tint)] text-[var(--brand)]'
                         : 'bg-white text-[#555555] hover:bg-[#F2F5F3]'
@@ -847,7 +847,7 @@ export function WorkspaceWikiPage({
                 <button
                   type="button"
                   onClick={() => setCreateModalOpen(true)}
-                  className="h-7 px-2.5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>新規作成</span>

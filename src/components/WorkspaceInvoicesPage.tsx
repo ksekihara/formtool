@@ -1005,7 +1005,7 @@ export function WorkspaceInvoicesPage({ token }: WorkspaceInvoicesPageProps) {
               onClick={handleExportCsv}
               title="一覧を会計用CSVで出力"
               aria-label="CSV出力"
-              className="h-8 w-8 rounded-full border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] inline-flex items-center justify-center cursor-pointer text-[#333333]"
+              className="h-9 w-9 sm:h-8 sm:w-8 rounded-full border border-[#C4D0CA] bg-white hover:bg-[#F2F6F4] inline-flex items-center justify-center cursor-pointer text-[#333333]"
             >
               <Download className="w-3.5 h-3.5" />
             </button>
@@ -1016,7 +1016,7 @@ export function WorkspaceInvoicesPage({ token }: WorkspaceInvoicesPageProps) {
               type="button"
               disabled={saving}
               onClick={() => void handleCreateNew('invoice')}
-              className="h-8 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+              className="h-10 sm:h-8 rounded-[3px] bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white text-[12px] sm:text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               請求書を作成
@@ -1025,7 +1025,7 @@ export function WorkspaceInvoicesPage({ token }: WorkspaceInvoicesPageProps) {
               type="button"
               disabled={saving}
               onClick={() => void handleCreateNew('receipt')}
-              className="h-8 rounded-[3px] border border-[var(--brand)] text-[var(--brand)] hover:bg-[var(--brand-tint)] text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+              className="h-10 sm:h-8 rounded-[3px] border border-[var(--brand)] text-[var(--brand)] hover:bg-[var(--brand-tint)] text-[12px] sm:text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               領収書を作成
@@ -1053,7 +1053,7 @@ export function WorkspaceInvoicesPage({ token }: WorkspaceInvoicesPageProps) {
                 key={t}
                 type="button"
                 onClick={() => setFilterType(t)}
-                className={`flex-1 h-7 rounded-[3px] text-[11px] font-bold border cursor-pointer transition-colors ${
+                className={`flex-1 h-9 sm:h-7 rounded-[3px] text-[12px] sm:text-[11px] font-bold border cursor-pointer transition-colors whitespace-nowrap ${
                   filterType === t
                     ? 'bg-[var(--brand)] text-white border-[var(--brand)]'
                     : 'bg-white text-[#444444] border-[#C4D0CA] hover:bg-[#F2F6F4]'
@@ -1070,7 +1070,7 @@ export function WorkspaceInvoicesPage({ token }: WorkspaceInvoicesPageProps) {
                 key={s}
                 type="button"
                 onClick={() => setScopeFilter(s)}
-                className={`flex-1 h-7 rounded-[3px] text-[11px] font-bold cursor-pointer transition-colors ${
+                className={`flex-1 h-9 sm:h-7 rounded-[3px] text-[12px] sm:text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
                   scopeFilter === s
                     ? 'bg-[#E5EEE9] text-[var(--brand)]'
                     : 'text-[#666666] hover:bg-[#F2F6F4]'
