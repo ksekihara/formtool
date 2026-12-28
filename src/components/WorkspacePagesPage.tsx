@@ -84,6 +84,8 @@ import type {
 
 interface WorkspacePagesPageProps {
   token: string | null;
+  initialPageId?: string | null;
+  onBackToWiki?: () => void;
 }
 
 const DEFAULT_SETTINGS: PageSettings = {
@@ -187,6 +189,17 @@ function normalizePage(raw: WorkspacePageRecord): WorkspacePageRecord {
       width: raw.settings?.width === 'wide' || raw.settings?.width === 'full' ? raw.settings.width : 'standard',
       smallText: Boolean(raw.settings?.smallText),
       locked: Boolean(raw.settings?.locked),
+      hideSiteHeader: Boolean(raw.settings?.hideSiteHeader),
+      hideSiteFooter: Boolean(raw.settings?.hideSiteFooter),
+      isWiki: Boolean(raw.settings?.isWiki),
+      wikiCategory: typeof raw.settings?.wikiCategory === 'string' ? raw.settings.wikiCategory : '',
+      wikiTags: Array.isArray(raw.settings?.wikiTags) ? raw.settings.wikiTags : [],
+      wikiPinned: Boolean(raw.settings?.wikiPinned),
+      wikiStatus:
+        raw.settings?.wikiStatus === 'draft' || raw.settings?.wikiStatus === 'archived'
+          ? raw.settings.wikiStatus
+          : 'published',
+      ...(raw.settings?.wikiVerifiedAt ? { wikiVerifiedAt: raw.settings.wikiVerifiedAt } : {}),
     },
     blocks: raw.blocks && raw.blocks.length > 0 ? raw.blocks : [makeBlock('paragraph', '')],
   };
@@ -198,7 +211,11 @@ function autoResizeTextarea(el: HTMLTextAreaElement | null) {
   el.style.height = `${el.scrollHeight}px`;
 }
 
-export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
+export function WorkspacePagesPage({
+  token,
+  initialPageId = null,
+  onBackToWiki,
+}: WorkspacePagesPageProps) {
   const [prefs, updatePrefs] = useUiPreferences();
   const { openMenu } = useContextMenu();
 
@@ -498,6 +515,31 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [flushSave, handleUndo, handleRedo, undoStack.length, redoStack.length, isReadOnly]);
 
+  // Close any open menu/popover when clicking or tapping outside
+  useEffect(() => {
+    if (!settingsOpen && !moreOpen && !iconPickerOpen && !typeMenuBlockId && !slashMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (settingsOpen && !target?.closest('[data-popover="settings"]')) {
+        setSettingsOpen(false);
+      }
+      if (moreOpen && !target?.closest('[data-popover="more"]')) {
+        setMoreOpen(false);
+      }
+      if (iconPickerOpen && !target?.closest('[data-popover="icon"]')) {
+        setIconPickerOpen(false);
+      }
+      if (typeMenuBlockId && !target?.closest('[data-popover="block-menu"]')) {
+        setTypeMenuBlockId(null);
+      }
+      if (slashMenu && !target?.closest('[data-popover="slash-menu"]')) {
+        setSlashMenu(null);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [settingsOpen, moreOpen, iconPickerOpen, typeMenuBlockId, slashMenu]);
+
   const performOpenPage = useCallback(
     async (id: string) => {
       setSelectedId(id);
@@ -548,11 +590,17 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
     [selectedId, performOpenPage]
   );
 
+  const initialOpenAppliedRef = useRef(false);
   useEffect(() => {
-    if (!loading && !selectedId && pages.length > 0) {
+    if (initialPageId && !initialOpenAppliedRef.current) {
+      initialOpenAppliedRef.current = true;
+      void openPage(initialPageId);
+      return;
+    }
+    if (!loading && !selectedId && pages.length > 0 && !initialPageId) {
       void openPage(pages[0].id);
     }
-  }, [loading, selectedId, pages, openPage]);
+  }, [loading, selectedId, pages, openPage, initialPageId]);
 
   useEffect(() => {
     const targetId = pendingFocusIdRef.current;
@@ -874,6 +922,7 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
   const handleShareUpdate = async (patch: {
     shareEnabled?: boolean;
     regenerateShareToken?: boolean;
+    customShareToken?: string;
   }) => {
     if (!activePage) return;
     setShareBusy(true);
@@ -906,8 +955,15 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
             : p
         )
       );
+      if (typeof patch.shareEnabled === 'boolean') {
+        flashToast(patch.shareEnabled ? 'ページを公開しました' : 'ページを非公開にしました');
+      } else if (patch.customShareToken) {
+        flashToast('リンクURLを変更しました');
+      }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '共有設定の更新に失敗しました。');
+      const msg = err instanceof Error ? err.message : '共有設定の更新に失敗しました。';
+      setErrorMsg(msg);
+      throw err;
     } finally {
       setShareBusy(false);
     }
@@ -1354,6 +1410,15 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
             >
               <Menu className="w-4 h-4" />
             </button>
+            {onBackToWiki && (
+              <button
+                type="button"
+                onClick={onBackToWiki}
+                className="h-7 px-2 rounded-[3px] border border-[#DCE3DF] hover:bg-[#F2F5F3] text-[11.5px] font-bold text-[var(--brand)] inline-flex items-center gap-1 shrink-0 cursor-pointer mr-1"
+              >
+                ← 社内WIKI
+              </button>
+            )}
             {activePage && (
               <div className="flex items-center gap-1 min-w-0 text-[12.5px] text-[#555555]">
                 {breadcrumbs.map((b) => (
@@ -1465,6 +1530,33 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
                   {viewMode === 'edit' ? 'プレビュー' : '編集'}
                 </button>
               )}
+              {activePage.myAccess === 'owner' && (
+                <button
+                  type="button"
+                  disabled={shareBusy}
+                  onClick={() => {
+                    void handleShareUpdate({ shareEnabled: !activePage.shareEnabled }).catch(() => undefined);
+                  }}
+                  title={activePage.shareEnabled ? 'クリックして非公開にする' : 'クリックして外部公開する'}
+                  className={`h-7 px-2.5 rounded-full text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 ${
+                    activePage.shareEnabled
+                      ? 'bg-[#E6F4EC] text-[#0B6B3A] border border-[#9FD1B5] hover:bg-[#D4ECDF]'
+                      : 'bg-[#F4F6F5] text-[#555555] border border-[#C4D0CA] hover:bg-[#E9ECEB]'
+                  }`}
+                >
+                  {activePage.shareEnabled ? (
+                    <>
+                      <Globe className="w-3 h-3" />
+                      <span>公開中</span>
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="w-3 h-3" />
+                      <span>非公開</span>
+                    </>
+                  )}
+                </button>
+              )}
               {activePage.shareEnabled && activePage.shareToken && (
                 <a
                   href={buildShareUrl(activePage.shareToken)}
@@ -1517,7 +1609,7 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
 
               {/* Page Style Settings Popover */}
               {!isViewer && (
-                <div className="relative">
+                <div className="relative" data-popover="settings">
                   <button
                     type="button"
                     title="ページ設定"
@@ -1531,7 +1623,7 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
                     <SlidersHorizontal className="w-3.5 h-3.5" />
                   </button>
                   {settingsOpen && (
-                    <div className="absolute right-0 top-full mt-1.5 w-60 bg-white border border-[#C4D0CA] rounded-[3px] shadow-lg p-3 space-y-3 z-40">
+                    <div className="absolute right-0 top-full mt-1.5 w-64 bg-white border border-[#C4D0CA] rounded-[3px] shadow-lg p-3 space-y-3 z-40">
                       <div className="space-y-1.5">
                         <div className="text-[11px] font-bold text-[#666666]">フォント</div>
                         <div className="grid grid-cols-3 gap-1">
@@ -1588,48 +1680,125 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
                           ))}
                         </div>
                       </div>
-                      <label className="flex items-center justify-between text-[12px] cursor-pointer">
-                        <span className="font-semibold text-[#222222]">小さめの文字</span>
-                        <input
-                          type="checkbox"
-                          checked={settings.smallText}
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            updateDraft((p) => ({
-                              ...p,
-                              settings: { ...p.settings, smallText: checked },
-                            }));
-                            window.setTimeout(() => void flushSave(), 80);
-                          }}
-                          className="w-4 h-4 accent-[var(--brand)]"
-                        />
-                      </label>
-                      <label className="flex items-center justify-between text-[12px] cursor-pointer">
-                        <span className="font-semibold text-[#222222] inline-flex items-center gap-1">
-                          {settings.locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                          ページをロック
-                        </span>
-                        <input
-                          type="checkbox"
-                          checked={settings.locked}
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            updateDraft((p) => ({
-                              ...p,
-                              settings: { ...p.settings, locked: checked },
-                            }));
-                            window.setTimeout(() => void flushSave(), 80);
-                          }}
-                          className="w-4 h-4 accent-[var(--brand)]"
-                        />
-                      </label>
+                      <div className="space-y-2 pt-2 border-t border-[#E7ECE9]">
+                        <div className="text-[11px] font-bold text-[#666666]">公開ページ表示</div>
+                        <label className="flex items-center justify-between text-[12px] cursor-pointer">
+                          <span className="font-semibold text-[#222222]">ヘッダーを表示</span>
+                          <input
+                            type="checkbox"
+                            checked={!settings.hideSiteHeader}
+                            onChange={(e) => {
+                              const hide = !e.target.checked;
+                              updateDraft((p) => ({
+                                ...p,
+                                settings: { ...p.settings, hideSiteHeader: hide },
+                              }));
+                            }}
+                            className="w-4 h-4 accent-[var(--brand)]"
+                          />
+                        </label>
+                        <label className="flex items-center justify-between text-[12px] cursor-pointer">
+                          <span className="font-semibold text-[#222222]">フッターを表示</span>
+                          <input
+                            type="checkbox"
+                            checked={!settings.hideSiteFooter}
+                            onChange={(e) => {
+                              const hide = !e.target.checked;
+                              updateDraft((p) => ({
+                                ...p,
+                                settings: { ...p.settings, hideSiteFooter: hide },
+                              }));
+                            }}
+                            className="w-4 h-4 accent-[var(--brand)]"
+                          />
+                        </label>
+                      </div>
+                      <div className="space-y-2 pt-2 border-t border-[#E7ECE9]">
+                        <label className="flex items-center justify-between text-[12px] cursor-pointer">
+                          <span className="font-semibold text-[#222222]">社内WIKIに掲載</span>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(settings.isWiki)}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              updateDraft((p) => ({
+                                ...p,
+                                settings: {
+                                  ...p.settings,
+                                  isWiki: checked,
+                                  wikiCategory: checked ? p.settings.wikiCategory || 'マニュアル' : p.settings.wikiCategory,
+                                },
+                              }));
+                            }}
+                            className="w-4 h-4 accent-[var(--brand)]"
+                          />
+                        </label>
+                        {settings.isWiki && (
+                          <select
+                            value={settings.wikiCategory || 'マニュアル'}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              updateDraft((p) => ({
+                                ...p,
+                                settings: { ...p.settings, wikiCategory: val },
+                              }));
+                            }}
+                            className="w-full h-8 px-2 rounded-[3px] border border-[#C4D0CA] bg-white text-[12px]"
+                          >
+                            <option value="マニュアル">マニュアル</option>
+                            <option value="規程・ルール">規程・ルール</option>
+                            <option value="業務手順">業務手順</option>
+                            <option value="議事録">議事録</option>
+                            <option value="FAQ">FAQ</option>
+                            <option value="オンボーディング">オンボーディング</option>
+                            <option value="ナレッジ">ナレッジ</option>
+                          </select>
+                        )}
+                      </div>
+                      <div className="space-y-2 pt-2 border-t border-[#E7ECE9]">
+                        <label className="flex items-center justify-between text-[12px] cursor-pointer">
+                          <span className="font-semibold text-[#222222]">小さめの文字</span>
+                          <input
+                            type="checkbox"
+                            checked={settings.smallText}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              updateDraft((p) => ({
+                                ...p,
+                                settings: { ...p.settings, smallText: checked },
+                              }));
+                              window.setTimeout(() => void flushSave(), 80);
+                            }}
+                            className="w-4 h-4 accent-[var(--brand)]"
+                          />
+                        </label>
+                        <label className="flex items-center justify-between text-[12px] cursor-pointer">
+                          <span className="font-semibold text-[#222222] inline-flex items-center gap-1">
+                            {settings.locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                            ページをロック
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={settings.locked}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              updateDraft((p) => ({
+                                ...p,
+                                settings: { ...p.settings, locked: checked },
+                              }));
+                              window.setTimeout(() => void flushSave(), 80);
+                            }}
+                            className="w-4 h-4 accent-[var(--brand)]"
+                          />
+                        </label>
+                      </div>
                     </div>
                   )}
                 </div>
               )}
 
               {/* More Actions Popover */}
-              <div className="relative">
+              <div className="relative" data-popover="more">
                 <button
                   type="button"
                   title="その他の操作"
@@ -1970,7 +2139,7 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
                 <div className={`${widthCls} mx-auto px-5 sm:px-10 space-y-4 ${hasAnyCover ? 'pt-0' : 'pt-6 sm:pt-10'}`}>
                   {/* Page Icon overlapping cover + Quick Controls */}
                   <div className="flex flex-wrap items-end justify-between gap-2">
-                    <div className="relative">
+                    <div className="relative" data-popover="icon">
                       {activePage.icon ? (
                         <button
                           type="button"
@@ -2817,7 +2986,7 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
 
                             {/* Categorized Slash Command Menu */}
                             {showSlash && (
-                              <div className="absolute left-0 top-full mt-1 z-30 w-64 max-h-80 overflow-y-auto bg-white border border-[#C4D0CA] rounded-[3px] shadow-xl p-1 no-print">
+                              <div data-popover="slash-menu" className="absolute left-0 top-full mt-1 z-30 w-64 max-h-80 overflow-y-auto bg-white border border-[#C4D0CA] rounded-[3px] shadow-xl p-1 no-print">
                                 {filteredSlashOptions.length === 0 ? (
                                   <div className="px-3 py-2 text-[12px] text-[#777777]">一致するブロックがありません</div>
                                 ) : (
@@ -2859,7 +3028,7 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
 
                             {/* Block Actions Menu */}
                             {showTypeMenu && (
-                              <div className="absolute left-0 top-full mt-1 z-30 w-56 max-h-80 overflow-y-auto bg-white border border-[#C4D0CA] rounded-[3px] shadow-xl p-1 space-y-0.5 no-print">
+                              <div data-popover="block-menu" className="absolute left-0 top-full mt-1 z-30 w-56 max-h-80 overflow-y-auto bg-white border border-[#C4D0CA] rounded-[3px] shadow-xl p-1 space-y-0.5 no-print">
                                 <div className="flex items-center gap-1 px-1 pb-1 border-b border-[#ECEFED]">
                                   <button
                                     type="button"
@@ -3058,7 +3227,12 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
 
       {/* Header Image / Cover Modal */}
       {coverModalOpen && activePage && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 no-print">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 no-print"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setCoverModalOpen(false);
+          }}
+        >
           <div className="w-full max-w-lg bg-white rounded-[3px] border border-[#9FB0A8] shadow-xl overflow-hidden">
             <div className="px-4 py-3 border-b border-[#DCE3DF] bg-[#F4F8F6] flex items-center justify-between">
               <h2 className="text-[14px] font-bold text-[#111111]">ヘッダー画像・カバー設定</h2>
@@ -3159,7 +3333,12 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
 
       {/* Template Gallery Modal */}
       {templateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 no-print">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 no-print"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setTemplateModalOpen(false);
+          }}
+        >
           <div className="w-full max-w-2xl max-h-[85dvh] flex flex-col bg-white rounded-[3px] border border-[#9FB0A8] shadow-xl overflow-hidden">
             <div className="px-4 py-3 border-b border-[#DCE3DF] bg-[#F4F8F6] flex items-center justify-between">
               <h2 className="text-[14.5px] font-bold text-[#111111] flex items-center gap-2">
@@ -3203,7 +3382,12 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
 
       {/* Delete Confirm Modal */}
       {deleteConfirmOpen && activePage && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 no-print">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 no-print"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setDeleteConfirmOpen(false);
+          }}
+        >
           <div className="w-full max-w-sm bg-white rounded-[3px] border border-[#9FB0A8] p-5 space-y-4 shadow-xl">
             <h2 className="text-[14.5px] font-bold text-[#111111]">ページを削除しますか？</h2>
             <p className="text-[12.5px] text-[#555555]">
@@ -3240,8 +3424,9 @@ export function WorkspacePagesPage({ token }: WorkspacePagesPageProps) {
           shareToken={activePage.shareToken}
           busy={shareBusy}
           onClose={() => setShareOpen(false)}
-          onToggleEnabled={(enabled) => handleShareUpdate({ shareEnabled: enabled })}
-          onRegenerate={() => handleShareUpdate({ regenerateShareToken: true })}
+          onToggleEnabled={(enabled) => handleShareUpdate({ shareEnabled: enabled }).catch(() => undefined)}
+          onRegenerate={() => handleShareUpdate({ regenerateShareToken: true }).catch(() => undefined)}
+          onUpdateCustomSlug={(slug) => handleShareUpdate({ customShareToken: slug })}
           onCollaboratorsChanged={(count) => {
             setPages((prev) =>
               prev.map((p) => (p.id === activePage.id ? { ...p, sharedWithCount: count } : p))

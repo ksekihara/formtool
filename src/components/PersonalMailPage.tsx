@@ -557,7 +557,7 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
 
   // Close popovers on outside click
   useEffect(() => {
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node;
       if (layoutMenuOpen && layoutMenuRef.current && !layoutMenuRef.current.contains(target)) {
         setLayoutMenuOpen(false);
@@ -569,8 +569,8 @@ export function PersonalMailPage({ token, onNavigate }: PersonalMailPageProps) {
         setIdCardTarget(null);
       }
     };
-    window.addEventListener('mousedown', onPointerDown);
-    return () => window.removeEventListener('mousedown', onPointerDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
   }, [layoutMenuOpen, accountPopoverOpen, idCardTarget]);
 
   const copyTextWithFeedback = useCallback(async (text: string, key: string) => {

@@ -174,11 +174,21 @@ export interface PageBlock {
   fileSize?: number;
 }
 
+export type WikiStatus = 'draft' | 'published' | 'archived';
+
 export interface PageSettings {
   font: 'sans' | 'serif' | 'mono';
   width: 'standard' | 'wide' | 'full';
   smallText: boolean;
   locked: boolean;
+  hideSiteHeader?: boolean;
+  hideSiteFooter?: boolean;
+  isWiki?: boolean;
+  wikiCategory?: string;
+  wikiTags?: string[];
+  wikiPinned?: boolean;
+  wikiStatus?: WikiStatus;
+  wikiVerifiedAt?: string;
 }
 
 export interface WorkspacePageRecord extends WorkspaceAccessMeta {
@@ -195,6 +205,8 @@ export interface WorkspacePageRecord extends WorkspaceAccessMeta {
   sortOrder: number;
   shareToken: string | null;
   shareEnabled: boolean;
+  excerpt?: string;
+  searchText?: string;
   createdAt: string;
   updatedAt: string;
 }

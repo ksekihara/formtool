@@ -72,6 +72,9 @@ const WorkspaceTasksPage = lazy(() =>
 const WorkspacePagesPage = lazy(() =>
   import('./components/WorkspacePagesPage').then((m) => ({ default: m.WorkspacePagesPage }))
 );
+const WorkspaceWikiPage = lazy(() =>
+  import('./components/WorkspaceWikiPage').then((m) => ({ default: m.WorkspaceWikiPage }))
+);
 const WorkspacePdfSharePage = lazy(() =>
   import('./components/WorkspacePdfSharePage').then((m) => ({ default: m.WorkspacePdfSharePage }))
 );
@@ -116,7 +119,8 @@ type RouteMatch =
   | { view: 'admin_mail' }
   | { view: 'admin_calendar' }
   | { view: 'admin_tasks' }
-  | { view: 'admin_pages' }
+  | { view: 'admin_pages'; id?: string; fromWiki?: boolean }
+  | { view: 'admin_wiki'; id?: string }
   | { view: 'admin_pdfs' }
   | { view: 'admin_invoices' }
   | { view: 'admin_files' }
@@ -158,7 +162,16 @@ function matchRoute(locationPath: string): RouteMatch {
   if (clean === '/admin/mail') return { view: 'admin_mail' };
   if (clean === '/admin/calendar') return { view: 'admin_calendar' };
   if (clean === '/admin/tasks') return { view: 'admin_tasks' };
-  if (clean === '/admin/pages') return { view: 'admin_pages' };
+  if (clean === '/admin/pages') {
+    const params = new URLSearchParams(rawQuery);
+    const id = params.get('id')?.trim() || undefined;
+    const fromWiki = params.get('from') === 'wiki';
+    return { view: 'admin_pages', id, fromWiki };
+  }
+  if (clean === '/admin/wiki') {
+    const id = new URLSearchParams(rawQuery).get('id')?.trim() || undefined;
+    return { view: 'admin_wiki', id };
+  }
   if (clean === '/admin/pdfs') return { view: 'admin_pdfs' };
   if (clean === '/admin/invoices') return { view: 'admin_invoices' };
   if (clean === '/admin/files') return { view: 'admin_files' };
@@ -229,6 +242,18 @@ export default function App() {
   const [accountIdCopied, setAccountIdCopied] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sharedChrome, setSharedChrome] = useState<{ hideHeader: boolean; hideFooter: boolean }>({
+    hideHeader: false,
+    hideFooter: false,
+  });
+  const handleSharedChromeChange = useCallback(
+    (opts: { hideHeader: boolean; hideFooter: boolean }) => {
+      setSharedChrome((prev) =>
+        prev.hideHeader === opts.hideHeader && prev.hideFooter === opts.hideFooter ? prev : opts
+      );
+    },
+    []
+  );
   const [prefs, updatePrefs] = useUiPreferences();
   const desktopSidebarCollapsed = prefs.desktopSidebarCollapsed;
   const settingsExpanded = prefs.sidebarGroups.settings;
@@ -333,14 +358,31 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (route.view !== 'shared_view') {
+      setSharedChrome((prev) =>
+        prev.hideHeader || prev.hideFooter ? { hideHeader: false, hideFooter: false } : prev
+      );
+    }
+  }, [route.view]);
+
+  useEffect(() => {
     if (!accountMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
         setAccountMenuOpen(false);
       }
     };
-    window.addEventListener('mousedown', onPointerDown);
-    return () => window.removeEventListener('mousedown', onPointerDown);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setAccountMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [accountMenuOpen]);
 
   const navigate = useCallback((nextPath: string) => {
@@ -385,6 +427,7 @@ export default function App() {
     route.view === 'admin_calendar' ||
     route.view === 'admin_tasks' ||
     route.view === 'admin_pages' ||
+    route.view === 'admin_wiki' ||
     route.view === 'admin_pdfs' ||
     route.view === 'admin_invoices' ||
     route.view === 'admin_files' ||
@@ -396,6 +439,7 @@ export default function App() {
     route.view === 'admin_calendar' ||
     route.view === 'admin_tasks' ||
     route.view === 'admin_pages' ||
+    route.view === 'admin_wiki' ||
     route.view === 'admin_pdfs' ||
     route.view === 'admin_invoices' ||
     route.view === 'admin_files';
@@ -455,7 +499,7 @@ export default function App() {
       window.dispatchEvent(new CustomEvent('kikuform:request-invoice-print'));
       return;
     }
-    if (route.view === 'admin_pages') {
+    if (route.view === 'admin_pages' || route.view === 'admin_wiki') {
       openPrintDialog({ kind: 'page' });
       return;
     }
@@ -642,6 +686,18 @@ export default function App() {
 
         <button
           type="button"
+          onClick={() => navigate('/admin/wiki')}
+          className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
+            route.view === 'admin_wiki'
+              ? 'bg-[var(--brand-active)] font-bold text-white'
+              : 'hover:bg-[var(--brand-hover-item)] text-[#F1F6F3] font-medium'
+          }`}
+        >
+          <span>社内WIKI</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => navigate('/admin/pdfs')}
           className={`w-full px-4 py-3 text-left text-[13px] flex items-center justify-between cursor-pointer transition-colors ${
             route.view === 'admin_pdfs'
@@ -762,6 +818,11 @@ export default function App() {
       label: 'ページ',
       path: '/admin/pages',
       active: route.view === 'admin_pages',
+    },
+    {
+      label: '社内WIKI',
+      path: '/admin/wiki',
+      active: route.view === 'admin_wiki',
     },
     {
       label: '各種設定',
@@ -1020,7 +1081,7 @@ export default function App() {
               )}
             </div>
           </header>
-        ) : (
+        ) : !(route.view === 'shared_view' && sharedChrome.hideHeader) ? (
           <header className="sticky top-0 z-40 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 flex items-center no-print">
             <div className="h-full px-3 sm:px-4 flex items-center min-w-0">
               <span className="min-w-0 text-[14px] sm:text-[15px] font-bold text-[#1A2B24] whitespace-nowrap truncate tracking-tight">
@@ -1028,7 +1089,7 @@ export default function App() {
               </span>
             </div>
           </header>
-        )}
+        ) : null}
 
         {/* Authenticated Admin Shell: Dynamic Theme Left Sidebar + Process Step Bar + White Workspace */}
         {isAdminRoute && isAdminAuthenticated ? (
@@ -1089,7 +1150,7 @@ export default function App() {
                   route.view === 'admin_new' ||
                   (route.view === 'admin_edit' && route.id === inPlaceCreatedId)
                     ? `admin-editor-new-${newEditorNonce}`
-                    : `admin-${route.view}-${'id' in route ? route.id : ''}`
+                    : `admin-${route.view}-${'id' in route ? route.id || '' : ''}`
                 }
                 className={`flex-1 min-w-0 w-full overflow-x-clip bg-white print-reset-height ${
                   isFullViewportTool
@@ -1189,7 +1250,22 @@ export default function App() {
                 )}
                 {route.view === 'admin_pages' && (
                   <Suspense fallback={<AdminDashboardSkeleton />}>
-                    <WorkspacePagesPage token={adminToken} />
+                    <WorkspacePagesPage
+                      token={adminToken}
+                      initialPageId={route.id ?? null}
+                      onBackToWiki={route.fromWiki ? () => navigate('/admin/wiki') : undefined}
+                    />
+                  </Suspense>
+                )}
+                {route.view === 'admin_wiki' && (
+                  <Suspense fallback={<AdminDashboardSkeleton />}>
+                    <WorkspaceWikiPage
+                      token={adminToken}
+                      initialArticleId={route.id ?? null}
+                      onEditInPages={(pageId) =>
+                        navigate(`/admin/pages?id=${encodeURIComponent(pageId)}&from=wiki`)
+                      }
+                    />
                   </Suspense>
                 )}
                 {route.view === 'admin_pdfs' && (
@@ -1249,7 +1325,11 @@ export default function App() {
 
               {route.view === 'shared_view' && (
                 <Suspense fallback={<AdminDashboardSkeleton />}>
-                  <PublicSharedViewPage key={`shared-${route.token}`} shareToken={route.token} />
+                  <PublicSharedViewPage
+                    key={`shared-${route.token}`}
+                    shareToken={route.token}
+                    onChromeVisibilityChange={handleSharedChromeChange}
+                  />
                 </Suspense>
               )}
 
@@ -1270,7 +1350,7 @@ export default function App() {
               )}
             </div>
 
-            {appearance.footerText.trim() && (
+            {appearance.footerText.trim() && !(route.view === 'shared_view' && sharedChrome.hideFooter) && (
               <footer className="relative z-20 bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#222222] py-3.5 px-4 sm:px-6 text-center text-[12px]">
                 {appearance.footerText.trim()}
               </footer>

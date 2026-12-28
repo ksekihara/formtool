@@ -965,16 +965,108 @@ export function registerWorkspaceSuiteRoutes(
     width: 'standard' | 'wide' | 'full';
     smallText: boolean;
     locked: boolean;
+    hideSiteHeader?: boolean;
+    hideSiteFooter?: boolean;
+    isWiki?: boolean;
+    wikiCategory?: string;
+    wikiTags?: string[];
+    wikiPinned?: boolean;
+    wikiStatus?: 'draft' | 'published' | 'archived';
+    wikiVerifiedAt?: string;
   } {
     const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
     const font = obj.font === 'serif' || obj.font === 'mono' ? obj.font : 'sans';
     const width = obj.width === 'wide' || obj.width === 'full' ? obj.width : 'standard';
+    const wikiTags = Array.isArray(obj.wikiTags)
+      ? Array.from(
+          new Set(
+            obj.wikiTags
+              .map((t) => String(t ?? '').trim().slice(0, 32))
+              .filter(Boolean)
+          )
+        ).slice(0, 15)
+      : [];
+    const wikiStatus =
+      obj.wikiStatus === 'draft' || obj.wikiStatus === 'archived' || obj.wikiStatus === 'published'
+        ? obj.wikiStatus
+        : 'published';
+    const wikiVerifiedAt =
+      typeof obj.wikiVerifiedAt === 'string' && /^\d{4}-\d{2}-\d{2}/.test(obj.wikiVerifiedAt)
+        ? obj.wikiVerifiedAt.slice(0, 32)
+        : '';
     return {
       font,
       width,
       smallText: Boolean(obj.smallText),
       locked: Boolean(obj.locked),
+      hideSiteHeader: Boolean(obj.hideSiteHeader),
+      hideSiteFooter: Boolean(obj.hideSiteFooter),
+      isWiki: Boolean(obj.isWiki),
+      wikiCategory: typeof obj.wikiCategory === 'string' ? obj.wikiCategory.trim().slice(0, 40) : '',
+      wikiTags,
+      wikiPinned: Boolean(obj.wikiPinned),
+      wikiStatus,
+      ...(wikiVerifiedAt ? { wikiVerifiedAt } : {}),
     };
+  }
+
+  function extractPlainTextFromBlocks(blocksJson: string): string {
+    try {
+      const parsed = JSON.parse(blocksJson || '[]');
+      if (!Array.isArray(parsed)) return '';
+      const chunks: string[] = [];
+      for (const b of parsed) {
+        if (!b || typeof b !== 'object') continue;
+        const rec = b as Record<string, unknown>;
+        if (typeof rec.text === 'string' && rec.text.trim()) chunks.push(rec.text.trim());
+        if (typeof rec.rightText === 'string' && rec.rightText.trim()) chunks.push(rec.rightText.trim());
+        if (typeof rec.description === 'string' && rec.description.trim()) chunks.push(rec.description.trim());
+        if (typeof rec.body === 'string' && rec.type !== 'html' && rec.body.trim()) chunks.push(rec.body.trim());
+        if (Array.isArray(rec.rows)) {
+          for (const row of rec.rows) {
+            if (Array.isArray(row)) {
+              for (const cell of row) {
+                const s = String(cell ?? '').trim();
+                if (s) chunks.push(s);
+              }
+            }
+          }
+        }
+      }
+      return chunks.join(' ').replace(/\s+/g, ' ').trim();
+    } catch {
+      return '';
+    }
+  }
+
+  const RESERVED_SHARE_SLUGS = new Set([
+    'admin',
+    'api',
+    'shared',
+    'new',
+    'edit',
+    'login',
+    'logout',
+    'settings',
+    'wiki',
+    'pages',
+    'mail',
+    'calendar',
+    'files',
+    'pdfs',
+    'invoices',
+    'tasks',
+    'forms',
+    'verify',
+  ]);
+
+  function sanitizeCustomShareSlug(raw: unknown): string | null {
+    if (typeof raw !== 'string') return null;
+    const cleaned = raw.trim().toLowerCase();
+    if (!cleaned) return null;
+    if (!/^[a-z0-9][a-z0-9_-]{2,63}$/.test(cleaned)) return null;
+    if (RESERVED_SHARE_SLUGS.has(cleaned)) return null;
+    return cleaned;
   }
 
   interface SanitizedPageBlock {
@@ -1151,21 +1243,91 @@ export function registerWorkspaceSuiteRoutes(
     res.json({ pages });
   });
 
+  // Internal Wiki listing (visible to all authenticated portal users)
+  app.get('/api/admin/workspace/wiki', requireAdmin, async (req, res) => {
+    const db = await getDb();
+    await ensureTables(db);
+    const caller = getCaller(req);
+    const [allRows, userNames, collabCounts, myCollabs] = await Promise.all([
+      db.queryAll<Record<string, unknown>>(
+        `SELECT id, owner_user_id, parent_id, title, icon, cover_color, cover_position, settings_json,
+                blocks_json, is_starred, sort_order, share_token, share_enabled, created_at, updated_at
+         FROM workspace_pages
+         ORDER BY updated_at DESC`
+      ),
+      loadUserNameMap(db),
+      loadCollabCounts(db, 'page'),
+      db.queryAll<{ resource_id: string; role: string }>(
+        "SELECT resource_id, role FROM workspace_collaborators WHERE resource_type = 'page' AND user_id = ?",
+        [caller.id]
+      ),
+    ]);
+    const myCollabMap = new Map(
+      myCollabs.map((c) => [String(c.resource_id), (c.role === 'viewer' ? 'viewer' : 'editor') as AccessRole])
+    );
+    const articles = allRows
+      .map((r) => {
+        const id = String(r.id);
+        const oid = String(r.owner_user_id);
+        let parsedSettings = sanitizePageSettings({});
+        try {
+          parsedSettings = sanitizePageSettings(JSON.parse(String(r.settings_json ?? '{}')));
+        } catch {
+          parsedSettings = sanitizePageSettings({});
+        }
+        if (!parsedSettings.isWiki) return null;
+        const myAccess: AccessRole =
+          oid === caller.id || caller.role === 'owner'
+            ? 'owner'
+            : myCollabMap.get(id) || 'viewer';
+        const plainText = extractPlainTextFromBlocks(String(r.blocks_json ?? '[]'));
+        const mapped = mapPageRow(r, false, {
+          myAccess,
+          ownerName: userNames.get(oid) || '',
+          sharedWithCount: collabCounts.get(id) || 0,
+        });
+        return {
+          ...mapped,
+          excerpt: plainText.slice(0, 140),
+          searchText: plainText.slice(0, 2000).toLowerCase(),
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x))
+      .sort((a, b) => {
+        const pinA = a.settings.wikiPinned ? 1 : 0;
+        const pinB = b.settings.wikiPinned ? 1 : 0;
+        if (pinA !== pinB) return pinB - pinA;
+        return b.updatedAt.localeCompare(a.updatedAt);
+      });
+    res.json({ articles });
+  });
+
   app.get('/api/admin/workspace/pages/:id', requireAdmin, async (req, res) => {
     const db = await getDb();
     await ensureTables(db);
     const caller = getCaller(req);
     const id = String(req.params.id);
-    const access = await resolveAccess(db, caller, 'page', id);
-    if (!access.allowed || !access.role) {
-      res.status(404).json({ error: 'ページが見つかりません。' });
-      return;
-    }
     const row = await db.queryOne<Record<string, unknown>>(
       'SELECT * FROM workspace_pages WHERE id = ? LIMIT 1',
       [id]
     );
     if (!row) {
+      res.status(404).json({ error: 'ページが見つかりません。' });
+      return;
+    }
+    let parsedSettings = sanitizePageSettings({});
+    try {
+      parsedSettings = sanitizePageSettings(JSON.parse(String(row.settings_json ?? '{}')));
+    } catch {
+      parsedSettings = sanitizePageSettings({});
+    }
+    const access = await resolveAccess(db, caller, 'page', id);
+    const effectiveRole: AccessRole | null = access.allowed && access.role
+      ? access.role
+      : parsedSettings.isWiki
+        ? 'viewer'
+        : null;
+    if (!effectiveRole) {
       res.status(404).json({ error: 'ページが見つかりません。' });
       return;
     }
@@ -1175,7 +1337,7 @@ export function registerWorkspaceSuiteRoutes(
     ]);
     res.json({
       page: mapPageRow(row, true, {
-        myAccess: access.role,
+        myAccess: effectiveRole,
         ownerName: userNames.get(String(row.owner_user_id)) || '',
         sharedWithCount: collabCounts.get(id) || 0,
       }),
@@ -1314,6 +1476,40 @@ export function registerWorkspaceSuiteRoutes(
     let shareToken = existing.share_token ? String(existing.share_token) : null;
     let shareEnabled = Number(existing.share_enabled ?? 0);
     if (access.role === 'owner') {
+      if (typeof body.customShareToken === 'string') {
+        const slug = sanitizeCustomShareSlug(body.customShareToken);
+        if (!slug) {
+          res.status(400).json({
+            error: 'リンクURLは半角英小文字・数字・ハイフン・アンダースコア（3〜64文字、英数字開始）で入力してください。予約語は使用できません。',
+          });
+          return;
+        }
+        const [dupPage, dupInv, dupFile, dupDoc] = await Promise.all([
+          db.queryOne<{ id: string }>(
+            'SELECT id FROM workspace_pages WHERE share_token = ? AND id != ? LIMIT 1',
+            [slug, id]
+          ),
+          db.queryOne<{ id: string }>(
+            'SELECT id FROM workspace_invoices WHERE share_token = ? LIMIT 1',
+            [slug]
+          ),
+          db.queryOne<{ id: string }>(
+            'SELECT id FROM workspace_files WHERE share_token = ? LIMIT 1',
+            [slug]
+          ),
+          db.queryOne<{ id: string }>(
+            'SELECT id FROM workspace_documents WHERE share_token = ? LIMIT 1',
+            [slug]
+          ),
+        ]);
+        if (dupPage || dupInv || dupFile || dupDoc) {
+          res.status(409).json({
+            error: 'このリンクURLは既に使用されています。別の文字列を入力してください。',
+          });
+          return;
+        }
+        shareToken = slug;
+      }
       if (typeof body.shareEnabled === 'boolean') {
         shareEnabled = body.shareEnabled ? 1 : 0;
         if (body.shareEnabled && !shareToken) shareToken = genShareToken();
@@ -2716,7 +2912,7 @@ export function registerWorkspaceSuiteRoutes(
     const db = await getDb();
     await ensureTables(db);
     const token = String(req.params.token ?? '').trim();
-    if (!token || token.length < 16) {
+    if (!token || token.length < 3 || token.length > 128) {
       res.status(404).json({ error: '共有リンクが見つかりません。' });
       return;
     }

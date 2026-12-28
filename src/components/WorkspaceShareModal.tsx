@@ -41,6 +41,7 @@ interface WorkspaceShareModalProps {
   onClose: () => void;
   onToggleEnabled: (enabled: boolean) => Promise<void>;
   onRegenerate?: () => Promise<void>;
+  onUpdateCustomSlug?: (slug: string) => Promise<void>;
   onCollaboratorsChanged?: (count: number) => void;
 }
 
@@ -61,6 +62,7 @@ export function WorkspaceShareModal({
   onClose,
   onToggleEnabled,
   onRegenerate,
+  onUpdateCustomSlug,
   onCollaboratorsChanged,
 }: WorkspaceShareModalProps) {
   const canUsePortalTab = Boolean(resourceType && resourceId);
@@ -68,6 +70,9 @@ export function WorkspaceShareModal({
     canUsePortalTab ? initialTab : 'external'
   );
   const [copied, setCopied] = useState(false);
+  const [customSlug, setCustomSlug] = useState(shareToken || '');
+  const [slugError, setSlugError] = useState<string | null>(null);
+  const [slugSaved, setSlugSaved] = useState(false);
 
   // Portal collaborators state
   const [loadingCollabs, setLoadingCollabs] = useState(false);
@@ -89,6 +94,18 @@ export function WorkspaceShareModal({
   useEffect(() => {
     setExpiryInput(shareExpiresAt ? shareExpiresAt.slice(0, 10) : '');
   }, [shareExpiresAt]);
+
+  useEffect(() => {
+    setCustomSlug(shareToken || '');
+  }, [shareToken]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   const onCollaboratorsChangedRef = useRef(onCollaboratorsChanged);
   useEffect(() => {
@@ -226,7 +243,12 @@ export function WorkspaceShareModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/45 no-print">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/45 no-print"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div
         role="dialog"
         aria-modal="true"
@@ -507,6 +529,58 @@ export function WorkspaceShareModal({
                       )}
                     </button>
                   </div>
+
+                  {/* Optional Custom Link Slug (Pages) */}
+                  {onUpdateCustomSlug && (!canUsePortalTab || canManage) && (
+                    <div className="space-y-1.5 pt-2 border-t border-[#E7ECE9]">
+                      <label className="text-[12px] font-bold text-[#333333] block">
+                        リンクURLを任意設定（半角英小文字・数字・ハイフン・アンダースコア / 3〜64文字）
+                      </label>
+                      <div className="flex items-stretch gap-1.5">
+                        <span className="h-9 px-2 rounded-[3px] border border-[#DCE3DF] bg-[#F4F6F5] text-[12px] text-[#555555] inline-flex items-center shrink-0">
+                          /shared/
+                        </span>
+                        <input
+                          type="text"
+                          value={customSlug}
+                          onChange={(e) => {
+                            setCustomSlug(e.target.value);
+                            setSlugError(null);
+                            setSlugSaved(false);
+                          }}
+                          placeholder="例: company-guide"
+                          className="flex-1 min-w-0 h-9 px-2.5 rounded-[3px] border border-[#C4D0CA] text-[12.5px] font-mono focus:outline-none focus:border-[var(--brand)]"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy || !customSlug.trim() || customSlug.trim().toLowerCase() === (shareToken || '').toLowerCase()}
+                          onClick={async () => {
+                            const cleaned = customSlug.trim().toLowerCase();
+                            if (!/^[a-z0-9][a-z0-9_-]{2,63}$/.test(cleaned)) {
+                              setSlugError('半角英小文字・数字で始まり、3〜64文字の英小文字・数字・-・_のみ使えます。');
+                              return;
+                            }
+                            setSlugError(null);
+                            try {
+                              await onUpdateCustomSlug(cleaned);
+                              setSlugSaved(true);
+                              window.setTimeout(() => setSlugSaved(false), 2000);
+                            } catch (err) {
+                              setSlugError(
+                                err instanceof Error ? err.message : 'リンクURLの変更に失敗しました。'
+                              );
+                            }
+                          }}
+                          className="h-9 px-3 rounded-[3px] border border-[var(--brand)] text-[var(--brand)] hover:bg-[var(--brand-tint)] text-[12px] font-bold shrink-0 cursor-pointer disabled:opacity-40"
+                        >
+                          {slugSaved ? '変更済' : '設定'}
+                        </button>
+                      </div>
+                      {slugError && (
+                        <p className="text-[11.5px] text-[#C83232]">{slugError}</p>
+                      )}
+                    </div>
+                  )}
 
                   {/* Optional Password / Expiry for files */}
                   {onUpdateFileShare && (

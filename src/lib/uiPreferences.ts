@@ -66,6 +66,8 @@ export interface UiPreferences {
   pagesOutlineOpen: boolean;
   pagesViewMode: 'edit' | 'preview';
   pagesExpandedIds: string[];
+  wikiSidebarOpen: boolean;
+  wikiViewMode: 'grid' | 'list';
   tasksViewMode: 'list' | 'board';
   tasksSmartView: string;
   tasksPrioFilter: 'all' | 'high' | 'medium' | 'low';
@@ -115,6 +117,8 @@ export function getDefaultUiPreferences(): UiPreferences {
     pagesOutlineOpen: false,
     pagesViewMode: 'edit',
     pagesExpandedIds: [],
+    wikiSidebarOpen: isLg,
+    wikiViewMode: 'grid',
     tasksViewMode: 'list',
     tasksSmartView: 'active',
     tasksPrioFilter: 'all',

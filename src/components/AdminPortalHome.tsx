@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  BookOpen,
   CalendarDays,
   CheckSquare,
   ChevronDown,
@@ -182,6 +183,11 @@ export function AdminPortalHome({
       title: 'ページ',
       path: '/admin/pages',
       icon: NotebookPen,
+    },
+    {
+      title: '社内WIKI',
+      path: '/admin/wiki',
+      icon: BookOpen,
     },
     {
       title: '請求書・領収書',

@@ -14,6 +14,7 @@ import type { PublicSharedPayload } from '../types/workspace';
 
 interface PublicSharedViewPageProps {
   shareToken: string;
+  onChromeVisibilityChange?: (opts: { hideHeader: boolean; hideFooter: boolean }) => void;
 }
 
 function isPreviewableImageOrText(mime: string): 'image' | 'text' | null {
@@ -25,7 +26,10 @@ function isPreviewableImageOrText(mime: string): 'image' | 'text' | null {
   return null;
 }
 
-export function PublicSharedViewPage({ shareToken }: PublicSharedViewPageProps) {
+export function PublicSharedViewPage({
+  shareToken,
+  onChromeVisibilityChange,
+}: PublicSharedViewPageProps) {
   const [payload, setPayload] = useState<PublicSharedPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -89,12 +93,24 @@ export function PublicSharedViewPage({ shareToken }: PublicSharedViewPageProps) 
   useEffect(() => {
     void loadShared();
     return () => {
+      onChromeVisibilityChange?.({ hideHeader: false, hideFooter: false });
       setFilePreviewUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return null;
       });
     };
-  }, [loadShared]);
+  }, [loadShared, onChromeVisibilityChange]);
+
+  useEffect(() => {
+    if (payload?.kind === 'page') {
+      onChromeVisibilityChange?.({
+        hideHeader: Boolean(payload.page.settings.hideSiteHeader),
+        hideFooter: Boolean(payload.page.settings.hideSiteFooter),
+      });
+    } else if (payload) {
+      onChromeVisibilityChange?.({ hideHeader: false, hideFooter: false });
+    }
+  }, [payload, onChromeVisibilityChange]);
 
   const handleFileDownload = async () => {
     if (payload?.kind !== 'file') return;
@@ -191,7 +207,11 @@ export function PublicSharedViewPage({ shareToken }: PublicSharedViewPageProps) 
 
   if (payload.kind === 'page') {
     return (
-      <main className="min-h-[calc(100dvh-3.5rem)] bg-white">
+      <main
+        className={`${
+          payload.page.settings.hideSiteHeader ? 'min-h-dvh' : 'min-h-[calc(100dvh-3.5rem)]'
+        } bg-white`}
+      >
         <PageBlocksRenderer
           title={payload.page.title}
           icon={payload.page.icon}

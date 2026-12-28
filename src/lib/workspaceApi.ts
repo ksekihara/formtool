@@ -176,10 +176,18 @@ export const workspaceApi = {
     );
   },
 
-  // Pages (Notion-style web pages)
+  // Pages (Notion-style web pages & Internal Wiki)
   listPages(token: string | null) {
     return reqJson<{ pages: WorkspacePageRecord[] }>(
       '/api/admin/workspace/pages',
+      { method: 'GET' },
+      token
+    );
+  },
+
+  listWikiArticles(token: string | null) {
+    return reqJson<{ articles: WorkspacePageRecord[] }>(
+      '/api/admin/workspace/wiki',
       { method: 'GET' },
       token
     );
@@ -230,6 +238,7 @@ export const workspaceApi = {
       sortOrder: number;
       shareEnabled: boolean;
       regenerateShareToken: boolean;
+      customShareToken: string;
     }>
   ) {
     return reqJson<{ page: WorkspacePageRecord }>(

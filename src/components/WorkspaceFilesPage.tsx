@@ -262,14 +262,14 @@ export function WorkspaceFilesPage({ token }: WorkspaceFilesPageProps) {
 
   useEffect(() => {
     const closeMenus = () => setCtxMenu(null);
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: PointerEvent) => {
       if (newMenuRef.current && !newMenuRef.current.contains(e.target as Node)) {
         setNewMenuOpen(false);
       }
       closeMenus();
     };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
+    window.addEventListener('pointerdown', onDown);
+    return () => window.removeEventListener('pointerdown', onDown);
   }, []);
 
   const activeFolders = useMemo(() => folders.filter((f) => !f.deletedAt), [folders]);
