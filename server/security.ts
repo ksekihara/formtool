@@ -41,29 +41,31 @@ export function extractCookieValue(req: express.Request, name: string): string |
 
 export function buildAdminSessionCookieHeader(token: string, req: express.Request): string {
   const maxAgeSec = Math.floor(TOKEN_TTL_MS / 1000);
+  const https = isHttpsRequest(req);
   const parts = [
     `${ADMIN_SESSION_COOKIE}=${encodeURIComponent(token)}`,
     'Path=/',
     'HttpOnly',
     `Max-Age=${maxAgeSec}`,
-    'SameSite=Lax',
+    https ? 'SameSite=None' : 'SameSite=Lax',
   ];
-  if (isHttpsRequest(req)) {
+  if (https) {
     parts.push('Secure');
   }
   return parts.join('; ');
 }
 
 export function buildClearAdminSessionCookieHeader(req: express.Request): string {
+  const https = isHttpsRequest(req);
   const parts = [
     `${ADMIN_SESSION_COOKIE}=`,
     'Path=/',
     'HttpOnly',
     'Max-Age=0',
     'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
-    'SameSite=Lax',
+    https ? 'SameSite=None' : 'SameSite=Lax',
   ];
-  if (isHttpsRequest(req)) {
+  if (https) {
     parts.push('Secure');
   }
   return parts.join('; ');

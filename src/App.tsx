@@ -139,7 +139,7 @@ type RouteMatch =
 function matchRoute(locationPath: string): RouteMatch {
   const [rawPath, rawQuery = ''] = locationPath.split('?');
   const clean = (rawPath || '/').replace(/\/+$/, '') || '/';
-  if (clean === '/') return { view: 'permalink_required' };
+  if (clean === '/' || clean === '/index.html') return { view: 'permalink_required' };
 
   const publicMatch = clean.match(/^\/s\/([^/]+)$/);
   if (publicMatch) {
@@ -506,7 +506,10 @@ export default function App() {
     } else if (route.view === 'permalink_required') {
       void refreshAuthStatus().then((status) => {
         const currentClean = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
-        if (status?.authenticated && currentClean === '/') {
+        if (
+          status?.authenticated &&
+          (currentClean === '/' || currentClean === '/index.html')
+        ) {
           skipNextAdminAuthRef.current = true;
           window.history.replaceState({}, '', '/admin');
           setPathname('/admin');
@@ -514,6 +517,15 @@ export default function App() {
       });
     }
   }, [isAdminRoute, route.view, refreshAuthStatus]);
+
+  // Reactive fallback redirect if auth status is already authenticated when landing on / or /index.html
+  useEffect(() => {
+    if (route.view === 'permalink_required' && authStatus?.authenticated) {
+      skipNextAdminAuthRef.current = true;
+      window.history.replaceState({}, '', '/admin');
+      setPathname('/admin');
+    }
+  }, [route.view, authStatus?.authenticated]);
 
   const handleAuthenticated = (token: string) => {
     authCheckSeqRef.current += 1;
@@ -1468,7 +1480,9 @@ export default function App() {
         ) : (
           <>
             <div className="flex-1 min-w-0 w-full overflow-x-clip">
-              {(route.view === 'permalink_required' || route.view === 'not_found') && (
+              {route.view === 'permalink_required' && authStatus === null ? (
+                <div className="min-h-[40vh]" aria-busy="true" />
+              ) : (route.view === 'permalink_required' || route.view === 'not_found') && (
                 <main className="max-w-lg mx-auto px-4 sm:px-6 py-10 sm:py-16">
                   <div className="bg-white rounded-[3px] border border-[#C4D0CA] p-6 sm:p-8 space-y-3">
                     <h1 className="text-[17px] font-bold text-[#222222] pb-3 border-b border-[#DCE3DF] flex items-center gap-2">
