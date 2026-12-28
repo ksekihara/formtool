@@ -497,8 +497,16 @@ export default function App() {
   useEffect(() => {
     if (isAdminRoute) {
       refreshAuthStatus();
+    } else if (route.view === 'permalink_required') {
+      void refreshAuthStatus().then((status) => {
+        const currentClean = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+        if (status?.authenticated && currentClean === '/') {
+          window.history.replaceState({}, '', '/admin');
+          setPathname('/admin');
+        }
+      });
     }
-  }, [isAdminRoute, refreshAuthStatus]);
+  }, [isAdminRoute, route.view, refreshAuthStatus]);
 
   const handleAuthenticated = (token: string) => {
     authCheckSeqRef.current += 1;
@@ -1141,7 +1149,7 @@ export default function App() {
         ) : !(route.view === 'shared_view' && sharedChrome.hideHeader) ? (
           <header className="sticky top-0 z-40 bg-[#FFFFFF] border-b border-[#C4D0CA] h-14 flex items-center no-print">
             <div className="h-full px-3 sm:px-4 flex items-center gap-2.5 min-w-0">
-              {headerLogoUrl && (
+              {headerLogoUrl && appearance.showLogoOnPublic !== false && (
                 <img
                   src={headerLogoUrl}
                   alt={systemTitle}
@@ -1363,16 +1371,6 @@ export default function App() {
                   </Suspense>
                 )}
               </div>
-
-              {appearance.footerText.trim() && (
-                <footer
-                  className={`relative z-20 shrink-0 bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#666666] px-4 sm:px-6 text-center text-[11px] no-print ${
-                    isFullViewportTool ? 'py-2' : 'py-3.5'
-                  }`}
-                >
-                  {appearance.footerText.trim()}
-                </footer>
-              )}
             </div>
           </div>
         ) : (
@@ -1424,7 +1422,7 @@ export default function App() {
               )}
             </div>
 
-            {appearance.footerText.trim() && !(route.view === 'shared_view' && sharedChrome.hideFooter) && (
+            {appearance.footerText.trim() && !isAdminRoute && !(route.view === 'shared_view' && sharedChrome.hideFooter) && (
               <footer className="relative z-20 bg-[#FFFFFF] border-t border-[#D1DAD5] text-[#222222] py-3.5 px-4 sm:px-6 text-center text-[12px]">
                 {appearance.footerText.trim()}
               </footer>

@@ -4475,6 +4475,7 @@ export function createApiApp(): express.Express {
           footerText?: unknown;
           logoUrl?: unknown;
           logoHeight?: unknown;
+          showLogoOnPublic?: unknown;
           fontFamily?: unknown;
           formFontFamily?: unknown;
           fontSize?: unknown;
@@ -4495,6 +4496,7 @@ export function createApiApp(): express.Express {
             : DEFAULT_APPEARANCE_FOOTER;
         const logoUrl = isSafeAppearanceLogoUrl(parsed.logoUrl);
         const logoHeight = normalizeLogoHeight(parsed.logoHeight, DEFAULT_LOGO_HEIGHT);
+        const showLogoOnPublic = parsed.showLogoOnPublic !== false;
         const fontFamily =
           typeof parsed.fontFamily === 'string' && VALID_APPEARANCE_FONTS.has(parsed.fontFamily)
             ? parsed.fontFamily
@@ -4521,6 +4523,7 @@ export function createApiApp(): express.Express {
           footerText,
           logoUrl,
           logoHeight,
+          showLogoOnPublic,
           fontFamily,
           formFontFamily,
           fontSize,
@@ -4537,6 +4540,7 @@ export function createApiApp(): express.Express {
       footerText: DEFAULT_APPEARANCE_FOOTER,
       logoUrl: null,
       logoHeight: DEFAULT_LOGO_HEIGHT,
+      showLogoOnPublic: true,
       fontFamily: DEFAULT_APPEARANCE_FONT,
       formFontFamily: DEFAULT_APPEARANCE_FORM_FONT,
       fontSize: DEFAULT_APPEARANCE_FONT_SIZE,
@@ -4589,6 +4593,10 @@ export function createApiApp(): express.Express {
       body.logoHeight === undefined
         ? existing.logoHeight
         : normalizeLogoHeight(body.logoHeight, existing.logoHeight);
+    const showLogoOnPublic =
+      body.showLogoOnPublic === undefined
+        ? existing.showLogoOnPublic
+        : Boolean(body.showLogoOnPublic);
     const rawFont =
       body.fontFamily === undefined
         ? existing.fontFamily
@@ -4642,6 +4650,7 @@ export function createApiApp(): express.Express {
       footerText: rawFooter,
       logoUrl,
       logoHeight,
+      showLogoOnPublic,
       fontFamily: rawFont,
       formFontFamily: rawFormFont,
       fontSize,

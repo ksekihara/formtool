@@ -715,6 +715,7 @@ export interface AppearanceSettingsView {
   footerText: string;
   logoUrl?: string | null;
   logoHeight?: number;
+  showLogoOnPublic?: boolean;
   fontFamily: GlobalFontKey;
   formFontFamily: GlobalFontKey;
   fontSize?: number;
@@ -728,6 +729,7 @@ export interface AppearanceSettingsUpdatePayload {
   footerText: string;
   logoUrl?: string | null;
   logoHeight?: number;
+  showLogoOnPublic?: boolean;
   fontFamily: GlobalFontKey;
   formFontFamily: GlobalFontKey;
   fontSize?: number;

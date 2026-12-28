@@ -47,6 +47,7 @@ export function AppearanceSettingsPanel({
   const [footerText, setFooterText] = useState(DEFAULT_FOOTER_TEXT);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [logoHeight, setLogoHeight] = useState<number>(DEFAULT_LOGO_HEIGHT);
+  const [showLogoOnPublic, setShowLogoOnPublic] = useState<boolean>(true);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const [themeColor, setThemeColor] = useState(DEFAULT_THEME_COLOR);
   const [hexInput, setHexInput] = useState(DEFAULT_THEME_COLOR);
@@ -90,6 +91,7 @@ export function AppearanceSettingsPanel({
         setFooterText(nextFooter);
         setLogoUrl(normalizeLogoUrl(res.settings.logoUrl));
         setLogoHeight(normalizeLogoHeight(res.settings.logoHeight, DEFAULT_LOGO_HEIGHT));
+        setShowLogoOnPublic(res.settings.showLogoOnPublic !== false);
         setThemeColor(nextColor);
         setHexInput(nextColor);
         setFontFamily(nextFont);
@@ -239,6 +241,7 @@ export function AppearanceSettingsPanel({
         footerText: trimmedFooter,
         logoUrl,
         logoHeight,
+        showLogoOnPublic,
         fontFamily,
         formFontFamily,
         fontSize,
@@ -248,6 +251,7 @@ export function AppearanceSettingsPanel({
       setFooterText(res.settings.footerText);
       setLogoUrl(normalizeLogoUrl(res.settings.logoUrl));
       setLogoHeight(normalizeLogoHeight(res.settings.logoHeight, DEFAULT_LOGO_HEIGHT));
+      setShowLogoOnPublic(res.settings.showLogoOnPublic !== false);
       setThemeColor(res.settings.themeColor);
       setHexInput(res.settings.themeColor);
       setFontFamily(normalizeFontKey(res.settings.fontFamily, DEFAULT_GLOBAL_FONT));
@@ -393,30 +397,45 @@ export function AppearanceSettingsPanel({
         </div>
 
         {logoUrl && (
-          <div className="max-w-sm space-y-1">
-            <div className="flex items-center justify-between text-[12px]">
-              <label htmlFor="appearance-logo-height" className="font-semibold text-[#222222]">
-                ロゴの高さ
-              </label>
-              <span className="font-bold text-[var(--brand)] tabular-nums">{logoHeight}px</span>
+          <div className="space-y-3">
+            <div className="max-w-sm space-y-1">
+              <div className="flex items-center justify-between text-[12px]">
+                <label htmlFor="appearance-logo-height" className="font-semibold text-[#222222]">
+                  ロゴの高さ
+                </label>
+                <span className="font-bold text-[var(--brand)] tabular-nums">{logoHeight}px</span>
+              </div>
+              <input
+                id="appearance-logo-height"
+                type="range"
+                min={MIN_LOGO_HEIGHT}
+                max={MAX_LOGO_HEIGHT}
+                step={2}
+                value={logoHeight}
+                onChange={(e) => {
+                  setLogoHeight(normalizeLogoHeight(e.target.value, DEFAULT_LOGO_HEIGHT));
+                  setNotice(null);
+                }}
+                className="w-full accent-[var(--brand)] cursor-pointer"
+              />
             </div>
-            <input
-              id="appearance-logo-height"
-              type="range"
-              min={MIN_LOGO_HEIGHT}
-              max={MAX_LOGO_HEIGHT}
-              step={2}
-              value={logoHeight}
-              onChange={(e) => {
-                setLogoHeight(normalizeLogoHeight(e.target.value, DEFAULT_LOGO_HEIGHT));
-                setNotice(null);
-              }}
-              className="w-full accent-[var(--brand)] cursor-pointer"
-            />
+
+            <label className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-[#222222] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={showLogoOnPublic}
+                onChange={(e) => {
+                  setShowLogoOnPublic(e.target.checked);
+                  setNotice(null);
+                }}
+                className="w-4 h-4 accent-[var(--brand)] cursor-pointer"
+              />
+              <span>外部ページ（公開フォーム・共有ページ等）にもロゴを表示する</span>
+            </label>
           </div>
         )}
         <p className="text-[12px] text-[#666666]">
-          管理画面・公開フォーム・共有ページのヘッダーに表示されます（PNG / JPEG / WebP / GIF、最大1.4MB）。
+          PNG / JPEG / WebP / GIF（最大1.4MB）。外部ページへの表示をオフにすると、管理画面のヘッダーのみに表示されます。
         </p>
       </div>
 
